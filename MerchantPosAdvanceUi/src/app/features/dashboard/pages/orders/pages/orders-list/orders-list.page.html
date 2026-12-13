@@ -1,0 +1,136 @@
+<div class="h-full flex flex-col bg-greyScale-0 flex-1 min-h-0">
+  <header
+    class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-4 border-b border-greyScale-100 flex-shrink-0"
+  >
+    <div>
+      <h1 class="title-h2">Đơn Hàng</h1>
+      <p class="body-small mt-1 text-greyScale-500">
+        Tra cứu lịch sử đơn hàng, dòng tiền và trạng thái thanh toán.
+      </p>
+    </div>
+    <div class="w-full md:w-auto flex flex-col md:flex-row items-stretch md:items-center gap-3">
+      <div class="w-full md:min-w-[300px]">
+        <app-search-bar
+          (search)="onSearch($event)"
+          placeholder="Tìm mã đơn hàng..."
+        ></app-search-bar>
+      </div>
+
+      <!-- Segmented Control Filters -->
+      <div class="flex bg-greyScale-50 p-1 rounded-lg border border-greyScale-100 self-start md:self-auto">
+        <button
+          type="button"
+          (click)="onFilterChange('ALL')"
+          class="px-3 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer"
+          [ngClass]="selectedFilter() === 'ALL' ? 'bg-white text-greyScale-900 shadow-sm' : 'text-greyScale-600 hover:text-greyScale-900'"
+        >
+          Tất cả
+        </button>
+        <button
+          type="button"
+          (click)="onFilterChange('PAID')"
+          class="px-3 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer"
+          [ngClass]="selectedFilter() === 'PAID' ? 'bg-white text-alertSuccess-200 shadow-sm' : 'text-greyScale-600 hover:text-greyScale-900'"
+        >
+          Đã TT
+        </button>
+        <button
+          type="button"
+          (click)="onFilterChange('AWAITING_PAYMENT')"
+          class="px-3 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer"
+          [ngClass]="selectedFilter() === 'AWAITING_PAYMENT' ? 'bg-white text-alertWarning-200 shadow-sm' : 'text-greyScale-600 hover:text-greyScale-900'"
+        >
+          Chờ TT
+        </button>
+      </div>
+
+      <a *hasPermission="posPolicy"
+        routerLink="/dashboard/orders/create"
+        class="btn-md bg-primary-100 text-white hover:bg-primary-200 inline-flex items-center cursor-pointer"
+      >
+        <i class="pi pi-desktop mr-2"></i> POS Thu Ngân
+      </a>
+    </div>
+  </header>
+
+  <div class="flex-1 min-h-0 relative p-4 flex flex-col">@if (errorMessage()) { <div role="alert" class="p-4 text-alertError-200">{{ errorMessage() }} <button class="btn-md" (click)="retry()">Thử lại</button></div> }
+    <div class="rounded-xl bg-white border border-greyScale-100 overflow-hidden flex flex-col shadow-xs flex-1 min-h-0">
+      <div class="flex-1 min-h-0 relative flex flex-col">
+        <p-table
+          [value]="filteredOrders()"
+          [paginator]="true"
+          [lazy]="true" (onLazyLoad)="onLazyLoad($event)" [first]="first()" [rows]="pageSize()" [totalRecords]="orderService.totalRecords()"
+          [rowsPerPageOptions]="[10, 20, 50]"
+          [loading]="isLoading()"
+          [rowHover]="true"
+          [scrollable]="true"
+          scrollHeight="flex"
+          [tableStyle]="{'min-width': '50rem'}"
+          responsiveLayout="scroll"
+          styleClass="p-datatable-sm w-full bg-white text-slate-800 finpos-table-fill"
+        >
+          <ng-template pTemplate="header">
+            <tr class="bg-greyScale-50 border-b border-greyScale-100">
+              <th pSortableColumn="orderCode" class="p-4 font-bold text-greyScale-900 text-sm whitespace-nowrap">
+                Mã đơn hàng <p-sortIcon field="orderCode"></p-sortIcon>
+              </th>
+              <th pSortableColumn="createdAt" class="p-4 font-bold text-greyScale-900 text-sm whitespace-nowrap">
+                Ngày tạo <p-sortIcon field="createdAt"></p-sortIcon>
+              </th>
+              <th pSortableColumn="totalAmount" class="p-4 font-bold text-greyScale-900 text-sm text-right whitespace-nowrap">
+                Tổng tiền (VND) <p-sortIcon field="totalAmount"></p-sortIcon>
+              </th>
+              <th pSortableColumn="status" class="p-4 font-bold text-greyScale-900 text-sm whitespace-nowrap">
+                Trạng thái <p-sortIcon field="status"></p-sortIcon>
+              </th>
+            </tr>
+          </ng-template>
+
+          <ng-template pTemplate="body" let-order>
+            <tr class="border-b border-greyScale-100 hover:bg-greyScale-25 transition-colors">
+              <td class="p-4 font-bold text-primary-200"><a [routerLink]="['/dashboard/orders/detail', order.id]" class="underline">{{ order.orderCode }}</a><span class="block text-sm text-greyScale-600">{{ order.storeId }} · {{ order.paymentMethod }}</span></td>
+              <td class="p-4 text-greyScale-700 text-sm">{{ order.createdAt | date:'dd/MM/yyyy HH:mm' }}</td>
+              <td class="p-4 text-greyScale-900 font-bold text-right font-mono whitespace-nowrap">{{ order.totalAmount | currency: 'VND' : 'symbol' : '1.0-0' }}</td>
+              <td class="p-4 whitespace-nowrap">
+                <span
+                  class="text-[10px] font-bold px-2 py-1 rounded-full uppercase"
+                  [ngClass]="{
+                    'bg-alertSuccess-25 text-alertSuccess-200': order.status === 'PAID',
+                    'bg-alertWarning-25 text-alertWarning-200': order.status === 'AWAITING_PAYMENT',
+                    'bg-alertError-25 text-alertError-200': order.status === 'FAILED' || order.status === 'CANCELLED',
+                    'bg-greyScale-100 text-greyScale-600': order.status === 'PENDING' || order.status === 'EXPIRED'
+                  }"
+                >
+                  {{ order.status }}
+                </span>
+              </td>
+            </tr>
+          </ng-template>
+
+          <!-- Loading Skeleton Body -->
+          <ng-template pTemplate="loadingbody">
+            @for (item of [1, 2, 3, 4, 5]; track item) {
+              <tr class="border-b border-greyScale-100">
+                <td class="p-4"><p-skeleton width="80%"></p-skeleton></td>
+                <td class="p-4"><p-skeleton width="60%"></p-skeleton></td>
+                <td class="p-4 text-right"><p-skeleton width="50%"></p-skeleton></td>
+                <td class="p-4"><p-skeleton width="40%"></p-skeleton></td>
+              </tr>
+            }
+          </ng-template>
+
+          <ng-template pTemplate="emptymessage">
+            <tr>
+              <td colspan="4" class="text-center py-12 text-greyScale-400">
+                <div class="flex flex-col items-center justify-center">
+                  <i class="pi pi-receipt text-3xl mb-2"></i>
+                  <p>Không có đơn hàng nào.</p>
+                </div>
+              </td>
+            </tr>
+          </ng-template>
+        </p-table>
+      </div>
+    </div>
+  </div>
+</div>

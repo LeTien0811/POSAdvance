@@ -1,0 +1,326 @@
+<div
+  class="flex flex-col gap-4 p-4 md:p-6 w-full h-full min-w-0 overflow-hidden bg-surface-ground flex-1 min-h-0"
+>
+  <!-- Header -->
+  <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shrink-0">
+    <div>
+      <div class="flex items-center gap-2">
+        <h1 class="title-h2">Sổ cái & Giao dịch Thanh toán</h1>
+        <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-50 text-primary-700 border border-primary-200">
+          Multi-Tenant Hub
+        </span>
+      </div>
+      <p class="body-small mt-1 text-greyScale-500">
+        Tra cứu dòng tiền, đối soát thanh toán PayOS/VietQR/Tiền mặt theo thời gian thực trên toàn chuỗi cửa hàng.
+      </p>
+    </div>
+  </div>
+
+  <!-- Toolbar & Filters -->
+  <div
+    class="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between bg-white hilight-box-md p-4 border border-greyScale-100 shrink-0 rounded-xl shadow-xs"
+  >
+    <div class="flex flex-wrap items-center gap-3 flex-1">
+      <!-- Search Input -->
+      <span class="relative w-full sm:w-60 block">
+        <i class="pi pi-search absolute left-3 top-1/2 -translate-y-1/2 text-greyScale-400"></i>
+        <input
+          pInputText
+          type="text"
+          placeholder="Tìm mã đơn, PayOS code..."
+          class="w-full !pl-10 text-sm"
+          (input)="onSearchChange($event)"
+        />
+      </span>
+
+      <!-- Store Filter (Visible for Owners or multi-store staff) -->
+      @if (storeContextService.canSwitchStore()) {
+        <p-select
+          [options]="storeContextService.stores()"
+          optionLabel="storeName"
+          optionValue="storeId"
+          [(ngModel)]="selectedStoreId"
+          (onChange)="onFilterChange()"
+          placeholder="Tất cả chi nhánh"
+          [showClear]="true"
+          styleClass="w-full sm:w-52"
+        ></p-select>
+      }
+
+      <!-- Payment Method Filter -->
+      <p-select
+        [options]="paymentMethods"
+        [(ngModel)]="selectedMethod"
+        (onChange)="onFilterChange()"
+        placeholder="Phương thức"
+        styleClass="w-full sm:w-48"
+      ></p-select>
+
+      <!-- Payment Status Filter -->
+      <p-select
+        [options]="paymentStatuses"
+        [(ngModel)]="selectedStatus"
+        (onChange)="onFilterChange()"
+        placeholder="Trạng thái GD"
+        styleClass="w-full sm:w-48"
+      ></p-select>
+    </div>
+
+    <!-- Actions -->
+    <div class="flex items-center justify-end gap-2 shrink-0">
+      <p-button
+ *hasPermission="actions.UNIMPLEMENTED"        label="Xuất Excel"
+        icon="pi pi-file-excel"
+        styleClass="p-button-secondary p-button-outlined whitespace-nowrap text-sm"
+        (onClick)="exportExcel()"
+      ></p-button>
+      <p-button
+        icon="pi pi-refresh"
+        styleClass="p-button-outlined p-button-secondary text-sm"
+        (onClick)="fetchTransactions()"
+        [loading]="loading()"
+      ></p-button>
+    </div>
+  </div>
+
+  <!-- Table Grid -->
+  <div class="rounded-xl bg-white border border-greyScale-100 overflow-hidden flex flex-col shadow-xs flex-1 min-h-0">
+    <div class="flex-1 min-h-0 relative flex flex-col">
+      <p-table
+        [value]="this.ledgerService.transactions()"
+        [paginator]="true"
+        [rows]="pageSize()"
+        [totalRecords]="this.ledgerService.totalRecords()"
+        [rowsPerPageOptions]="[10, 20, 50]"
+        (onLazyLoad)="onLazyLoad($event)"
+        [lazy]="true"
+        [loading]="loading()"
+        [scrollable]="true"
+        scrollHeight="flex"
+        responsiveLayout="scroll"
+        [rowHover]="true"
+        [tableStyle]="{ 'min-width': '68rem' }"
+        styleClass="p-datatable-sm w-full bg-white text-greyScale-800 finpos-table-fill"
+      >
+        <ng-template pTemplate="header">
+          <tr>
+            <th class="body-text font-bold text-left bg-greyScale-50 text-greyScale-900 border-b border-greyScale-100 py-3 pl-4">
+              Thời gian
+            </th>
+            <th class="body-text font-bold text-left bg-greyScale-50 text-greyScale-900 border-b border-greyScale-100 py-3">
+              Chi nhánh
+            </th>
+            <th class="body-text font-bold text-left bg-greyScale-50 text-greyScale-900 border-b border-greyScale-100 py-3">
+              Mã đơn hàng
+            </th>
+            <th class="body-text font-bold text-right bg-greyScale-50 text-greyScale-900 border-b border-greyScale-100 py-3">
+              Số tiền thu
+            </th>
+            <th class="body-text font-bold text-center bg-greyScale-50 text-greyScale-900 border-b border-greyScale-100 py-3">
+              Phương thức
+            </th>
+            <th class="body-text font-bold text-center bg-greyScale-50 text-greyScale-900 border-b border-greyScale-100 py-3">
+              Trạng thái GD
+            </th>
+            <th class="body-text font-bold text-center bg-greyScale-50 text-greyScale-900 border-b border-greyScale-100 py-3">
+              Đối soát Order
+            </th>
+            <th class="body-text font-bold text-center bg-greyScale-50 text-greyScale-900 border-b border-greyScale-100 py-3 pr-4">
+              Thao tác
+            </th>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="body" let-tx>
+          <tr class="hover:bg-greyScale-50 transition-colors cursor-pointer" (click)="openDetail(tx)">
+            <!-- Thời gian -->
+            <td class="body-text text-greyScale-600 border-b border-greyScale-100 py-3 pl-4 whitespace-nowrap">
+              {{ tx.createdAt | date: 'dd/MM/yyyy HH:mm' }}
+            </td>
+
+            <!-- Chi nhánh -->
+            <td class="body-text font-medium text-greyScale-900 border-b border-greyScale-100 py-3 whitespace-nowrap">
+              <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs bg-slate-100 text-slate-800">
+                <i class="pi pi-building text-[10px]"></i>
+                {{ tx.storeName || tx.storeId }}
+              </span>
+            </td>
+
+            <!-- Mã đơn hàng -->
+            <td class="body-text font-mono text-greyScale-900 border-b border-greyScale-100 py-3 whitespace-nowrap">
+              <div class="flex items-center gap-1.5">
+                <span class="font-semibold text-primary-700">{{ tx.orderCode || 'N/A' }}</span>
+                @if (tx.orderStatus) {
+                  <span class="text-[10px] px-1.5 py-0.2 rounded border text-greyScale-600 border-greyScale-200">
+                    {{ tx.orderStatus }}
+                  </span>
+                }
+              </div>
+            </td>
+
+            <!-- Số tiền thu -->
+            <td class="body-text text-right font-mono font-semibold text-greyScale-900 border-b border-greyScale-100 py-3 whitespace-nowrap">
+              {{ tx.grossAmount ? (tx.grossAmount | currency: 'VND' : 'symbol' : '1.0-0') : '-' }}
+            </td>
+
+            <!-- Phương thức -->
+            <td class="text-center border-b border-greyScale-100 py-3 whitespace-nowrap">
+              <span
+                class="inline-block px-2 py-0.5 text-xs font-medium rounded border"
+                [ngClass]="getBadgeClass(tx.paymentMethod)"
+              >
+                {{ getMethodName(tx.paymentMethod) }}
+              </span>
+            </td>
+
+            <!-- Trạng thái GD -->
+            <td class="text-center border-b border-greyScale-100 py-3 whitespace-nowrap">
+              <span
+                class="inline-block px-2.5 py-0.5 text-xs font-semibold rounded-full border"
+                [ngClass]="getStatusBadgeClass(tx.status)"
+              >
+                {{ tx.status }}
+              </span>
+            </td>
+
+            <!-- Đối soát Order -->
+            <td class="text-center border-b border-greyScale-100 py-3 whitespace-nowrap">
+              <span
+                class="inline-block px-2.5 py-0.5 text-xs font-medium rounded border"
+                [ngClass]="getReconciliationBadgeClass(tx.reconciliationStatus)"
+              >
+                {{ getReconciliationLabel(tx.reconciliationStatus) }}
+              </span>
+            </td>
+
+            <!-- Thao tác -->
+            <td class="text-center border-b border-greyScale-100 py-3 pr-4 whitespace-nowrap" (click)="$event.stopPropagation()">
+              <button
+                pButton
+                icon="pi pi-eye"
+                class="p-button-text p-button-sm !p-1 text-primary-600 hover:text-primary-800"
+                (click)="openDetail(tx)"
+                title="Xem chi tiết giao dịch"
+              ></button>
+            </td>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="empty">
+          <tr>
+            <td colspan="8" class="p-12 text-center">
+              <div class="flex flex-col items-center justify-center">
+                <i class="pi pi-inbox text-5xl text-greyScale-300 mb-3"></i>
+                <h3 class="title-h3 mb-1">Không có giao dịch</h3>
+                <p class="body-text text-greyScale-500 text-sm">
+                  Không tìm thấy dữ liệu giao dịch nào khớp với bộ lọc chi nhánh hoặc điều kiện tìm kiếm.
+                </p>
+              </div>
+            </td>
+          </tr>
+        </ng-template>
+      </p-table>
+    </div>
+  </div>
+</div>
+
+<!-- Transaction Detail Dialog -->
+<p-dialog
+  header="Chi tiết Giao dịch & Đối soát Tài chính"
+  [(visible)]="showDetailDialog"
+  [modal]="true"
+  [style]="{ width: '90vw', maxWidth: '640px' }"
+  [draggable]="false"
+  [resizable]="false"
+>
+  @if (detailLoading()) {
+    <div class="flex flex-col gap-3 p-4">
+      <p-skeleton width="100%" height="2rem"></p-skeleton>
+      <p-skeleton width="80%" height="1.5rem"></p-skeleton>
+      <p-skeleton width="90%" height="4rem"></p-skeleton>
+      <p-skeleton width="60%" height="2rem"></p-skeleton>
+    </div>
+  } @else if (selectedTxDetail()) {
+    @let d = selectedTxDetail()!;
+    <div class="flex flex-col gap-4 text-sm">
+      <!-- Status Banner -->
+      <div class="p-3.5 rounded-lg border flex items-center justify-between"
+           [ngClass]="getReconciliationBadgeClass(d.reconciliationStatus)">
+        <div>
+          <span class="text-xs uppercase font-bold tracking-wider">Trạng thái đối soát</span>
+          <h4 class="font-bold text-base mt-0.5">{{ getReconciliationLabel(d.reconciliationStatus) }}</h4>
+        </div>
+        <div class="text-right">
+          <span class="text-xs">Trạng thái thanh toán</span>
+          <div class="font-bold text-base">{{ d.status }}</div>
+        </div>
+      </div>
+
+      <!-- Audit Note -->
+      @if (d.reconciliationNote) {
+        <div class="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 text-xs leading-relaxed">
+          <i class="pi pi-info-circle mr-1 text-primary-600"></i>
+          {{ d.reconciliationNote }}
+        </div>
+      }
+
+      <!-- Grid Info -->
+      <div class="grid grid-cols-2 gap-3 bg-greyScale-50 p-4 rounded-xl border border-greyScale-100">
+        <div>
+          <span class="text-xs text-greyScale-500 block">Mã giao dịch Finance</span>
+          <span class="font-mono font-medium text-xs text-greyScale-900 break-all">{{ d.id }}</span>
+        </div>
+        <div>
+          <span class="text-xs text-greyScale-500 block">Chi nhánh ghi nhận</span>
+          <span class="font-semibold text-greyScale-900">{{ d.storeName }} ({{ d.storeId }})</span>
+        </div>
+        <div>
+          <span class="text-xs text-greyScale-500 block">Mã đơn hàng liên kết</span>
+          <span class="font-mono font-bold text-primary-700">{{ d.orderCode || d.orderId }}</span>
+        </div>
+        <div>
+          <span class="text-xs text-greyScale-500 block">Trạng thái đơn hàng</span>
+          <span class="font-semibold">{{ d.orderStatus || 'N/A' }}</span>
+        </div>
+        <div>
+          <span class="text-xs text-greyScale-500 block">Số tiền thanh toán thực nhận</span>
+          <span class="text-base font-bold font-mono text-emerald-700">
+            {{ d.grossAmount | currency: 'VND' : 'symbol' : '1.0-0' }}
+          </span>
+        </div>
+        <div>
+          <span class="text-xs text-greyScale-500 block">Tổng giá trị đơn hàng</span>
+          <span class="text-base font-bold font-mono text-greyScale-900">
+            {{ d.orderTotalAmount ? (d.orderTotalAmount | currency: 'VND' : 'symbol' : '1.0-0') : 'N/A' }}
+          </span>
+        </div>
+        <div>
+          <span class="text-xs text-greyScale-500 block">Phương thức thanh toán</span>
+          <span class="font-medium">{{ getMethodName(d.paymentMethod) }}</span>
+        </div>
+        <div>
+          <span class="text-xs text-greyScale-500 block">Mã PayOS Order Code</span>
+          <span class="font-mono">{{ d.payosOrderCode || 'N/A' }}</span>
+        </div>
+      </div>
+
+      <!-- Bank Account Destination (Masked according to Least Privilege) -->
+      @if (d.bankCode) {
+        <div class="p-3.5 bg-indigo-50/50 border border-indigo-100 rounded-xl flex items-center justify-between">
+          <div>
+            <div class="text-xs text-indigo-700 font-medium">Tài khoản thụ hưởng nhận tiền:</div>
+            <div class="font-bold text-indigo-950 mt-0.5">
+              {{ d.bankCode }} — {{ d.bankAccountNumberMasked }}
+            </div>
+            <div class="text-xs text-indigo-600 uppercase">{{ d.bankAccountName }}</div>
+          </div>
+          <i class="pi pi-shield text-2xl text-indigo-400"></i>
+        </div>
+      }
+
+      <div class="text-xs text-greyScale-400 text-right">
+        Thời gian tạo: {{ d.createdAt | date: 'dd/MM/yyyy HH:mm:ss' }}
+      </div>
+    </div>
+  }
+</p-dialog>

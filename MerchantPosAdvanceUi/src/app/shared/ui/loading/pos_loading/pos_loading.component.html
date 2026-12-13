@@ -1,0 +1,37 @@
+<div class="fixed inset-0 z-[10000] flex flex-col items-center justify-center bg-[#FDFBF7] dark:bg-greyScale-900 transition-colors duration-500 select-none">
+  
+  <!-- Central Container -->
+  <div class="flex flex-col items-center gap-8 w-full max-w-xs sm:max-w-sm px-6">
+    
+    <!-- Title POS ADVANCE IN ĐẬM FULL VIẾT HOA -->
+    <h1 class="pos-advance-text font-prata text-3xl sm:text-4xl lg:text-5xl font-black uppercase tracking-[0.25em] text-center drop-shadow-sm">
+      POS ADVANCE
+    </h1>
+
+    <!-- Progress Bar & Percentage display -->
+    <div class="w-full flex flex-col gap-3">
+      
+      <!-- Progress Bar Track -->
+      <div class="w-full h-1.5 sm:h-2 bg-greyScale-200/80 dark:bg-white/10 rounded-full overflow-hidden p-[1px] backdrop-blur-sm">
+        <!-- Progress Bar Fill -->
+        <div 
+          class="h-full bg-gradient-to-r from-greyScale-700 to-black dark:from-greyScale-400 dark:to-white rounded-full transition-all duration-150 ease-out shadow-sm"
+          [style.width.%]="progress()"
+        ></div>
+      </div>
+
+      <!-- Detail display: Subtitle + Percent -->
+      <div class="flex justify-between items-center px-0.5">
+        <span class="text-[11px] font-cormorant uppercase tracking-widest text-greyScale-500 dark:text-greyScale-400 font-semibold">
+          Đang khởi tạo hệ thống...
+        </span>
+        <span class="font-cormorant font-bold text-sm text-greyScale-900 dark:text-white tabular-nums tracking-wider">
+          {{ progress() }}%
+        </span>
+      </div>
+
+    </div>
+
+  </div>
+
+</div>

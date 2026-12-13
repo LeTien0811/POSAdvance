@@ -1,0 +1,139 @@
+import { HttpClient } from '@angular/common/http';
+import { inject, Injectable, signal } from '@angular/core';
+import { AiAvailability, parseAiAvailability } from '@pos-advance/shared';
+import { Observable, throwError } from 'rxjs';
+import { map } from 'rxjs/operators';
+
+/** Machine Service chưa được Gateway map route cho Merchant Portal. */
+export class MachineServiceNotConfiguredError extends Error {
+  readonly code = 'BLOCKED_BACKEND_ENDPOINT';
+  constructor() { super('Machine Service chưa được cấu hình route cho Merchant Portal.'); }
+}
+
+/** DTO thật conversation payload của Machine Service. */
+export interface AiConversation {
+  conversationId: string; title: string; purpose: string;
+  locale: string; status: string; createdAt: string; updatedAt: string;
+}
+
+/** DTO thật message payload kèm citation đã kiểm chứng. */
+export interface AiMessage {
+  messageId: string; conversationId: string; role: string; content: string;
+  status: string; sequenceNo: number; createdAt: string;
+  citations?: readonly { index: number; [key: string]: unknown }[];
+}
+
+/** DTO thật AI request payload (202 + statusUrl, poll trạng thái bền vững). */
+export interface AiRequestState {
+  requestId: string; status: string; requestType: string; version: number;
+  statusUrl: string; errorCode: string | null; createdAt: string;
+}
+
+function unwrap<T>(payload: unknown): T {
+  return ((payload as { data?: unknown })?.data ?? payload) as T;
+}
+
+/**
+ * AI Assistant Merchant Portal theo contract Machine Service thật.
+ * Availability do Machine Service sở hữu (DEC-16.1); lịch sử hội thoại
+ * đọc qua API cloud nên vẫn xem được khi worker local offline/ngủ.
+ * Quyền machine.* do Machine Service + Core Authorization kiểm tra,
+ * Portal không suy quyền từ JWT và không gửi tenant tự khai.
+ */
+@Injectable({ providedIn: 'root' })
+export class AiAssistantService {
+  private readonly http = inject(HttpClient);
+  private readonly baseUrl = import.meta.env['NG_APP_MACHINE_SERVICE_URL'] || '';
+  readonly configured = !!this.baseUrl;
+  private generation = 0;
+
+  readonly availability = signal<AiAvailability | null>(null);
+  readonly conversations = signal<readonly AiConversation[]>([]);
+  readonly messages = signal<readonly AiMessage[]>([]);
+  readonly loading = signal(false);
+  readonly errorMessage = signal<string | null>(null);
+  readonly accessDenied = signal(false);
+
+  private url(path: string): string {
+    if (!this.baseUrl) throw new MachineServiceNotConfiguredError();
+    return `${this.baseUrl}/api/v1/${path}`;
+  }
+
+  private guard<T>(request: Observable<T>): Observable<T> {
+    return this.configured ? request : throwError(() => new MachineServiceNotConfiguredError());
+  }
+
+  /** Làm mới availability; lỗi mạng hiển thị trạng thái lỗi, không đoán OFFLINE/SLEEPING. */
+  refreshAvailability(): Observable<AiAvailability> {
+    return this.guard(this.http.get<unknown>(this.url('runtime/availability'),
+      { withCredentials: true }).pipe(map((payload) => {
+        const availability = parseAiAvailability(payload);
+        this.availability.set(availability);
+        return availability;
+      })));
+  }
+
+  /** Lịch sử hội thoại của chính actor; không phụ thuộc worker availability. */
+  loadConversations(): Observable<readonly AiConversation[]> {
+    const generation = ++this.generation;
+    this.loading.set(true); this.errorMessage.set(null); this.accessDenied.set(false);
+    return this.guard(this.http.get<unknown>(this.url('conversations'),
+      { withCredentials: true }).pipe(map((payload) => {
+        const items = unwrap<AiConversation[]>(payload) ?? [];
+        if (generation === this.generation) {
+          this.conversations.set(items); this.loading.set(false);
+        }
+        return items;
+      })));
+  }
+
+  loadMessages(conversationId: string): Observable<readonly AiMessage[]> {
+    const generation = ++this.generation;
+    return this.guard(this.http.get<unknown>(
+      this.url(`conversations/${encodeURIComponent(conversationId)}/messages`),
+      { withCredentials: true }).pipe(map((payload) => {
+        const items = unwrap<AiMessage[]>(payload) ?? [];
+        if (generation === this.generation) this.messages.set(items);
+        return items;
+      })));
+  }
+
+  createConversation(title: string): Observable<AiConversation> {
+    return this.guard(this.http.post<unknown>(this.url('conversations'),
+      { purpose: 'CHAT', title, locale: 'vi-VN' },
+      { withCredentials: true }).pipe(map((payload) => unwrap<AiConversation>(payload))));
+  }
+
+  /** Gửi yêu cầu AI bất đồng bộ; BUSY/STARTING được xếp hàng phía Machine Service. */
+  submitRequest(prompt: string, conversationId?: string): Observable<AiRequestState> {
+    return this.guard(this.http.post<unknown>(this.url('ai/requests'),
+      { conversationId: conversationId ?? null, requestType: 'CHAT', prompt },
+      { withCredentials: true }).pipe(map((payload) => unwrap<AiRequestState>(payload))));
+  }
+
+  /** Poll trạng thái bền vững — dùng khi reconnect sau mất mạng/đóng tab. */
+  requestStatus(requestId: string): Observable<AiRequestState> {
+    return this.guard(this.http.get<unknown>(
+      this.url(`ai/requests/${encodeURIComponent(requestId)}`),
+      { withCredentials: true }).pipe(map((payload) => unwrap<AiRequestState>(payload))));
+  }
+
+  /** Hủy yêu cầu đang chờ/chạy với expectedVersion chống hủy nhầm bản mới. */
+  cancelRequest(request: AiRequestState, reason = ''): Observable<AiRequestState> {
+    return this.guard(this.http.post<unknown>(
+      this.url(`ai/requests/${encodeURIComponent(request.requestId)}/cancel`),
+      { reason, expectedVersion: request.version },
+      { withCredentials: true }).pipe(map((payload) => unwrap<AiRequestState>(payload))));
+  }
+
+  /** Ghi nhận lỗi hiển thị: 401/403 là access-denied, còn lại là lỗi tải. */
+  noteError(error: { status?: number }): void {
+    this.loading.set(false);
+    this.accessDenied.set(error?.status === 401 || error?.status === 403);
+    this.errorMessage.set(error instanceof MachineServiceNotConfiguredError
+      ? 'AI Assistant chưa được kết nối tới Machine Service.'
+      : this.accessDenied()
+        ? 'Bạn không có quyền dùng AI Assistant trong ngữ cảnh hiện tại.'
+        : 'Không thể kết nối AI Assistant. Lịch sử đã lưu vẫn giữ nguyên phía hệ thống.');
+  }
+}

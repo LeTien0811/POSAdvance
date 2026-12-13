@@ -1,0 +1,321 @@
+@if (errorMessage()) { <div role="alert" class="p-4 text-alertError-200">{{ errorMessage() }} <button class="btn-md" (click)="loadActiveTabData()">Thử lại</button></div> }
+<div
+  class="inventory-management-page w-full flex-1 min-h-0 flex flex-col gap-3 p-4 sm:p-6 lg:p-8 bg-greyScale-0"
+>
+  <p-toast position="top-right"></p-toast>
+
+  <!-- 1. Header -->
+  <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0">
+    <div>
+      <h1 class="text-2xl font-bold text-greyScale-900 tracking-tight">Trung Tâm Quản Lý Tồn Kho & Chứng Từ</h1>
+      <p class="text-sm text-greyScale-600 mt-0.5">
+        Theo dõi tồn kho toàn chuỗi, chi tiết từng cửa hàng, ma trận đa chi nhánh và chứng từ luân chuyển hàng hóa.
+      </p>
+    </div>
+
+    <div class="flex items-center gap-3 shrink-0">
+      <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+        <i class="pi pi-box mr-1"></i> Tồn kho Real-time
+      </span>
+      <button *hasPermission="permissions.STOCK.RECEIPT_MANAGEMENT"
+        type="button"
+        (click)="openImportModal()"
+        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white font-medium text-sm transition cursor-pointer shadow-xs"
+        aria-label="Nhập kho hàng"
+      >
+        <i class="pi pi-plus text-sm"></i>
+        <span>Nhập kho</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 2. View Navigation Tabs (Fully Responsive) -->
+  <div class="flex items-center justify-between border-b border-greyScale-200 pb-1 shrink-0 overflow-x-auto">
+    <div class="flex items-center gap-2">
+      <button *hasPermission="{ownerOnly: true}"
+        type="button"
+        (click)="switchTab('MERCHANT')"
+        class="flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-t-lg transition border-b-2 cursor-pointer whitespace-nowrap"
+        [ngClass]="{
+          'border-primary-300 text-primary-400 bg-primary-25/30': activeTab() === 'MERCHANT',
+          'border-transparent text-greyScale-600 hover:text-greyScale-900': activeTab() !== 'MERCHANT',
+        }"
+      >
+        <i class="pi pi-building text-xs"></i>
+        <span>Toàn chuỗi (Merchant)</span>
+      </button>
+
+      <button
+        type="button"
+        (click)="switchTab('STORE')"
+        class="flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-t-lg transition border-b-2 cursor-pointer whitespace-nowrap"
+        [ngClass]="{
+          'border-primary-300 text-primary-400 bg-primary-25/30': activeTab() === 'STORE',
+          'border-transparent text-greyScale-600 hover:text-greyScale-900': activeTab() !== 'STORE',
+        }"
+      >
+        <i class="pi pi-shop text-xs"></i>
+        <span>Theo Cửa hàng (Store)</span>
+      </button>
+
+      <button *hasPermission="{ownerOnly: true}"
+        type="button"
+        (click)="switchTab('MATRIX')"
+        class="flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-t-lg transition border-b-2 cursor-pointer whitespace-nowrap"
+        [ngClass]="{
+          'border-primary-300 text-primary-400 bg-primary-25/30': activeTab() === 'MATRIX',
+          'border-transparent text-greyScale-600 hover:text-greyScale-900': activeTab() !== 'MATRIX',
+        }"
+      >
+        <i class="pi pi-th-large text-xs"></i>
+        <span>Ma trận Đa chi nhánh</span>
+      </button>
+
+      <button
+        type="button"
+        (click)="switchTab('DOCUMENTS')"
+        class="flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-t-lg transition border-b-2 cursor-pointer whitespace-nowrap"
+        [ngClass]="{
+          'border-primary-300 text-primary-400 bg-primary-25/30': activeTab() === 'DOCUMENTS',
+          'border-transparent text-greyScale-600 hover:text-greyScale-900': activeTab() !== 'DOCUMENTS',
+        }"
+      >
+        <i class="pi pi-file text-xs"></i>
+        <span>Chứng từ Kho & Điều chuyển</span>
+      </button>
+
+      <button
+        type="button"
+        (click)="switchTab('RECONCILIATION')"
+        class="flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-t-lg transition border-b-2 cursor-pointer whitespace-nowrap"
+        [ngClass]="{
+          'border-primary-300 text-primary-400 bg-primary-25/30': activeTab() === 'RECONCILIATION',
+          'border-transparent text-greyScale-600 hover:text-greyScale-900': activeTab() !== 'RECONCILIATION',
+        }"
+      >
+        <i class="pi pi-check-circle text-xs"></i>
+        <span>Đối soát Tồn kho</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- 3. Thanh tìm kiếm & Bộ lọc linh hoạt -->
+  <div
+    class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-white p-3 rounded-lg border border-greyScale-100 shadow-xs shrink-0"
+  >
+    <!-- Tìm kiếm từ khóa -->
+    <div class="w-full lg:max-w-md">
+      <app-search-bar
+        (search)="onSearch($event)"
+        [placeholder]="activeTab() === 'DOCUMENTS' ? 'Tìm theo số chứng từ, mã...' : 'Tìm theo tên sản phẩm, mã SKU...'"
+      ></app-search-bar>
+    </div>
+
+    <!-- Nhóm bộ lọc bên phải -->
+    <div class="flex flex-wrap items-center gap-2.5">
+      <!-- Store Selector for STORE & RECONCILIATION View -->
+      @if (activeTab() === 'STORE' || activeTab() === 'RECONCILIATION') {
+        <div class="flex items-center gap-1.5">
+          <label for="select-store-context" class="text-xs font-semibold text-greyScale-600 shrink-0">
+            Cửa hàng:
+          </label>
+          <select
+            id="select-store-context"
+            [ngModel]="selectedStoreId()"
+            (ngModelChange)="onStoreChange($event)"
+            class="text-xs px-2.5 py-1.5 bg-white border border-primary-200 rounded-lg text-primary-400 font-semibold focus:outline-none focus:ring-1 focus:ring-primary-100 cursor-pointer shadow-xs"
+          >
+            @for (store of stores(); track store.storeId || store.id) {
+              <option [value]="store.storeId || store.id">{{ store.storeName || store.name }}</option>
+            }
+          </select>
+        </div>
+      }
+
+      <!-- Category Filter (Tabs MERCHANT, STORE, MATRIX) -->
+      @if (activeTab() === 'MERCHANT' || activeTab() === 'STORE' || activeTab() === 'MATRIX') {
+        <div class="flex items-center gap-1.5">
+          <label for="filter-category" class="text-xs font-semibold text-greyScale-600 shrink-0">
+            Danh mục:
+          </label>
+          <select
+            id="filter-category"
+            [ngModel]="selectedCategoryId()"
+            (ngModelChange)="onCategoryChange($event)"
+            class="text-xs px-2.5 py-1.5 bg-white border border-greyScale-200 rounded-lg text-greyScale-800 focus:outline-none focus:ring-1 focus:ring-primary-100 cursor-pointer"
+          >
+            <option value="">Tất cả danh mục</option>
+            @for (cat of categories(); track cat.id) {
+              <option [value]="cat.id">{{ cat.name }}</option>
+            }
+          </select>
+        </div>
+      }
+
+      <!-- Document Type Selector for DOCUMENTS Tab -->
+      @if (activeTab() === 'DOCUMENTS') {
+        <div class="flex items-center gap-1 bg-greyScale-100 p-0.5 rounded-lg border border-greyScale-200">
+          <button
+            type="button"
+            (click)="onDocumentTypeChange('ALL')"
+            class="px-2.5 py-1 text-xs rounded-md transition font-medium cursor-pointer"
+            [ngClass]="{
+              'bg-white text-greyScale-900 shadow-xs font-semibold': selectedDocumentType() === 'ALL',
+              'text-greyScale-600 hover:text-greyScale-900': selectedDocumentType() !== 'ALL',
+            }"
+          >
+            Tất cả
+          </button>
+          <button
+            type="button"
+            (click)="onDocumentTypeChange('TRANSFER')"
+            class="px-2.5 py-1 text-xs rounded-md transition font-medium cursor-pointer"
+            [ngClass]="{
+              'bg-white text-primary-400 shadow-xs font-semibold': selectedDocumentType() === 'TRANSFER',
+              'text-greyScale-600 hover:text-greyScale-900': selectedDocumentType() !== 'TRANSFER',
+            }"
+          >
+            Điều chuyển
+          </button>
+          <button
+            type="button"
+            (click)="onDocumentTypeChange('RECEIPT')"
+            class="px-2.5 py-1 text-xs rounded-md transition font-medium cursor-pointer"
+            [ngClass]="{
+              'bg-white text-emerald-700 shadow-xs font-semibold': selectedDocumentType() === 'RECEIPT',
+              'text-greyScale-600 hover:text-greyScale-900': selectedDocumentType() !== 'RECEIPT',
+            }"
+          >
+            Nhập kho
+          </button>
+          <button
+            type="button"
+            (click)="onDocumentTypeChange('ISSUE')"
+            class="px-2.5 py-1 text-xs rounded-md transition font-medium cursor-pointer"
+            [ngClass]="{
+              'bg-white text-rose-700 shadow-xs font-semibold': selectedDocumentType() === 'ISSUE',
+              'text-greyScale-600 hover:text-greyScale-900': selectedDocumentType() !== 'ISSUE',
+            }"
+          >
+            Xuất kho
+          </button>
+        </div>
+      }
+    </div>
+  </div>
+
+  <!-- 4. Matrix Store Selector Chips (Chỉ hiện khi Tab = MATRIX) -->
+  @if (activeTab() === 'MATRIX') {
+    <div
+      class="flex flex-wrap items-center gap-1.5 bg-white p-2.5 rounded-lg border border-greyScale-100 shrink-0 shadow-2xs"
+    >
+      <span class="text-xs font-semibold text-greyScale-700 mr-1.5">
+        Chi nhánh so sánh (tối đa 10):
+      </span>
+      @for (store of stores(); track store.storeId || store.id) {
+        @let sid = store.storeId || store.id;
+        @let isSelected = selectedMatrixStoreIds().includes(sid);
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border transition cursor-pointer"
+          [ngClass]="{
+            'bg-primary-300 text-white border-primary-300 shadow-xs': isSelected,
+            'bg-white text-greyScale-600 border-greyScale-200 hover:border-greyScale-300': !isSelected,
+          }"
+          (click)="toggleMatrixStore(sid)"
+        >
+          @if (isSelected) {
+            <i class="pi pi-check text-[10px]"></i>
+          }
+          <span>{{ store.storeName || store.name }}</span>
+        </button>
+      }
+    </div>
+  }
+
+  <!-- 4. TAB TABLES (Separate Components) -->
+
+  <!-- Tab 1 & Tab 2: Inventory Balances (Merchant / Store View) -->
+  @if (activeTab() === 'MERCHANT' || activeTab() === 'STORE') {
+    <app-inventory-balance-table
+      class="flex-1 min-h-0 relative flex flex-col w-full"
+      [rows]="inventoryRows()"
+      [totalRecords]="totalRecords()"
+      [pageSize]="pageSize()"
+      [isLoading]="isLoading()"
+      [view]="activeTab() === 'STORE' ? 'STORE' : 'MERCHANT'"
+      (lazyLoad)="onLazyLoad($event)"
+    ></app-inventory-balance-table>
+  }
+
+  <!-- Tab 3: Multi-Store Inventory Matrix -->
+  @if (activeTab() === 'MATRIX') {
+    <app-inventory-matrix-table
+      class="flex-1 min-h-0 relative flex flex-col w-full"
+      [rows]="matrixRows()"
+      [stores]="stores()"
+      [selectedMatrixStoreIds]="selectedMatrixStoreIds()"
+      [totalRecords]="totalRecords()"
+      [pageSize]="pageSize()"
+      [isLoading]="isLoading()"
+      (lazyLoad)="onLazyLoad($event)"
+    ></app-inventory-matrix-table>
+  }
+
+  <!-- Tab 4: Stock Documents & Transfers -->
+  @if (activeTab() === 'DOCUMENTS') {
+    <app-inventory-documents-table
+      class="flex-1 min-h-0 relative flex flex-col w-full"
+      [rows]="documentRows()"
+      [selectedDocumentType]="selectedDocumentType()"
+      [totalRecords]="totalRecords()"
+      [pageSize]="pageSize()"
+      [isLoading]="isLoading()"
+      (lazyLoad)="onLazyLoad($event)"
+      (viewDetail)="viewDocumentDetail($event)"
+    ></app-inventory-documents-table>
+  }
+
+  <!-- Tab 5: Inventory Reconciliation -->
+  @if (activeTab() === 'RECONCILIATION') {
+    <app-inventory-reconciliation-table
+      class="flex-1 min-h-0 relative flex flex-col w-full"
+      [rows]="reconciliationRows()"
+      [lotReconciliation]="lotReconciliationResult()"
+      [selectedStoreName]="currentStoreName()"
+      [totalRecords]="totalRecords()"
+      [pageSize]="pageSize()"
+      [isLoading]="isLoading()"
+      (lazyLoad)="onLazyLoad($event)"
+    ></app-inventory-reconciliation-table>
+  }
+
+  <!-- 5. MODALS -->
+
+  <!-- Modal: Document Details -->
+  <app-inventory-document-detail-modal
+    [isOpen]="isDetailModalOpen()"
+    [documentDetail]="selectedDocumentDetail()"
+    (close)="closeDetailModal()"
+  ></app-inventory-document-detail-modal>
+
+  <!-- Modal: Inventory Import -->
+  @if (isImportModalOpen()) {
+    <app-inventory-import-modal
+      [isOpen]="true"
+      [storeId]="storeContextService.currentStoreId() ?? selectedStoreId()"
+      (cancel)="closeImportModal()"
+      (save)="onConfirmImport($event)"
+    ></app-inventory-import-modal>
+  }
+
+  <!-- Modal: Quản lý Lô & FEFO/FIFO -->
+  @if (isLotModalOpen()) {
+    <app-lot-management-modal
+      [isOpen]="isLotModalOpen()"
+      [productId]="selectedProductForLot()?.id || null"
+      [productName]="selectedProductForLot()?.name || 'Sản phẩm'"
+      (close)="closeLotModal()"
+    ></app-lot-management-modal>
+  }
+</div>

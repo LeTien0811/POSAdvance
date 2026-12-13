@@ -1,0 +1,662 @@
+package com.posadvance.platform.order.internal.service.checkout;
+
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
+
+import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.finance.api.FinanceApi;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.posadvance.platform.accounting.api.tax.TaxResolutionException;
+import com.posadvance.platform.catalog.api.CatalogApi;
+import com.posadvance.platform.catalog.api.dto.PriceQuoteRequest;
+import com.posadvance.platform.catalog.api.dto.PriceQuoteResponse;
+import com.posadvance.platform.catalog.api.dto.ProductSummaryDto;
+import com.posadvance.platform.catalog.api.price.PriceCalculationApi;
+import com.posadvance.platform.inventory.api.InventoryReservationApi;
+import com.posadvance.platform.inventory.api.dto.PosSaleDeductItemRequest;
+import com.posadvance.platform.inventory.api.dto.PosSaleDeductRequest;
+import com.posadvance.platform.inventory.api.dto.PosSaleDeductResponse;
+import com.posadvance.platform.inventory.api.dto.PosSaleItemCostSnapshot;
+import com.posadvance.platform.inventory.api.dto.PosSaleRevertRequest;
+import com.posadvance.platform.order.api.cart.CartContracts;
+import com.posadvance.platform.order.internal.dto.request.CreateOrderItemRequest;
+import com.posadvance.platform.order.internal.dto.request.CreateOrderRequest;
+import com.posadvance.platform.order.internal.entity.Order;
+import com.posadvance.platform.order.internal.entity.OrderItem;
+import com.posadvance.platform.order.internal.enums.OrderStatus;
+import com.posadvance.platform.order.internal.enums.PaymentMethod;
+import com.posadvance.platform.order.internal.exception.PriceNotAvailableException;
+import com.posadvance.platform.order.internal.exception.ProductNotAvailableException;
+import com.posadvance.platform.order.internal.exception.StockInsufficientException;
+import com.posadvance.platform.order.internal.repository.OrderIdempotencyRepository;
+import com.posadvance.platform.order.internal.repository.OrderRepository;
+import com.posadvance.platform.order.internal.util.OrderCodeGenerator;
+
+import jakarta.annotation.Nullable;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.*;
+
+@Slf4j
+@Service
+public class OrderCheckoutTransactionService {
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager cartEntityManager;
+    @org.springframework.beans.factory.annotation.Value("${inventory.reservation.checkout-admission-enabled:false}")
+    private boolean reservationAdmission;
+    private com.posadvance.platform.inventory.api.InventoryHoldApi holds;
+    private org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.price.api.PromotionClaimApi> promotionClaimsProvider;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void promotionClaimContract(org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.price.api.PromotionClaimApi> claims){this.promotionClaimsProvider=claims;}
+
+    /** Claim khuyến mãi là bắt buộc khi quote có promotion: thiếu bean thì 503, không bán với giảm giá chưa chốt ngân sách. */
+    private com.posadvance.platform.price.api.PromotionClaimApi promotionClaims() {
+        var provider = promotionClaimsProvider == null ? null : promotionClaimsProvider.getIfUnique();
+        if (provider == null) throw new BusinessException("PROMOTION_CLAIM_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+        return provider;
+    }
+    private org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.product.api.ProductConfigurationApi> configurationsProvider;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void reservationContracts(com.posadvance.platform.inventory.api.InventoryHoldApi holds,
+            org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.product.api.ProductConfigurationApi> configurations) {
+        this.holds = holds;
+        this.configurationsProvider = configurations;
+    }
+
+    private final OrderRepository orderRepository;
+    private final PriceCalculationApi priceCalculationApi;
+    private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.catalog.api.CatalogApi> catalogApiProvider;
+
+    /**
+     * Lấy bean CatalogApi thật do module sở hữu cung cấp.
+     *
+     * <p>
+     * BLOCKED_DECISION: contract này chưa có implementation đã chốt nguồn
+     * dữ liệu/tenant scope, nên consumer chỉ giữ ObjectProvider để Spring
+     * context khởi động được. Thiếu bean (hoặc có nhiều bean) thì dừng ngay
+     * tại điểm dùng với lỗi 503 CATALOG_PROVIDER_UNAVAILABLE: không trả dữ liệu
+     * giả, không bỏ qua
+     * kiểm tra tenant/permission và không để NullPointerException che lỗi.
+     * Khi module sở hữu có implementation thật, helper này tự nhận bean đó.
+     * </p>
+     */
+    private com.posadvance.platform.catalog.api.CatalogApi catalogApi() {
+        com.posadvance.platform.catalog.api.CatalogApi provider = catalogApiProvider == null ? null
+                : catalogApiProvider.getIfUnique();
+        if (provider == null) {
+            throw new BusinessException("CATALOG_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        return provider;
+    }
+
+    /**
+     * Lấy bean ProductConfigurationApi thật do module sở hữu cung cấp.
+     *
+     * <p>
+     * BLOCKED_DECISION: contract này chưa có implementation đã chốt nguồn
+     * dữ liệu/tenant scope, nên consumer chỉ giữ ObjectProvider để Spring
+     * context khởi động được. Thiếu bean (hoặc có nhiều bean) thì dừng ngay
+     * tại điểm dùng với lỗi 503 PRODUCT_CONFIGURATION_PROVIDER_UNAVAILABLE: không
+     * trả dữ liệu giả, không bỏ qua
+     * kiểm tra tenant/permission và không để NullPointerException che lỗi.
+     * Khi module sở hữu có implementation thật, helper này tự nhận bean đó.
+     * </p>
+     */
+    private com.posadvance.platform.product.api.ProductConfigurationApi configurations() {
+        com.posadvance.platform.product.api.ProductConfigurationApi provider = configurationsProvider == null ? null
+                : configurationsProvider.getIfUnique();
+        if (provider == null) {
+            throw new BusinessException("PRODUCT_CONFIGURATION_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        return provider;
+    }
+
+    private final InventoryReservationApi inventoryReservationApi;
+    private final OrderCodeGenerator orderCodeGenerator;
+    private final ObjectMapper objectMapper;
+    private final OrderIdempotencyRepository idempotencyRepository;
+    private final com.posadvance.platform.finance.api.FinanceApi financeApi;
+    private final com.posadvance.platform.accounting.api.tax.TaxCheckoutExecution taxCheckout;
+    private final com.posadvance.platform.order.internal.repository.OrderLotAllocationRepository orderLotAllocationRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public OrderCheckoutTransactionService(
+            OrderRepository orderRepository,
+            PriceCalculationApi priceCalculationApi,
+            org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.catalog.api.CatalogApi> catalogApi,
+            InventoryReservationApi inventoryReservationApi,
+            OrderCodeGenerator orderCodeGenerator,
+            ObjectMapper objectMapper,
+            @org.springframework.lang.Nullable OrderIdempotencyRepository idempotencyRepository,
+            com.posadvance.platform.finance.api.FinanceApi financeApi,
+            com.posadvance.platform.accounting.api.tax.TaxCheckoutExecution taxCheckout,
+            @org.springframework.lang.Nullable com.posadvance.platform.order.internal.repository.OrderLotAllocationRepository orderLotAllocationRepository) {
+        this.orderRepository = orderRepository;
+        this.priceCalculationApi = priceCalculationApi;
+        this.catalogApiProvider = catalogApi;
+        this.inventoryReservationApi = inventoryReservationApi;
+        this.orderCodeGenerator = orderCodeGenerator;
+        this.objectMapper = objectMapper;
+        this.idempotencyRepository = idempotencyRepository;
+        this.financeApi = financeApi;
+        this.taxCheckout = taxCheckout;
+        this.orderLotAllocationRepository = orderLotAllocationRepository;
+    }
+
+    public OrderCheckoutTransactionService(
+            OrderRepository orderRepository,
+            PriceCalculationApi priceCalculationApi,
+            ObjectProvider<CatalogApi> catalogApi,
+            InventoryReservationApi inventoryReservationApi,
+            OrderCodeGenerator orderCodeGenerator,
+            ObjectMapper objectMapper,
+            @Nullable OrderIdempotencyRepository idempotencyRepository,
+            FinanceApi financeApi,
+            com.posadvance.platform.accounting.api.tax.TaxCheckoutExecution taxCheckout) {
+        this(orderRepository, priceCalculationApi, catalogApi, inventoryReservationApi, orderCodeGenerator,
+                objectMapper, idempotencyRepository, financeApi, taxCheckout, null);
+    }
+
+    // Compatibility for existing legacy-only fixtures. A tax reference still fails
+    // closed without the adapter.
+    public OrderCheckoutTransactionService(OrderRepository orders, PriceCalculationApi pricing,
+            ObjectProvider<CatalogApi> catalog,
+            InventoryReservationApi inventory, OrderCodeGenerator codes, ObjectMapper mapper,
+            OrderIdempotencyRepository keys,
+            FinanceApi finance) {
+        this(orders, pricing, catalog, inventory, codes, mapper, keys, finance, null, null);
+    }
+
+    public OrderCheckoutTransactionService(OrderRepository orders, PriceCalculationApi pricing,
+            ObjectProvider<CatalogApi> catalog,
+            InventoryReservationApi inventory, OrderCodeGenerator codes, ObjectMapper mapper,
+            OrderIdempotencyRepository keys) {
+        this(orders, pricing, catalog, inventory, codes, mapper, keys, null, null, null);
+    }
+
+    public OrderCheckoutTransactionService(
+            OrderRepository orderRepository,
+            PriceCalculationApi priceCalculationApi,
+            ObjectProvider<CatalogApi> catalogApi,
+            InventoryReservationApi inventoryReservationApi,
+            OrderCodeGenerator orderCodeGenerator,
+            ObjectMapper objectMapper) {
+        this(orderRepository, priceCalculationApi, catalogApi, inventoryReservationApi, orderCodeGenerator,
+                objectMapper, null, null, null, null);
+    }
+
+    /**
+     * Executes atomic local order preparation and stock deduction in a single ACID
+     * transaction.
+     * Guaranteed to run through Spring AOP CGLIB proxy when injected into
+     * OrderServiceImpl.
+     */
+    @Transactional(propagation = Propagation.REQUIRED, rollbackFor = Exception.class)
+    public Order prepareAndCommitLocalOrder(CreateOrderRequest request, String merchantId, String storeId) {
+        return prepareAndCommitLocalOrder(request, merchantId, storeId, null, null);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED, rollbackFor = Exception.class)
+    public Order prepareAndCommitLocalOrder(
+            CreateOrderRequest request, String merchantId, String storeId, String idempotencyKey, String claimToken) {
+        return prepareLocal(request, merchantId, storeId, idempotencyKey, claimToken, null);
+    }
+
+    /**
+     * Server-only Cart carrier, minted under real Cart locks. No client quote /
+     * remote provider in this path.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
+    public Order prepareFrozenCashOrder(com.posadvance.platform.order.internal.cart.PreparedCartCheckout source) {
+        if (source == null || cartEntityManager == null)
+            throw new IllegalStateException("CART_CHECKOUT_SOURCE_REQUIRED");
+        var evidence = source.requireLocked(cartEntityManager);
+        if (evidence.lines().isEmpty() || evidence.lines().size() > 100 || !"VND".equals(evidence.currencyCode())
+                || evidence.lines().stream()
+                        .map(CartContracts.PreparedLine::lineId).distinct()
+                        .count() != evidence.lines().size())
+            throw new IllegalStateException("CART_CHECKOUT_EVIDENCE_INVALID");
+        return prepareLocal(source.request(), source.merchantId(), source.storeId(), null, null, evidence);
+    }
+
+    private Order prepareLocal(CreateOrderRequest request, String merchantId, String storeId, String idempotencyKey,
+            String claimToken,
+            CartContracts.Preparation frozen) {
+        if (taxCheckout != null) {
+            taxCheckout.requireLegacyCheckout(merchantId, storeId, request.getTaxCheckout());
+        } else if (request.getTaxCheckout() != null) {
+            throw new TaxResolutionException(
+                    "TAX_CHECKOUT_DISABLED", "Tax execution adapter is required");
+        }
+        if (request.getItems().stream().anyMatch(item -> item.getTaxLineId() != null)) {
+            // No quote-bound lines may silently enter the legacy flow, even without a quote
+            // header.
+            throw new com.posadvance.platform.accounting.api.tax.TaxResolutionException(
+                    "TAX_CHECKOUT_DISABLED", "Tax quote line references require verified tax execution");
+        }
+        boolean reservation = frozen != null && reservationAdmission;
+        if (reservation && (!"CASH".equalsIgnoreCase(request.getPaymentMethod()) || holds == null
+                || configurationsProvider == null || configurationsProvider.getIfUnique() == null))
+            throw new IllegalStateException("RESERVATION_CHECKOUT_CONTRACT_REQUIRED");
+        var pinned = new TreeMap<String, com.posadvance.platform.product.api.ProductConfigurationApi.Snapshot>();
+        if (frozen != null)
+            for (var line : frozen.lines().stream()
+                    .sorted(Comparator
+                            .comparing(com.posadvance.platform.order.api.cart.CartContracts.PreparedLine::productId))
+                    .toList())
+                pinned.put(line.lineId().toString(),
+                        configurations().requirePinned(merchantId, storeId, line.productId(), line.configurationId()));
+        UUID orderId = UUID.randomUUID();
+        String orderCode = orderCodeGenerator.nextOrderCode();
+        PaymentMethod paymentMethod = PaymentMethod.valueOf(request.getPaymentMethod().toUpperCase());
+
+        OrderStatus initialStatus = (paymentMethod == PaymentMethod.CASH
+                || paymentMethod == PaymentMethod.MANUAL_TRANSFER)
+                        ? OrderStatus.AWAITING_PAYMENT
+                        : OrderStatus.PENDING;
+
+        List<PosSaleDeductItemRequest> deductItems = new ArrayList<>();
+        // Tổng giảm giá theo từng promotion từ quote phía server, để claim ngân sách nguyên tử (DEC-08).
+        Map<String, BigDecimal> promotionDiscounts = new TreeMap<>();
+        List<OrderItem> preparedOrderItems = new ArrayList<>();
+        BigDecimal totalAmount = BigDecimal.ZERO;
+        String currencyCode = null;
+        boolean allCurrenciesKnown = true;
+
+        for (CreateOrderItemRequest itemReq : request.getItems()) {
+            UUID lineId = frozen == null ? UUID.randomUUID() : frozen.lines().get(preparedOrderItems.size()).lineId();
+            String variantId = itemReq.getVariantId();
+            BigDecimal quantity = itemReq.getQuantity();
+
+            if (quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new IllegalArgumentException("Số lượng sản phẩm không hợp lệ: " + quantity);
+            }
+
+            // 1. Strict Product Ownership and Active Status Validation
+            ProductSummaryDto summary = catalogApi().getProductSummary(merchantId, variantId).orElse(null);
+            if (summary == null) {
+                summary = catalogApi().getProductSummaryById(variantId).orElse(null);
+                if (summary == null) {
+                    throw new ProductNotAvailableException("Không tìm thấy sản phẩm trong hệ thống: " + variantId);
+                }
+                if (!merchantId.equals(summary.merchantId())) {
+                    throw new ProductNotAvailableException(
+                            "Sản phẩm " + variantId + " không thuộc sở hữu của Merchant " + merchantId);
+                }
+            }
+
+            if (!summary.isActive()) {
+                throw new ProductNotAvailableException(
+                        "Sản phẩm " + variantId + " đã bị vô hiệu hóa hoặc ngừng kinh doanh");
+            }
+
+            // 2. Strict Store Visibility Validation
+            Map<String, Boolean> enabledMap = catalogApi().checkProductsEnabledAtStore(storeId,
+                    Collections.singletonList(variantId));
+            if (enabledMap != null && Boolean.FALSE.equals(enabledMap.get(variantId))) {
+                throw new ProductNotAvailableException(
+                        "Sản phẩm " + variantId + " không được kích hoạt tại chi nhánh " + storeId);
+            }
+
+            // 3. Strict Server-Side Pricing (No silent 0 VND or catalog fallback)
+            PriceQuoteResponse quote;
+            try {
+                quote = frozen == null ? priceCalculationApi.calculatePrice(PriceQuoteRequest.builder()
+                                .merchantId(merchantId).storeId(storeId).merchantProductId(variantId)
+                                .quantity(quantity).build())
+                        : objectMapper.readValue(frozen.lines().get(preparedOrderItems.size()).quoteJson(),
+                                PriceQuoteResponse.class);
+            } catch (Exception e) {
+                log.error("Lỗi khi tính giá qua PriceCalculationApi cho variant {}: {}", variantId, e.getMessage());
+                throw new PriceNotAvailableException(
+                        "Lỗi dịch vụ tính giá sản phẩm " + variantId + ": " + e.getMessage());
+            }
+
+            if (quote == null || quote.getErrorCode() != null) {
+                String err = (quote != null && quote.getErrorMessage() != null) ? quote.getErrorMessage()
+                        : "Không tìm thấy bảng giá hợp lệ";
+                throw new PriceNotAvailableException(
+                        "Sản phẩm " + variantId + " chưa có giá bán tại chi nhánh: " + err);
+            }
+
+            if (frozen != null && (!merchantId.equals(quote.getMerchantId()) || !storeId.equals(quote.getStoreId())
+                    || !variantId.equals(quote.getMerchantProductId()) || quote.getQuantity() == null
+                    || quantity.compareTo(quote.getQuantity()) != 0
+                    || quote.getLineTotal() == null || !"VND".equals(quote.getCurrencyCode())))
+                throw new IllegalStateException("CART_CHECKOUT_QUOTE_MISMATCH");
+
+            BigDecimal unitPrice = quote.getUnitPriceAfterDiscount() != null
+                    ? quote.getUnitPriceAfterDiscount()
+                    : quote.getBaseUnitPrice();
+
+            if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new PriceNotAvailableException("Giá bán sản phẩm " + variantId + " không hợp lệ hoặc bằng 0");
+            }
+
+            if (quote.getCurrencyCode() == null)
+                allCurrenciesKnown = false;
+            else {
+                if (!quote.getCurrencyCode().matches("[A-Z]{3}")
+                        || (currencyCode != null && !currencyCode.equals(quote.getCurrencyCode())))
+                    throw new IllegalArgumentException("Checkout requires a single verified currency");
+                currencyCode = quote.getCurrencyCode();
+            }
+            BigDecimal lineTotal = frozen == null ? unitPrice.multiply(quantity) : quote.getLineTotal();
+            totalAmount = totalAmount.add(lineTotal);
+            collectPromotionDiscounts(quote, quantity, promotionDiscounts);
+
+            String sku = (summary.sku() != null) ? summary.sku() : variantId;
+            String productName = (summary.name() != null) ? summary.name() : "Sản phẩm " + variantId;
+            String baseUnit = (summary.unitCode() != null) ? summary.unitCode() : "Cái";
+
+            OrderItem orderItem = OrderItem.builder()
+                    .id(lineId)
+                    .merchantProductId(variantId)
+                    .sku(sku)
+                    .productName(productName)
+                    .baseUnit(baseUnit)
+                    .quantity(quantity)
+                    .unitPrice(unitPrice)
+                    .lineTotal(lineTotal)
+                    .batchDeductionMetadata("[]")
+                    .build();
+
+            if (frozen != null) {
+                var config = pinned.get(lineId.toString());
+                if (config == null)
+                    throw new IllegalStateException("PRODUCT_CONFIGURATION_EVIDENCE_REQUIRED");
+                orderItem.setBaseUnit(config.unitCode());
+                orderItem.setConfigurationId(config.id());
+                orderItem.setInventoryTrackingMode(config.trackingMode().name());
+                orderItem.setCostEvidenceStatus(config
+                        .trackingMode() == com.posadvance.platform.product.api.enums.InventoryTrackingMode.UNTRACKED
+                                ? "UNTRACKED_COST_CONTRACT_REQUIRED"
+                                : "PENDING_PHYSICAL_COMMIT");
+            }
+            preparedOrderItems.add(orderItem);
+
+            deductItems.add(PosSaleDeductItemRequest.builder()
+                    .orderItemId(lineId.toString())
+                    .merchantProductId(variantId)
+                    .quantity(quantity)
+                    .build());
+        }
+
+        // 4. Atomic Inventory Deduction via InventoryReservationApi
+        PosSaleDeductRequest deductRequest = PosSaleDeductRequest.builder()
+                .orderId(orderId.toString())
+                .storeId(storeId)
+                .idempotencyKey("ORDER_DEDUCT_" + orderId)
+                .items(deductItems)
+                .occurredAt(LocalDateTime.now())
+                .build();
+
+        PosSaleDeductResponse deductResponse = null;
+        if (!reservation) {
+            try {
+                deductResponse = inventoryReservationApi.deductForSale(deductRequest);
+            } catch (Exception e) {
+                log.error("Trừ kho thất bại cho đơn hàng {}: {}", orderId, e.getMessage());
+                throw new StockInsufficientException("Kho hàng không đủ hoặc lỗi trừ tồn kho: " + e.getMessage());
+            }
+
+            if (deductResponse == null) {
+                throw new StockInsufficientException(
+                        "Dịch vụ kho không phản hồi kết quả trừ kho cho đơn hàng: " + orderId);
+            }
+
+            String status = deductResponse.getStatus();
+            if (!"SUCCESS".equalsIgnoreCase(status)
+                    && !"BYPASS_UNTRACKED".equalsIgnoreCase(status)
+                    && !"IDEMPOTENT_SKIPPED".equalsIgnoreCase(status)) {
+                log.error("Trừ kho không thành công: orderId={}, status={}, message={}",
+                        orderId, status, deductResponse.getMessage());
+                throw new StockInsufficientException(
+                        "Kho hàng không đủ để thực hiện đơn hàng: " + deductResponse.getMessage());
+            }
+
+            applyCostSnapshots(preparedOrderItems, deductResponse);
+            for (var item : preparedOrderItems)
+                item.setCostEvidenceStatus(
+                        "UNTRACKED".equals(item.getInventoryTrackingMode()) ? "LEGACY_UNTRACKED_UNVALUED"
+                                : "LEGACY_SALE_SNAPSHOT");
+
+            if (deductResponse.getCreatedMovementIds() != null && !deductResponse.getCreatedMovementIds().isEmpty()) {
+                try {
+                    String movementsJson = objectMapper.writeValueAsString(deductResponse.getCreatedMovementIds());
+                    for (OrderItem item : preparedOrderItems) {
+                        item.setBatchDeductionMetadata(movementsJson);
+                    }
+                } catch (Exception ex) {
+                    log.warn("Không thể serialize metadata trừ kho: {}", ex.getMessage());
+                }
+            }
+
+        }
+        Order order = Order.builder()
+                .id(orderId)
+                .inventoryFulfillmentMode(reservation ? "RESERVATION" : "LEGACY_IMMEDIATE")
+                .reservationId(reservation
+                        && preparedOrderItems.stream().anyMatch(i -> !"UNTRACKED".equals(i.getInventoryTrackingMode()))
+                                ? orderId
+                                : null)
+                .inventoryFulfillmentStatus(
+                        reservation
+                                ? (preparedOrderItems.stream()
+                                        .anyMatch(i -> !"UNTRACKED".equals(i.getInventoryTrackingMode())) ? "HELD"
+                                                : "NO_PHYSICAL_STOCK_REQUIRED")
+                                : "LEGACY_DEDUCTED")
+                .storeId(storeId)
+                .merchantId(merchantId)
+                .customerId(request.getCustomerId())
+                .cashierKeycloakUserId(com.posadvance.platform.common.security.SecurityUtils.getCurrentKeycloakUserId())
+                .currencyCode(allCurrenciesKnown ? currencyCode : null)
+                .orderCode(orderCode)
+                .paymentMethod(paymentMethod)
+                .totalAmount(totalAmount)
+                .status(initialStatus)
+                .build();
+
+        for (OrderItem item : preparedOrderItems) {
+            order.addItem(item);
+        }
+        // Only NEW CASH rows receive server-owned offline provenance, in this insertion
+        // transaction.
+        // Legacy fixture constructors without Finance keep null and remain
+        // cancellation-ineligible.
+        if (paymentMethod == PaymentMethod.CASH && financeApi != null) {
+            String reference = financeApi.prepareNewOfflineOrder(orderId.toString(), merchantId, storeId);
+            if (!com.posadvance.platform.finance.api.OfflinePaymentReference.matches(orderId.toString(), reference))
+                throw new IllegalStateException("Finance did not issue offline payment provenance");
+            order.setPaymentReference(reference);
+        }
+
+        // Chốt ngân sách khuyến mãi nguyên tử trong cùng transaction checkout:
+        // claim thất bại (hết ngân sách/hết hiệu lực) rollback cả trừ kho và đơn.
+        // Idempotent theo (promotion, ORDER, orderId) nên retry không trừ hai lần.
+        for (var entry : promotionDiscounts.entrySet()) {
+            if (entry.getValue().signum() > 0) {
+                promotionClaims().claim(merchantId, entry.getKey(), "ORDER", orderId.toString(), entry.getValue());
+            }
+        }
+        Order saved = orderRepository.saveAndFlush(order);
+        if (reservation && saved.getReservationId() != null) {
+            cartEntityManager.lock(saved, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+            var stock = saved.getItems().stream().filter(i -> !"UNTRACKED".equals(i.getInventoryTrackingMode()))
+                    .map(i -> new com.posadvance.platform.inventory.api.InventoryHoldApi.Line(i.getId(),
+                            i.getMerchantProductId(), i.getQuantity(), i.getConfigurationId()))
+                    .toList();
+            var held = com.posadvance.platform.order.internal.cart.OrderReservationAuthority.within(saved,
+                    cartEntityManager,
+                    () -> holds.hold(new com.posadvance.platform.inventory.api.InventoryHoldApi.Hold(merchantId,
+                            storeId, "ORDER", orderId, 1, "CHECKOUT_HOLD_" + orderId, stock)));
+            if (!saved.getReservationId().equals(held.id()) || !"HELD".equals(held.status()))
+                throw new IllegalStateException("ORDER_REQUIRED_HOLD_MISSING");
+        }
+
+        // Lưu vết phân bổ lô (OrderLotAllocation) khi sản phẩm thuộc LOT_TRACKED
+        if (deductResponse != null && deductResponse.getLotAllocations() != null
+                && !deductResponse.getLotAllocations().isEmpty() && orderLotAllocationRepository != null) {
+            for (var alloc : deductResponse.getLotAllocations()) {
+                com.posadvance.platform.order.internal.entity.OrderLotAllocation allocation = com.posadvance.platform.order.internal.entity.OrderLotAllocation
+                        .builder()
+                        .orderId(saved.getId())
+                        .orderItemId(alloc.getOrderItemId() != null ? UUID.fromString(alloc.getOrderItemId()) : null)
+                        .merchantId(merchantId)
+                        .storeId(storeId)
+                        .merchantProductId(alloc.getMerchantProductId())
+                        .lotId(alloc.getLotId())
+                        .allocatedQty(alloc.getAllocatedQty())
+                        .unitCost(alloc.getUnitCost())
+                        .pickingPolicy(alloc.getPickingPolicy() != null ? alloc.getPickingPolicy() : "FEFO")
+                        .certaintyLevel(
+                                alloc.getCertaintyLevel() != null ? alloc.getCertaintyLevel() : "POLICY_ASSUMED")
+                        .build();
+                orderLotAllocationRepository.saveAndFlush(allocation);
+            }
+            log.info("Đã lưu {} bản ghi phân bổ lô (OrderLotAllocation) cho đơn hàng {}",
+                    deductResponse.getLotAllocations().size(), saved.getId());
+        }
+
+        // Bind idempotency key to orderId in the exact same ACID commit
+        if (idempotencyKey != null && !idempotencyKey.isBlank() && idempotencyRepository != null) {
+            int attached = idempotencyRepository.attachOrderIdWithFencing(
+                    merchantId, "CREATE_ORDER", idempotencyKey.trim(), saved.getId(), claimToken);
+            if (claimToken != null && attached == 0) {
+                log.error(
+                        "Fencing check failed during local order commit: lease lost for key={}. Rolling back transaction.",
+                        idempotencyKey);
+                throw new IllegalStateException(
+                        "Quyền xử lý (Idempotency Lease) đã bị thu hồi do quá hạn. Giao dịch bị hủy bỏ.");
+            }
+            log.info("Bound orderId={} to idempotency key={} in local commit (rowsAffected={})", saved.getId(),
+                    idempotencyKey, attached);
+        }
+
+        log.info("Đã lưu đơn hàng local thành công: orderId={}, orderCode={}, totalAmount={}, status={}",
+                saved.getId(), saved.getOrderCode(), saved.getTotalAmount(), saved.getStatus());
+        return saved;
+    }
+
+    /**
+     * Explicit provider rejection only, never an unknown network outcome.
+     * Lock, stock compensation and FAILED must commit or roll back together.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void failRejectedPayment(UUID orderId) {
+        Order order = orderRepository.findByIdWithLock(orderId)
+                .orElseThrow(() -> new com.posadvance.platform.order.internal.exception.OrderNotFoundException(
+                        "Không tìm thấy đơn hàng: " + orderId));
+        if (order.getStatus() == OrderStatus.FAILED)
+            return;
+        if (!"LEGACY_IMMEDIATE".equals(order.getInventoryFulfillmentMode()))
+            throw new IllegalStateException("LEGACY_FULFILLMENT_CLASSIFICATION_REQUIRED");
+        if (order.getStatus() != OrderStatus.PENDING && order.getStatus() != OrderStatus.AWAITING_PAYMENT) {
+            throw new com.posadvance.platform.order.internal.exception.OrderInvalidStateException(
+                    "Không thể bù trừ thanh toán cho trạng thái: " + order.getStatus());
+        }
+        if (order.getItems() == null || order.getItems().isEmpty()) {
+            throw new IllegalStateException("Không thể bù trừ đơn hàng thiếu dòng sản phẩm");
+        }
+        var items = order.getItems().stream().map(i -> PosSaleDeductItemRequest.builder()
+                .orderItemId(i.getId().toString()).merchantProductId(i.getMerchantProductId())
+                .quantity(i.getQuantity()).unitCost(i.getBaseCogs()).build()).toList();
+
+        List<com.posadvance.platform.inventory.api.dto.LotAllocationResultDto> lotRevertDtos = Collections.emptyList();
+        if (orderLotAllocationRepository != null) {
+            var allocations = orderLotAllocationRepository.findByOrderId(orderId);
+            if (!allocations.isEmpty()) {
+                lotRevertDtos = allocations.stream()
+                        .map(a -> com.posadvance.platform.inventory.api.dto.LotAllocationResultDto.builder()
+                                .lotId(a.getLotId())
+                                .merchantProductId(a.getMerchantProductId())
+                                .allocatedQty(a.getAllocatedQty())
+                                .unitCost(a.getUnitCost())
+                                .build())
+                        .toList();
+            }
+        }
+
+        var reverted = inventoryReservationApi.revertSale(PosSaleRevertRequest.builder()
+                .orderId(orderId.toString()).merchantId(order.getMerchantId()).storeId(order.getStoreId())
+                .idempotencyKey("REVERT_" + orderId).reason("Explicit payment provider rejection")
+                .items(items)
+                .lotAllocations(lotRevertDtos)
+                .build());
+        if (reverted == null || !("SUCCESS".equalsIgnoreCase(reverted.getStatus())
+                || "BYPASS_UNTRACKED".equalsIgnoreCase(reverted.getStatus())
+                || "IDEMPOTENT_SKIPPED".equalsIgnoreCase(reverted.getStatus()))) {
+            throw new IllegalStateException("Không thể hoàn tồn kho khi cổng thanh toán từ chối");
+        }
+        order.setStatus(OrderStatus.FAILED);
+        orderRepository.saveAndFlush(order);
+    }
+
+    private void applyCostSnapshots(List<OrderItem> items, PosSaleDeductResponse response) {
+        List<PosSaleItemCostSnapshot> snapshots = response.getCostSnapshots();
+        if (snapshots == null || snapshots.size() != items.size()) {
+            throw new IllegalStateException("Inventory must return a cost snapshot for every checkout line");
+        }
+        Map<String, PosSaleItemCostSnapshot> byLine = new HashMap<>();
+        for (PosSaleItemCostSnapshot cost : snapshots) {
+            if (cost == null || cost.orderItemId() == null || byLine.put(cost.orderItemId(), cost) != null) {
+                throw new IllegalStateException("Inventory returned missing or duplicate cost line identity");
+            }
+        }
+        for (OrderItem item : items) {
+            PosSaleItemCostSnapshot cost = byLine.get(item.getId().toString());
+            if (cost == null || !Objects.equals(cost.merchantProductId(), item.getMerchantProductId())
+                    || cost.quantity() == null || cost.quantity().compareTo(item.getQuantity()) != 0
+                    || cost.unitCost() == null || cost.unitCost().signum() < 0) {
+                throw new IllegalStateException("Inventory returned an invalid unit-cost snapshot for checkout line");
+            }
+            if (cost.tracked()) {
+                if (cost.movementId() == null || response.getCreatedMovementIds() == null
+                        || !response.getCreatedMovementIds().contains(cost.movementId())) {
+                    throw new IllegalStateException("TRACKED cost must reference the recorded SALE movement");
+                }
+            } else if (cost.unitCost().signum() != 0 || cost.movementId() != null) {
+                throw new IllegalStateException("UNTRACKED cost must preserve the zero/unvalued policy");
+            }
+            item.setBaseCogs(cost.unitCost());
+        }
+    }
+
+    /**
+     * Gom giảm giá theo promotion từ bằng chứng quote phía server. Ưu tiên
+     * appliedPromotions (chênh đơn giá trước/sau × số lượng); quote cũ chỉ có
+     * promotion đơn lẻ thì dùng lineDiscountTotal của dòng. Không suy diễn
+     * giảm giá khi quote không mang promotion.
+     */
+    private static void collectPromotionDiscounts(PriceQuoteResponse quote, BigDecimal quantity,
+                                                  Map<String, BigDecimal> promotionDiscounts) {
+        boolean collected = false;
+        if (quote.getAppliedPromotions() != null) {
+            for (var detail : quote.getAppliedPromotions()) {
+                if (detail == null || detail.getPromotionId() == null
+                        || !Boolean.TRUE.equals(detail.getApplied())
+                        || detail.getUnitPriceBefore() == null || detail.getUnitPriceAfter() == null) continue;
+                BigDecimal discount = detail.getUnitPriceBefore().subtract(detail.getUnitPriceAfter())
+                        .multiply(quantity);
+                if (discount.signum() > 0) {
+                    promotionDiscounts.merge(detail.getPromotionId(), discount, BigDecimal::add);
+                    collected = true;
+                }
+            }
+        }
+        if (!collected && quote.getPromotion() != null && quote.getPromotion().getPromotionId() != null
+                && Boolean.TRUE.equals(quote.getPromotion().getApplied())
+                && quote.getLineDiscountTotal() != null && quote.getLineDiscountTotal().signum() > 0) {
+            promotionDiscounts.merge(quote.getPromotion().getPromotionId(),
+                    quote.getLineDiscountTotal(), BigDecimal::add);
+        }
+    }
+}

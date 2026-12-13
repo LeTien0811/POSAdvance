@@ -1,0 +1,38 @@
+<p-dialog appendTo="body" header="Vai trò & Phân công nhân viên" [visible]="true" (visibleChange)="closed.emit()" [modal]="true" [style]="{width:'95vw',maxWidth:'900px'}" [contentStyle]="{maxHeight:'80vh',overflow:'auto'}">
+@if(loading()) {<p role="status">Đang xác minh phân quyền hiện tại...</p>}
+@if(error()) {<p role="alert" class="p-3 text-alertError-200">{{error()}}</p>}
+@if(notice()) {<p role="status">{{notice()}}</p>}
+@if(access(); as current) {
+<p>Membership: <strong>{{current.status}}</strong> · {{membershipType()}}</p>
+@if(assignment(); as facts) {
+  <p>Phạm vi: {{facts.workingScope}} · Phân công: {{facts.workingStatus}}</p>
+}
+@if(canTerminate()) {
+  <button class="btn-md border mt-3" [disabled]="busy()" (click)="terminationOpen.set(true)">Chấm dứt phân công</button>
+}
+<section class="mt-4 space-y-3"><h2 class="title-h3">Role đang có hiệu lực</h2><div class="flex gap-2 flex-wrap">@for(role of current.roles;track role.roleId) {<span class="border rounded-lg px-3 py-2">{{role.name}} <span class="text-xs">{{role.roleScope}}</span>@if(canAssign()) {<button class="ml-2 underline" (click)="confirmRevoke.set(role.roleId)">Thu hồi</button>}</span>}@empty {<p>Không có Role đang cấp quyền. Membership INACTIVE hoặc assignment đã bị revoke sẽ không cấp quyền.</p>}</div>
+<p class="text-sm text-greyScale-600">Quyền hiệu lực từ backend: {{current.effectivePermissions.join(', ') || 'Không có quyền hiệu lực'}}</p>
+@if(canAssign()) {<label class="block">Thay bộ Role<p-multiselect [options]="options()" optionLabel="name" optionValue="roleId" [ngModel]="roleIds()" (ngModelChange)="roleIds.set($event)" [filter]="true" display="chip" appendTo="body" styleClass="w-full" /></label><p class="text-xs">Preview dự kiến: {{preview().join(', ') || 'Chưa chọn Role'}}</p>@if(assignment() && current.storeIds.length > 1) {
+  <p>Chưa thể cấp Role STORE cho nhân viên có nhiều cửa hàng trong giai đoạn chuyển đổi.</p>
+}
+<button class="btn-md bg-primary-300 text-white" [disabled]="busy() || !roleIds().length" (click)="saveRoles()">Thay bộ Role</button>
+<button class="btn-md border" [disabled]="busy() || !roleIds().length" (click)="saveRoles(true)">Thêm Role đã chọn</button>}
+</section>
+<section class="mt-5 space-y-3"><h2 class="title-h3">Cửa hàng được phép</h2><p class="text-sm">{{current.storeIds.join(', ') || 'Chưa có phân công còn hiệu lực'}}</p>@if(canStores()) {<p-multiselect [options]="authorization.context.stores()" optionLabel="storeName" optionValue="storeId" [ngModel]="storeIds()" (ngModelChange)="storeIds.set($event)" display="chip" appendTo="body" styleClass="w-full" /><label class="block">Lý do thay đổi<textarea class="border rounded p-2 w-full block" [ngModel]="reason()" (ngModelChange)="reason.set($event)" maxlength="1000"></textarea></label><button class="btn-md border" [disabled]="busy() || (!storeIds().length && !assignment()) || !reason().trim() || (assignment()?.workingScope === 'STORE' && storeIds().length > 1)" (click)="saveStores()">Cập nhật phân công cửa hàng</button>}</section>
+@if(authorization.can(permissions.AUTHORIZATION.AUTHORIZATION_AUDIT)) {<button class="btn-md border mt-5" (click)="loadHistory()">Xem lịch sử cấp / thu hồi quyền</button>}
+@if(showHistory()) {<p-table [value]="history()" [lazy]="true" (onLazyLoad)="loadHistory($event)" [paginator]="true" [rows]="20" [totalRecords]="historyTotal()" [loading]="historyLoading()" [rowHover]="true" [scrollable]="true" [tableStyle]="{'min-width':'45rem'}"><ng-template pTemplate="header"><tr><th>Thời gian</th><th>Thao tác</th><th>Actor</th><th>Chi tiết</th></tr></ng-template><ng-template pTemplate="body" let-event><tr><td>{{event.createdAt | date:'dd/MM/yyyy HH:mm:ss'}}</td><td>{{auditLabels[event.action] || event.action}}</td><td>{{event.actorMembershipId || event.actorIdentityId || event.actorKind}}</td><td><details><summary>Trước / Sau</summary><pre class="text-xs whitespace-pre-wrap">{{event.beforeState}} → {{event.afterState}}</pre><p>{{event.reason}}</p></details></td></tr></ng-template><ng-template pTemplate="emptymessage"><tr><td colspan="4" class="p-5">Chưa có lịch sử.</td></tr></ng-template></p-table>}
+}
+</p-dialog>
+<p-dialog appendTo="body" header="Xác nhận thu hồi Role" [visible]="!!confirmRevoke()" (visibleChange)="confirmRevoke.set(null)" [modal]="true" [style]="{width:'95vw',maxWidth:'500px'}"><p>Assignment được chuyển sang REVOKED và lưu lịch sử. Kích hoạt lại Role sau này sẽ không tự phục hồi assignment này. Staff ACTIVE cần giữ ít nhất một Role hợp lệ.</p><button class="btn-md border mt-4" [disabled]="busy()" (click)="revoke()">Xác nhận thu hồi</button></p-dialog>
+
+<p-dialog appendTo="body" header="Xác nhận chấm dứt phân công" [visible]="terminationOpen()"
+    (visibleChange)="terminationOpen.set($event)" [modal]="true" [style]="{width:'95vw',maxWidth:'500px'}">
+  @if(error()) {<p role="alert">{{error()}}</p>}
+  <label class="block">Lý do chấm dứt
+    <textarea class="border rounded p-2 w-full block" [ngModel]="terminationReason()"
+      (ngModelChange)="terminationReason.set($event)" maxlength="1000"></textarea>
+  </label>
+  <button class="btn-md border mt-4" [disabled]="busy() || !terminationReason().trim()" (click)="terminate()">
+    Gửi yêu cầu chấm dứt
+  </button>
+</p-dialog>

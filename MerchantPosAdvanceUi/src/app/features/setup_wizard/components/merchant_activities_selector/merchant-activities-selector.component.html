@@ -1,0 +1,54 @@
+<div class="flex flex-col gap-3">
+  <!-- Status States -->
+  <ng-container *ngIf="isLoading()">
+    <div class="flex flex-wrap gap-2">
+      <p-skeleton *ngFor="let i of [1,2,3,4,5]" width="6rem" height="2rem" borderRadius="16px" />
+    </div>
+  </ng-container>
+  
+  <ng-container *ngIf="isError()">
+    <div class="text-red-500 text-sm">Không thể tải danh sách hoạt động kinh doanh. <a href="javascript:void(0)" (click)="loadActivities()" class="underline">Thử lại</a></div>
+  </ng-container>
+
+  <!-- Data View -->
+  <ng-container *ngIf="!isLoading() && !isError()">
+    <div *ngIf="activities().length === 0" class="text-sm text-gray-500">
+      Chưa có danh sách hoạt động kinh doanh.
+    </div>
+    
+    <div class="flex flex-wrap gap-2 p-2 border rounded-xl" [ngClass]="{'border-red-500': wizardState.getError('businessActivities'), 'border-transparent': !wizardState.getError('businessActivities')}">
+      <div 
+        *ngFor="let act of activities()" 
+        class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border cursor-pointer transition-all duration-200"
+        [ngClass]="wizardState.merchantActivityIds().has(act.activitiesId) ? 'bg-primary-50 border-primary-500 text-primary-900' : 'bg-white border-gray-200 hover:bg-gray-50'"
+        (click)="toggleSelection(act)">
+        
+        <span class="text-sm font-medium">{{ act.name }}</span>
+        
+        <!-- Primary Action Button -->
+        <button *ngIf="wizardState.merchantActivityIds().has(act.activitiesId)"
+          (click)="togglePrimary(act.activitiesId, $event)"
+          class="flex items-center justify-center w-5 h-5 rounded-full border transition-all duration-200"
+          [ngClass]="wizardState.merchantPrimaryActivityId() === act.activitiesId ? 'bg-yellow-400 border-yellow-500 text-white' : 'bg-white border-gray-300 text-gray-400 hover:border-yellow-400'"
+          title="Đánh dấu là Hoạt động chính">
+          <ng-icon *ngIf="wizardState.merchantPrimaryActivityId() === act.activitiesId" name="matStar" size="12"></ng-icon>
+        </button>
+      </div>
+    </div>
+
+    <!-- Paginator -->
+    <p-paginator *ngIf="totalRecords() > rows()"
+      (onPageChange)="onPageChange($event)" 
+      [first]="first()" 
+      [rows]="rows()" 
+      [totalRecords]="totalRecords()"
+      [showFirstLastIcon]="false">
+    </p-paginator>
+  </ng-container>
+
+  <!-- Validation Error Text -->
+  <small *ngIf="wizardState.getError('businessActivities')" class="text-red-500 text-sm block">
+    <ng-icon name="matErrorOutline" class="mr-1"></ng-icon>
+    {{ wizardState.getError('businessActivities') }}
+  </small>
+</div>

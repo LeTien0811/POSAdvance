@@ -1,0 +1,19 @@
+<card-component>
+  <div class="box-full-v justify-start gap-3">
+    <span class="title-h3">Budget Overview</span>
+
+    <span class="inline-flex items-center gap-2">
+      <span class="rounded-full bg-greyScale-700 w-3 h-3 block"></span>
+      Outcome
+    </span>
+    <span class="inline-flex items-center gap-2">
+      <span class="rounded-full bg-secondary-300 w-3 h-3 block"></span>
+      Income
+    </span>
+  </div>
+
+  <div class="card box-full-h items-start">
+    <p-chart type="bar" [data]="basicData" [options]="basicOptions" />
+  </div>
+</card-component>
+

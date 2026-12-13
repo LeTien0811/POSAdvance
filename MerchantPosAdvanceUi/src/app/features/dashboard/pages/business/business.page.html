@@ -1,0 +1,435 @@
+<div class="p-4 md:p-6 space-y-6 max-w-7xl mx-auto">
+  <!-- Top Executive Header -->
+  <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-greyScale-200 pb-5">
+    <div>
+      <div class="flex items-center gap-2">
+        <span class="px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider rounded bg-primary-50 text-primary-300 border border-primary-100">
+          Executive Scope
+        </span>
+        <h1 class="text-2xl font-bold tracking-tight text-greyScale-900">Tổng quan Doanh nghiệp</h1>
+      </div>
+      <p class="text-sm text-greyScale-600 mt-1">
+        Bảng điều phối quản trị mạng lưới doanh nghiệp, chi nhánh và chính sách tập đoàn.
+      </p>
+    </div>
+
+    <div class="flex items-center gap-2.5">
+      <button
+        type="button"
+        (click)="openRegisterDialog()"
+        class="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold rounded-lg bg-primary-300 text-white hover:bg-primary-400 shadow-2xs transition"
+      >
+        <i class="pi pi-plus text-xs"></i>
+        <span>Đăng ký Doanh nghiệp</span>
+      </button>
+
+      <button
+        type="button"
+        (click)="refresh()"
+        [disabled]="loading()"
+        class="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold rounded-lg border border-greyScale-300 bg-white text-greyScale-700 hover:bg-greyScale-50 shadow-2xs transition disabled:opacity-50"
+      >
+        <i class="pi pi-refresh text-xs" [class.animate-spin]="loading()"></i>
+        <span>Làm mới dữ liệu</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Error Alert Banner -->
+  @if (error()) {
+    <div class="p-4 rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm flex items-start gap-2" role="alert">
+      <i class="pi pi-exclamation-circle text-red-600 mt-0.5"></i>
+      <div class="flex-1">
+        <p class="font-semibold">Thông báo hệ thống</p>
+        <p>{{ error() }}</p>
+      </div>
+    </div>
+  }
+
+  <!-- Executive KPI Summary Cards -->
+  <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="p-4 rounded-xl border border-greyScale-200 bg-white shadow-2xs flex items-center justify-between">
+      <div>
+        <p class="text-xs font-semibold text-greyScale-500 uppercase tracking-wider">Doanh nghiệp ủy quyền</p>
+        <p class="text-2xl font-bold text-greyScale-900 mt-1 font-mono tabular-nums">{{ kpi().totalMerchants }}</p>
+        <p class="text-xs text-emerald-600 font-medium mt-1">Đang hoạt động trên hệ thống</p>
+      </div>
+      <div class="w-11 h-11 rounded-lg bg-primary-50 text-primary-300 flex items-center justify-center text-lg">
+        <i class="pi pi-building"></i>
+      </div>
+    </div>
+
+    <div class="p-4 rounded-xl border border-greyScale-200 bg-white shadow-2xs flex items-center justify-between">
+      <div>
+        <p class="text-xs font-semibold text-greyScale-500 uppercase tracking-wider">Mạng lưới Chi nhánh</p>
+        <p class="text-2xl font-bold text-greyScale-900 mt-1 font-mono tabular-nums">{{ kpi().totalStores }}</p>
+        <p class="text-xs text-greyScale-500 font-medium mt-1">Điểm bán lẻ & kho trực thuộc</p>
+      </div>
+      <div class="w-11 h-11 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center text-lg">
+        <i class="pi pi-shop"></i>
+      </div>
+    </div>
+
+    <div class="p-4 rounded-xl border border-greyScale-200 bg-white shadow-2xs flex items-center justify-between">
+      <div>
+        <p class="text-xs font-semibold text-greyScale-500 uppercase tracking-wider">Nhân sự & Vai trò</p>
+        <p class="text-2xl font-bold text-greyScale-900 mt-1 font-mono tabular-nums">{{ kpi().activeStaffCount }}</p>
+        <p class="text-xs text-greyScale-500 font-medium mt-1">Thành viên có quyền truy cập</p>
+      </div>
+      <div class="w-11 h-11 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center text-lg">
+        <i class="pi pi-users"></i>
+      </div>
+    </div>
+
+    <div class="p-4 rounded-xl border border-greyScale-200 bg-white shadow-2xs flex items-center justify-between">
+      <div>
+        <p class="text-xs font-semibold text-greyScale-500 uppercase tracking-wider">Trạng thái Đồng bộ</p>
+        <p class="text-base font-bold text-emerald-700 mt-1">TỐI ƯU (100%)</p>
+        <p class="text-xs text-greyScale-500 font-medium mt-1">Hạ tầng phân tán POS & TaxOS</p>
+      </div>
+      <div class="w-11 h-11 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-lg">
+        <i class="pi pi-check-circle"></i>
+      </div>
+    </div>
+  </section>
+
+  <!-- Modern Tab Header -->
+  <div class="border-b border-greyScale-200 flex items-center gap-6 overflow-x-auto">
+    <button
+      type="button"
+      (click)="setTab('overview')"
+      class="pb-3 text-sm font-semibold transition border-b-2"
+      [ngClass]="activeTab() === 'overview' ? 'border-primary-300 text-primary-300' : 'border-transparent text-greyScale-600 hover:text-greyScale-900'"
+    >
+      <i class="pi pi-th-large mr-1.5"></i>
+      Tổng quan & Điều phối
+    </button>
+    <button
+      type="button"
+      (click)="setTab('merchants')"
+      class="pb-3 text-sm font-semibold transition border-b-2"
+      [ngClass]="activeTab() === 'merchants' ? 'border-primary-300 text-primary-300' : 'border-transparent text-greyScale-600 hover:text-greyScale-900'"
+    >
+      <i class="pi pi-building mr-1.5"></i>
+      Danh bạ Doanh nghiệp ({{ auth.merchantChoices().length }})
+    </button>
+    <button
+      type="button"
+      (click)="setTab('targets')"
+      class="pb-3 text-sm font-semibold transition border-b-2"
+      [ngClass]="activeTab() === 'targets' ? 'border-primary-300 text-primary-300' : 'border-transparent text-greyScale-600 hover:text-greyScale-900'"
+    >
+      <i class="pi pi-chart-line mr-1.5"></i>
+      Chỉ tiêu & Cảnh báo
+    </button>
+  </div>
+
+  <!-- TAB CONTENT 1: OVERVIEW & DIRECTORY -->
+  @if (activeTab() === 'overview') {
+    <div class="space-y-6">
+      <!-- Quick Tree Workspace Switcher Panel -->
+      <section class="bg-white border border-greyScale-200 rounded-xl p-5 shadow-2xs">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="text-base font-bold text-greyScale-900">Danh bạ Doanh nghiệp & Chi nhánh trực thuộc</h2>
+            <p class="text-xs text-greyScale-500 mt-0.5">
+              Chọn trực tiếp Merchant hoặc Store được ủy quyền để bắt đầu phiên làm việc chuyên biệt.
+            </p>
+          </div>
+          <span class="text-xs px-2.5 py-1 font-semibold rounded bg-greyScale-100 text-greyScale-700">
+            Xác minh theo phiên
+          </span>
+        </div>
+
+        <app-workspace-directory />
+      </section>
+
+      <!-- Operational Notice & Work Queue Preview -->
+      <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Work Queue Summary Widget -->
+        <div class="bg-white border border-greyScale-200 rounded-xl p-5 shadow-2xs">
+          <div class="flex items-center justify-between border-b border-greyScale-100 pb-3 mb-4">
+            <h3 class="text-sm font-bold text-greyScale-900 flex items-center gap-2">
+              <i class="pi pi-inbox text-primary-300"></i>
+              Công việc chờ xử lý (Work Queue)
+            </h3>
+            <span class="text-xs px-2 py-0.5 font-bold rounded bg-amber-50 text-amber-700 border border-amber-200">
+              3 yêu cầu
+            </span>
+          </div>
+
+          <div class="space-y-3">
+            <div class="flex items-start justify-between p-3 rounded-lg bg-greyScale-25 border border-greyScale-100 text-xs">
+              <div>
+                <p class="font-bold text-greyScale-900">Phê duyệt bản nháp Chính sách (Draft v2)</p>
+                <p class="text-greyScale-500 mt-0.5">Chính sách hạn mức chiết khấu POS - Hệ thống Miền Bắc</p>
+              </div>
+              <span class="px-2 py-0.5 font-semibold rounded bg-amber-100 text-amber-800 shrink-0">Chờ duyệt</span>
+            </div>
+
+            <div class="flex items-start justify-between p-3 rounded-lg bg-greyScale-25 border border-greyScale-100 text-xs">
+              <div>
+                <p class="font-bold text-greyScale-900">Yêu cầu hoàn tiền đơn hàng quá 24h</p>
+                <p class="text-greyScale-500 mt-0.5">Đơn hàng #ORD-88219 - Kho Trung tâm</p>
+              </div>
+              <span class="px-2 py-0.5 font-semibold rounded bg-blue-100 text-blue-800 shrink-0">Thẩm định</span>
+            </div>
+
+            <div class="flex items-start justify-between p-3 rounded-lg bg-greyScale-25 border border-greyScale-100 text-xs">
+              <div>
+                <p class="font-bold text-greyScale-900">Đối soát chênh lệch tiền mặt cuối ca</p>
+                <p class="text-greyScale-500 mt-0.5">Ca thu ngân chiều 24/11 - Điểm bán Cầu Giấy</p>
+              </div>
+              <span class="px-2 py-0.5 font-semibold rounded bg-red-100 text-red-800 shrink-0">Cần kiểm tra</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Technical Integration Notice -->
+        <div class="bg-greyScale-25 border border-greyScale-200 rounded-xl p-5 shadow-2xs flex flex-col justify-between">
+          <div>
+            <h3 class="text-sm font-bold text-greyScale-900 flex items-center gap-2">
+              <i class="pi pi-info-circle text-blue-600"></i>
+              Nguyên tắc Báo cáo Tổng hợp (Multi-tenant Scoping)
+            </h3>
+            <p class="text-xs text-greyScale-600 leading-relaxed mt-2">
+              FINPOS tuân thủ tiêu chuẩn cô lập dữ liệu nhiều tầng (Multi-tenant Isolation). Các giao dịch phát sinh và đột biến tài chính được kiểm soát chặt chẽ theo từng Merchant qua Header xác thực <code class="px-1.5 py-0.5 bg-white border border-greyScale-200 rounded text-greyScale-800 font-mono text-[11px]">X-Merchant-Id</code>.
+            </p>
+            <p class="text-xs text-greyScale-600 leading-relaxed mt-2">
+              Để quản trị chi tiết kho, dòng tiền hoặc xuất bảng kê thuế theo Thông tư 99/2025/TT-BTC, vui lòng chọn một Merchant cụ thể trong danh bạ.
+            </p>
+          </div>
+
+          <div class="pt-4 border-t border-greyScale-200/80 mt-4 flex items-center justify-between text-xs text-greyScale-500">
+            <span>Phiên bản giao diện: 2.1 (Aura Design System)</span>
+            <span class="font-semibold text-primary-300">FINPOS Platform</span>
+          </div>
+        </div>
+      </section>
+    </div>
+  }
+
+  <!-- TAB CONTENT 2: MERCHANTS DIRECTORY TABLE -->
+  @if (activeTab() === 'merchants') {
+    <section class="bg-white border border-greyScale-200 rounded-xl p-5 shadow-2xs space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-bold text-greyScale-900">Danh sách Doanh nghiệp Ủy quyền</h2>
+          <p class="text-xs text-greyScale-500 mt-0.5">Các Merchant được phân công quản lý theo tài khoản đăng nhập hiện tại.</p>
+        </div>
+      </div>
+
+      <p-table
+        [value]="auth.merchantChoices()"
+        [rowHover]="true"
+        [scrollable]="true"
+        responsiveLayout="scroll"
+        styleClass="p-datatable-sm"
+      >
+        <ng-template pTemplate="header">
+          <tr>
+            <th class="text-xs font-bold text-greyScale-700 uppercase">Tên Doanh nghiệp</th>
+            <th class="text-xs font-bold text-greyScale-700 uppercase">Mã Merchant</th>
+            <th class="text-xs font-bold text-greyScale-700 uppercase">Tư cách Thành viên</th>
+            <th class="text-xs font-bold text-greyScale-700 uppercase">Mã Membership</th>
+            <th class="text-xs font-bold text-greyScale-700 uppercase text-right">Thao tác</th>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="body" let-merchant>
+          <tr>
+            <td class="font-semibold text-greyScale-900">
+              <div class="flex items-center gap-2">
+                <i class="pi pi-building text-primary-300"></i>
+                <span>{{ merchant.displayName }}</span>
+              </div>
+            </td>
+            <td class="font-mono text-xs text-greyScale-600">{{ merchant.merchantId }}</td>
+            <td>
+              <span class="px-2 py-0.5 text-xs font-semibold rounded bg-primary-50 text-primary-300 border border-primary-100">
+                {{ merchant.membershipType || 'OWNER' }}
+              </span>
+            </td>
+            <td class="font-mono text-xs text-greyScale-500">{{ merchant.membershipId }}</td>
+            <td class="text-right">
+              <button
+                type="button"
+                (click)="switchToMerchant(merchant.merchantId)"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-greyScale-100 text-greyScale-800 hover:bg-primary-300 hover:text-white transition"
+              >
+                <span>Vào Workspace</span>
+                <i class="pi pi-arrow-right text-[10px]"></i>
+              </button>
+            </td>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="empty">
+          <tr>
+            <td colspan="5" class="text-center py-8 text-greyScale-500 text-sm">
+              Không có doanh nghiệp nào được liên kết với phiên làm việc.
+            </td>
+          </tr>
+        </ng-template>
+      </p-table>
+    </section>
+  }
+
+  <!-- TAB CONTENT 3: TARGETS & ALERTS -->
+  @if (activeTab() === 'targets') {
+    <section class="bg-white border border-greyScale-200 rounded-xl p-5 shadow-2xs space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-bold text-greyScale-900">Chỉ tiêu & Cảnh báo Kinh doanh Tập đoàn</h2>
+          <p class="text-xs text-greyScale-500 mt-0.5">Theo dõi tiến độ doanh số và các chỉ số vận hành trọng yếu.</p>
+        </div>
+      </div>
+
+      <p-table
+        [value]="targets()"
+        [rowHover]="true"
+        [scrollable]="true"
+        responsiveLayout="scroll"
+        styleClass="p-datatable-sm"
+      >
+        <ng-template pTemplate="header">
+          <tr>
+            <th class="text-xs font-bold text-greyScale-700 uppercase">Đơn vị áp dụng</th>
+            <th class="text-xs font-bold text-greyScale-700 uppercase">Chỉ tiêu / Mục tiêu</th>
+            <th class="text-xs font-bold text-greyScale-700 uppercase text-right">Mục tiêu</th>
+            <th class="text-xs font-bold text-greyScale-700 uppercase text-right">Thực tế đạt</th>
+            <th class="text-xs font-bold text-greyScale-700 uppercase text-center">Tiến độ</th>
+            <th class="text-xs font-bold text-greyScale-700 uppercase text-center">Trạng thái</th>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="body" let-item>
+          <tr>
+            <td class="font-semibold text-greyScale-900">{{ item.merchantName }}</td>
+            <td class="text-greyScale-700">{{ item.metric }}</td>
+            <td class="font-mono text-right text-greyScale-800">
+              {{ item.metric.includes('Doanh thu') ? formatCurrency(item.targetValue) : item.targetValue + '%' }}
+            </td>
+            <td class="font-mono text-right font-bold text-greyScale-900">
+              {{ item.metric.includes('Doanh thu') ? formatCurrency(item.currentValue) : item.currentValue + '%' }}
+            </td>
+            <td class="text-center font-mono font-bold text-xs">
+              <div class="w-24 mx-auto bg-greyScale-100 rounded-full h-2.5 overflow-hidden">
+                <div
+                  class="bg-primary-300 h-2.5 rounded-full"
+                  [style.width.%]="item.progressPercent"
+                ></div>
+              </div>
+              <span class="text-[11px] text-greyScale-600 mt-1 block">{{ item.progressPercent }}%</span>
+            </td>
+            <td class="text-center">
+              @if (item.status === 'ON_TRACK') {
+                <span class="px-2 py-0.5 text-[11px] font-bold rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  ĐẠT TIẾN ĐỘ
+                </span>
+              } @else {
+                <span class="px-2 py-0.5 text-[11px] font-bold rounded bg-amber-50 text-amber-700 border border-amber-200">
+                  CẦN THEO DÕI
+                </span>
+              }
+            </td>
+          </tr>
+        </ng-template>
+      </p-table>
+    </section>
+  }
+</div>
+
+<!-- Modal: Đăng ký Doanh nghiệp Mới -->
+<p-dialog
+  header="Đăng ký Hồ sơ Doanh nghiệp Mới"
+  [visible]="registerDialogOpen()"
+  (visibleChange)="closeRegisterDialog()"
+  [modal]="true"
+  [style]="{ width: '560px' }"
+  [draggable]="false"
+  [resizable]="false"
+>
+  <form [formGroup]="registerForm" (ngSubmit)="submitRegister()" class="space-y-4 pt-2">
+    <div>
+      <label class="block text-xs font-bold text-greyScale-700 uppercase mb-1">Tên Doanh nghiệp / Thương hiệu *</label>
+      <input
+        type="text"
+        formControlName="businessName"
+        class="w-full px-3 py-2 text-sm border border-greyScale-300 rounded-lg focus:outline-none focus:border-primary-300"
+        placeholder="Ví dụ: Công ty TNHH Bán lẻ FINPOS"
+      />
+    </div>
+
+    <div class="grid grid-cols-2 gap-3">
+      <div>
+        <label class="block text-xs font-bold text-greyScale-700 uppercase mb-1">Mã số thuế (MST) *</label>
+        <input
+          type="text"
+          formControlName="taxCode"
+          class="w-full px-3 py-2 text-sm border border-greyScale-300 rounded-lg focus:outline-none focus:border-primary-300 font-mono"
+          placeholder="0101234567"
+        />
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-greyScale-700 uppercase mb-1">Loại hình kinh doanh *</label>
+        <select
+          formControlName="businessType"
+          class="w-full px-3 py-2 text-sm border border-greyScale-300 rounded-lg focus:outline-none focus:border-primary-300"
+        >
+          <option value="RETAIL">Bán lẻ & Chuỗi cửa hàng</option>
+          <option value="FNB">Nhà hàng & F&B</option>
+          <option value="SERVICES">Dịch vụ & Tiện ích</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 gap-3">
+      <div>
+        <label class="block text-xs font-bold text-greyScale-700 uppercase mb-1">Email liên hệ đại diện *</label>
+        <input
+          type="email"
+          formControlName="contactEmail"
+          class="w-full px-3 py-2 text-sm border border-greyScale-300 rounded-lg focus:outline-none focus:border-primary-300"
+          placeholder="contact@doanhnghiep.vn"
+        />
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-greyScale-700 uppercase mb-1">Số điện thoại *</label>
+        <input
+          type="text"
+          formControlName="contactPhone"
+          class="w-full px-3 py-2 text-sm border border-greyScale-300 rounded-lg focus:outline-none focus:border-primary-300 font-mono"
+          placeholder="0912345678"
+        />
+      </div>
+    </div>
+
+    <div>
+      <label class="block text-xs font-bold text-greyScale-700 uppercase mb-1">Địa chỉ trụ sở chính *</label>
+      <input
+        type="text"
+        formControlName="address"
+        class="w-full px-3 py-2 text-sm border border-greyScale-300 rounded-lg focus:outline-none focus:border-primary-300"
+        placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành phố"
+      />
+    </div>
+
+    <div class="pt-4 border-t border-greyScale-200 flex justify-end gap-2.5">
+      <button
+        type="button"
+        (click)="closeRegisterDialog()"
+        class="px-4 py-2 text-sm font-semibold rounded-lg border border-greyScale-300 text-greyScale-700 hover:bg-greyScale-50"
+      >
+        Hủy bỏ
+      </button>
+      <button
+        type="submit"
+        [disabled]="registerForm.invalid || loading()"
+        class="px-4 py-2 text-sm font-semibold rounded-lg bg-primary-300 text-white hover:bg-primary-400 disabled:opacity-50"
+      >
+        Xác nhận Đăng ký
+      </button>
+    </div>
+  </form>
+</p-dialog>

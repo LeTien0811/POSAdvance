@@ -1,0 +1,156 @@
+package com.posadvance.platform.product.internal.service;
+
+import com.posadvance.platform.catalog.api.product.ProductPricingInitializationApi;
+import com.posadvance.platform.category.api.ProductCategoryAssignmentQueryApi;
+import com.posadvance.platform.category.api.ProductCategoryAssignmentWriteApi;
+import com.posadvance.platform.common.context.CurrentActorContext;
+import com.posadvance.platform.common.context.CurrentActorContextProvider;
+import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.common.utils.CleanNewEntityUtils;
+import com.posadvance.platform.price.api.enums.PriceTaxBasis;
+import com.posadvance.platform.product.api.AtomicProductCreateApi;
+import com.posadvance.platform.product.api.enums.VatClassification;
+import com.posadvance.platform.product.internal.entity.MerchantProductAssignment;
+import com.posadvance.platform.product.internal.entity.Product;
+import com.posadvance.platform.product.internal.repository.MerchantProductAssignmentRepository;
+import com.posadvance.platform.product.internal.repository.ProductRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+/**
+ * Cài đặt tạo Product nguyên tử (DEC-07/08). Mọi bước chạy trong một
+ * transaction: lỗi ở Category/giá khởi tạo sẽ rollback Product và
+ * assignment, không để Product mồ côi không Category/không giá.
+ */
+@Service
+@RequiredArgsConstructor
+public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
+
+    private final ProductRepository productRepository;
+    private final MerchantProductAssignmentRepository assignmentRepository;
+    private final ProductCategoryAssignmentWriteApi categoryAssignmentWriteApi;
+    private final ProductCategoryAssignmentQueryApi categoryAssignmentQueryApi;
+    private final ProductPricingInitializationApi pricingInitializationApi;
+    private final CurrentActorContextProvider actorProvider;
+
+    // --- Hàm phụ trợ ---
+
+    private boolean isNullOrBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private CurrentActorContext requireMerchantActor() {
+        CurrentActorContext actor = actorProvider.current();
+        if (actor == null || isNullOrBlank(actor.merchantId())
+                || isNullOrBlank(actor.membershipId())
+                || "STORE".equals(actor.membershipScope())) {
+            throw new BusinessException("PRODUCT_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+        }
+        return actor;
+    }
+
+    /** SKU/barcode duy nhất theo Merchant qua quan hệ ownership, không toàn hệ thống. */
+    private void requireSkuBarcodeUnique(String merchantId, String sku, String barcode) {
+        List<String> ownedIds = assignmentRepository.findByMerchantId(merchantId).stream()
+                .map(MerchantProductAssignment::getProductId).toList();
+        if (ownedIds.isEmpty()) {
+            return;
+        }
+        for (Product owned : productRepository.findAllById(ownedIds)) {
+            if (sku != null && sku.equalsIgnoreCase(owned.getSku())) {
+                throw new BusinessException("SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
+            }
+            if (barcode != null && barcode.equals(owned.getBarcode())) {
+                throw new BusinessException("BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+            }
+        }
+    }
+
+    private void validateCommand(Command command) {
+        if (command == null || isNullOrBlank(command.name())
+                || isNullOrBlank(command.unitCode()) || isNullOrBlank(command.categoryId())
+                || command.vatClassification() == null
+                || command.initialPrice() == null || command.initialPrice().signum() <= 0) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    // --- Nghiệp vụ chính ---
+
+    @Override
+    @Transactional
+    public Result create(Command command) {
+        validateCommand(command);
+        CurrentActorContext actor = requireMerchantActor();
+        String sku = CleanNewEntityUtils.cleanField(command.sku());
+        String barcode = CleanNewEntityUtils.cleanField(command.barcode());
+        requireSkuBarcodeUnique(actor.merchantId(), sku, barcode);
+
+        Product saved = productRepository.save(Product.builder()
+                .name(CleanNewEntityUtils.cleanField(command.name()))
+                .description(CleanNewEntityUtils.cleanField(command.description()))
+                .sku(sku)
+                .barcode(barcode)
+                .unitCode(CleanNewEntityUtils.cleanField(command.unitCode()))
+                .status("ACTIVE")
+                .vatClassification(command.vatClassification().name())
+                .build());
+        assignmentRepository.save(MerchantProductAssignment.builder()
+                .merchantId(actor.merchantId())
+                .productId(saved.getProductId())
+                .trackInventory(command.trackInventory())
+                .createdBy(actor.membershipId())
+                .updatedBy(actor.membershipId())
+                .build());
+        // Đúng một Category; SYSTEM ACTIVE gán trực tiếp (kiểm tra ở Category module).
+        categoryAssignmentWriteApi.createProductAssignmnent(
+                saved.getProductId(), command.categoryId().trim());
+        pricingInitializationApi.createInitialPrice(actor.merchantId(),
+                new ProductPricingInitializationApi.CreateInitialPriceCommand(
+                        saved.getProductId(), null, command.initialPrice(),
+                        isNullOrBlank(command.currencyCode()) ? "VND" : command.currencyCode().trim(),
+                        (command.priceTaxBasis() == null
+                                ? PriceTaxBasis.INCLUSIVE_TAX : command.priceTaxBasis()).name(),
+                        actor.membershipId()));
+        return new Result(saved.getProductId(), command.categoryId().trim(), saved.getStatus());
+    }
+
+    @Override
+    @Transactional
+    public Result copyOnCustomize(String sourceProductId, BigDecimal initialPrice,
+                                  PriceTaxBasis priceTaxBasis, String currencyCode) {
+        CurrentActorContext actor = requireMerchantActor();
+        Product source = productRepository.findByProductId(sourceProductId)
+                .orElseThrow(() -> new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
+        boolean owned = assignmentRepository.existsByMerchantIdAndProductId(
+                actor.merchantId(), sourceProductId);
+        boolean systemSource = !isNullOrBlank(source.getInitialProduct()) || owned;
+        if (!systemSource) {
+            // Không sao chép Product của Merchant khác chỉ bằng id.
+            throw new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND);
+        }
+        VatClassification vat = isNullOrBlank(source.getVatClassification())
+                ? null : VatClassification.valueOf(source.getVatClassification());
+        if (vat == null) {
+            throw new BusinessException("PRODUCT_VAT_NOT_CONFIGURED", HttpStatus.CONFLICT);
+        }
+        var categories = categoryAssignmentQueryApi.getByProductIds(List.of(sourceProductId));
+        if (categories.size() != 1) {
+            throw new BusinessException("PRODUCT_CATEGORY_NOT_CONFIGURED", HttpStatus.CONFLICT);
+        }
+        boolean trackInventory = assignmentRepository
+                .findByMerchantIdAndProductId(actor.merchantId(), sourceProductId)
+                .map(a -> Boolean.TRUE.equals(a.getTrackInventory())).orElse(true);
+        Result created = create(new Command(source.getName(), source.getDescription(),
+                null, null, source.getUnitCode(), categories.get(0).categoryId(),
+                trackInventory, vat, initialPrice, priceTaxBasis, currencyCode));
+        productRepository.findByProductId(created.productId())
+                .ifPresent(copy -> copy.setInitialProduct(sourceProductId));
+        return created;
+    }
+}

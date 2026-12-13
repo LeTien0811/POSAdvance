@@ -1,0 +1,261 @@
+"""API ai_orchestration: nhận request, trạng thái, kết quả, hủy, verification,
+ops outbox/route/stages (MCS-24, 33, 38, 39, 40, 41, 43, 44, 46).
+
+Mọi lần đọc kết quả đều kiểm quyền lại tại thời điểm thao tác, kể cả sau
+reconnect hoặc khi request đã chờ GPU lâu (MCS-44/46).
+"""
+from rest_framework import serializers, status
+from rest_framework.views import APIView
+
+from apps.common.authorization import owned_scope_filters, require_permission
+from apps.common.errors import MachineServiceError
+from apps.common.responses import (data_response, list_response,
+                                   parse_limit)
+
+from .models import AiRequest, EventOutbox
+from .services import accept_ai_request, cancel_request, owned_request
+
+
+class CreateAiRequestDTO(serializers.Serializer):
+    conversationId = serializers.UUIDField(required=False, allow_null=True, default=None)
+    requestType = serializers.CharField(max_length=16)
+    prompt = serializers.CharField()
+    effectiveAt = serializers.DateField(required=False, allow_null=True, default=None)
+    context = serializers.DictField(required=False, default=dict)
+
+
+class CancelAiRequestDTO(serializers.Serializer):
+    reason = serializers.CharField(required=False, allow_blank=True, default="")
+    expectedVersion = serializers.IntegerField()
+
+
+def _request_payload(request: AiRequest) -> dict:
+    return {"requestId": str(request.id), "status": request.status,
+            "requestType": request.request_type, "version": request.version,
+            "statusUrl": f"/api/v1/ai/requests/{request.id}",
+            "errorCode": request.error_code or None,
+            "createdAt": request.created_at.isoformat()}
+
+
+class AiRequestListView(APIView):
+    """GET/POST /api/v1/ai/requests (MCS-38/44, BUG-007).
+
+    GET chỉ liệt kê request của chính actor trong phạm vi merchant đã xác
+    minh, lọc theo status canonical; đọc danh sách/lịch sử không phụ thuộc
+    availability của worker (offline vẫn đọc được, DEC-16.1).
+    """
+
+    def get(self, request):
+        context = require_permission(request, "machine.ai.request.read")
+        requests = AiRequest.objects.filter(
+            **owned_scope_filters(context)).order_by("-created_at")
+        status_filter = request.query_params.get("status", "")
+        if status_filter:
+            if status_filter not in AiRequest.Status.values:
+                raise MachineServiceError(
+                    "VALIDATION_ERROR", "status không thuộc enum canonical.",
+                    http_status=400)
+            requests = requests.filter(status=status_filter)
+        return list_response([_request_payload(item)
+                              for item in requests[:parse_limit(request)]],
+                             request, total=requests.count())
+
+    def post(self, request):
+        serializer = CreateAiRequestDTO(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        # merchantId trong context chỉ là yêu cầu chọn phạm vi để Authorization
+        # xác minh; không bao giờ dùng làm phạm vi đã cấp.
+        requested_merchant = (data["context"] or {}).get("merchantId")
+        context = require_permission(
+            request, "machine.ai.request.create",
+            requested_merchant_id=requested_merchant)
+        ai_request = accept_ai_request(
+            context, data["conversationId"], data["requestType"], data["prompt"],
+            data["effectiveAt"], data["context"],
+            request.headers.get("Idempotency-Key", ""))
+        return data_response(_request_payload(ai_request),
+                             status.HTTP_202_ACCEPTED)
+
+
+class AiRequestDetailView(APIView):
+    """GET /api/v1/ai/requests/{id}: trạng thái cho polling/reconnect (MCS-44)."""
+
+    def get(self, request, request_id):
+        context = require_permission(request, "machine.ai.request.read",
+                                     "ai_request", str(request_id))
+        return data_response(_request_payload(owned_request(context, request_id)))
+
+
+class AiRequestResultView(APIView):
+    """GET /api/v1/ai/requests/{id}/result (MCS-43): chỉ khi đã COMPLETED."""
+
+    def get(self, request, request_id):
+        context = require_permission(request, "machine.ai.result.read",
+                                     "ai_request", str(request_id))
+        ai_request = owned_request(context, request_id)
+        if ai_request.status != AiRequest.Status.COMPLETED:
+            raise MachineServiceError("RESULT_NOT_READY",
+                                      "Kết quả chưa sẵn sàng.", http_status=409)
+        from apps.conversation.models import ConversationMessage
+
+        message = ConversationMessage.objects.filter(
+            id=ai_request.result_message_id).prefetch_related("citations").first()
+        citations = []
+        answer = ""
+        if message is not None:
+            answer = message.body
+            citations = [{
+                "index": citation.citation_index,
+                "legalRevisionId": str(citation.legal_revision_id)
+                if citation.legal_revision_id else None,
+                "legalSectionId": str(citation.legal_section_id)
+                if citation.legal_section_id else None,
+                "citationLabel": citation.citation_label,
+                "sourceUrl": citation.source_url,
+            } for citation in message.citations.all()]
+        return data_response({"requestId": str(ai_request.id),
+                              "status": ai_request.status, "answer": answer,
+                              "citations": citations})
+
+
+class AiRequestCancelView(APIView):
+    """POST /api/v1/ai/requests/{id}/cancel (MCS-46): 202 CANCEL_REQUESTED."""
+
+    def post(self, request, request_id):
+        context = require_permission(request, "machine.ai.request.cancel",
+                                     "ai_request", str(request_id))
+        serializer = CancelAiRequestDTO(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        ai_request = cancel_request(
+            context, request_id, serializer.validated_data["expectedVersion"],
+            serializer.validated_data["reason"])
+        return data_response(_request_payload(ai_request),
+                             status.HTTP_202_ACCEPTED)
+
+
+class AiRequestVerificationView(APIView):
+    """GET /api/v1/ai/requests/{id}/verification (MCS-33): báo cáo đã lọc."""
+
+    def get(self, request, request_id):
+        context = require_permission(request, "machine.ai.verification.read",
+                                     "ai_request", str(request_id))
+        ai_request = owned_request(context, request_id)
+        validation = ai_request.validations.order_by("-created_at").first()
+        if validation is None:
+            raise MachineServiceError("RESULT_NOT_READY",
+                                      "Chưa có kết quả kiểm định.", http_status=409)
+        return data_response({
+            "requestId": str(ai_request.id),
+            "validationStatus": validation.validation_status,
+            "citationCount": validation.citation_count,
+            "qualityFlags": validation.quality_flags,
+            "validatedAt": validation.validated_at.isoformat()})
+
+
+class OutboxOpsView(APIView):
+    """GET /api/v1/internal/ai/outbox-events?status=PENDING (MCS-39, ops)."""
+
+    def get(self, request):
+        require_permission(request, "machine.ai.outbox.monitor")
+        events = EventOutbox.objects.all().order_by("-created_at")
+        event_status = request.query_params.get("status", "")
+        if event_status:
+            events = events.filter(status=event_status)
+        return list_response([{
+            "eventId": str(event.id), "eventType": event.event_type,
+            "topic": event.topic, "status": event.status,
+            "attemptNo": event.attempt_no,
+            "createdAt": event.created_at.isoformat(),
+        } for event in events[:parse_limit(request)]], request,
+                             total=events.count())
+
+
+class WorkerLeaseDTO(serializers.Serializer):
+    fencingToken = serializers.IntegerField()
+
+
+class WorkerResultDTO(serializers.Serializer):
+    fencingToken = serializers.IntegerField()
+    draftAnswer = serializers.CharField()
+    resultHash = serializers.CharField(required=False, allow_blank=True,
+                                       default="")
+
+
+def _worker_identity(request, capability):
+    """Danh tính worker từ JWT service account, không tin header client."""
+    from apps.common.authorization import require_worker_identity
+
+    return require_worker_identity(request, capability)
+
+
+def _authorization_unavailable(exc):
+    """Map outage Authorization thành 503 fail-closed cho worker endpoint."""
+    return MachineServiceError(
+        "AUTHORIZATION_UNAVAILABLE",
+        "Không revalidate được quyền; thao tác chưa thực hiện.",
+        http_status=503)
+
+
+class WorkerAiClaimView(APIView):
+    """POST /api/v1/internal/worker/ai-requests/claim: worker pull request.
+
+    Payload claim chỉ gồm id/loại/prompt cần sinh câu trả lời cho worker đã
+    xác minh; không kèm token user hay dữ liệu tenant ngoài phạm vi request.
+    """
+
+    def post(self, request):
+        identity = _worker_identity(request, "machine.worker.claim")
+        from apps.common.authorization import AuthorizationUnavailable
+
+        from .services import claim_ai_request
+
+        try:
+            ai_request = claim_ai_request(identity.subject)
+        except AuthorizationUnavailable as exc:
+            raise _authorization_unavailable(exc) from exc
+        if ai_request is None:
+            return data_response({"request": None})
+        payload = _request_payload(ai_request)
+        payload.update({
+            "prompt": ai_request.prompt,
+            "effectiveAt": ai_request.effective_at.isoformat()
+            if ai_request.effective_at else None,
+            "fencingToken": ai_request.fencing_token,
+            "leaseExpiresAt": ai_request.lease_expires_at.isoformat()})
+        return data_response({"request": payload})
+
+
+class WorkerAiHeartbeatView(APIView):
+    """POST /api/v1/internal/worker/ai-requests/{id}/heartbeat."""
+
+    def post(self, request, request_id):
+        identity = _worker_identity(request, "machine.worker.heartbeat")
+        serializer = WorkerLeaseDTO(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        from .services import heartbeat_ai_request
+
+        return data_response(heartbeat_ai_request(
+            request_id, identity.subject,
+            serializer.validated_data["fencingToken"]))
+
+
+class WorkerAiResultView(APIView):
+    """POST /api/v1/internal/worker/ai-requests/{id}/result (MCS-43)."""
+
+    def post(self, request, request_id):
+        identity = _worker_identity(request, "machine.worker.result")
+        serializer = WorkerResultDTO(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        from apps.common.authorization import AuthorizationUnavailable
+
+        from .services import commit_ai_result
+
+        data = serializer.validated_data
+        try:
+            ai_request = commit_ai_result(
+                request_id, identity.subject, data["fencingToken"],
+                data["draftAnswer"], data["resultHash"])
+        except AuthorizationUnavailable as exc:
+            raise _authorization_unavailable(exc) from exc
+        return data_response(_request_payload(ai_request))

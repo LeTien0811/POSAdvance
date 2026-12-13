@@ -1,0 +1,41 @@
+package com.posadvance.platform.workflow.internal.persistence;
+import jakarta.persistence.*;
+import lombok.*;
+import java.time.Instant;
+@Entity @Table(name="approval_requests",schema="workflow_schema") @Getter @Setter @NoArgsConstructor
+public class ApprovalRequest {
+    @Id private String requestId;
+    @Column(nullable=false,updatable=false) private String requestKey;
+    @Column(updatable=false) private String merchantId;
+    @Column(updatable=false) private String groupId;
+    @Column(updatable=false) private String storeId;
+    @Column(nullable=false,updatable=false) private String requesterMembershipId;
+    @Column(nullable=false,updatable=false) private String requesterUserId;
+    @Column(nullable=false,updatable=false) private String commandType;
+    @Column(nullable=false,updatable=false,columnDefinition="text") private String proposal;
+    @Column(nullable=false,updatable=false) private String proposalHash;
+    @Column(nullable=false,updatable=false) private String policyVersion;
+    @Column(nullable=false,updatable=false) private String requestPermission;
+    @Column(nullable=false,updatable=false) private String approvalPermission;
+    @Column(nullable=false,updatable=false) private Instant createdAt;
+    @Column(nullable=false) private String status;
+    private String boundResource;
+    @Column(columnDefinition="text") private String result;
+    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING) private com.posadvance.platform.common.context.MembershipDomain requesterDomain;
+    @Column(columnDefinition="text",updatable=false) private String requesterContext;
+    @Column(columnDefinition="text",updatable=false) private String sourceEvidence;
+    private String approvalMode;
+    private String approverUserId;
+    private String approverMembershipId;
+    @Column(columnDefinition="text") private String approverContext;
+    private String decisionRef;
+    private String decision;
+    @Column(length = 1000) private String decisionReason;
+    private boolean correctionRequested;
+    private String claimedBy;
+    private java.time.Instant expiresAt;
+    private Long processDefinitionKey;
+    private Long processInstanceKey;
+    private Long userTaskKey;
+    @Version private Long version;
+}

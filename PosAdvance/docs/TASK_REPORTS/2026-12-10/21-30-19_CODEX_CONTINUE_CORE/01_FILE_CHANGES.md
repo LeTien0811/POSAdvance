@@ -1,0 +1,75 @@
+# File ảnh hưởng trong checkpoint
+
+Danh sách theo thời gian sửa filesystem kể từ lúc bắt đầu task; Git baseline đang có nhiều file chưa được theo dõi, nên không thể xác định chính xác file mới/sửa chỉ từ Git hay bảo đảm mọi thay đổi trong danh sách do riêng task này.
+
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/api/permission/PermissionScope.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/api/role/BusinessRoleQueryApi.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/api/role/BusinessRoleWriteApi.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/aspect/PermissionAspect.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/internal/entity/BusinessRoles.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/internal/entity/RoleChangeAudit.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/internal/repository/audit/RoleAuditRepository.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/internal/repository/permission/PermissionRepository.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/internal/repository/role/BusinessRoleRepository.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/internal/repository/role/MerchantRoleAssignmentRepository.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/internal/service/AuthorizationApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/internal/service/AuthorizationFenceApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/internal/service/BusinessRoleManagementService.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/internal/service/BusinessRoleQueryApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/internal/service/PermissionQueryApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/internal/service/RbacPolicy.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/internal/service/ScopedPermissionApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/authorization/internal/service/WorkspaceAccessApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/common/context/CurrentActorContext.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/common/context/MembershipDomain.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/common/enums/MembershipScope.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/common/enums/RoleScope.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/group/api/GroupSummary.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/group/api/GroupUpgradeApi.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/group/api/GroupWriteApi.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/group/internal/controller/GroupUpgradeController.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/group/internal/entity/Group.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/group/internal/service/GroupQueryApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/group/internal/service/GroupUpgradeApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/group/internal/service/GroupWriteApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/api/MemberContextApi.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/api/working/JoinWorkingRequest.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/api/working/MemberWorkingBootstrapApi.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/api/working/MemberWorkingQueryApi.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/api/working/MemberWorkingUpgradeApi.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/api/working/MemberWorkingWriteApi.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/api/working/WorkingContextView.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/api/working/WorkingHistoryView.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/internal/controller/member/MemberWorkingController.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/internal/dto/session/MerchantSessionResponse.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/internal/entity/MemberWorkingContext.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/internal/entity/MemberWorkingHistory.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/internal/entity/Membership.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/internal/repository/MemberContextRepository.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/internal/repository/working/MemberWorkingContextRepository.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/internal/repository/working/MemberWorkingHistoryRepository.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/internal/service/MemberContextApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/internal/service/onboarding/MemberOnboardingService.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/internal/service/working/MemberWorkingBootstrapApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/internal/service/working/MemberWorkingQueryApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/internal/service/working/MemberWorkingUpgradeApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/membership/internal/service/working/MemberWorkingWriteApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/merchant/api/merchant/MerchantGroupAssignmentApi.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/merchant/api/merchant/MerchantStoreAssignmentApi.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/merchant/api/merchant/OrganizationBranchApi.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/merchant/internal/entity/MerchantGroupAssignment.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/merchant/internal/repository/MerchantGroupAssignmentRepository.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/merchant/internal/repository/MerchantStoreAssignmentRepository.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/merchant/internal/service/MerchantGroupAssignmentApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/merchant/internal/service/MerchantQueryApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/merchant/internal/service/MerchantStoreAssignmentService.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/merchant/internal/service/OrganizationBranchApiImpl.java`
+- `posadvance-platform/src/main/java/com/posadvance/platform/merchant/internal/service/event/MerchantOperatorRegistrationService.java`
+- `posadvance-platform/src/main/resources/db/migration/V5_33__role_owner_provenance.sql`
+- `posadvance-platform/src/main/resources/db/migration/V5_34__backfill_unambiguous_merchant_work.sql`
+- `posadvance-platform/src/main/resources/db/migration/V5_35__group_status_and_actor.sql`
+- `posadvance-platform/src/main/resources/db/migration/V5_36__merchant_group_binding_status.sql`
+- `posadvance-platform/src/main/resources/db/migration/V5_37__role_audit_group_scope.sql`
+- `posadvance-platform/src/main/resources/db/migration/V5_38__member_status_reason.sql`
+
+API/DTO thay đổi: `WorkingContextView`, `WorkingHistoryView`, `JoinWorkingRequest`, `MemberWorkingController`, `GroupUpgradeController`, `MerchantSessionResponse` (group). Cần review contract/frontend trước tích hợp.

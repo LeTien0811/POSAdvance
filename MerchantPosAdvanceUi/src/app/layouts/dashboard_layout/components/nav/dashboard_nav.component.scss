@@ -1,0 +1,206 @@
+@use '../../../../../styles/variables' as *;
+@use '../../../../../styles/mixins' as *;
+
+:host {
+  display: block;
+  width: 100%;
+  position: relative;
+  z-index: 40;
+
+  &.search-modal-open,
+  &:has(.search-command-backdrop) {
+    z-index: 500;
+  }
+
+  &.notifications-open {
+    z-index: 20000;
+  }
+}
+
+.dashboard-nav-bar {
+  min-height: 52px;
+  height: 56px;
+  @media (min-width: 640px) {
+    height: 64px;
+  }
+  background-color: var(--surface-card, #ffffff);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-subtle, #e2e8f0);
+  border-radius: var(--radius-card, 16px);
+  box-shadow: var(--shadow-subtle);
+  position: relative;
+  z-index: 40;
+  transition: all 0.2s ease;
+}
+
+.nav-icon-btn {
+  height: 36px;
+  width: 36px;
+  @media (min-width: 640px) {
+    height: 40px;
+    width: 40px;
+  }
+  border-radius: var(--radius-btn-sm, 8px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-greyScale-600, #334155);
+  background-color: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+  position: relative;
+
+  &:hover {
+    background-color: var(--color-greyScale-50, #f1f5f9);
+    color: var(--color-primary-300, #17324d);
+    border-color: var(--color-greyScale-100, #e2e8f0);
+  }
+
+  @include focus-ring(var(--color-primary-300, #17324d), 2px);
+  @include btn-press;
+}
+
+.quick-action-btn {
+  height: 34px;
+  min-width: 34px;
+  padding: 0 0.5rem;
+  background-color: var(--color-primary-300, #456a56);
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: var(--radius-btn-sm, 8px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  box-shadow: 0 1px 2px 0 rgba(69, 106, 86, 0.15);
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.15s ease;
+
+  @media (min-width: 640px) {
+    height: 38px;
+    min-width: auto;
+    padding: 0 0.75rem;
+    font-size: 0.8125rem;
+    gap: 0.375rem;
+  }
+
+  &:hover {
+    background-color: var(--color-primary-400, #365644);
+  }
+
+  @include focus-ring(var(--color-primary-300, #456a56), 2px);
+  @include btn-press;
+}
+
+.dropdown-card {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 50;
+  background-color: var(--surface-elevated, #ffffff);
+  border: 1px solid var(--border-subtle, #e2e8f0);
+  border-radius: var(--radius-card, 16px);
+  box-shadow: var(--shadow-elevation-2);
+  animation: finpos-fade-in-up 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+
+  &.notification-dropdown-card {
+    z-index: 20001;
+  }
+}
+
+/* Command Palette Backdrop with Enhanced Blur & True Viewport Stacking */
+.search-command-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  background-color: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: clamp(1.5rem, 8vh, 5rem);
+  padding-left: 1rem;
+  padding-right: 1rem;
+  animation: finpos-backdrop-fade 0.15s ease-out forwards;
+}
+
+/* Wide, polished Command Palette Dialog */
+.search-command-modal {
+  width: 100%;
+  max-width: 48rem; /* 768px - Full enterprise breadth */
+  background-color: var(--surface-elevated, #ffffff);
+  border: 1px solid var(--border-subtle, #e2e8f0);
+  border-radius: var(--radius-card, 16px);
+  box-shadow:
+    0 25px 50px -12px rgba(15, 23, 42, 0.35),
+    0 0 0 1px rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+  position: relative;
+  z-index: 501;
+  animation: finpos-modal-slide 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Command Item states */
+.command-item {
+  border: 1px solid transparent;
+
+  &:hover {
+    background-color: var(--color-greyScale-50, #f8fafc);
+  }
+
+  &.command-item-active {
+    background-color: var(--color-primary-0, #f0f7ff);
+    border-color: var(--color-primary-100, #bfdbfe);
+  }
+}
+
+/* Custom Scrollbar */
+.command-results-container {
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: var(--color-greyScale-200, #e2e8f0);
+    border-radius: 9999px;
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background: var(--color-greyScale-300, #cbd5e1);
+  }
+}
+
+/* Hide scrollbars for category tabs */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@keyframes finpos-backdrop-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes finpos-modal-slide {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}

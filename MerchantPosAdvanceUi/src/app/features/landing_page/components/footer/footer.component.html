@@ -1,0 +1,84 @@
+<footer class="footer-main w-full" id="footer" role="contentinfo">
+  <!-- Main Footer Body -->
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-12 py-12 lg:py-16 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-8">
+    <!-- Brand Info -->
+    <div class="lg:col-span-2 flex flex-col gap-3">
+      <div class="flex items-center gap-2">
+        <span class="font-prata font-bold text-2xl text-[var(--color-primary-300)] tracking-tight">TaxOS</span>
+      </div>
+      <p class="text-sm text-[var(--color-greyScale-500)] max-w-sm leading-relaxed">
+        Giải pháp chuyển đổi số bán lẻ và đối soát dòng tiền phục vụ kê khai thuế dành cho doanh nghiệp vừa và nhỏ.
+      </p>
+      <div class="flex items-center gap-2 mt-2 text-xs text-[var(--color-greyScale-400)]">
+        <i class="pi pi-shield text-[var(--color-primary-300)]"></i>
+        <span>Tuân thủ định hướng Thông tư 99/2025/TT-BTC & TT 88/2021/TT-BTC</span>
+      </div>
+    </div>
+
+    <!-- Quick Navigation Links -->
+    <div class="flex flex-col gap-2.5">
+      <h3 class="text-xs font-semibold text-[var(--color-greyScale-800)] mb-1">
+        Điều hướng
+      </h3>
+      <button type="button" (click)="scrollTo('home-section')" class="footer-link text-left">
+        Trang chủ
+      </button>
+      <button type="button" (click)="scrollTo('benefits-section')" class="footer-link text-left">
+        Tính năng giải pháp
+      </button>
+      <button type="button" (click)="scrollTo('our-mission-section')" class="footer-link text-left">
+        Sứ mệnh & Tầm nhìn
+      </button>
+      <a routerLink="/setup-wizard" class="footer-link">
+        Đăng nhập hệ thống
+      </a>
+    </div>
+
+    <!-- Features & Solutions -->
+    <div class="flex flex-col gap-2.5">
+      <h3 class="text-xs font-semibold text-[var(--color-greyScale-800)] mb-1">
+        Phân hệ chính
+      </h3>
+      <span class="footer-link">Bán lẻ tại quầy POS</span>
+      <span class="footer-link">Đối soát VietQR & PayOS</span>
+      <span class="footer-link">Sổ quỹ tiền mặt & Ngân hàng</span>
+      <span class="footer-link">Báo cáo chuẩn bị thuế</span>
+    </div>
+
+    <!-- Newsletter & Support -->
+    <div class="flex flex-col gap-3">
+      <h3 class="text-xs font-semibold text-[var(--color-greyScale-800)] mb-1">
+        Đăng ký nhận tin
+      </h3>
+      <p class="text-xs text-[var(--color-greyScale-500)] leading-normal">
+        Cập nhật chính sách kế toán mới và giải pháp chuyển đổi số cho doanh nghiệp.
+      </p>
+      <form (submit)="$event.preventDefault()" class="flex w-full">
+        <input
+          type="email"
+          placeholder="Email của bạn..."
+          class="newsletter-input flex-1 min-w-0"
+          aria-label="Địa chỉ email nhận bản tin"
+        />
+        <button type="submit" class="newsletter-btn shrink-0" aria-label="Đăng ký nhận tin">
+          Gửi
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Bottom Copyright & Compliance Bar (High Contrast WCAG AAA) -->
+  <div class="bottom-copyright-bar w-full py-4 px-4 sm:px-6 lg:px-12 border-t border-[var(--color-greyScale-100)]">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+      <div class="flex flex-wrap items-center gap-4 text-[var(--color-greyScale-400)]">
+        <span>© {{ currentYear }} TaxOS FINPOS Platform. Bản quyền thuộc về dự án.</span>
+        <span class="text-[var(--color-greyScale-300)] hidden sm:inline">|</span>
+        <span class="hover:text-[var(--color-greyScale-800)] transition cursor-pointer">Điều khoản dịch vụ</span>
+        <span class="hover:text-[var(--color-greyScale-800)] transition cursor-pointer">Chính sách bảo mật</span>
+      </div>
+      <div class="text-[var(--color-greyScale-400)]">
+        Hệ điều hành tài chính POS Advance
+      </div>
+    </div>
+  </div>
+</footer>

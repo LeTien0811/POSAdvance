@@ -1,0 +1,32 @@
+<card-component>
+  <div class="box-full-v justify-between">
+    <span class="box-full-v w-auto! gap-2 title-h3 items-center">
+      <ng-icon name="matAccountBalanceWalletOutline" class="text-2xl" /> My Balance</span
+    >
+
+    <span>More Option </span>
+  </div>
+  <div class="box-full-h gap-4">
+    @if (balance?.masked_message) {
+      <span class="body-text text-amber-600 font-semibold">{{ balance.masked_message }}</span>
+    } @else {
+      <span class="body-text">{{ balance?.currency || 'USD' }}</span>
+      <span class="title-h3">${{ (balance?.available_amount ?? 0) | number:'1.2-2' }}</span>
+    }
+  </div>
+  <div class="box-full-v justify-around">
+    <component-normal-button
+      type="primary"
+      customStyle="!bg-greyScale-900 !text-greyScale-0"
+      label="Send"
+      (onClick)="handleSend($event)"
+    />
+
+    <component-normal-button
+      type="primary"
+      customStyle="!bg-greyScale-900 !text-greyScale-0"
+      label="Request"
+      (onClick)="handleRequest($event)"
+    />
+  </div>
+</card-component>

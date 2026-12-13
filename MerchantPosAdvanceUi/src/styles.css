@@ -1,0 +1,1087 @@
+@import 'tailwindcss';
+@import 'primeicons/primeicons.css';
+
+@theme {
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-cormorant: 'Cormorant Infant', serif;
+  --font-prata: 'Prata', serif;
+
+  --text-h1: 2rem;
+  /* 32px */
+  --text-h2: 1.5rem;
+  /* 24px */
+  --text-h3: 1.25rem;
+  /* 20px */
+  --text-body: 1rem;
+  /* 16px (WCAG 2.2 standard body size) */
+  --text-small: 0.875rem;
+  /* 14px (secondary metadata) */
+  --text-xs: 0.75rem;
+  /* 12px (badge / chips) */
+
+  --color-primary-0: #eaf1ec;
+  --color-primary-50: #d6e4db;
+  --color-primary-100: #88a794;
+  --color-primary-200: #5c846e;
+  --color-primary-300: #456a56;
+  --color-primary-400: #365644;
+  --color-primary-500: #233b2e;
+
+  --color-secondary-0: #e6f4f2;
+  --color-secondary-50: #ccede8;
+  --color-secondary-100: #14b8a6;
+  --color-secondary-200: #0f766e;
+  --color-secondary-300: #115e59;
+  --color-secondary-400: #0d4a46;
+
+  --color-greyScale-0: #ffffff;
+  --color-greyScale-25: #f7f8f6;
+  --color-greyScale-50: #f1f3f0;
+  --color-greyScale-100: #e3e7e2;
+  --color-greyScale-200: #cbd2ca;
+  --color-greyScale-300: #9da79e;
+  --color-greyScale-400: #657067;
+  --color-greyScale-500: #606b63;
+  --color-greyScale-600: #444c46;
+  --color-greyScale-700: #333a35;
+  --color-greyScale-800: #242a26;
+  --color-greyScale-900: #171b18;
+
+  --color-canvas: #f7f8f6;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f1f3f0;
+  --color-border-subtle: #e3e7e2;
+  --color-text-primary: #242a26;
+  --color-text-secondary: #606b63;
+  --color-text-muted: #657067;
+  --color-brand-primary: #456a56;
+  --color-brand-primary-hover: #365644;
+  --color-brand-primary-subtle: #eaf1ec;
+
+  --color-additional-0: #effbff;
+  --color-additional-25: #d1f0f9;
+  --color-additional-50: #7edcf1;
+  --color-additional-100: #33cfff;
+  --color-additional-200: #106a97;
+  --color-additional-300: #0c4d6e;
+
+  --color-alertSuccess-0: #f0fdf4;
+  --color-alertSuccess-100: #22c55e;
+  --color-alertSuccess-200: #15803d;
+  --color-alertSuccess-300: #166534;
+
+  --color-alertWarning-0: #fffbeb;
+  --color-alertWarning-100: #f59e0b;
+  --color-alertWarning-200: #b45309;
+  --color-alertWarning-300: #92400e;
+
+  --color-alertError-0: #fef2f2;
+  --color-alertError-100: #ef4444;
+  --color-alertError-200: #b91c1c;
+  --color-alertError-300: #991b1b;
+
+  --color-alertInfo-0: #eff6ff;
+  --color-alertInfo-100: #3b82f6;
+  --color-alertInfo-200: #1d4ed8;
+  --color-alertInfo-300: #1e40af;
+
+  --radius-card: 0.75rem;
+  --radius-btn: 0.5rem;
+  --radius-btn-sm: 0.375rem;
+  --radius-pill: 9999px;
+
+  --btn-min-w-lg: 160px;
+  --btn-h-lg: 52px;
+  --btn-min-w-md: 140px;
+  --btn-h-md: 48px;
+  --btn-min-w-sm: 110px;
+  --btn-h-sm: 40px;
+}
+
+@utility box-center-h {
+  @apply flex md:flex-row flex-col items-center justify-center flex-wrap;
+}
+
+@utility box-center-v {
+  @apply flex md:flex-col flex-row items-start justify-start flex-wrap;
+}
+
+@utility box-full-v {
+  @apply w-full h-full flex flex-row;
+}
+
+@utility box-full-h {
+  @apply w-full h-full flex flex-col;
+}
+
+@utility hilight-box-sm {
+  @apply shadow-xs rounded-md;
+}
+
+@utility hilight-box-md {
+  @apply shadow-sm rounded-xl;
+}
+
+@custom-variant dark (&:where(.dark, .dark *, .app-dark, .app-dark *, [data-theme="dark"], [data-theme="dark"] *));
+
+/* ==============================================================================
+   FINPOS ADAPTIVE DESIGN TOKENS (LIGHT / DARK SSOT)
+   Tự động biến đổi màu chữ, nền, viền khi đổi theme; không cần config dark: dài dòng
+   ============================================================================== */
+:root {
+  /* 1. Surface & Background Tokens (Light Mode) */
+  --surface-ground: #f7f8f6;
+  --surface-card: #ffffff;
+  --surface-subtle: #f1f3f0;
+  --surface-elevated: #ffffff;
+  --surface-overlay: #ffffff;
+  --surface-header: #f1f3f0;
+  --sidebar-bg: #ffffff;
+  --header-bg: #ffffff;
+
+  /* 2. Typography & Text Tokens (Light Mode - WCAG AAA/AA) */
+  --text-primary: #171b18;
+  --text-secondary: #444c46;
+  --text-muted: #657067;
+  --text-subtle: #9da79e;
+  --text-disabled: #9da79e;
+  --text-inverse: #ffffff;
+  --text-on-dark: #ffffff;
+  --text-on-brand: #ffffff;
+  --text-link: #456a56;
+  --text-link-hover: #365644;
+
+  /* 3. Border & Boundary Tokens (Light Mode) */
+  --border-subtle: #e3e7e2;
+  --border-default: #cbd2ca;
+  --border-strong: #9da79e;
+  --border-active: #456a56;
+  --border-focus: #456a56;
+
+  /* 4. Brand Role Tokens (Light Mode) */
+  --color-brand-primary: #456a56;
+  --color-brand-primary-hover: #365644;
+  --color-brand-primary-active: #233b2e;
+  --color-brand-primary-subtle: #eaf1ec;
+  --focus-ring-color: #456a56;
+  --focus-ring-shadow: rgba(69, 106, 86, 0.16);
+
+  /* 5. Button Tokens (Light Mode) */
+  --finpos-btn-primary-bg: #456a56;
+  --finpos-btn-primary-text: #ffffff;
+  --finpos-btn-primary-hover: #365644;
+  --finpos-btn-primary-active: #233b2e;
+
+  --finpos-btn-secondary-bg: #ffffff;
+  --finpos-btn-secondary-border: #cbd2ca;
+  --finpos-btn-secondary-text: #171b18;
+  --finpos-btn-secondary-hover-bg: #f1f3f0;
+  --finpos-btn-secondary-hover-border: #9da79e;
+  --finpos-btn-secondary-hover-text: #171b18;
+
+  --finpos-btn-subtle-bg: #f1f3f0;
+  --finpos-btn-subtle-text: #171b18;
+  --finpos-btn-subtle-hover-bg: #e3e7e2;
+
+  --finpos-btn-danger-bg: #dc2626;
+  --finpos-btn-danger-text: #ffffff;
+  --finpos-btn-danger-hover: #b91c1c;
+
+  --finpos-btn-outline-border: #cbd2ca;
+  --finpos-btn-outline-text: #456a56;
+  --finpos-btn-outline-hover-bg: #f1f3f0;
+  --finpos-btn-outline-hover-border: #456a56;
+
+  --finpos-btn-ghost-text: #444c46;
+  --finpos-btn-ghost-hover-bg: #f1f3f0;
+  --finpos-btn-ghost-hover-text: #171b18;
+
+  /* 6. Form Control Tokens (Light Mode) */
+  --finpos-input-bg: #ffffff;
+  --finpos-input-text: #171b18;
+  --finpos-input-border: #cbd2ca;
+  --finpos-input-placeholder: #657067;
+  --finpos-input-focus-border: #456a56;
+  --finpos-input-focus-ring: rgba(69, 106, 86, 0.16);
+  --finpos-input-disabled-bg: #f1f3f0;
+
+  /* 7. Select & Dropdown Tokens (Light Mode) */
+  --finpos-select-panel-bg: #ffffff;
+  --finpos-select-panel-border: #e3e7e2;
+  --finpos-select-item-hover-bg: #f1f3f0;
+  --finpos-select-item-selected-bg: #eaf1ec;
+  --finpos-select-item-selected-text: #233b2e;
+
+  /* 8. Table & Paginator Tokens (Light Mode) */
+  --finpos-table-header-bg: #f1f3f0;
+  --finpos-table-header-text: #171b18;
+  --finpos-table-header-border: #e3e7e2;
+  --finpos-table-row-bg: #ffffff;
+  --finpos-table-row-text: #242a26;
+  --finpos-table-row-border: #e3e7e2;
+  --finpos-table-row-hover-bg: #f1f3f0;
+  --finpos-table-row-selected-bg: #eaf1ec;
+  --finpos-table-row-selected-text: #233b2e;
+  --finpos-table-paginator-selected-bg: #456a56;
+  --finpos-table-paginator-selected-text: #ffffff;
+
+  /* 9. PrimeNG Aura 21 Native Mapping (Light Mode) */
+  --p-primary-color: var(--color-brand-primary);
+  --p-primary-contrast-color: #ffffff;
+  --p-primary-hover-color: var(--color-brand-primary-hover);
+  --p-primary-active-color: var(--color-brand-primary-active);
+
+  --p-content-background: var(--surface-card);
+  --p-content-color: var(--text-primary);
+  --p-content-border-color: var(--border-subtle);
+
+  --p-surface-0: var(--surface-card);
+  --p-surface-50: var(--surface-subtle);
+  --p-surface-100: var(--border-subtle);
+  --p-surface-200: var(--border-default);
+  --p-surface-500: var(--text-muted);
+  --p-surface-700: var(--text-secondary);
+  --p-surface-900: var(--text-primary);
+
+  --p-form-field-background: var(--finpos-input-bg);
+  --p-form-field-color: var(--finpos-input-text);
+  --p-form-field-border-color: var(--finpos-input-border);
+  --p-form-field-placeholder-color: var(--finpos-input-placeholder);
+  --p-form-field-focus-border-color: var(--finpos-input-focus-border);
+  --p-form-field-focus-ring-color: var(--finpos-input-focus-ring);
+}
+
+/* ==============================================================================
+   FINPOS ADAPTIVE DARK THEME (ENTERPRISE FINANCIAL PALETTE)
+   Kích hoạt đồng bộ qua class .dark, .app-dark hoặc [data-theme="dark"]
+   ============================================================================== */
+:is(.dark, .app-dark, [data-theme="dark"]) {
+  /* 1. Surface & Background Tokens (Dark Mode) */
+  --surface-ground: #0b1220;
+  --surface-card: #172334;
+  --surface-subtle: #1e293b;
+  --surface-elevated: #1e293b;
+  --surface-overlay: #1e293b;
+  --surface-header: #1e293b;
+  --sidebar-bg: #172334;
+  --header-bg: #172334;
+
+  /* 2. Typography & Text Tokens (Dark Mode - WCAG AAA/AA) */
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-subtle: #64748b;
+  --text-disabled: #64748b;
+  --text-inverse: #171b18;
+  --text-on-dark: #ffffff;
+  --text-on-brand: #ffffff;
+  --text-link: #2dd4bf;
+  --text-link-hover: #5eead4;
+
+  /* 3. Border & Boundary Tokens (Dark Mode) */
+  --border-subtle: #334155;
+  --border-default: #475569;
+  --border-strong: #64748b;
+  --border-active: #2dd4bf;
+  --border-focus: #2dd4bf;
+
+  /* 4. Brand Role Tokens (Dark Mode - Deep Teal) */
+  --color-brand-primary: #0f766e;
+  --color-brand-primary-hover: #115e59;
+  --color-brand-primary-active: #0d4a46;
+  --color-brand-primary-subtle: #134e4a;
+  --focus-ring-color: #2dd4bf;
+  --focus-ring-shadow: rgba(45, 212, 191, 0.25);
+
+  /* 5. Button Tokens (Dark Mode) */
+  --finpos-btn-primary-bg: #0f766e;
+  --finpos-btn-primary-text: #ffffff;
+  --finpos-btn-primary-hover: #115e59;
+  --finpos-btn-primary-active: #0d4a46;
+
+  --finpos-btn-secondary-bg: #1e293b;
+  --finpos-btn-secondary-border: #475569;
+  --finpos-btn-secondary-text: #f8fafc;
+  --finpos-btn-secondary-hover-bg: #334155;
+  --finpos-btn-secondary-hover-border: #64748b;
+  --finpos-btn-secondary-hover-text: #ffffff;
+
+  --finpos-btn-subtle-bg: #1e293b;
+  --finpos-btn-subtle-text: #f8fafc;
+  --finpos-btn-subtle-hover-bg: #334155;
+
+  --finpos-btn-danger-bg: #ef4444;
+  --finpos-btn-danger-text: #ffffff;
+  --finpos-btn-danger-hover: #dc2626;
+
+  --finpos-btn-outline-border: #475569;
+  --finpos-btn-outline-text: #2dd4bf;
+  --finpos-btn-outline-hover-bg: #1e293b;
+  --finpos-btn-outline-hover-border: #2dd4bf;
+
+  --finpos-btn-ghost-text: #cbd5e1;
+  --finpos-btn-ghost-hover-bg: #1e293b;
+  --finpos-btn-ghost-hover-text: #f8fafc;
+
+  /* 6. Form Control Tokens (Dark Mode) */
+  --finpos-input-bg: #1e293b;
+  --finpos-input-text: #f8fafc;
+  --finpos-input-border: #475569;
+  --finpos-input-placeholder: #94a3b8;
+  --finpos-input-focus-border: #2dd4bf;
+  --finpos-input-focus-ring: rgba(45, 212, 191, 0.25);
+  --finpos-input-disabled-bg: #172334;
+
+  /* 7. Select & Dropdown Tokens (Dark Mode) */
+  --finpos-select-panel-bg: #1e293b;
+  --finpos-select-panel-border: #334155;
+  --finpos-select-item-hover-bg: #334155;
+  --finpos-select-item-selected-bg: #134e4a;
+  --finpos-select-item-selected-text: #2dd4bf;
+
+  /* 8. Table & Paginator Tokens (Dark Mode) */
+  --finpos-table-header-bg: #1e293b;
+  --finpos-table-header-text: #f1f5f9;
+  --finpos-table-header-border: #334155;
+  --finpos-table-row-bg: #172334;
+  --finpos-table-row-text: #f8fafc;
+  --finpos-table-row-border: #334155;
+  --finpos-table-row-hover-bg: #1e293b;
+  --finpos-table-row-selected-bg: #134e4a;
+  --finpos-table-row-selected-text: #2dd4bf;
+  --finpos-table-paginator-selected-bg: #0f766e;
+  --finpos-table-paginator-selected-text: #ffffff;
+
+  /* 9. PrimeNG Aura 21 Native Mapping (Dark Mode) */
+  --p-primary-color: var(--color-brand-primary);
+  --p-primary-contrast-color: #ffffff;
+  --p-primary-hover-color: var(--color-brand-primary-hover);
+  --p-primary-active-color: var(--color-brand-primary-active);
+
+  --p-content-background: var(--surface-card);
+  --p-content-color: var(--text-primary);
+  --p-content-border-color: var(--border-subtle);
+
+  --p-surface-0: var(--surface-card);
+  --p-surface-50: var(--surface-subtle);
+  --p-surface-100: var(--border-subtle);
+  --p-surface-200: var(--border-default);
+  --p-surface-500: var(--text-muted);
+  --p-surface-700: var(--text-secondary);
+  --p-surface-900: var(--text-primary);
+
+  --p-form-field-background: var(--finpos-input-bg);
+  --p-form-field-color: var(--finpos-input-text);
+  --p-form-field-border-color: var(--finpos-input-border);
+  --p-form-field-placeholder-color: var(--finpos-input-placeholder);
+  --p-form-field-focus-border-color: var(--finpos-input-focus-border);
+  --p-form-field-focus-ring-color: var(--finpos-input-focus-ring);
+
+  /* 10. Tailwind GreyScale Palette Remappings in Dark Mode */
+  --color-greyScale-0: #172334;
+  --color-greyScale-25: #0b1220;
+  --color-greyScale-50: #1e293b;
+  --color-greyScale-100: #1e293b;
+  --color-greyScale-200: #334155;
+  --color-greyScale-300: #475569;
+  --color-greyScale-400: #64748b;
+  --color-greyScale-500: #94a3b8;
+  --color-greyScale-600: #cbd5e1;
+  --color-greyScale-700: #e2e8f0;
+  --color-greyScale-800: #f1f5f9;
+  --color-greyScale-900: #f8fafc;
+
+  --color-canvas: #0b1220;
+  --color-surface: #172334;
+  --color-surface-subtle: #1e293b;
+  --color-border-subtle: #334155;
+  --color-text-primary: #f8fafc;
+  --color-text-secondary: #cbd5e1;
+  --color-text-muted: #94a3b8;
+  --color-brand-primary: #0f766e;
+  --color-brand-primary-hover: #115e59;
+  --color-brand-primary-subtle: #134e4a;
+}
+
+@utility text-adaptive {
+  color: var(--text-primary) !important;
+}
+
+@utility text-secondary-adaptive {
+  color: var(--text-secondary) !important;
+}
+
+@utility text-muted-adaptive {
+  color: var(--text-muted) !important;
+}
+
+@utility card-adaptive {
+  background-color: var(--surface-card) !important;
+  border-color: var(--border-default) !important;
+}
+
+@utility bg-surface-adaptive {
+  background-color: var(--surface-ground) !important;
+}
+
+@utility title-h1 {
+  @apply font-sans font-bold text-h1 leading-tight;
+  color: var(--text-primary);
+}
+
+@utility title-h2 {
+  @apply font-sans font-bold text-h2 leading-snug;
+  color: var(--text-primary);
+}
+
+@utility title-h3 {
+  @apply font-sans font-semibold text-h3 leading-snug;
+  color: var(--text-primary);
+}
+
+@utility body-text {
+  @apply font-sans text-body leading-normal;
+  color: var(--text-secondary);
+}
+
+@utility body-small {
+  @apply font-sans text-small leading-normal;
+  color: var(--text-muted);
+}
+
+@utility link-style {
+  @apply font-sans text-body font-semibold no-underline transition-colors hover:underline;
+  color: var(--text-link);
+}
+
+@utility card-base {
+  @apply grid grid-rows-4 gap-12 transition-all shadow-lg;
+  border-radius: var(--radius-btn);
+}
+
+/* ==============================================================================
+   BUTTON DESIGN SYSTEM : SAGE FOREST BRAND & ADAPTIVE THEMES
+   ============================================================================== */
+
+@utility btn-base {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  cursor: pointer;
+  gap: 0.5rem;
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  border-radius: var(--radius-btn, 0.5rem);
+  transition: all 0.15s ease-in-out;
+  outline: none;
+  background-color: var(--finpos-btn-secondary-bg);
+  border: 1px solid var(--finpos-btn-secondary-border);
+  color: var(--finpos-btn-secondary-text);
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.04);
+}
+
+.btn-base:hover:not(:disabled) {
+  background-color: var(--finpos-btn-secondary-hover-bg);
+  border-color: var(--finpos-btn-secondary-hover-border);
+  color: var(--finpos-btn-secondary-hover-text);
+}
+
+.btn-base:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn-base:disabled {
+  opacity: 0.55 !important;
+  cursor: not-allowed !important;
+  box-shadow: none !important;
+  pointer-events: none !important;
+}
+
+.btn-base:focus-visible {
+  outline: 2px solid var(--color-brand-primary, #456a56);
+  outline-offset: 2px;
+}
+
+@utility btn-active {
+  @apply btn-base;
+  border-bottom-width: 2px;
+  border-bottom-color: var(--color-brand-primary, #456a56);
+  color: var(--text-primary);
+}
+
+/* Kích thước nút tiêu chuẩn */
+@utility btn-lg {
+  @apply btn-base;
+  min-width: var(--btn-min-w-lg);
+  height: var(--btn-h-lg);
+  padding-left: 1.5rem;
+  padding-right: 1.5rem;
+  font-size: 1rem;
+}
+
+@utility btn-md {
+  @apply btn-base;
+  min-width: var(--btn-min-w-md);
+  height: var(--btn-h-md);
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+@utility btn-sm {
+  @apply btn-base;
+  min-width: var(--btn-min-w-sm);
+  height: var(--btn-h-sm);
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+  font-size: 0.75rem;
+}
+
+@utility btn-primary {
+  @apply btn-base;
+  background-color: var(--finpos-btn-primary-bg) !important;
+  color: var(--finpos-btn-primary-text) !important;
+  border-color: transparent !important;
+  box-shadow: 0 1px 2px 0 rgba(69, 106, 86, 0.2);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--finpos-btn-primary-hover) !important;
+  color: var(--finpos-btn-primary-text) !important;
+}
+
+.btn-primary:active:not(:disabled) {
+  background-color: var(--finpos-btn-primary-active) !important;
+  transform: scale(0.98);
+}
+
+@utility btn-cta {
+  @apply btn-primary;
+  height: 2.75rem;
+  padding-left: 1.5rem;
+  padding-right: 1.5rem;
+  border-radius: 0.75rem;
+}
+
+/* Áp dụng kiểu dáng cho các nút có class bg-primary-300 / bg-primary-200 */
+.bg-primary-300:is(button, a),
+.bg-primary-200:is(button, a) {
+  background-color: var(--finpos-btn-primary-bg) !important;
+  color: var(--finpos-btn-primary-text) !important;
+  border-color: transparent !important;
+}
+
+.bg-primary-300:is(button, a):hover:not(:disabled),
+.bg-primary-200:is(button, a):hover:not(:disabled) {
+  background-color: var(--finpos-btn-primary-hover) !important;
+  color: var(--finpos-btn-primary-text) !important;
+}
+
+.bg-primary-300:is(button, a):active:not(:disabled),
+.bg-primary-200:is(button, a):active:not(:disabled) {
+  background-color: var(--finpos-btn-primary-active) !important;
+  transform: scale(0.98);
+}
+
+/* Outlined Buttons */
+.btn-outline,
+.btn-md.border,
+.btn-sm.border,
+.btn-lg.border,
+.p-button.p-button-outlined {
+  background-color: transparent !important;
+  border: 1px solid var(--finpos-btn-outline-border) !important;
+  color: var(--finpos-btn-outline-text) !important;
+}
+
+.btn-outline:hover:not(:disabled),
+.btn-md.border:hover:not(:disabled),
+.btn-sm.border:hover:not(:disabled),
+.btn-lg.border:hover:not(:disabled),
+.p-button.p-button-outlined:hover:not(:disabled) {
+  background-color: var(--finpos-btn-outline-hover-bg) !important;
+  border-color: var(--finpos-btn-outline-hover-border) !important;
+  color: var(--finpos-btn-outline-text) !important;
+}
+
+/* Secondary Buttons */
+.btn-secondary,
+.p-button.p-button-secondary {
+  background-color: var(--finpos-btn-secondary-bg) !important;
+  border: 1px solid var(--finpos-btn-secondary-border) !important;
+  color: var(--finpos-btn-secondary-text) !important;
+}
+
+.btn-secondary:hover:not(:disabled),
+.p-button.p-button-secondary:hover:not(:disabled) {
+  background-color: var(--finpos-btn-secondary-hover-bg) !important;
+  border-color: var(--finpos-btn-secondary-hover-border) !important;
+  color: var(--finpos-btn-secondary-hover-text) !important;
+}
+
+/* Text / Ghost Buttons */
+.btn-ghost,
+.btn-text,
+.p-button.p-button-text {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  color: var(--finpos-btn-ghost-text) !important;
+  box-shadow: none !important;
+}
+
+.btn-ghost:hover:not(:disabled),
+.btn-text:hover:not(:disabled),
+.p-button.p-button-text:hover:not(:disabled) {
+  background-color: var(--finpos-btn-ghost-hover-bg) !important;
+  color: var(--finpos-btn-ghost-hover-text) !important;
+}
+
+/* Danger / Destructive Buttons */
+.btn-danger,
+.p-button.p-button-danger {
+  background-color: var(--finpos-btn-danger-bg) !important;
+  border-color: transparent !important;
+  color: var(--finpos-btn-danger-text) !important;
+}
+
+.btn-danger:hover:not(:disabled),
+.p-button.p-button-danger:hover:not(:disabled) {
+  background-color: var(--finpos-btn-danger-hover) !important;
+  color: var(--finpos-btn-danger-text) !important;
+}
+
+/* Success Buttons */
+.btn-success,
+.p-button.p-button-success {
+  background-color: var(--color-alertSuccess-200) !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+}
+
+.btn-success:hover:not(:disabled),
+.p-button.p-button-success:hover:not(:disabled) {
+  background-color: var(--color-alertSuccess-300) !important;
+  color: #ffffff !important;
+}
+
+/* PrimeNG Button Global Harmony (Default Primary) */
+.p-button:not(.p-button-outlined):not(.p-button-text):not(.p-button-secondary):not(.p-button-danger):not(.p-button-success):not(.p-button-warn):not(.p-button-info):not(.p-button-contrast) {
+  background-color: var(--finpos-btn-primary-bg) !important;
+  color: var(--finpos-btn-primary-text) !important;
+  border-color: transparent !important;
+}
+
+.p-button:not(.p-button-outlined):not(.p-button-text):not(.p-button-secondary):not(.p-button-danger):not(.p-button-success):not(.p-button-warn):not(.p-button-info):not(.p-button-contrast):hover {
+  background-color: var(--finpos-btn-primary-hover) !important;
+  color: var(--finpos-btn-primary-text) !important;
+}
+
+.p-button:not(.p-button-outlined):not(.p-button-text):not(.p-button-secondary):not(.p-button-danger):not(.p-button-success):not(.p-button-warn):not(.p-button-info):not(.p-button-contrast):active {
+  background-color: var(--finpos-btn-primary-active) !important;
+}
+
+/* Ensure icons inside all buttons inherit label foreground color */
+.btn-base ng-icon,
+.btn-base i,
+.p-button ng-icon,
+.p-button i,
+.p-button .p-button-icon {
+  color: inherit !important;
+}
+
+@utility btn-animation-hover {
+  @apply transition-all duration-100 -translate-y-0.5;
+}
+
+/* Khai báo font chữ biến thiên (Variable Font) - Cormorant Infant */
+@font-face {
+  font-family: 'Cormorant Infant';
+  src:
+    url('./assets/fonts/CormorantInfant-VariableFont_wght.ttf') format('truetype-variations'),
+    url('./assets/fonts/CormorantInfant-VariableFont_wght.ttf') format('truetype');
+  /* Variable font supports weight from 300 (Light) to 700 (Bold) */
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Cormorant Infant';
+  src:
+    url('./assets/fonts/CormorantInfant-Italic-VariableFont_wght.ttf') format('truetype-variations'),
+    url('./assets/fonts/CormorantInfant-Italic-VariableFont_wght.ttf') format('truetype');
+  font-weight: 300 700;
+  font-style: italic;
+  font-display: swap;
+}
+
+/* Khai báo font Prata */
+@font-face {
+  font-family: 'Prata';
+  src: url('./assets/fonts/Prata-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Áp dụng font mặc định cho toàn bộ ứng dụng */
+html {
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: gray transparent;
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  margin: 0;
+  overflow-x: hidden;
+  background-color: var(--surface-ground);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@utility button_default {
+  @apply w-[142px] h-[52px];
+}
+
+/* Trong styles.css hoặc component-level styles */
+@layer components {
+  .menu-item {
+    @apply flex items-center cursor-pointer p-3 rounded-xl text-greyScale-700 hover:bg-greyScale-100 transition-colors duration-200;
+  }
+
+  .menu-group {
+    @apply font-bold text-xs text-greyScale-400 tracking-wider px-3 py-2;
+  }
+
+  .p-splitbutton {
+    @apply rounded-2xl shadow-sm;
+  }
+
+  .p-splitbutton .p-button {
+    @apply bg-primary-200 text-white border-primary-200 hover:bg-primary-300 hover:border-primary-300;
+  }
+
+  .p-splitbutton .p-menu {
+    @apply rounded-xl shadow-lg border border-greyScale-100;
+  }
+}
+
+
+/* ==========================================================================
+   FINPOS Full-Height Flex Table & Layout Standards (Enterprise POS/ERP)
+   ========================================================================== */
+
+/* Đảm bảo mọi routed page component con trực tiếp của dashboard layout đều giãn 100% chiều cao */
+main > div.flex-1 > router-outlet + * {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  width: 100% !important;
+  overflow: auto !important;
+}
+
+/* Lớp tiện ích ép PrimeNG p-table chiếm trọn chiều cao còn lại của trang */
+.finpos-table-fill,
+p-table.finpos-table-fill {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 0% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  width: 100% !important;
+}
+
+.finpos-table-fill .p-datatable {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 0% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  width: 100% !important;
+}
+
+.finpos-table-fill .p-datatable-table-container,
+.finpos-table-fill .p-datatable-wrapper {
+  display: block !important;
+  flex: 1 1 0% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: auto !important;
+  scrollbar-width: thin;
+}
+
+.finpos-table-fill .p-datatable-paginator-bottom,
+.finpos-table-fill p-paginator {
+  flex-shrink: 0 !important;
+  margin-top: auto !important;
+}
+
+
+/* ==============================================================================
+   UNIVERSAL FORM CONTROLS & INPUT ACCESSIBILITY (WCAG 2.2 HIGH CONTRAST)
+   Đảm bảo màu chữ tối tương phản cao trên nền sáng và màu chữ sáng trên nền tối
+   ============================================================================== */
+
+/* Áp dụng màu chữ tối cho Light UI và sáng cho Dark UI lên mọi form input */
+input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):not([type="image"]),
+textarea,
+select,
+.p-inputtext,
+.p-select,
+.p-textarea,
+.p-inputnumber-input,
+.p-autocomplete-input,
+.p-datepicker-input {
+  color: var(--finpos-input-text) !important;
+  caret-color: var(--finpos-input-text) !important;
+  font-family: var(--font-sans);
+  transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out, background-color 0.15s ease-in-out, color 0.15s ease-in-out;
+}
+
+/* Nền và viền cho các input không cố định nền trong suốt */
+input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):not([type="image"]):not(.bg-transparent):not([class*="bg-transparent"]),
+textarea:not(.bg-transparent):not([class*="bg-transparent"]),
+select:not(.bg-transparent):not([class*="bg-transparent"]),
+.p-inputtext:not(.bg-transparent),
+.p-select:not(.bg-transparent),
+.p-textarea:not(.bg-transparent) {
+  background-color: var(--finpos-input-bg) !important;
+  border-color: var(--finpos-input-border) !important;
+}
+
+/* Đảm bảo đường viền input trong Dark mode hiển thị thanh thoát và rõ nét */
+:is(.dark, .app-dark, [data-theme="dark"]) input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):not([type="image"]):not(.border-none):not([class*="border-transparent"]),
+:is(.dark, .app-dark, [data-theme="dark"]) textarea:not(.border-none):not([class*="border-transparent"]),
+:is(.dark, .app-dark, [data-theme="dark"]) select:not(.border-none):not([class*="border-transparent"]),
+:is(.dark, .app-dark, [data-theme="dark"]) .p-inputtext,
+:is(.dark, .app-dark, [data-theme="dark"]) .p-select {
+  border-color: var(--finpos-input-border) !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light):not([data-theme="light"]) input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):not([type="image"]):not(.border-none):not([class*="border-transparent"]),
+  :root:not(.light):not([data-theme="light"]) textarea:not(.border-none):not([class*="border-transparent"]),
+  :root:not(.light):not([data-theme="light"]) select:not(.border-none):not([class*="border-transparent"]),
+  :root:not(.light):not([data-theme="light"]) .p-inputtext,
+  :root:not(.light):not([data-theme="light"]) .p-select {
+    border-color: var(--finpos-input-border) !important;
+  }
+}
+
+/* Focus ring chuẩn WCAG 2.2 cho inputs, textareas, selects */
+input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):not([type="image"]):focus,
+textarea:focus,
+select:focus,
+.p-inputtext:focus,
+.p-select:focus,
+.p-select.p-focus,
+.p-textarea:focus,
+.p-inputnumber-input:focus,
+.p-datepicker-input:focus {
+  border-color: var(--finpos-input-focus-border) !important;
+  box-shadow: 0 0 0 3px var(--finpos-input-focus-ring) !important;
+  outline: none !important;
+}
+
+/* Placeholder luôn hiển thị rõ nét, đạt độ tương phản chuẩn WCAG 2.2 AA */
+input::placeholder,
+textarea::placeholder,
+.p-inputtext::placeholder {
+  color: var(--finpos-input-placeholder) !important;
+  opacity: 1 !important;
+}
+
+input::-webkit-input-placeholder,
+textarea::-webkit-input-placeholder,
+.p-inputtext::-webkit-input-placeholder {
+  color: var(--finpos-input-placeholder) !important;
+  opacity: 1 !important;
+}
+
+input::-moz-placeholder,
+textarea::-moz-placeholder,
+.p-inputtext::-moz-placeholder {
+  color: var(--finpos-input-placeholder) !important;
+  opacity: 1 !important;
+}
+
+/* ==============================================================================
+   SELECT & DROPDOWN COMPONENTS (LIGHT & DARK HARMONY)
+   ============================================================================== */
+
+/* Native select options */
+select option {
+  background-color: var(--finpos-input-bg) !important;
+  color: var(--finpos-input-text) !important;
+}
+
+/* PrimeNG Select / Dropdown Trigger & Labels */
+.p-select,
+.p-dropdown {
+  border-radius: var(--radius-btn, 0.5rem) !important;
+}
+
+.p-select-label:not(.p-placeholder),
+.p-dropdown-label:not(.p-placeholder) {
+  color: var(--finpos-input-text) !important;
+}
+
+.p-select-label.p-placeholder,
+.p-dropdown-label.p-placeholder {
+  color: var(--finpos-input-placeholder) !important;
+}
+
+.p-select-dropdown,
+.p-dropdown-trigger {
+  color: var(--text-muted) !important;
+}
+
+/* PrimeNG Select Overlay / Panel & List Items */
+.p-select-overlay,
+.p-dropdown-panel,
+.p-multiselect-panel,
+.p-datepicker-panel {
+  background-color: var(--finpos-select-panel-bg) !important;
+  border: 1px solid var(--finpos-select-panel-border) !important;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15) !important;
+  border-radius: var(--radius-card, 0.75rem) !important;
+}
+
+.p-select-option,
+.p-dropdown-item {
+  color: var(--finpos-input-text) !important;
+  background: transparent !important;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  border-radius: 0.375rem !important;
+  margin: 1px 0 !important;
+}
+
+.p-select-option:hover,
+.p-select-option.p-focus,
+.p-dropdown-item:hover,
+.p-dropdown-item.p-focus {
+  background-color: var(--finpos-select-item-hover-bg) !important;
+  color: var(--finpos-input-text) !important;
+}
+
+.p-select-option.p-select-option-selected,
+.p-dropdown-item.p-highlight {
+  background-color: var(--finpos-select-item-selected-bg) !important;
+  color: var(--finpos-select-item-selected-text) !important;
+  font-weight: 600 !important;
+}
+
+/* ==============================================================================
+   PRIMENG DATA TABLES, DIALOGS & PAGINATOR (DARK / LIGHT HARMONY)
+   ============================================================================== */
+
+/* ==============================================================================
+   PRIMENG DATA TABLES, DIALOGS & PAGINATOR (UNIFIED SEMANTIC ARCHITECTURE)
+   ============================================================================== */
+
+.p-datatable-header,
+.p-datatable-thead > tr > th {
+  background-color: var(--finpos-table-header-bg) !important;
+  color: var(--finpos-table-header-text) !important;
+  border-color: var(--finpos-table-header-border) !important;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 0.75rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.p-datatable-tbody > tr {
+  background-color: var(--finpos-table-row-bg) !important;
+  color: var(--finpos-table-row-text) !important;
+  border-color: var(--finpos-table-row-border) !important;
+  font-family: var(--font-sans);
+  transition: background-color 0.15s ease-in-out;
+}
+
+.p-datatable-tbody > tr:hover {
+  background-color: var(--finpos-table-row-hover-bg) !important;
+}
+
+.p-datatable-tbody > tr.p-highlight,
+.p-datatable-tbody > tr[data-p-highlight="true"] {
+  background-color: var(--finpos-table-row-selected-bg) !important;
+  color: var(--finpos-table-row-selected-text) !important;
+  font-weight: 500;
+}
+
+.p-dialog {
+  background-color: var(--surface-elevated) !important;
+  border: 1px solid var(--border-subtle) !important;
+  color: var(--text-primary) !important;
+  border-radius: var(--radius-card, 0.75rem) !important;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.1) !important;
+}
+
+.p-dialog-header,
+.p-dialog-content,
+.p-dialog-footer {
+  background-color: var(--surface-elevated) !important;
+  color: var(--text-primary) !important;
+}
+
+.p-dialog-header {
+  border-bottom: 1px solid var(--border-subtle) !important;
+  padding: 1rem 1.5rem !important;
+}
+
+.p-dialog-footer {
+  border-top: 1px solid var(--border-subtle) !important;
+  padding: 1rem 1.5rem !important;
+}
+
+.p-paginator {
+  background-color: transparent !important;
+  border-color: var(--border-subtle) !important;
+  color: var(--text-muted) !important;
+  padding: 0.75rem 1rem !important;
+}
+
+.p-paginator-page,
+.p-paginator-first,
+.p-paginator-prev,
+.p-paginator-next,
+.p-paginator-last {
+  color: var(--text-secondary) !important;
+  border-radius: var(--radius-btn-sm, 0.375rem) !important;
+  transition: all 0.15s ease-in-out;
+}
+
+.p-paginator-page:hover,
+.p-paginator-first:hover,
+.p-paginator-prev:hover,
+.p-paginator-next:hover,
+.p-paginator-last:hover {
+  background-color: var(--surface-subtle) !important;
+  color: var(--text-primary) !important;
+}
+
+.p-paginator-page.p-paginator-page-selected {
+  background-color: var(--finpos-table-paginator-selected-bg) !important;
+  color: var(--finpos-table-paginator-selected-text) !important;
+  font-weight: 600 !important;
+}
+
+/* Trạng thái disabled cho tất cả trường nhập liệu */
+input:disabled,
+textarea:disabled,
+select:disabled,
+.p-inputtext:disabled,
+.p-select:disabled,
+.p-dropdown.p-disabled {
+  opacity: 0.55 !important;
+  cursor: not-allowed !important;
+}

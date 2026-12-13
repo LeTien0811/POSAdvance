@@ -1,0 +1,360 @@
+<div class="h-full flex flex-col bg-greyScale-0 flex-1 min-h-0">
+  <!-- Header Bar -->
+  <header
+    class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-4 border-b border-greyScale-100 flex-shrink-0"
+  >
+    <div>
+      <h1 class="title-h2">Lịch Sử Giao Dịch POS</h1>
+      <p class="body-small mt-1 text-greyScale-500">
+        Tra cứu mọi giao dịch thanh toán quẹt mã VietQR, PayOS và tiền mặt tại quầy.
+      </p>
+    </div>
+
+    <div class="w-full md:w-auto flex flex-col md:flex-row items-stretch md:items-center gap-3">
+      <!-- Search Input -->
+      <div class="w-full md:min-w-[260px]">
+        <app-search-bar
+          (search)="onSearch($event)"
+          placeholder="Tìm mã đơn, mã PayOS..."
+        ></app-search-bar>
+      </div>
+
+      <!-- Status Filter Segmented Control -->
+      <div class="flex bg-greyScale-50 p-1 rounded-lg border border-greyScale-100 self-start md:self-auto overflow-x-auto">
+        <button
+          type="button"
+          (click)="onStatusChange('ALL')"
+          class="px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer whitespace-nowrap"
+          [ngClass]="statusFilter() === 'ALL' ? 'bg-white text-greyScale-900 shadow-sm' : 'text-greyScale-600 hover:text-greyScale-900'"
+        >
+          Tất cả
+        </button>
+        <button
+          type="button"
+          (click)="onStatusChange('SUCCESS')"
+          class="px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer whitespace-nowrap"
+          [ngClass]="statusFilter() === 'SUCCESS' ? 'bg-white text-alertSuccess-200 shadow-sm' : 'text-greyScale-600 hover:text-greyScale-900'"
+        >
+          Thành công
+        </button>
+        <button
+          type="button"
+          (click)="onStatusChange('PENDING')"
+          class="px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer whitespace-nowrap"
+          [ngClass]="statusFilter() === 'PENDING' ? 'bg-white text-alertWarning-200 shadow-sm' : 'text-greyScale-600 hover:text-greyScale-900'"
+        >
+          Chờ xử lý
+        </button>
+        <button
+          type="button"
+          (click)="onStatusChange('FAILED')"
+          class="px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer whitespace-nowrap"
+          [ngClass]="statusFilter() === 'FAILED' ? 'bg-white text-alertError-200 shadow-sm' : 'text-greyScale-600 hover:text-greyScale-900'"
+        >
+          Thất bại
+        </button>
+      </div>
+
+      <!-- Payment Method Filter Segmented Control -->
+      <div class="flex bg-greyScale-50 p-1 rounded-lg border border-greyScale-100 self-start md:self-auto overflow-x-auto">
+        <button
+          type="button"
+          (click)="onMethodChange('ALL')"
+          class="px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer whitespace-nowrap"
+          [ngClass]="methodFilter() === 'ALL' ? 'bg-white text-greyScale-900 shadow-sm' : 'text-greyScale-600 hover:text-greyScale-900'"
+        >
+          Mọi PTTT
+        </button>
+        <button
+          type="button"
+          (click)="onMethodChange('CASH')"
+          class="px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer whitespace-nowrap"
+          [ngClass]="methodFilter() === 'CASH' ? 'bg-white text-primary-200 shadow-sm' : 'text-greyScale-600 hover:text-greyScale-900'"
+        >
+          Tiền mặt
+        </button>
+        <button
+          type="button"
+          (click)="onMethodChange('VIETQR')"
+          class="px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer whitespace-nowrap"
+          [ngClass]="methodFilter() === 'VIETQR' ? 'bg-white text-teal-700 shadow-sm' : 'text-greyScale-600 hover:text-greyScale-900'"
+        >
+          VietQR
+        </button>
+        <button
+          type="button"
+          (click)="onMethodChange('PAYOS')"
+          class="px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer whitespace-nowrap"
+          [ngClass]="methodFilter() === 'PAYOS' ? 'bg-white text-indigo-700 shadow-sm' : 'text-greyScale-600 hover:text-greyScale-900'"
+        >
+          PayOS
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Error Banner -->
+  @if (errorMessage()) {
+    <div role="alert" class="m-4 p-4 rounded-xl bg-alertError-25 border border-alertError-100 flex items-center justify-between">
+      <span class="text-xs sm:text-sm text-alertError-200 font-medium">{{ errorMessage() }}</span>
+      <button
+        type="button"
+        (click)="retry()"
+        class="px-3 py-1.5 rounded-lg bg-alertError-200 text-white text-xs font-semibold hover:bg-alertError-300 transition"
+      >
+        Thử lại
+      </button>
+    </div>
+  }
+
+  <!-- Main Table Container -->
+  <div class="flex-1 min-h-0 relative p-4 flex flex-col">
+    <div class="rounded-xl bg-white border border-greyScale-100 overflow-hidden flex flex-col shadow-xs flex-1 min-h-0">
+      <div class="flex-1 min-h-0 relative flex flex-col">
+        <p-table
+          [value]="transactions()"
+          [paginator]="true"
+          [lazy]="true"
+          (onLazyLoad)="onLazyLoad($event)"
+          [first]="first()"
+          [rows]="pageSize()"
+          [totalRecords]="totalRecords()"
+          [rowsPerPageOptions]="[10, 15, 25, 50]"
+          [loading]="isLoading()"
+          [rowHover]="true"
+          [scrollable]="true"
+          scrollHeight="flex"
+          [tableStyle]="{'min-width': '55rem'}"
+          responsiveLayout="scroll"
+          styleClass="p-datatable-sm w-full bg-white text-slate-800 finpos-table-fill"
+        >
+          <!-- Table Header -->
+          <ng-template pTemplate="header">
+            <tr class="bg-greyScale-50 border-b border-greyScale-100">
+              <th pSortableColumn="orderCode" class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">
+                Mã Đơn / GD <p-sortIcon field="orderCode"></p-sortIcon>
+              </th>
+              <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">
+                Cửa hàng
+              </th>
+              <th pSortableColumn="paymentMethod" class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">
+                Phương thức <p-sortIcon field="paymentMethod"></p-sortIcon>
+              </th>
+              <th pSortableColumn="netAmount" class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm text-right whitespace-nowrap">
+                Thực thu (VND) <p-sortIcon field="netAmount"></p-sortIcon>
+              </th>
+              <th pSortableColumn="status" class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">
+                Trạng thái <p-sortIcon field="status"></p-sortIcon>
+              </th>
+              <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">
+                Đối soát
+              </th>
+              <th pSortableColumn="createdAt" class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">
+                Thời gian <p-sortIcon field="createdAt"></p-sortIcon>
+              </th>
+              <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm text-center whitespace-nowrap">
+                Thao tác
+              </th>
+            </tr>
+          </ng-template>
+
+          <!-- Table Body -->
+          <ng-template pTemplate="body" let-tx>
+            <tr class="border-b border-greyScale-100 hover:bg-greyScale-25 transition-colors">
+              <td class="p-3 font-semibold text-primary-300">
+                <span class="font-mono text-xs">{{ tx.orderCode || tx.id }}</span>
+                @if (tx.payosOrderCode) {
+                  <span class="block text-[11px] text-greyScale-500 font-mono">PayOS: #{{ tx.payosOrderCode }}</span>
+                }
+              </td>
+              <td class="p-3 text-greyScale-800 text-xs sm:text-sm">
+                {{ tx.storeName || 'Cửa hàng mặc định' }}
+              </td>
+              <td class="p-3 whitespace-nowrap">
+                <span
+                  class="text-[11px] font-semibold px-2 py-0.5 rounded-md"
+                  [ngClass]="{
+                    'bg-primary-50 text-primary-400': tx.paymentMethod === 'CASH',
+                    'bg-teal-50 text-teal-700': tx.paymentMethod === 'VIETQR',
+                    'bg-indigo-50 text-indigo-700': tx.paymentMethod === 'PAYOS'
+                  }"
+                >
+                  {{ tx.paymentMethod }}
+                </span>
+              </td>
+              <td class="p-3 text-greyScale-900 font-bold text-right font-mono tabular-nums whitespace-nowrap text-xs sm:text-sm">
+                {{ tx.netAmount | currency:'VND':'symbol':'1.0-0' }}
+              </td>
+              <td class="p-3 whitespace-nowrap">
+                <span
+                  class="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase"
+                  [ngClass]="{
+                    'bg-alertSuccess-25 text-alertSuccess-200': tx.status === 'SUCCESS' || tx.status === 'PAID',
+                    'bg-alertWarning-25 text-alertWarning-200': tx.status === 'PENDING' || tx.status === 'PROCESSING',
+                    'bg-alertError-25 text-alertError-200': tx.status === 'FAILED' || tx.status === 'CANCELLED'
+                  }"
+                >
+                  {{ tx.status }}
+                </span>
+              </td>
+              <td class="p-3 whitespace-nowrap">
+                <span
+                  class="text-[10px] font-medium px-2 py-0.5 rounded-md"
+                  [ngClass]="{
+                    'bg-emerald-50 text-emerald-700': tx.reconciliationStatus === 'MATCHED',
+                    'bg-amber-50 text-amber-700': tx.reconciliationStatus === 'PENDING' || tx.reconciliationStatus === 'SETTLEMENT_PENDING',
+                    'bg-rose-50 text-rose-700': tx.reconciliationStatus === 'AMOUNT_MISMATCH' || tx.reconciliationStatus === 'UNMATCHED_PAYMENT' || tx.reconciliationStatus === 'MISSING_PAYMENT_EVIDENCE'
+                  }"
+                >
+                  {{ tx.reconciliationStatus }}
+                </span>
+              </td>
+              <td class="p-3 text-greyScale-600 text-xs whitespace-nowrap">
+                {{ tx.createdAt | date:'dd/MM/yyyy HH:mm' }}
+              </td>
+              <td class="p-3 text-center whitespace-nowrap">
+                <button
+                  type="button"
+                  (click)="viewDetail(tx)"
+                  class="px-2.5 py-1 text-xs font-medium rounded-md border border-greyScale-200 hover:bg-greyScale-50 text-greyScale-700 transition cursor-pointer"
+                >
+                  Chi tiết
+                </button>
+              </td>
+            </tr>
+          </ng-template>
+
+          <!-- Skeleton Loading -->
+          <ng-template pTemplate="loadingbody">
+            @for (row of [1, 2, 3, 4, 5]; track row) {
+              <tr class="border-b border-greyScale-100">
+                <td class="p-3"><p-skeleton width="70%"></p-skeleton></td>
+                <td class="p-3"><p-skeleton width="60%"></p-skeleton></td>
+                <td class="p-3"><p-skeleton width="50%"></p-skeleton></td>
+                <td class="p-3 text-right"><p-skeleton width="60%"></p-skeleton></td>
+                <td class="p-3"><p-skeleton width="45%"></p-skeleton></td>
+                <td class="p-3"><p-skeleton width="50%"></p-skeleton></td>
+                <td class="p-3"><p-skeleton width="55%"></p-skeleton></td>
+                <td class="p-3 text-center"><p-skeleton width="40%"></p-skeleton></td>
+              </tr>
+            }
+          </ng-template>
+
+          <!-- Empty State -->
+          <ng-template pTemplate="emptymessage">
+            <tr>
+              <td colspan="8" class="text-center py-12 text-greyScale-400">
+                <div class="flex flex-col items-center justify-center space-y-2">
+                  <i class="pi pi-credit-card text-3xl text-greyScale-300"></i>
+                  <p class="text-sm font-medium text-greyScale-600">Không tìm thấy giao dịch POS nào</p>
+                  <p class="text-xs text-greyScale-400">Thử thay đổi bộ lọc hoặc từ khóa tìm kiếm</p>
+                </div>
+              </td>
+            </tr>
+          </ng-template>
+        </p-table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Detail Dialog -->
+  <p-dialog
+    header="Chi Tiết Giao Dịch POS"
+    [visible]="isDetailOpen()"
+    (visibleChange)="isDetailOpen.set($event)"
+    [modal]="true"
+    [style]="{ width: '90vw', maxWidth: '580px' }"
+    [draggable]="false"
+    [resizable]="false"
+  >
+    @if (isDetailLoading()) {
+      <div class="p-4 space-y-3">
+        <p-skeleton width="100%" height="24px"></p-skeleton>
+        <p-skeleton width="80%" height="20px"></p-skeleton>
+        <p-skeleton width="60%" height="20px"></p-skeleton>
+      </div>
+    } @else if (selectedDetail(); as detail) {
+      <div class="space-y-4 text-xs sm:text-sm text-greyScale-800">
+        <!-- Overview Grid -->
+        <div class="grid grid-cols-2 gap-3 p-3 bg-greyScale-50 rounded-lg">
+          <div>
+            <span class="text-xs text-greyScale-500 block">Mã giao dịch</span>
+            <span class="font-mono font-semibold text-greyScale-900 break-all">{{ detail.id }}</span>
+          </div>
+          <div>
+            <span class="text-xs text-greyScale-500 block">Mã đơn hàng</span>
+            <span class="font-mono font-semibold text-primary-300">{{ detail.orderCode || 'N/A' }}</span>
+          </div>
+          <div>
+            <span class="text-xs text-greyScale-500 block">Cửa hàng</span>
+            <span class="font-semibold text-greyScale-900">{{ detail.storeName }}</span>
+          </div>
+          <div>
+            <span class="text-xs text-greyScale-500 block">Phương thức</span>
+            <span class="font-semibold text-greyScale-900">{{ detail.paymentMethod }}</span>
+          </div>
+        </div>
+
+        <!-- Financial Breakdown -->
+        <div class="border border-greyScale-200 rounded-lg p-3 space-y-2">
+          <h3 class="text-xs font-bold uppercase text-greyScale-500 tracking-wider">Số tiền</h3>
+          <div class="flex justify-between items-center py-1 border-b border-greyScale-100">
+            <span class="text-greyScale-600">Tổng tiền giao dịch:</span>
+            <span class="font-mono tabular-nums font-medium">{{ detail.grossAmount | currency:'VND':'symbol':'1.0-0' }}</span>
+          </div>
+          <div class="flex justify-between items-center py-1 border-b border-greyScale-100">
+            <span class="text-greyScale-600">Số tiền hoàn:</span>
+            <span class="font-mono tabular-nums font-medium text-rose-600">{{ detail.refundAmount | currency:'VND':'symbol':'1.0-0' }}</span>
+          </div>
+          <div class="flex justify-between items-center py-1 pt-2 font-bold text-sm">
+            <span class="text-greyScale-900">Thực thu:</span>
+            <span class="font-mono tabular-nums text-primary-400">{{ detail.netAmount | currency:'VND':'symbol':'1.0-0' }}</span>
+          </div>
+        </div>
+
+        <!-- Reconciliation Section -->
+        <div class="border border-greyScale-200 rounded-lg p-3 space-y-2">
+          <h3 class="text-xs font-bold uppercase text-greyScale-500 tracking-wider">Thông tin đối soát & Ngân hàng</h3>
+          <div class="flex justify-between items-center py-1 border-b border-greyScale-100">
+            <span class="text-greyScale-600">Trạng thái đối soát:</span>
+            <span class="font-semibold text-greyScale-900">{{ detail.reconciliationStatus }}</span>
+          </div>
+          @if (detail.payosOrderCode) {
+            <div class="flex justify-between items-center py-1 border-b border-greyScale-100">
+              <span class="text-greyScale-600">Mã PayOS:</span>
+              <span class="font-mono text-greyScale-900">#{{ detail.payosOrderCode }}</span>
+            </div>
+          }
+          @if (detail.bankCode) {
+            <div class="flex justify-between items-center py-1 border-b border-greyScale-100">
+              <span class="text-greyScale-600">Ngân hàng:</span>
+              <span class="font-medium text-greyScale-900">{{ detail.bankCode }} - {{ detail.bankAccountNumberMasked }}</span>
+            </div>
+          }
+          @if (detail.reconciliationNote) {
+            <div class="pt-1 text-xs text-greyScale-600">
+              <span class="font-medium">Ghi chú:</span> {{ detail.reconciliationNote }}
+            </div>
+          }
+        </div>
+
+        <div class="text-[11px] text-greyScale-500 text-right">
+          Tạo lúc: {{ detail.createdAt | date:'dd/MM/yyyy HH:mm:ss' }}
+          @if (detail.paidAt) {
+            · Thanh toán lúc: {{ detail.paidAt | date:'dd/MM/yyyy HH:mm:ss' }}
+          }
+        </div>
+      </div>
+    }
+
+    <ng-template pTemplate="footer">
+      <button
+        type="button"
+        (click)="closeDetail()"
+        class="px-4 py-2 rounded-lg bg-greyScale-100 hover:bg-greyScale-200 text-greyScale-800 text-xs font-semibold transition cursor-pointer"
+      >
+        Đóng
+      </button>
+    </ng-template>
+  </p-dialog>
+</div>

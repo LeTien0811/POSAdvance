@@ -1,0 +1,13 @@
+:host { display: block; color: var(--text-primary); }
+.search-label { display: grid; gap: .5rem; font-weight: 600; }
+input { width: 100%; min-height: 48px; padding: .75rem; border: 1px solid var(--color-greyScale-600); border-radius: var(--radius-btn); background: var(--surface-card); }
+button { min-height: 48px; padding: .65rem .85rem; text-align: left; border-radius: var(--radius-btn); cursor: pointer; }
+button:hover, button[aria-current='true'] { background: var(--color-brand-primary-subtle); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
+button:disabled { opacity: .55; cursor: wait; }
+.merchant-row { display: flex; gap: .5rem; border-bottom: 1px solid var(--color-border-subtle); padding: .5rem 0; }
+.merchant-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.stores { padding: .5rem 0 .5rem 1rem; display: grid; border-left: 2px solid var(--color-border-subtle); }
+.hint { color: var(--text-muted); font-size: .875rem; margin: .5rem 0; font-weight: 400; }
+.error { color: var(--color-alertError-200); }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }

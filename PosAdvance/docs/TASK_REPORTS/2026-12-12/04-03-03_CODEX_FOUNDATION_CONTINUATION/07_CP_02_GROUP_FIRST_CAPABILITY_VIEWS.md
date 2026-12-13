@@ -1,0 +1,24 @@
+# Foundation Continuation CP-02
+
+Task 2026-12-12_04-03-03_CODEX_FOUNDATION_CONTINUATION · Codex · CP-02. Workspace /home/vance/Documents/PosAdvanceSource/fix, branch main, baseline 74a3c4232b22eb4cf802b86d5c5aedd084a2a715. Thời gian checkpoint 04:16 ngày 12/12/2026, Asia/Ho_Chi_Minh. Tiếp từ báo cáo 00–06 của cùng task.
+
+| Package | Delta source | Trạng thái |
+|---|---|---|
+| PKG-09 · MEM-06, GRP-01, MER-01/05/06, STO-01 | OnboardingController.registerGroup, MerchantOperatorRegistrationService.registerGroupOwner và migration V5_53 tạo endpoint staged POST /api/v1/merchants/setup-wizard/group. Transaction giữ identity fence rồi tạo Group, Merchant/binding, canonical Group Owner/History, Store/binding và kiểm tra readiness. GroupWriteApiImpl dùng bằng chứng tạo mới cùng transaction. MemberWorkingBootstrapApiImpl xác minh role hệ thống và slot. Store và Merchant–Store binding ghi domain Group. Biên nhận cùng transaction theo issuer, subject và UUID Idempotency-Key. Retry payload trùng trả lại ID đã cấp, đổi payload cùng key nhận conflict. | PARTIAL. Route mới cần adapter readiness thật. Frontend wizard vẫn gọi route cũ. Source chưa deploy. |
+| PKG-10 · GRP-05/06, COM-06, FIN-01 | GroupCapabilityApi và CapabilityOperations là public contract cho readiness/nghĩa vụ. GroupCapabilityLifecycle tách selection, cấu hình bật và kiểm tra hiệu lực trên branch. Activate/deactivate, cấu hình và audit giữ Group lock. Deactivate yêu cầu module sở hữu xác nhận không còn nghĩa vụ. RequireOperational giữ cùng Group lock cho command. UI nhận configured status và gọi endpoint cấu hình. | PARTIAL. Chưa có adapter nghiệp vụ đủ evidence hoặc domain writer đã chuyển qua lock contract. |
+| PKG-11 · AUTH-10/11, MEM-01 | WorkspaceViewController trả View/Action và lựa chọn Store theo actor/branch đã xác minh. Overview Merchant/Store trong dashboard navigation, route policy và menu profile dùng View từ backend. AuthorizationFacade ràng kết quả theo Merchant/Store hiện tại. Nếu endpoint context cũ trả 404, projection cung cấp workspace và Overview với tập Permission/Role tương thích rỗng. | PARTIAL. Các màn hình nghiệp vụ cũ vẫn phụ thuộc legacy policy cho phần chưa chuyển. Overview là quyền mở màn hình. API dữ liệu và command tiếp tục kiểm tra riêng. |
+
+## Dependency và evidence
+
+- BusinessRoleQueryApiImpl.lockSystemGroupOwnerRoleForSetup khóa role initial SYSTEM, scope GROUP, ACTIVE và yêu cầu GROUP_DIRECTORY, GROUP_MANAGEMENT còn hiệu lực. Không tìm thấy seed cụ thể hoặc configured role code trong migration/resources đã khảo sát. Cần đối chiếu seed và cấu hình trên target. IdentityProvisioningService chỉ nhận MERCHANT_OWNER và MERCHANT_STAFF. Group-first dùng WorkingContext và role từ DB. Endpoint mới không gửi event Merchant Owner. Đường GroupUpgrade và Wizard cũ còn phục vụ rollout riêng. MEM-07 và AUTH-07 giữ SUPERSEDED.
+- FIN-01 cần quỹ/tài khoản, currency, scope và opening evidence nếu cần. CashFundingController làm việc với cash shift hoặc default float của Store, còn FinanceManagementController truy vấn payment/bank. Các nguồn này chưa chứng minh khả năng ghi thu chi độc lập. Checkout hiện hữu và Inventory tracking cũng chưa chứng minh readiness mới cho toàn luồng. Vì chưa có adapter, Group-first trả lỗi readiness và rollback. Cần nối owner adapter cùng command lock trước khi cho phép kích hoạt hoặc kết luận GRP-06 đã tích hợp toàn bộ. Chuẩn public contract đã triển khai, chưa có adapter mặc định.
+- V5_52 dùng ALTER TABLE IF EXISTS store_schema.store. PostgreSQL có thể bỏ qua ALTER khi không tìm thấy relation. Nếu bảng tồn tại dưới merchants_schema.stores hoặc được Hibernate tạo sau Flyway, câu này không đổi nullable ở canonical Store tại thời điểm cần. Khi bảng canonical tồn tại mà thiếu cột chỉ định, ALTER vẫn lỗi. V5_53 dùng ALTER bắt buộc để precondition fail rõ ràng. V1_0 tạo merchants_schema.stores trong khi V5_42 đã JOIN store_schema.store. Không thấy DDL tạo bảng canonical trong Flyway checkout. Fresh Flyway có thể dừng từ V5_42 trước cả V5_52/53. Cần xác nhận baseline Store canonical và thứ tự provisioning từ môi trường đích. Không đổi migration cũ hay backfill.
+
+## Vùng ghi đã dành cho Local AI
+
+- LOCAL-CAT-01 giữ CategoryController.java, CategoryQueryApiImpl.java, CategoryRepository.java và test source liên quan phần Category search. Frontend category.service.ts là căn cứ caller.
+- LOCAL-PRD-01 giữ ProductQueryApiImpl.java, ProductRepository.java và test source liên quan Product query. Frontend product-management-query.service.ts là căn cứ caller. Các file trên không nằm trong diff CP-02. Chưa phát hiện mutation cần yêu cầu bàn giao.
+
+## Verification
+
+Đã rà tĩnh Java/TypeScript contract, route, transaction order, vùng Local AI, migration version và git diff --check với quy ước CRLF của workspace. Không suy compile/runtime từ source. Build, test, SQL, migration, application, provider đều NOT RUN. Chưa commit, push hoặc deploy.

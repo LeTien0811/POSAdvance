@@ -1,0 +1,10 @@
+export interface OrderReceipt {
+  orderId: string; orderCode: string; merchantId: string; storeId: string;
+  storeName: string | null; header: string | null; footer: string | null;
+  presentationProvenance: 'CURRENT_STORE_SETTINGS'; soldAt: string; status: string;
+  paymentMethod: string | null; currencyCode: string | null;
+  totalAmount: string; orderDiscount: string | null; vatAmount: string | null;
+  taxDisclosure: 'RECORDED_SNAPSHOT' | 'NOT_VERIFIED'; warnings: string[];
+  items: {orderItemId: string; name: string; sku: string | null; unit: string | null;
+    quantity: string; unitPrice: string; lineTotal: string; allocatedDiscount: string | null; vatAmount: string | null}[];
+}

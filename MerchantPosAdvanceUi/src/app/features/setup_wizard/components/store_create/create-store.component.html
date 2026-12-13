@@ -1,0 +1,22 @@
+<section class="card-adaptive rounded-2xl border p-5 sm:p-6">
+  <h2 class="title-h2"><ng-icon name="matBusinessOutline" aria-hidden="true" /> Thiết lập cửa hàng</h2>
+  @if (showLoading()) { <app-pos-loading (completed)="onLoadingFinish()" /> } @else {
+  <div class="mt-5 grid gap-4 sm:grid-cols-2">
+    <label class="flex flex-col gap-2">Tên cửa hàng
+      <input pInputText required [(ngModel)]="storeName" (ngModelChange)="checkActiveView()" />
+    </label>
+    <label class="flex flex-col gap-2">Mã cửa hàng
+      <input pInputText required maxlength="255" [(ngModel)]="storeCode" (ngModelChange)="checkActiveView()" />
+    </label>
+    <label class="flex flex-col gap-2">Số điện thoại
+      <input pInputText type="tel" [(ngModel)]="storePhone" (ngModelChange)="checkActiveView()" />
+    </label>
+    <label class="flex flex-col gap-2">Loại cửa hàng
+      <p-select [options]="STORE_TYPES" optionLabel="name" optionValue="code"
+        [(ngModel)]="storeType" (ngModelChange)="checkActiveView()" placeholder="Chọn loại cửa hàng" />
+    </label>
+    <app-viet-nam-address-select [dataFirts]="storeAddress" (fullAddress)="setStoreAdress($event)" />
+  </div>
+  <div class="mt-5"><app-store-activities-selector /></div>
+  }
+</section>

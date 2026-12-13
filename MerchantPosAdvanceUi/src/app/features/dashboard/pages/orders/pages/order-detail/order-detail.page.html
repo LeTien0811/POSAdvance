@@ -1,0 +1,24 @@
+<div class="p-4 md:p-6 space-y-5">
+  <header class="flex flex-wrap justify-between gap-3"><h1 class="title-h2">Chi tiết đơn hàng</h1><a routerLink="/dashboard/orders/list" class="btn-md border border-greyScale-600">Danh sách đơn</a></header>
+  @if (loading()) { <div aria-busy="true"><p-skeleton height="10rem" /></div> }
+  @if (error()) { <div role="alert" class="p-4 bg-white text-alertError-200">{{ error() }} <button class="btn-md" [disabled]="loading()" (click)="load()">Tải lại trạng thái</button></div> }
+  @if (order(); as current) {
+    <section class="p-5 rounded-lg bg-white border border-greyScale-200 space-y-3">
+      <h2 class="title-h3">{{ current.orderCode }}</h2>
+      <p>Store: {{ current.storeId }} · {{ current.createdAt | date:'dd/MM/yyyy HH:mm' }}</p>
+      <p>Phương thức: {{ current.paymentMethod }} · Trạng thái: <strong>{{ current.status }}</strong></p>
+      <p class="font-mono text-xl">{{ current.currencyCode ? (current.totalAmount | currency:current.currencyCode:'symbol':'1.0-0') : (current.totalAmount | number:'1.0-0') + ' (chưa lưu đơn vị tiền tệ)' }}</p>
+      <div class="flex flex-wrap gap-3">
+        <button class="btn-md border border-greyScale-600" [disabled]="loading()" (click)="load()">Làm mới</button>
+        @if (canConfirm()) { <button *hasPermission="permissions.FINANCE.PAYMENT_OPERATION" class="btn-md bg-primary-300 text-white" [disabled]="loading()" (click)="confirm()">Xác nhận đã nhận tiền</button> }
+        @if (canCancel()) { <button *hasPermission="permissions.ORDER.CANCELLATION" class="btn-md border border-greyScale-600" [disabled]="loading()" (click)="cancel()">Hủy đơn chưa thanh toán</button> }
+      </div>
+    </section>
+    <app-order-receipt *hasPermission="permissions.ORDER.DIRECTORY" [orderId]="current.id" [storeId]="current.storeId" [orderStatus]="current.status" [paymentMethod]="current.paymentMethod" />
+    <p-table [value]="current.items ?? []" [rowHover]="true" [scrollable]="true" [tableStyle]="{'min-width':'45rem'}">
+      <ng-template pTemplate="header"><tr><th>Sản phẩm / SKU</th><th>Số lượng</th><th>Đơn giá</th><th>Thành tiền</th></tr></ng-template>
+      <ng-template pTemplate="body" let-item><tr><td>{{ item.productName }}<span class="block text-greyScale-600">{{ item.sku }}</span></td><td>{{ item.quantity }} {{ item.baseUnit }}</td><td class="font-mono">{{ current.currencyCode ? (item.unitPrice | currency:current.currencyCode:'symbol':'1.0-0') : (item.unitPrice | number:'1.0-0') }}</td><td class="font-mono">{{ current.currencyCode ? (item.lineTotal | currency:current.currencyCode:'symbol':'1.0-0') : (item.lineTotal | number:'1.0-0') }}</td></tr></ng-template>
+      <ng-template pTemplate="emptymessage"><tr><td colspan="4">Không có dòng sản phẩm trong phản hồi đơn hàng.</td></tr></ng-template>
+    </p-table>
+  }
+</div>

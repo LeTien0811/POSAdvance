@@ -1,0 +1,130 @@
+import { AuthService } from '../merchants/auth.service';
+import { Injectable, inject, signal, effect, untracked } from '@angular/core';
+import { map, tap, timeout } from 'rxjs/operators';
+import { ApiService } from '../systems/api.service';
+import { OrderService } from './order.service';
+import { CheckoutAttempt, CheckoutAttemptStatus, CreateOrderRequest, OrderResponse } from '../../../shared/interfaces/order.interface';
+import { ProductManagementQueryService } from '../products/product-management-query.service';
+
+const ATTEMPT_STORAGE_KEY = 'posadvance_checkout_attempt';
+
+@Injectable({ providedIn: 'root' })
+export class PosService {
+  private readonly auth = inject(AuthService);
+  private attemptIdentity = this.auth.sessionIdentity();
+  private storageKey() { return `${ATTEMPT_STORAGE_KEY}:${this.attemptIdentity}`; }
+  private readonly api = inject(ApiService);
+  private readonly orders = inject(OrderService);
+  private readonly productQuery = inject(ProductManagementQueryService);
+  readonly attempt = signal<CheckoutAttempt | null>(this.restore());
+  readonly resolution = signal<CheckoutAttemptStatus | null>(null);
+
+  constructor() { effect(() => { this.auth.sessionIdentity(); untracked(() => this.synchronizeIdentity()); }); }
+  private synchronizeIdentity() {
+    const identity = this.auth.sessionIdentity();
+    if (identity !== this.attemptIdentity) { this.attemptIdentity = identity; this.attempt.set(this.restore()); this.resolution.set(null); }
+  }
+
+  inspectCheckout() {
+    this.synchronizeIdentity();
+    const identity = this.attemptIdentity;
+    const attempt = this.attempt();
+    if (!attempt) throw new Error('NO_CHECKOUT_ATTEMPT');
+    return this.api.post<CheckoutAttemptStatus>('/api/v1/orders/checkout-status', attempt.payload)
+      .pipe(timeout(20000), tap(result => { if (identity === this.auth.sessionIdentity()) this.resolution.set(result); }));
+  }
+
+  discardFailed(): void {
+    if (this.resolution()?.canDiscard !== true || this.resolution()?.status !== 'FAILED') return;
+    sessionStorage.removeItem(this.storageKey());
+    this.attempt.set(null);
+    this.resolution.set(null);
+  }
+
+  /** Sản phẩm bán tại Store qua contract thật pricing-management (BUG-004). */
+  getProducts(storeId: string, keyword: string, page: number) {
+    return this.productQuery
+      .getStoreEffectiveProducts(storeId, { keyword, page, size: 20, sort: 'name,asc' })
+      .pipe(timeout(20000), map((items) => {
+        const sellable = items.filter((p) => p.isSellable && p.isAvailableAtStore);
+        if (sellable.some((p) => p.storeId !== storeId || p.currencyCode !== 'VND' ||
+          !Number.isSafeInteger(p.effectiveDisplayPrice) || p.effectiveDisplayPrice! <= 0)) {
+          throw new Error('INVALID_SELLING_PRICE_OR_STORE');
+        }
+        return { content: sellable, totalElements: this.productQuery.totalRecords() };
+      }));
+  }
+
+  checkout(payload: CreateOrderRequest) {
+    this.synchronizeIdentity();
+    const identity = this.attemptIdentity;
+    this.resolution.set(null);
+    let attempt = this.attempt();
+    if (!attempt) {
+      attempt = { key: crypto.randomUUID(), payload: { ...payload } };
+      attempt.payload.idempotencyKey = attempt.key;
+      this.save(attempt); // Persist before HTTP; a lost response must retain the original payload and key.
+    }
+    return this.orders.createOrder(attempt.payload, attempt.key).pipe(timeout(30000), tap(order => { if (identity === this.auth.sessionIdentity()) this.recordOrder(order); }));
+  }
+
+  recordOrder(order: OrderResponse): void {
+    if (!order?.id || !Number.isSafeInteger(order.totalAmount) || order.totalAmount < 0) {
+      throw new Error('INVALID_ORDER_RESPONSE');
+    }
+    const attempt = this.attempt();
+    if (attempt) this.save({ ...attempt, order });
+  }
+
+  finish(): void {
+    const status = this.attempt()?.order?.status;
+    if (!status || !['PAID', 'FULFILLED', 'COMPLETED', 'CANCELLED', 'EXPIRED', 'FAILED'].includes(status)) return;
+    sessionStorage.removeItem(this.storageKey());
+    this.attempt.set(null);
+  }
+
+  /**
+   * Lưu tạm đơn hàng đang AWAITING_PAYMENT để giải phóng quầy POS cho khách tiếp theo.
+   * Xóa attempt tích cực khỏi quầy thu ngân mà không làm thay đổi trạng thái Order trên backend.
+   */
+  park(): void {
+    sessionStorage.removeItem(this.storageKey());
+    this.attempt.set(null);
+    this.resolution.set(null);
+  }
+
+  /**
+   * Khôi phục đơn hàng đã tạm giữ để kiểm tra hoặc xác nhận thanh toán tại quầy.
+   */
+  resume(order: OrderResponse, storeId: string): void {
+    const attempt: CheckoutAttempt = {
+      key: crypto.randomUUID(),
+      payload: {
+        storeId,
+        paymentMethod: 'CASH',
+        items: [],
+        idempotencyKey: crypto.randomUUID(),
+      },
+      order,
+    };
+    this.save(attempt);
+  }
+
+  private save(attempt: CheckoutAttempt): void {
+    sessionStorage.setItem(this.storageKey(), JSON.stringify(attempt));
+    this.attempt.set(attempt);
+    this.resolution.set(null);
+  }
+
+  private restore(): CheckoutAttempt | null {
+    try {
+      const raw = sessionStorage.getItem(this.storageKey());
+      if (!raw) return null;
+      const attempt = JSON.parse(raw) as CheckoutAttempt;
+      return attempt.key && attempt.payload?.storeId && attempt.payload.idempotencyKey === attempt.key &&
+        Array.isArray(attempt.payload.items) ? attempt : null;
+    } catch {
+      return null;
+    }
+  }
+}

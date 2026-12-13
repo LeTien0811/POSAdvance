@@ -1,0 +1,20 @@
+<div class="relative w-full max-w-md">
+  <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+    <i class="pi pi-search text-greyScale-400 dark:text-greyScale-300"></i>
+  </div>
+  <input
+    type="text"
+    [placeholder]="placeholder"
+    [value]="searchQuery()"
+    (input)="onInput($event)"
+    class="block w-full pl-10 pr-3 py-2 border border-greyScale-200 dark:border-greyScale-700 rounded-lg bg-white dark:bg-greyScale-800 text-greyScale-900 dark:text-greyScale-25 placeholder-greyScale-400 dark:placeholder-greyScale-300 focus:outline-none focus:ring-1 focus:ring-primary-100 focus:border-primary-100 sm:text-sm transition-colors"
+  />
+  @if (searchQuery()) {
+    <button
+      (click)="clearSearch()"
+      class="absolute inset-y-0 right-0 pr-3 flex items-center text-greyScale-400 hover:text-greyScale-600 dark:hover:text-greyScale-200 cursor-pointer"
+    >
+      <i class="pi pi-times-circle"></i>
+    </button>
+  }
+</div>

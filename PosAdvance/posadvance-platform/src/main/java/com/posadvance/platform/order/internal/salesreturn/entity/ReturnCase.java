@@ -1,0 +1,152 @@
+package com.posadvance.platform.order.internal.salesreturn.entity;
+
+import com.posadvance.platform.order.internal.salesreturn.enums.RefundStatus;
+import com.posadvance.platform.order.internal.salesreturn.enums.ReturnStatus;
+import jakarta.persistence.*;
+import lombok.*;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
+import org.springframework.data.domain.Persistable;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+@Entity
+@Table(name = "return_cases", schema = "order_schema")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class ReturnCase implements Persistable<UUID> {
+
+    @Id
+    private UUID id;
+
+    @Transient
+    @Builder.Default
+    private boolean isNewEntity = true;
+
+    @Override
+    public boolean isNew() {
+        return isNewEntity;
+    }
+
+    @PrePersist
+    void prePersist() {
+        if (this.id == null) {
+            this.id = UUID.randomUUID();
+        }
+    }
+
+    @PostPersist
+    @PostLoad
+    void markNotNew() {
+        this.isNewEntity = false;
+    }
+
+    @Column(name = "return_no", nullable = false, unique = true, length = 64)
+    private String returnNo;
+
+    @Column(name = "order_id", nullable = false)
+    private UUID orderId;
+
+    @Column(name = "merchant_id", nullable = false)
+    private String merchantId;
+
+    @Column(name = "store_id", nullable = false)
+    private String storeId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "return_status", nullable = false, length = 32)
+    @Builder.Default
+    private ReturnStatus returnStatus = ReturnStatus.REQUESTED;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "refund_status", nullable = false, length = 32)
+    @Builder.Default
+    private RefundStatus refundStatus = RefundStatus.NOT_REQUESTED;
+
+    @Column(name = "refund_requested", nullable = false)
+    @Builder.Default
+    private boolean refundRequested = false;
+
+    @Column(name = "requested_amount", nullable = false, precision = 19, scale = 4)
+    @Builder.Default
+    private BigDecimal requestedAmount = BigDecimal.ZERO;
+
+    @Column(name = "approved_refund_amount", nullable = false, precision = 19, scale = 4)
+    @Builder.Default
+    private BigDecimal approvedRefundAmount = BigDecimal.ZERO;
+
+    @Column(name = "actual_refunded_amount", nullable = false, precision = 19, scale = 4)
+    @Builder.Default
+    private BigDecimal actualRefundedAmount = BigDecimal.ZERO;
+
+    @Column(name = "requested_by", nullable = false)
+    private String requestedBy;
+
+    @Column(name = "approval_notes", columnDefinition = "TEXT")
+    private String approvalNotes;
+
+    @Column(name = "rejected_at")
+    private LocalDateTime rejectedAt;
+
+    @Column(name = "approved_by")
+    private String approvedBy;
+
+
+
+    @Column(name = "disbursed_by")
+    private String disbursedBy;
+
+    @Column(name = "disbursed_at")
+    private LocalDateTime disbursedAt;
+
+    @Column(name = "refund_shift_id")
+    private UUID refundShiftId;
+
+    @Column(name = "disbursement_block_reason")
+    private String disbursementBlockReason;
+
+    @Column(name = "refund_transaction_id")
+    private UUID refundTransactionId;
+
+    @Column(name = "rejected_by")
+    private String rejectedBy;
+
+    @Column(name = "rejection_reason", columnDefinition = "TEXT")
+    private String rejectionReason;
+
+    @Column(name = "reason", columnDefinition = "TEXT")
+    private String reason;
+
+    @Column(name = "requested_at", nullable = false)
+    @Builder.Default
+    private LocalDateTime requestedAt = LocalDateTime.now();
+
+    @Column(name = "approved_at")
+    private LocalDateTime approvedAt;
+
+    @Column(name = "completed_at")
+    private LocalDateTime completedAt;
+
+    @CreationTimestamp
+    @Column(name = "created_at", updatable = false)
+    private LocalDateTime createdAt;
+
+    @UpdateTimestamp
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
+
+    @Version
+    @Column(name = "version")
+    private Long version;
+
+    @OneToMany(mappedBy = "returnCase", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @Builder.Default
+    private List<ReturnCaseItem> items = new ArrayList<>();
+}

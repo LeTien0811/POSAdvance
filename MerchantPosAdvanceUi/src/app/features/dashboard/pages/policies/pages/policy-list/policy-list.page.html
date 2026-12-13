@@ -1,0 +1,266 @@
+<div class="p-4 md:p-6 space-y-4">
+  <!-- 1. Header with Title & Action Button -->
+  <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div>
+      <h1 class="text-xl md:text-2xl font-bold text-greyScale-900 tracking-tight">
+        Chính sách vận hành
+      </h1>
+      <p class="text-xs sm:text-sm text-greyScale-500 mt-1">
+        Quản lý danh mục quy tắc, hạn mức đổi trả, kho hàng, kiểm đếm và phân bổ cho các điểm bán.
+      </p>
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0">
+      <button
+        *hasPermission="permissions.POLICY.MANAGE"
+        type="button"
+        (click)="openCreateModal()"
+        class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-primary-300 hover:bg-primary-400 rounded-lg shadow-2xs transition min-h-[44px]"
+        aria-label="Tạo chính sách vận hành mới"
+      >
+        <i class="pi pi-plus text-xs" aria-hidden="true"></i>
+        <span>Tạo chính sách</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 2. Data-First Inline Metrics Strip -->
+  <div class="px-4 py-2.5 rounded-lg bg-greyScale-0 border border-greyScale-100 flex flex-wrap items-center gap-y-1 gap-x-4 text-xs text-greyScale-600">
+    <div>
+      <span class="text-greyScale-500">Tổng quy tắc:</span>
+      <strong class="font-mono tabular-nums text-greyScale-900 ml-1">{{ totalRecords() }}</strong>
+    </div>
+    <span class="text-greyScale-200">|</span>
+    <div>
+      <span class="text-greyScale-500">Cơ sở (BASE):</span>
+      <strong class="font-mono tabular-nums text-primary-300 ml-1">{{ totalBase() }}</strong>
+    </div>
+    <span class="text-greyScale-200">|</span>
+    <div>
+      <span class="text-greyScale-500">Ghi đè (OVERRIDE):</span>
+      <strong class="font-mono tabular-nums text-amber-700 ml-1">{{ totalOverride() }}</strong>
+    </div>
+    <span class="text-greyScale-200">|</span>
+    <div>
+      <span class="text-greyScale-500">Bắt buộc tuân thủ:</span>
+      <strong class="font-mono tabular-nums text-red-700 ml-1">{{ totalMandatory() }}</strong>
+    </div>
+  </div>
+
+  <!-- 3. Toolbar: Search Bar & Filters -->
+  <div class="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+    <div class="w-full md:max-w-md">
+      <app-search-bar
+        placeholder="Tìm theo mã chính sách hoặc loại quy tắc..."
+        (searchChange)="onSearch($event)"
+      />
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <!-- Filter: Policy Kind -->
+      <select
+        [ngModel]="selectedKind()"
+        (ngModelChange)="onKindFilterChange($event)"
+        class="px-2.5 py-1.5 text-xs rounded-lg border border-greyScale-200 bg-white text-greyScale-700 focus:outline-none focus:border-primary-300"
+        aria-label="Lọc theo loại chính sách"
+      >
+        <option value="ALL">Tất cả phân loại</option>
+        <option value="BASE">BASE (Cơ sở)</option>
+        <option value="OVERRIDE">OVERRIDE (Ghi đè)</option>
+        <option value="EXTEND">EXTEND (Mở rộng)</option>
+        <option value="EXCEPTION">EXCEPTION (Ngoại lệ)</option>
+      </select>
+
+      <!-- Filter: Scope -->
+      <select
+        [ngModel]="selectedScope()"
+        (ngModelChange)="onScopeFilterChange($event)"
+        class="px-2.5 py-1.5 text-xs rounded-lg border border-greyScale-200 bg-white text-greyScale-700 focus:outline-none focus:border-primary-300"
+        aria-label="Lọc theo phạm vi sở hữu"
+      >
+        <option value="ALL">Tất cả phạm vi</option>
+        <option value="MERCHANT">Cấp Merchant</option>
+        <option value="SYSTEM">Cấp Hệ thống (System)</option>
+      </select>
+
+      <!-- Filter: Status -->
+      <select
+        [ngModel]="selectedStatus()"
+        (ngModelChange)="onStatusFilterChange($event)"
+        class="px-2.5 py-1.5 text-xs rounded-lg border border-greyScale-200 bg-white text-greyScale-700 focus:outline-none focus:border-primary-300"
+        aria-label="Lọc theo trạng thái phiên bản"
+      >
+        <option value="ALL">Tất cả trạng thái</option>
+        <option value="PUBLISHED">Đã ban hành (PUBLISHED)</option>
+        <option value="APPROVED">Đã phê duyệt (APPROVED)</option>
+        <option value="PENDING_APPROVAL">Chờ duyệt (PENDING)</option>
+        <option value="DRAFT">Bản nháp (DRAFT)</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- 4. Error State Banner -->
+  @if (errorMessage()) {
+    <div class="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-center justify-between" role="alert">
+      <div class="flex items-center gap-2">
+        <i class="pi pi-exclamation-triangle text-red-600 text-sm" aria-hidden="true"></i>
+        <span>{{ errorMessage() }}</span>
+      </div>
+      <button
+        type="button"
+        (click)="loadPolicies()"
+        class="px-3 py-1 font-semibold text-red-700 hover:text-red-900 border border-red-300 rounded hover:bg-red-100 transition"
+      >
+        Thử lại
+      </button>
+    </div>
+  }
+
+  <!-- 5. Main Data Table (p-table) with 4-State Handling -->
+  <div class="bg-greyScale-0 rounded-xl border border-greyScale-100 shadow-2xs overflow-hidden">
+    <p-table
+      [value]="policies()"
+      [lazy]="true"
+      (onLazyLoad)="onLazyLoad($event)"
+      [paginator]="true"
+      [rows]="pageSize()"
+      [totalRecords]="totalRecords()"
+      [loading]="isLoading()"
+      [rowHover]="true"
+      [scrollable]="true"
+      [rowsPerPageOptions]="[10, 20, 50]"
+      styleClass="p-datatable-sm"
+      responsiveLayout="scroll"
+    >
+      <ng-template pTemplate="header">
+        <tr class="bg-greyScale-50 text-[11px] font-semibold text-greyScale-700 uppercase tracking-wider">
+          <th style="min-width: 180px">Mã chính sách</th>
+          <th style="min-width: 160px">Loại quy tắc</th>
+          <th style="min-width: 110px">Phân loại</th>
+          <th style="min-width: 100px">Phạm vi</th>
+          <th style="min-width: 160px">Chiến lược gộp</th>
+          <th style="min-width: 130px">Phiên bản</th>
+          <th style="min-width: 90px" class="text-center">Bắt buộc</th>
+          <th style="min-width: 120px" class="text-right">Thao tác</th>
+        </tr>
+      </ng-template>
+
+      <ng-template pTemplate="body" let-policy>
+        <tr class="hover:bg-greyScale-50 transition text-xs border-b border-greyScale-100 cursor-pointer" (click)="viewDetail(policy)">
+          <!-- Policy Code -->
+          <td>
+            <div class="flex items-center gap-1.5 font-mono font-bold text-greyScale-900 hover:text-primary-300">
+              <ng-icon name="matSecurityOutline" class="text-primary-300 text-sm" />
+              <span>{{ policy.policyCode }}</span>
+            </div>
+            <span class="text-[10px] text-greyScale-400 font-mono">ID: {{ policy.policyId.substring(0, 8) }}...</span>
+          </td>
+
+          <!-- Rule Type Code -->
+          <td>
+            <span class="font-mono text-greyScale-700">{{ policy.ruleTypeCode }}</span>
+          </td>
+
+          <!-- Policy Kind -->
+          <td>
+            <p-tag [value]="policy.policyKind" [severity]="getKindSeverity(policy.policyKind)" styleClass="text-[10px]" />
+          </td>
+
+          <!-- Scope -->
+          <td>
+            <span
+              class="inline-block px-2 py-0.5 rounded text-[10px] font-semibold font-mono"
+              [ngClass]="policy.ownerScope === 'SYSTEM' ? 'bg-purple-50 text-purple-700 border border-purple-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'"
+            >
+              {{ policy.ownerScope }}
+            </span>
+          </td>
+
+          <!-- Merge Strategy -->
+          <td>
+            <span class="text-[11px] text-greyScale-600 font-mono">{{ policy.mergeStrategy }}</span>
+          </td>
+
+          <!-- Effective Version -->
+          <td>
+            @if (policy.effectiveVersion; as v) {
+              <div class="flex items-center gap-1.5">
+                <span class="font-mono font-semibold text-greyScale-800">v{{ v.versionNo }}</span>
+                <p-tag [value]="v.status" [severity]="getStatusSeverity(v.status)" styleClass="text-[9px]" />
+              </div>
+            } @else {
+              <span class="text-[11px] text-greyScale-400 italic">Chưa phát hành</span>
+            }
+          </td>
+
+          <!-- Mandatory -->
+          <td class="text-center">
+            @if (policy.mandatory) {
+              <span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-red-100 text-red-700 text-xs font-bold" title="Bắt buộc tuân thủ">✓</span>
+            } @else {
+              <span class="text-greyScale-300">-</span>
+            }
+          </td>
+
+          <!-- Actions -->
+          <td class="text-right" (click)="$event.stopPropagation()">
+            <button
+              type="button"
+              (click)="viewDetail(policy)"
+              class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-primary-300 hover:text-primary-400 hover:bg-primary-50 rounded transition"
+              aria-label="Xem chi tiết chính sách"
+            >
+              <span>Chi tiết</span>
+              <i class="pi pi-chevron-right text-[10px]"></i>
+            </button>
+          </td>
+        </tr>
+      </ng-template>
+
+      <!-- Empty State -->
+      <ng-template pTemplate="empty">
+        <tr>
+          <td colspan="8" class="text-center py-12 px-4">
+            <div class="max-w-md mx-auto space-y-3">
+              <div class="w-12 h-12 rounded-full bg-greyScale-50 border border-greyScale-100 flex items-center justify-center mx-auto text-greyScale-400">
+                <ng-icon name="matSecurityOutline" class="text-2xl" />
+              </div>
+              <h3 class="text-sm font-bold text-greyScale-800">Chưa có chính sách vận hành phù hợp</h3>
+              <p class="text-xs text-greyScale-500">
+                Không tìm thấy quy tắc nào khớp với bộ lọc hiện tại. Hãy thử đặt lại từ khóa tìm kiếm hoặc tạo một chính sách mới cho doanh nghiệp.
+              </p>
+              <div class="pt-2">
+                <button
+                  *hasPermission="permissions.POLICY.MANAGE"
+                  type="button"
+                  (click)="openCreateModal()"
+                  class="px-3.5 py-1.5 text-xs font-semibold text-white bg-primary-300 hover:bg-primary-400 rounded-lg shadow-2xs transition"
+                >
+                  Tạo chính sách đầu tiên
+                </button>
+              </div>
+            </div>
+          </td>
+        </tr>
+      </ng-template>
+
+      <!-- Loading Skeleton Rows -->
+      <ng-template pTemplate="loadingbody">
+        @for (i of [1, 2, 3, 4, 5]; track i) {
+          <tr class="border-b border-greyScale-100">
+            <td colspan="8" class="p-3">
+              <p-skeleton width="100%" height="2rem" />
+            </td>
+          </tr>
+        }
+      </ng-template>
+    </p-table>
+  </div>
+</div>
+
+<!-- Policy Creation Modal -->
+<app-policy-create-modal
+  [visible]="showCreateModal()"
+  (visibleChange)="showCreateModal.set($event)"
+  (policyCreated)="loadPolicies()"
+/>

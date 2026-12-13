@@ -1,0 +1,240 @@
+<div class="flex flex-col h-full bg-greyScale-50 p-4 lg:p-6 min-w-0">
+  <!-- Header -->
+  <header
+    class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6 shrink-0"
+  >
+    <div>
+      <h1 class="title-h2 text-greyScale-900">Báo cáo nhập kho</h1>
+      <p class="body-small text-greyScale-500 mt-1">
+        Lịch sử và thống kê nhập hàng từ nhà cung cấp
+      </p>
+    </div>
+
+    <div class="w-full md:w-auto">
+      <p-datepicker
+        [(ngModel)]="dateRange"
+        selectionMode="range"
+        [readonlyInput]="true"
+        placeholder="Chọn khoảng thời gian"
+        (onSelect)="onDateFilterChange()"
+        styleClass="w-full md:w-64"
+      >
+      </p-datepicker>
+    </div>
+  </header>
+
+  <div class="flex-1 overflow-y-auto min-h-0 flex flex-col gap-6">
+    <!-- Tầng 1: KPI Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 shrink-0">
+      <div
+        class="bg-white rounded-xl border border-greyScale-200 p-4 shadow-sm flex items-center gap-4"
+      >
+        <div
+          class="w-12 h-12 rounded-lg bg-primary-100/20 text-primary-200 flex items-center justify-center text-xl"
+        >
+          <i class="pi pi-dollar"></i>
+        </div>
+        <div>
+          <p class="text-sm text-greyScale-500 font-bold mb-1">Tổng giá trị nhập</p>
+          @if (this.reportService.importKpi()) {
+            <p class="text-xl font-bold text-greyScale-900">
+              {{
+                this.reportService.importKpi()?.totalValue | currency: 'VND' : 'symbol' : '1.0-0'
+              }}
+            </p>
+          } @else {
+            <p-skeleton width="100px" height="1.5rem"></p-skeleton>
+          }
+        </div>
+      </div>
+
+      <div
+        class="bg-white rounded-xl border border-greyScale-200 p-4 shadow-sm flex items-center gap-4"
+      >
+        <div
+          class="w-12 h-12 rounded-lg bg-secondary-100/20 text-secondary-200 flex items-center justify-center text-xl"
+        >
+          <i class="pi pi-box"></i>
+        </div>
+        <div>
+          <p class="text-sm text-greyScale-500 font-bold mb-1">Tổng SL nhập</p>
+          @if (this.reportService.importKpi()) {
+            <p class="text-xl font-bold text-greyScale-900">
+              {{ this.reportService.importKpi()?.totalQuantity | number }}
+            </p>
+          } @else {
+            <p-skeleton width="100px" height="1.5rem"></p-skeleton>
+          }
+        </div>
+      </div>
+
+      <div
+        class="bg-white rounded-xl border border-greyScale-200 p-4 shadow-sm flex items-center gap-4"
+      >
+        <div
+          class="w-12 h-12 rounded-lg bg-alertWarning-100/20 text-alertWarning-200 flex items-center justify-center text-xl"
+        >
+          <i class="pi pi-file"></i>
+        </div>
+        <div>
+          <p class="text-sm text-greyScale-500 font-bold mb-1">Tổng số phiếu</p>
+          @if (this.reportService.importKpi()) {
+            <p class="text-xl font-bold text-greyScale-900">
+              {{ this.reportService.importKpi()?.totalInvoices | number }}
+            </p>
+          } @else {
+            <p-skeleton width="100px" height="1.5rem"></p-skeleton>
+          }
+        </div>
+      </div>
+    </div>
+
+    <!-- Tầng 2: Charts -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 shrink-0">
+      <div class="lg:col-span-2 bg-white rounded-xl border border-greyScale-200 p-4 shadow-sm">
+        <h3 class="font-bold text-greyScale-900 mb-4">Biểu đồ giá trị nhập (7 ngày)</h3>
+        <div class="h-64">
+          @if (isChartLoading()) {
+            <p-skeleton width="100%" height="100%"></p-skeleton>
+          } @else {
+            <p-chart
+              type="bar"
+              [data]="this.reportService.chartData()?.bar"
+              [options]="barOptions"
+              height="100%"
+            ></p-chart>
+          }
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-greyScale-200 p-4 shadow-sm">
+        <h3 class="font-bold text-greyScale-900 mb-4">Tỷ trọng danh mục</h3>
+        <div class="h-64">
+          @if (isChartLoading()) {
+            <p-skeleton width="100%" height="100%" shape="circle"></p-skeleton>
+          } @else {
+            <p-chart
+              type="doughnut"
+              [data]="this.reportService.chartData()?.doughnut"
+              [options]="doughnutOptions"
+              height="100%"
+            ></p-chart>
+          }
+        </div>
+      </div>
+    </div>
+
+    <!-- Tầng 3: Danh sách Phiếu -->
+    <div
+      class="bg-white rounded-xl border border-greyScale-200 shadow-sm flex-1 min-h-100 flex flex-col"
+    >
+      <div class="p-4 border-b border-greyScale-200 flex justify-between items-center shrink-0">
+        <h3 class="font-bold text-greyScale-900">Lịch sử phiếu nhập</h3>
+      </div>
+
+      <div class="flex-1 min-h-0 relative flex flex-col">
+        <p-table
+          [value]="this.reportService.goodReciepts()"
+          [scrollable]="true"
+          scrollHeight="flex"
+          [rowHover]="true"
+          responsiveLayout="scroll"
+          [rows]="10"
+          [rowsPerPageOptions]="[10, 20, 50]"
+          [paginator]="true"
+          styleClass="p-datatable-sm w-full bg-white text-greyScale-800 finpos-table-fill"
+        >
+          <ng-template pTemplate="header">
+            <tr>
+              <th class="whitespace-nowrap">Mã phiếu</th>
+              <th class="whitespace-nowrap">Thời gian tạo</th>
+              <th class="whitespace-nowrap">Người tạo</th>
+              <th class="whitespace-nowrap">Ghi chú</th>
+              <th class="whitespace-nowrap text-right">Tổng giá trị</th>
+              <th class="whitespace-nowrap w-16"></th>
+            </tr>
+          </ng-template>
+
+          <ng-template pTemplate="body" let-report>
+            <tr>
+              <td class="font-mono text-sm whitespace-nowrap">{{ report.receiptCode }}</td>
+              <td class="whitespace-nowrap">{{ report.createdAt | date: 'dd/MM/yyyy HH:mm' }}</td>
+              <td class="whitespace-nowrap font-bold text-greyScale-800">{{ report.createdBy }}</td>
+              <td class="whitespace-nowrap">{{ report.note }}</td>
+              <td class="text-right font-bold text-primary-300 whitespace-nowrap">
+                {{ report.totalAmount | currency: 'VND' : 'symbol' : '1.0-0' }}
+              </td>
+              <td>
+                <button
+                  class="p-2 text-greyScale-400 hover:text-primary-300 transition-colors rounded-lg hover:bg-primary-50"
+                  (click)="viewDetails(report)"
+                >
+                  <i class="pi pi-eye"></i>
+                </button>
+              </td>
+            </tr>
+          </ng-template>
+
+          <ng-template pTemplate="emptymessage">
+            <tr>
+              <td colspan="6" class="text-center py-10">
+                @if (isLoading()) {
+                  <div class="flex flex-col gap-2">
+                    <p-skeleton width="100%" height="2rem"></p-skeleton>
+                    <p-skeleton width="100%" height="2rem"></p-skeleton>
+                    <p-skeleton width="100%" height="2rem"></p-skeleton>
+                  </div>
+                } @else {
+                  <div class="flex flex-col items-center justify-center text-greyScale-400 gap-1 py-4">
+                    <i class="pi pi-inbox text-4xl mb-1 text-greyScale-300"></i>
+                    <p class="font-medium text-greyScale-700">Không có sản phẩm hoặc phiếu nhập nào</p>
+                    <p class="text-xs text-greyScale-400">Không có dữ liệu phiếu nhập trong khoảng thời gian đã chọn.</p>
+                  </div>
+                }
+              </td>
+            </tr>
+          </ng-template>
+        </p-table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<p-drawer [(visible)]="isSidebarOpen" position="right" styleClass="w-full md:w-[400px]">
+  <ng-template pTemplate="header">
+    <h3 class="title-h3">Chi tiết phiếu nhập</h3>
+  </ng-template>
+
+  @if (selectedReport()) {
+    <div class="flex flex-col gap-4">
+      <div class="p-4 bg-greyScale-50 rounded-lg border border-greyScale-200">
+        <p class="text-sm text-greyScale-500 mb-1">Mã phiếu</p>
+        <p class="font-mono font-bold text-greyScale-900">{{ selectedReport()?.receiptCode }}</p>
+      </div>
+
+      <div>
+        <p class="text-sm text-greyScale-500 mb-1">Nhà cung cấp</p>
+        <p class="font-bold text-greyScale-900"></p>
+      </div>
+
+      <div class="flex justify-between border-b border-greyScale-200 pb-2">
+        <span class="text-greyScale-500">Thời gian</span>
+        <span class="font-bold text-greyScale-900">{{
+          selectedReport()?.createdAt | date: 'dd/MM/yyyy HH:mm'
+        }}</span>
+      </div>
+
+      <div class="flex justify-between border-b border-greyScale-200 pb-2">
+        <span class="text-greyScale-500">Số lượng</span>
+        <span class="font-bold text-greyScale-900"></span>
+      </div>
+
+      <div class="flex justify-between pb-2">
+        <span class="text-greyScale-500">Tổng tiền</span>
+        <span class="title-h3 text-primary-300">{{
+          selectedReport()?.totalAmount | currency: 'VND' : 'symbol' : '1.0-0'
+        }}</span>
+      </div>
+    </div>
+  }
+</p-drawer>

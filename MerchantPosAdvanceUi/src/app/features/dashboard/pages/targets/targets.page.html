@@ -1,0 +1,222 @@
+<div class="p-4 md:p-6 space-y-6 max-w-7xl mx-auto">
+  <!-- Header -->
+  <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-greyScale-200 pb-5">
+    <div>
+      <div class="flex items-center gap-2">
+        <span class="px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider rounded bg-primary-50 text-primary-300 border border-primary-100">
+          Performance & KPI
+        </span>
+        <h1 class="text-2xl font-bold tracking-tight text-greyScale-900">Quản Lý Chỉ Tiêu Kinh Doanh</h1>
+      </div>
+      <p class="text-sm text-greyScale-600 mt-1">
+        Theo dõi tiến độ doanh số, tỷ lệ thanh toán số và chỉ số chính xác kho theo từng điểm bán.
+      </p>
+    </div>
+
+    <div class="flex items-center gap-2.5">
+      <button
+        type="button"
+        (click)="openCreateDialog()"
+        class="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold rounded-lg bg-primary-300 text-white hover:bg-primary-400 shadow-2xs transition"
+      >
+        <i class="pi pi-plus text-xs"></i>
+        <span>Giao chỉ tiêu mới</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Summary KPI cards -->
+  <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div class="p-4 rounded-xl border border-greyScale-200 bg-white shadow-2xs">
+      <p class="text-xs font-semibold text-greyScale-500 uppercase tracking-wider">Tổng số chỉ tiêu</p>
+      <p class="text-2xl font-bold text-greyScale-900 mt-1 font-mono tabular-nums">{{ targets().length }}</p>
+      <p class="text-xs text-greyScale-500 font-medium mt-1">Đang giám sát trong kỳ</p>
+    </div>
+
+    <div class="p-4 rounded-xl border border-greyScale-200 bg-white shadow-2xs">
+      <p class="text-xs font-semibold text-greyScale-500 uppercase tracking-wider">Đạt tiến độ kế hoạch</p>
+      <p class="text-2xl font-bold text-emerald-700 mt-1 font-mono tabular-nums">{{ onTrackCount() }}</p>
+      <p class="text-xs text-emerald-600 font-medium mt-1">Hoàn thành đúng mục tiêu</p>
+    </div>
+
+    <div class="p-4 rounded-xl border border-greyScale-200 bg-white shadow-2xs">
+      <p class="text-xs font-semibold text-greyScale-500 uppercase tracking-wider">Cần theo dõi sát</p>
+      <p class="text-2xl font-bold text-amber-700 mt-1 font-mono tabular-nums">{{ atRiskCount() }}</p>
+      <p class="text-xs text-amber-600 font-medium mt-1">Có nguy cơ hụt chỉ tiêu</p>
+    </div>
+  </section>
+
+  <!-- Table View -->
+  <section class="bg-white border border-greyScale-200 rounded-xl p-5 shadow-2xs space-y-4">
+    <div class="flex items-center justify-between">
+      <div>
+        <h2 class="text-base font-bold text-greyScale-900">Danh sách Chỉ tiêu & Tiến độ</h2>
+        <p class="text-xs text-greyScale-500 mt-0.5">Tiến độ cập nhật tự động từ kết quả giao dịch và ca bán hàng.</p>
+      </div>
+    </div>
+
+    <p-table
+      [value]="targets()"
+      [rowHover]="true"
+      [scrollable]="true"
+      responsiveLayout="scroll"
+      styleClass="p-datatable-sm"
+    >
+      <ng-template pTemplate="header">
+        <tr>
+          <th class="text-xs font-bold text-greyScale-700 uppercase">Tên chỉ tiêu</th>
+          <th class="text-xs font-bold text-greyScale-700 uppercase">Phạm vi áp dụng</th>
+          <th class="text-xs font-bold text-greyScale-700 uppercase">Kỳ áp dụng</th>
+          <th class="text-xs font-bold text-greyScale-700 uppercase text-right">Mục tiêu</th>
+          <th class="text-xs font-bold text-greyScale-700 uppercase text-right">Đã đạt</th>
+          <th class="text-xs font-bold text-greyScale-700 uppercase text-center">Tiến độ</th>
+          <th class="text-xs font-bold text-greyScale-700 uppercase text-center">Trạng thái</th>
+        </tr>
+      </ng-template>
+
+      <ng-template pTemplate="body" let-item>
+        <tr>
+          <td class="font-semibold text-greyScale-900 text-sm">
+            <div class="flex flex-col">
+              <span>{{ item.name }}</span>
+              <span class="text-xs font-normal text-greyScale-500 mt-0.5">{{ item.metricLabel }}</span>
+            </div>
+          </td>
+          <td>
+            <span class="px-2 py-0.5 text-xs font-semibold rounded bg-greyScale-100 text-greyScale-800">
+              {{ item.scopeName }}
+            </span>
+          </td>
+          <td class="text-xs text-greyScale-600 font-medium">{{ item.period }}</td>
+          <td class="font-mono text-right text-greyScale-700 text-sm">
+            {{ formatValue(item.targetValue, item.unit) }}
+          </td>
+          <td class="font-mono text-right font-bold text-greyScale-900 text-sm">
+            {{ formatValue(item.currentValue, item.unit) }}
+          </td>
+          <td class="text-center">
+            <div class="w-24 mx-auto bg-greyScale-100 rounded-full h-2.5 overflow-hidden">
+              <div
+                class="bg-primary-300 h-2.5 rounded-full"
+                [style.width.%]="item.progressPercent"
+              ></div>
+            </div>
+            <span class="text-[11px] font-mono text-greyScale-600 mt-1 block">{{ item.progressPercent }}%</span>
+          </td>
+          <td class="text-center">
+            @if (item.status === 'ON_TRACK') {
+              <span class="px-2 py-0.5 text-[11px] font-bold rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                ĐẠT MỤC TIÊU
+              </span>
+            } @else {
+              <span class="px-2 py-0.5 text-[11px] font-bold rounded bg-amber-50 text-amber-700 border border-amber-200">
+                CẦN TĂNG TỐC
+              </span>
+            }
+          </td>
+        </tr>
+      </ng-template>
+
+      <ng-template pTemplate="empty">
+        <tr>
+          <td colspan="7" class="text-center py-8 text-greyScale-500 text-sm">
+            Chưa có chỉ tiêu nào được thiết lập.
+          </td>
+        </tr>
+      </ng-template>
+    </p-table>
+  </section>
+</div>
+
+<!-- Modal: Giao chỉ tiêu mới -->
+<p-dialog
+  header="Thiết lập & Giao Chỉ tiêu Mới"
+  [visible]="createDialogOpen()"
+  (visibleChange)="closeCreateDialog()"
+  [modal]="true"
+  [style]="{ width: '520px' }"
+  [draggable]="false"
+  [resizable]="false"
+>
+  <form [formGroup]="createForm" (ngSubmit)="submitCreate()" class="space-y-4 pt-2">
+    <div>
+      <label class="block text-xs font-bold text-greyScale-700 uppercase mb-1">Tên chỉ tiêu *</label>
+      <input
+        type="text"
+        formControlName="name"
+        class="w-full px-3 py-2 text-sm border border-greyScale-300 rounded-lg focus:outline-none focus:border-primary-300"
+        placeholder="Ví dụ: Chỉ tiêu doanh số cuối tuần Cửa hàng Cầu Giấy"
+      />
+    </div>
+
+    <div class="grid grid-cols-2 gap-3">
+      <div>
+        <label class="block text-xs font-bold text-greyScale-700 uppercase mb-1">Cấp áp dụng *</label>
+        <select
+          formControlName="scopeType"
+          class="w-full px-3 py-2 text-sm border border-greyScale-300 rounded-lg focus:outline-none focus:border-primary-300"
+        >
+          <option value="STORE">Cửa hàng cụ thể</option>
+          <option value="MERCHANT">Toàn bộ Merchant</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-greyScale-700 uppercase mb-1">Đơn vị nhận chỉ tiêu *</label>
+        <input
+          type="text"
+          formControlName="scopeName"
+          class="w-full px-3 py-2 text-sm border border-greyScale-300 rounded-lg focus:outline-none focus:border-primary-300"
+        />
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 gap-3">
+      <div>
+        <label class="block text-xs font-bold text-greyScale-700 uppercase mb-1">Loại chỉ số *</label>
+        <select
+          formControlName="metricType"
+          class="w-full px-3 py-2 text-sm border border-greyScale-300 rounded-lg focus:outline-none focus:border-primary-300"
+        >
+          <option value="REVENUE">Doanh số bán hàng (VND)</option>
+          <option value="CASHLESS_RATIO">Tỷ lệ thanh toán số (%)</option>
+          <option value="INVENTORY_ACCURACY">Độ chính xác tồn kho (%)</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-greyScale-700 uppercase mb-1">Giá trị mục tiêu *</label>
+        <input
+          type="number"
+          formControlName="targetValue"
+          class="w-full px-3 py-2 text-sm border border-greyScale-300 rounded-lg focus:outline-none focus:border-primary-300 font-mono"
+        />
+      </div>
+    </div>
+
+    <div>
+      <label class="block text-xs font-bold text-greyScale-700 uppercase mb-1">Kỳ áp dụng *</label>
+      <input
+        type="text"
+        formControlName="period"
+        class="w-full px-3 py-2 text-sm border border-greyScale-300 rounded-lg focus:outline-none focus:border-primary-300"
+        placeholder="Ví dụ: Tháng 11/2026 hoặc Tuần 48"
+      />
+    </div>
+
+    <div class="pt-4 border-t border-greyScale-200 flex justify-end gap-2.5">
+      <button
+        type="button"
+        (click)="closeCreateDialog()"
+        class="px-4 py-2 text-sm font-semibold rounded-lg border border-greyScale-300 text-greyScale-700 hover:bg-greyScale-50"
+      >
+        Hủy bỏ
+      </button>
+      <button
+        type="submit"
+        [disabled]="createForm.invalid || loading()"
+        class="px-4 py-2 text-sm font-semibold rounded-lg bg-primary-300 text-white hover:bg-primary-400 disabled:opacity-50"
+      >
+        Lưu Chỉ Tiêu
+      </button>
+    </div>
+  </form>
+</p-dialog>

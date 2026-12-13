@@ -1,0 +1,80 @@
+<div class="flex-1 w-full flex flex-col gap-6 mx-auto pb-4">
+  <div class="mb-2 shrink-0">
+    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200 dark:border-teal-800/60 mb-3">
+      <ng-icon name="heroCheckBadgeMini" size="14"></ng-icon>
+      <span>Sẵn sàng hoạt động</span>
+    </div>
+    <h2 class="font-prata text-2xl sm:text-3xl font-bold tracking-tight text-adaptive leading-tight">
+      Hoàn tất thiết lập <br />
+      <span class="text-teal-600 dark:text-teal-400">Không gian tài chính</span>
+    </h2>
+    <p class="font-sans text-sm sm:text-base text-muted-adaptive mt-2.5 max-w-xl leading-relaxed">
+      Hệ thống đang gửi thông tin thiết lập. Nếu có lỗi, bạn có thể quay lại chỉnh sửa rồi thử lại.
+    </p>
+  </div>
+
+  @if (submissionError(); as error) {
+    <div role="alert" class="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">
+      {{ error }}
+    </div>
+    <div class="flex flex-wrap gap-3">
+      <button type="button" class="btn-md border" [disabled]="isSubmitting()" (click)="editMerchant()">Quay lại sửa hồ sơ doanh nghiệp</button>
+      <button type="button" class="btn-md bg-primary-300 text-white" [disabled]="isSubmitting()" (click)="retry()">Thử lại</button>
+    </div>
+  }
+  @if (isSubmitting()) { <p role="status">Đang lưu thông tin thiết lập…</p> }
+
+  <div class="w-full grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+    <!-- Card 1: Kích hoạt sổ quỹ -->
+    <div
+      class="rounded-2xl card-adaptive border p-5 sm:p-6 transition-all duration-300 hover:shadow-lg hover:border-teal-500/40"
+    >
+      <div class="flex flex-col gap-3.5">
+        <div
+          class="w-12 h-12 rounded-xl bg-teal-50 dark:bg-teal-950/50 flex items-center justify-center border border-teal-200/60 dark:border-teal-800/50 text-teal-700 dark:text-teal-300"
+        >
+          <ng-icon name="heroCheckBadgeMini" size="24"></ng-icon>
+        </div>
+        <div>
+          <h3 class="font-sans text-base font-bold text-adaptive mb-1.5">
+            Sẵn sàng kết nối
+          </h3>
+          <p class="font-sans text-sm text-muted-adaptive leading-relaxed">
+            Hồ sơ doanh nghiệp và thông tin chi nhánh cửa hàng đã sẵn sàng ghi nhận giao dịch bán lẻ.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Card 2: Đối soát thanh toán -->
+    <div
+      class="rounded-2xl card-adaptive border p-5 sm:p-6 transition-all duration-300 hover:shadow-lg hover:border-teal-500/40"
+    >
+      <div class="flex flex-col gap-3.5">
+        <div
+          class="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200"
+        >
+          <ng-icon name="matPaymentsOutline" size="24"></ng-icon>
+        </div>
+        <div>
+          <h3 class="font-sans text-base font-bold text-adaptive mb-1.5">
+            Tự động đối soát
+          </h3>
+          <p class="font-sans text-sm text-muted-adaptive leading-relaxed">
+            Hệ thống tự động đồng bộ dòng tiền ngân hàng VietQR vào sổ cái, phục vụ đối soát và báo cáo thuế.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Note banner -->
+  <div class="mt-2 p-4 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/80 dark:border-teal-800/50 flex items-start gap-3">
+    <div class="w-5 h-5 rounded-full bg-teal-500/20 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 mt-0.5">
+      <ng-icon name="heroCheckBadgeMini" size="14"></ng-icon>
+    </div>
+    <div class="text-xs sm:text-sm text-teal-900 dark:text-teal-200 leading-relaxed">
+      Bạn có thể tùy chỉnh lại thông tin cửa hàng, tài khoản ngân hàng và phân quyền nhân viên bất cứ lúc nào tại mục <strong>Cài đặt doanh nghiệp</strong> trên thanh điều hướng.
+    </div>
+  </div>
+</div>

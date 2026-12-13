@@ -1,0 +1,22 @@
+<button
+  type="button"
+  (click)="RunHandle($event)"
+  [ngClass]="[sizeClass, customStyleClass, justifyClass, directionClass]"
+  [disabled]="isDisabled || isProcess"
+  class=" "
+>
+  @if (isProcess) {
+    <loading-spiner-component></loading-spiner-component>
+  }
+
+  <div
+    class="flex items-center gap-2"
+    [class.invisible]="isProcess"
+    [class.flex-row-reverse]="iconPosition === true"
+  >
+    <span>{{ label }}</span>
+    @if (ngIconName) {
+      <ng-icon [name]="ngIconName" />
+    }
+  </div>
+</button>

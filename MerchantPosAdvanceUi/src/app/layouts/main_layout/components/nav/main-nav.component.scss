@@ -1,0 +1,66 @@
+@use '../../../../../styles/variables' as *;
+@use '../../../../../styles/mixins' as *;
+
+:host {
+  display: block;
+  width: 100%;
+}
+
+.main-nav-container {
+  height: 64px;
+  background-color: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--color-greyScale-100, #e3e7e2);
+  box-shadow: 0 1px 2px rgba(36, 42, 38, 0.03);
+}
+
+.nav-link-btn {
+  font-family: var(--font-sans);
+  color: var(--color-greyScale-500, #606b63);
+  font-size: 0.875rem;
+  font-weight: 500;
+  padding: 0.5rem 0.875rem;
+  border-radius: var(--radius-btn-sm, 6px);
+  transition: all 0.15s ease-in-out;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-primary-300, #456a56);
+    background-color: var(--color-greyScale-50, #f1f3f0);
+  }
+
+  @include focus-ring(var(--color-primary-300, #456a56), 2px);
+}
+
+.btn-primary-cta {
+  font-family: var(--font-sans);
+  height: 42px;
+  min-width: 120px;
+  padding: 0 1.25rem;
+  background-color: var(--color-primary-300, #456a56);
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 600;
+  border-radius: var(--radius-btn, 8px);
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(36, 42, 38, 0.08);
+  transition: all 0.15s ease-in-out;
+  @include btn-press;
+  @include focus-ring(var(--color-primary-300, #456a56), 2px);
+
+  &:hover:not(:disabled) {
+    background-color: var(--color-primary-400, #365644);
+  }
+}
+
+.mobile-menu-drawer {
+  background-color: #ffffff;
+  border-bottom: 1px solid var(--color-greyScale-100, #e3e7e2);
+  box-shadow: 0 4px 12px rgba(36, 42, 38, 0.08);
+}

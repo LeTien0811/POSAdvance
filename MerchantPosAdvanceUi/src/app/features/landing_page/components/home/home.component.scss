@@ -1,0 +1,82 @@
+@use '../../../../../styles/variables' as *;
+@use '../../../../../styles/mixins' as *;
+
+.home-section-hero {
+  min-height: 80vh;
+  display: flex;
+  align-items: center;
+  background-color: var(--color-greyScale-25, #f7f8f6);
+}
+
+.hero-cta-btn {
+  height: 48px;
+  min-width: 160px;
+  padding: 0 1.5rem;
+  background-color: var(--color-primary-300, #456a56);
+  color: #ffffff;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  border-radius: var(--radius-btn, 8px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  box-shadow: 0 1px 3px rgba(36, 42, 38, 0.1);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+  @include btn-press;
+  @include focus-ring(var(--color-primary-300, #456a56), 2px);
+
+  &:hover {
+    background-color: var(--color-primary-400, #365644);
+  }
+}
+
+.hero-secondary-btn {
+  height: 48px;
+  min-width: 140px;
+  padding: 0 1.25rem;
+  background-color: #ffffff;
+  color: var(--color-greyScale-800, #242a26);
+  border: 1px solid var(--color-greyScale-100, #e3e7e2);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  border-radius: var(--radius-btn, 8px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+  @include btn-press;
+  @include focus-ring(var(--color-primary-300, #456a56), 2px);
+
+  &:hover {
+    background-color: var(--color-greyScale-50, #f1f3f0);
+    border-color: var(--color-greyScale-200, #d0d7cf);
+  }
+}
+
+.hero-preview-frame {
+  background-color: #ffffff;
+  border: 1px solid var(--color-greyScale-100, #e3e7e2);
+  border-radius: var(--radius-card, 12px);
+  box-shadow: 0 4px 16px rgba(36, 42, 38, 0.05);
+  overflow: hidden;
+}
+
+.hero-window-bar {
+  height: 36px;
+  padding: 0 1rem;
+  background-color: var(--color-greyScale-50, #f1f3f0);
+  border-bottom: 1px solid var(--color-greyScale-100, #e3e7e2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hero-preview-content {
+  background-color: #ffffff;
+  padding: 0.5rem;
+}

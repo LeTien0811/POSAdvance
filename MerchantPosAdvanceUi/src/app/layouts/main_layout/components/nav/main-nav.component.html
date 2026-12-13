@@ -1,0 +1,162 @@
+<header class="main-nav-container sticky top-0 z-40 w-full transition-all" role="banner">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-full flex items-center justify-between">
+    <!-- Brand / Logo -->
+    <a
+      routerLink="/"
+      class="flex items-center gap-3 group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 rounded-xl p-1"
+      aria-label="Về trang chủ FINPOS TaxOS"
+    >
+      <div class="w-10 h-10 rounded-xl bg-primary-0 border border-primary-50 flex items-center justify-center p-1.5 shadow-2xs group-hover:border-primary-100 transition-colors">
+        <img src="assets/logo.png" alt="FINPOS Logo" class="w-full h-full object-contain" />
+      </div>
+      <div class="flex flex-col">
+        <div class="flex items-center gap-2">
+          <span class="font-prata font-bold text-xl text-primary-300 tracking-tight">TaxOS</span>
+        </div>
+        <span class="text-[12px] font-medium text-greyScale-500 leading-none hidden sm:block">
+          Hệ điều hành bán hàng & tài chính SME
+        </span>
+      </div>
+    </a>
+
+    <!-- Desktop Navigation Links -->
+    <nav class="hidden md:flex items-center gap-1.5" aria-label="Điều hướng chính">
+      @for (link of navLinks; track link.label) {
+        <button
+          type="button"
+          (click)="navigateToSection(link.sectionId)"
+          class="nav-link-btn"
+        >
+          {{ link.label }}
+        </button>
+      }
+    </nav>
+
+    <!-- Desktop Actions -->
+    <div class="hidden md:flex items-center gap-3">
+      @if (isAuthenticated()) {
+        <!-- Logged-in view -->
+        <div class="flex items-center gap-2.5 pl-2">
+          <div
+            class="w-9 h-9 rounded-full bg-primary-50 border border-primary-100 text-primary-300 font-bold text-sm flex items-center justify-center"
+            title="{{ userName() || 'Chủ kinh doanh' }}"
+          >
+            {{ userInitial() }}
+          </div>
+          <button
+            type="button"
+            (click)="handlePrimaryAction()"
+            class="btn-primary-cta"
+            aria-label="Truy cập Bảng điều khiển quản trị"
+          >
+            <ng-icon name="heroChartBarMini" class="text-base" />
+            <span>Vào Dashboard</span>
+          </button>
+        </div>
+      } @else {
+        <!-- Guest view -->
+        <a
+          routerLink="/setup-wizard"
+          class="nav-link-btn"
+          aria-label="Đăng nhập tài khoản"
+        >
+          Đăng nhập
+        </a>
+        <button
+          type="button"
+          (click)="handlePrimaryAction()"
+          class="btn-primary-cta"
+          aria-label="Bắt đầu sử dụng FINPOS"
+        >
+          <span>Bắt đầu ngay</span>
+          <ng-icon name="heroArrowLongRightMini" class="text-base" />
+        </button>
+      }
+    </div>
+
+    <!-- Mobile Hamburger Toggle -->
+    <div class="flex items-center gap-2 md:hidden">
+      @if (isAuthenticated()) {
+        <button
+          type="button"
+          (click)="handlePrimaryAction()"
+          class="h-10 px-3 rounded-xl bg-primary-300 text-white font-medium text-xs flex items-center gap-1.5 shadow-2xs"
+          aria-label="Vào Dashboard"
+        >
+          <span>Dashboard</span>
+          <ng-icon name="heroArrowLongRightMini" />
+        </button>
+      }
+
+      <button
+        type="button"
+        (click)="toggleMobileMenu()"
+        class="h-11 w-11 flex items-center justify-center rounded-xl border border-greyScale-200 bg-white text-greyScale-700 hover:bg-greyScale-50 focus-visible:outline-2 focus-visible:outline-primary-300 transition"
+        [attr.aria-expanded]="isMobileMenuOpen()"
+        aria-label="Mở menu điều hướng trên di động"
+      >
+        <ng-icon
+          [name]="isMobileMenuOpen() ? 'matCloseOutline' : 'matDehazeOutline'"
+          class="text-xl text-greyScale-700"
+        />
+      </button>
+    </div>
+  </div>
+
+  <!-- Mobile Dropdown Menu -->
+  @if (isMobileMenuOpen()) {
+    <div class="mobile-menu-drawer md:hidden px-4 pt-3 pb-6 space-y-3 finpos-animate-in">
+      <div class="flex flex-col space-y-1">
+        @for (link of navLinks; track link.label) {
+          <button
+            type="button"
+            (click)="navigateToSection(link.sectionId)"
+            class="w-full text-left py-3 px-3 rounded-xl text-base font-medium text-greyScale-700 hover:bg-greyScale-50 hover:text-primary-300 transition"
+          >
+            {{ link.label }}
+          </button>
+        }
+      </div>
+
+      <div class="pt-3 border-t border-greyScale-100 flex flex-col gap-2.5">
+        @if (isAuthenticated()) {
+          <div class="flex items-center gap-3 px-3 py-2 bg-greyScale-50 rounded-xl">
+            <div class="w-9 h-9 rounded-full bg-primary-100 text-primary-300 font-bold text-sm flex items-center justify-center">
+              {{ userInitial() }}
+            </div>
+            <div class="flex flex-col min-w-0">
+              <span class="text-sm font-semibold text-greyScale-900 truncate">
+                {{ userName() || 'Chủ kinh doanh' }}
+              </span>
+              <span class="text-xs text-secondary-300 font-medium">Đã đăng nhập</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            (click)="handlePrimaryAction()"
+            class="btn-primary-cta w-full"
+          >
+            <ng-icon name="heroChartBarMini" class="text-base" />
+            <span>Vào Bảng điều khiển</span>
+          </button>
+        } @else {
+          <button
+            type="button"
+            (click)="handlePrimaryAction()"
+            class="btn-primary-cta w-full"
+          >
+            <span>Bắt đầu ngay</span>
+            <ng-icon name="heroArrowLongRightMini" class="text-base" />
+          </button>
+          <a
+            routerLink="/setup-wizard"
+            (click)="closeMobileMenu()"
+            class="w-full py-2.5 text-center text-sm font-semibold text-greyScale-600 hover:text-primary-300"
+          >
+            Đã có tài khoản? Đăng nhập
+          </a>
+        }
+      </div>
+    </div>
+  }
+</header>

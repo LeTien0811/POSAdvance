@@ -1,0 +1,100 @@
+package com.example.IdentityProvisioningService.config.kafka;
+
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.support.KafkaHeaders;
+import org.springframework.messaging.handler.annotation.Header;
+import org.springframework.stereotype.Component;
+
+import com.example.IdentityProvisioningService.dto.EventEnvelope;
+import com.example.IdentityProvisioningService.dto.RoleAssignmentRequested;
+import com.example.IdentityProvisioningService.exception.InvalidKafkaEventException;
+import com.example.IdentityProvisioningService.service.IdentityProvisioningService;
+import com.example.IdentityProvisioningService.service.ProcessedIdentityService;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Component
+@RequiredArgsConstructor
+@Slf4j
+public class IdentityProvisioningConsumer {
+    private final ObjectMapper objectMapper;
+    private final IdentityProvisioningService provisioningService;
+    private final com.example.IdentityProvisioningService.service.NativeStoreIdentityProvisioning nativeProvisioning;
+    private final ProcessedIdentityService processedIdentityService;
+
+    @KafkaListener(topics = "identity.role-assignment.requested.v1", groupId = "${spring.kafka.consumer.group-id}")
+    public void consume(String kafkaMessage, @Header(KafkaHeaders.RECEIVED_TOPIC) String topic,
+            @Header(KafkaHeaders.RECEIVED_PARTITION) int partition,
+            @Header(KafkaHeaders.OFFSET) long offset) {
+        try {
+            EventEnvelope envelope = objectMapper.readValue(kafkaMessage, EventEnvelope.class);
+
+            boolean shouldProcess = processedIdentityService.createProcessedEvent(envelope, kafkaMessage, topic,
+                    partition, offset);
+                    
+            if (!shouldProcess) {
+                return;
+            }
+
+            RoleAssignmentRequested businessEvent = objectMapper.readValue(envelope.getPayload(),
+                    RoleAssignmentRequested.class);
+
+            provisioningService.processRoleAssignmentRequested(envelope, businessEvent);
+        } catch (JsonProcessingException e) {
+
+            log.error(
+                    "Invalid Kafka event payload",
+                    e);
+
+            throw new InvalidKafkaEventException(
+                    "Invalid Kafka event payload",
+                    e);
+        }
+    }
+
+    @KafkaListener(topics = "identity.role-assignment.requested.v1.dlt", groupId = "${spring.kafka.consumer.group-id}")
+    public void consumeDlt(String payload,
+            @Header(KafkaHeaders.RECEIVED_TOPIC) String topic,
+            @Header(KafkaHeaders.RECEIVED_PARTITION) int partition,
+            @Header(KafkaHeaders.OFFSET) long offset) {
+        try {
+            EventEnvelope event = objectMapper.readValue(payload, EventEnvelope.class);
+            // Ghi nhận hết cứu vào DB
+            processedIdentityService.eventStatusPermanentlyFailed(event.getEventId(),
+                    "Max retries reached. Moved to DLT.");
+            log.error("Event {} permanently failed and moved to DLT", event.getEventId());
+        } catch (JsonProcessingException e) {
+            // TH2: Thông điệp bị hỏng hoàn toàn, không thể parse ra Envelope
+            log.error("DLT Message is totally corrupted. Topic: {}, Partition: {}, Offset: {}", topic, partition,
+                    offset);
+
+            // Ghi RAW DLT LOG xuống Database để Audit
+            processedIdentityService.saveUnparseableDltEvent(
+                    payload,
+                    topic,
+                    partition,
+                    offset,
+                    "Corrupted JSON Payload: " + e.getMessage());
+        } catch (Exception e) {
+            log.error("Error processing DLT message", e);
+        }
+
+    }
+
+    @KafkaListener(topics="identity.store-role-assignment.requested.v1",groupId="${spring.kafka.consumer.group-id}",autoStartup="${identity.native-store.enabled:false}")
+    public void consumeNative(String message,@Header(KafkaHeaders.RECEIVED_TOPIC) String topic,@Header(KafkaHeaders.RECEIVED_PARTITION) int partition,@Header(KafkaHeaders.OFFSET) long offset) throws JsonProcessingException {
+        var envelope=objectMapper.readValue(message,EventEnvelope.class);
+        if(!processedIdentityService.createProcessedEvent(envelope,message,topic,partition,offset))return;
+        nativeProvisioning.process(envelope,objectMapper.readValue(envelope.getPayload(),com.example.IdentityProvisioningService.dto.NativeStoreRoleAssignment.class));
+    }
+
+    @KafkaListener(topics="identity.store-desired-state.v1",groupId="${spring.kafka.consumer.group-id}",autoStartup="${identity.native-store.enabled:false}")
+    public void consumeNativeDesired(String message,@Header(KafkaHeaders.RECEIVED_TOPIC) String topic,@Header(KafkaHeaders.RECEIVED_PARTITION) int partition,@Header(KafkaHeaders.OFFSET) long offset) throws JsonProcessingException {
+        var envelope=objectMapper.readValue(message,EventEnvelope.class);
+        if(!processedIdentityService.createProcessedEvent(envelope,message,topic,partition,offset))return;
+        nativeProvisioning.processDesired(envelope,objectMapper.readValue(envelope.getPayload(),com.example.IdentityProvisioningService.dto.NativeIdentitySourceContracts.DesiredEvent.class));
+    }
+}

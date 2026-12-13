@@ -1,0 +1,11 @@
+# Machine Service candidate dependencies. NOT installed/run here (NOT_RUN).
+Django>=5.0,<6.0
+djangorestframework>=3.15,<4.0
+psycopg[binary]>=3.2,<4.0
+pgvector>=0.3,<1.0
+PyJWT[crypto]>=2.9,<3.0
+cryptography>=43,<46
+# Optional, only when Owner approves the corresponding runtime:
+# drf-spectacular>=0.27,<1.0   # OpenAPI 3.x theo Contract v1
+# confluent-kafka>=2.5,<3.0    # Kafka producer/consumer worker
+# pypdf>=5.0,<6.0              # Trích xuất PDF văn bản pháp lý

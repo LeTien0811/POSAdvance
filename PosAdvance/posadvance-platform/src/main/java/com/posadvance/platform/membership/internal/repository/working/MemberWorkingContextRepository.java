@@ -1,0 +1,69 @@
+package com.posadvance.platform.membership.internal.repository.working;
+
+import com.posadvance.platform.membership.internal.entity.MemberWorkingContext;
+import jakarta.persistence.LockModeType;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
+public interface MemberWorkingContextRepository extends Repository<MemberWorkingContext, String> {
+    <S extends MemberWorkingContext> S save(S work);
+    Optional<MemberWorkingContext> findByWorkingId(String workingId);
+
+    boolean existsByMemberIdAndCreatedAtAfter(String memberId, java.time.Instant createdAt);
+
+    List<MemberWorkingContext> findByMemberIdAndWorkingStatusIn(String memberId, List<String> statuses);
+
+    List<MemberWorkingContext> findByRoleIdAndWorkingStatusIn(String roleId, List<String> statuses);
+
+    Page<MemberWorkingContext> findByWorkingScopeAndWorkingSpaceId(String scope, String spaceId, Pageable page);
+
+    List<MemberWorkingContext> findByWorkingScopeAndWorkingSpaceIdAndWorkingStatus(String scope, String spaceId, String status);
+
+    @Query("""
+            select distinct work.timeZoneId from MemberWorkingContext work
+            where work.workingStatus in ('PENDING', 'WORKING')
+            """)
+    List<String> findCurrentTimeZones();
+
+    @Query("""
+            select work.workingId from MemberWorkingContext work
+            where work.timeZoneId = :zone and work.workingId > :cursor
+            and ((work.workingStatus = 'PENDING' and work.workingStart <= :day)
+              or (work.workingStatus in ('PENDING', 'WORKING') and work.workingEnd <= :day))
+            order by work.workingId
+            """)
+    List<String> findDueIds(@Param("zone") String zone, @Param("day") java.time.LocalDate day,
+            @Param("cursor") String cursor, Pageable page);
+
+    @Query(value = """
+            select work.* from membership_schema.member_working_context work
+            where work.working_status = 'WORKING' and work.working_end > :day
+            and work.time_zone_id = :zone and work.working_scope in ('GROUP', 'MERCHANT', 'STORE')
+            and work.working_start + cast(ceil((work.working_end - work.working_start) * 0.7) as integer) <= :day
+            and work.working_id > :cursor
+            order by work.working_id
+            """, nativeQuery = true)
+    List<MemberWorkingContext> findDueProgress(@Param("zone") String zone, @Param("day") java.time.LocalDate day,
+            @Param("cursor") String cursor, Pageable page);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select work from MemberWorkingContext work where work.workingId = :workingId")
+    Optional<MemberWorkingContext> lockById(@Param("workingId") String workingId);
+    @Query("""
+            select work from MemberWorkingContext work, Membership member
+            where member.membershipId = work.memberId and work.workingScope = :scope and work.workingSpaceId = :space
+              and work.workingStatus in ('PENDING', 'WORKING')
+              and (:member is null or work.memberId = :member)
+              and (:keyword is null or locate(:keyword, lower(member.fullName)) > 0
+                    or locate(:keyword, lower(member.email)) > 0 or locate(:keyword, lower(member.membershipId)) > 0)
+            order by work.workingId
+            """)
+    Page<MemberWorkingContext> searchCurrentDirectory(@Param("scope") String scope, @Param("space") String spaceId,
+            @Param("member") String memberId, @Param("keyword") String keyword, Pageable page);
+}

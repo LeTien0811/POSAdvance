@@ -1,0 +1,44 @@
+<section aria-label="Doanh nghiệp và cửa hàng" [attr.aria-busy]="switching()">
+  <label class="search-label">Tìm doanh nghiệp hoặc cửa hàng đã mở
+    <input type="search" [ngModel]="query()" (ngModelChange)="query.set($event)" placeholder="Nhập tên doanh nghiệp, cửa hàng" />
+  </label>
+  <p class="hint">Mở từng doanh nghiệp để tải cửa hàng được phân quyền và tìm theo tên cửa hàng.</p>
+  @if (error()) { <p role="alert" class="error">{{ error() }}</p> }
+  @if (switching()) { <p role="status">Đang xác minh không gian làm việc...</p> }
+
+  <div class="merchant-row business-choice-row">
+    <button type="button" class="merchant-name font-bold text-primary-400" [disabled]="switching()" (click)="chooseBusiness()"
+      [attr.aria-current]="auth.isBusiness() ? 'true' : null">
+      <i class="pi pi-building-columns" aria-hidden="true"></i> Tổng quan doanh nghiệp (Business Overview)
+      @if (auth.isBusiness()) { <span class="hint font-semibold">Đang sử dụng</span> }
+    </button>
+  </div>
+  @for (merchant of choices(); track merchant.merchantId) {
+    <div class="merchant-row">
+      <button type="button" class="merchant-name" [disabled]="switching()" (click)="choose(merchant.merchantId)"
+        [attr.aria-current]="auth.activeMerchantId() === merchant.merchantId && authorization.context.isMerchantScope() ? 'true' : null">
+        <i class="pi pi-building" aria-hidden="true"></i> {{ merchant.displayName }}
+        @if (auth.activeMerchantId() === merchant.merchantId) { <span class="hint">Đang sử dụng</span> }
+      </button>
+      <button type="button" [disabled]="!!loading() || switching()" (click)="expand(merchant.merchantId)"
+        [attr.aria-expanded]="expanded() === merchant.merchantId" [attr.aria-label]="'Xem cửa hàng của ' + merchant.displayName">Cửa hàng</button>
+    </div>
+    @if (expanded() === merchant.merchantId) {
+      <div class="stores">
+        @if (loading() === merchant.merchantId) { <div aria-busy="true"><p-skeleton height="3rem" /></div> }
+        @else if (directory()[merchant.merchantId]; as context) {
+          @for (store of context.stores; track store.storeId) {
+            <button type="button" [disabled]="switching()" (click)="choose(merchant.merchantId, store.storeId)"
+              [attr.aria-current]="auth.activeMerchantId() === merchant.merchantId && authorization.context.currentStoreId() === store.storeId ? 'true' : null">
+              <i class="pi pi-shop" aria-hidden="true"></i> {{ store.storeName }}
+            </button>
+          } @empty { <p>Chưa có cửa hàng đang hoạt động trong phạm vi được cấp.</p> }
+        }
+      </div>
+    }
+  } @empty { <p>Không tìm thấy doanh nghiệp phù hợp. Hãy kiểm tra từ khóa hoặc quyền thành viên.</p> }
+</section>
+<app-modal [isOpen]="!!pending()" title="Chuyển không gian làm việc" (closed)="pending.set(null)">
+  <p>Dữ liệu đang nhập ở không gian hiện tại có thể chưa được lưu. Chỉ tiếp tục khi bạn đã lưu hoặc muốn bỏ các thay đổi đó.</p>
+  <div class="actions"><button type="button" (click)="pending.set(null)">Ở lại</button><button type="button" (click)="confirm()">Chuyển không gian</button></div>
+</app-modal>

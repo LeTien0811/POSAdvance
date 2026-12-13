@@ -1,0 +1,109 @@
+<app-modal [title]="'Thêm mới Biến thể'" [isOpen]="isOpen()" (closed)="onCancel()">
+  <div class="flex flex-col gap-4">
+    <!-- Parent Product -->
+    <div class="flex flex-col gap-1">
+      <label class="text-sm font-bold text-greyScale-900">
+        Sản phẩm cha <span class="text-alertError-100">*</span>
+      </label>
+      <app-search-select
+        [items]="products()"
+        searchField="name"
+        displayField="name"
+        valueField="id"
+        placeholder="Tìm và chọn sản phẩm..."
+        [selectedValue]="productId()"
+        (selectionChange)="productId.set($event)"
+        [disabled]="!!defaultProduct()"
+      ></app-search-select>
+    </div>
+
+    <!-- SKU -->
+    <div class="flex flex-col gap-1">
+      <label class="text-sm font-bold text-greyScale-900">
+        Mã SKU <span class="text-alertError-100">*</span>
+      </label>
+      <input
+        type="text"
+        [ngModel]="sku()"
+        (ngModelChange)="sku.set($event)"
+        class="w-full px-3 py-2 border border-greyScale-200 rounded-lg text-sm text-greyScale-900 placeholder-greyScale-400 focus:outline-none focus:border-primary-100 focus:ring-1 focus:ring-primary-100 transition-colors uppercase"
+        placeholder="VD: SP001-RED"
+      />
+    </div>
+
+    <!-- Barcode & Min Stock -->
+    <div class="flex gap-4">
+      <div class="flex-1 flex flex-col gap-1">
+        <label class="text-sm font-bold text-greyScale-900">Mã vạch (Barcode)</label>
+        <input
+          type="text"
+          [ngModel]="barcode()"
+          (ngModelChange)="barcode.set($event)"
+          class="w-full px-3 py-2 border border-greyScale-200 rounded-lg text-sm text-greyScale-900 placeholder-greyScale-400 focus:outline-none focus:border-primary-100 focus:ring-1 focus:ring-primary-100 transition-colors"
+          placeholder="Nhập mã vạch..."
+        />
+      </div>
+      <div class="flex-1 flex flex-col gap-1">
+        <label class="text-sm font-bold text-greyScale-900">Tồn kho tối thiểu</label>
+        <input
+          type="number"
+          [ngModel]="minStockLevel()"
+          (ngModelChange)="minStockLevel.set($event)"
+          class="w-full px-3 py-2 border border-greyScale-200 rounded-lg text-sm text-greyScale-900 placeholder-greyScale-400 focus:outline-none focus:border-primary-100 focus:ring-1 focus:ring-primary-100 transition-colors"
+          placeholder="VD: 10"
+        />
+      </div>
+    </div>
+
+    <!-- Attributes -->
+    <div class="flex flex-col gap-1">
+      <label class="text-sm font-bold text-greyScale-900">Thuộc tính (Phân loại)</label>
+      <input
+        type="text"
+        [ngModel]="attributes()"
+        (ngModelChange)="attributes.set($event)"
+        class="w-full px-3 py-2 border border-greyScale-200 rounded-lg text-sm text-greyScale-900 placeholder-greyScale-400 focus:outline-none focus:border-primary-100 focus:ring-1 focus:ring-primary-100 transition-colors"
+        placeholder="VD: Màu đỏ - Size L"
+      />
+    </div>
+
+    <!-- Retail Price (Currency Mask) -->
+    <div class="flex flex-col gap-1">
+      <label class="text-sm font-bold text-greyScale-900">
+        Giá bán lẻ (VND) <span class="text-alertError-100">*</span>
+      </label>
+      <input
+        type="text"
+        [ngModel]="retailPriceDisplay()"
+        (ngModelChange)="onRetailPriceChange($event)"
+        class="w-full px-3 py-2 border border-greyScale-200 rounded-lg text-sm text-greyScale-900 placeholder-greyScale-400 focus:outline-none focus:border-primary-100 focus:ring-1 focus:ring-primary-100 transition-colors"
+        placeholder="VD: 10,000"
+      />
+    </div>
+
+    <!-- Actions -->
+    <div class="flex justify-end gap-3 mt-2 pt-4 border-t border-greyScale-100">
+      <button
+        type="button"
+        class="btn-sm bg-greyScale-50 hover:bg-greyScale-100 text-greyScale-900 transition-colors"
+        (click)="onCancel()"
+      >
+        Hủy
+      </button>
+      <button
+        type="button"
+        class="btn-sm transition-colors"
+        [class.bg-primary-100]="isValid"
+        [class.hover:bg-primary-200]="isValid"
+        [class.text-white]="isValid"
+        [class.bg-greyScale-100]="!isValid"
+        [class.text-greyScale-400]="!isValid"
+        [class.cursor-not-allowed]="!isValid"
+        [disabled]="!isValid"
+        (click)="onConfirm()"
+      >
+        Thêm biến thể
+      </button>
+    </div>
+  </div>
+</app-modal>

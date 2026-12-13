@@ -1,0 +1,61 @@
+<article
+  class="finpos-card"
+  [class.finpos-card--loading]="loading"
+  [class.finpos-card--interactive]="interactive"
+  [class.elevation-0]="elevation === 0"
+  [class.elevation-1]="elevation === 1"
+  [class.elevation-2]="elevation === 2"
+  [class.elevation-3]="elevation === 3"
+  [attr.role]="interactive ? 'button' : 'region'"
+  [attr.tabindex]="interactive ? 0 : null"
+  [attr.aria-label]="title || 'Card thông tin'"
+>
+  <!-- Card Header -->
+  @if (title || subtitle || headerIcon || badgeText) {
+    <header class="finpos-card__header">
+      <div class="finpos-card__title-group">
+        @if (headerIcon) {
+          <span class="finpos-card__icon" aria-hidden="true">
+            <i [class]="headerIcon"></i>
+          </span>
+        }
+        <div class="finpos-card__headings">
+          @if (title) {
+            <h3 class="finpos-card__title">{{ title }}</h3>
+          }
+          @if (subtitle) {
+            <p class="finpos-card__subtitle">{{ subtitle }}</p>
+          }
+        </div>
+      </div>
+
+      <div class="finpos-card__actions">
+        @if (badgeText) {
+          <span class="finpos-card__badge" [class]="'badge--' + badgeSeverity">
+            {{ badgeText }}
+          </span>
+        }
+        <ng-content select="[card-header-actions]"></ng-content>
+      </div>
+    </header>
+  }
+
+  <!-- Loading Skeleton State -->
+  @if (loading) {
+    <div class="finpos-card__skeleton" aria-busy="true" aria-live="polite">
+      <div class="skeleton-line skeleton-title"></div>
+      <div class="skeleton-line skeleton-body"></div>
+      <div class="skeleton-line skeleton-body-short"></div>
+    </div>
+  } @else {
+    <!-- Card Body Content -->
+    <div class="finpos-card__body">
+      <ng-content></ng-content>
+    </div>
+  }
+
+  <!-- Card Footer -->
+  <footer class="finpos-card__footer">
+    <ng-content select="[card-footer]"></ng-content>
+  </footer>
+</article>

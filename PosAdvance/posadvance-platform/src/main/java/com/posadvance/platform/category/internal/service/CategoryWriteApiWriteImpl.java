@@ -1,0 +1,203 @@
+package com.posadvance.platform.category.internal.service;
+
+import com.posadvance.platform.category.api.CategoryWriteApi;
+import com.posadvance.platform.category.api.dto.CategoryResponse;
+import com.posadvance.platform.category.api.dto.ManagerCategoryMerchantRequest;
+import com.posadvance.platform.category.api.enums.ScopeEnum;
+import com.posadvance.platform.category.internal.entity.Category;
+import com.posadvance.platform.category.internal.entity.MerchantCategoryAssignment;
+import com.posadvance.platform.category.internal.repository.CategoryRepository;
+import com.posadvance.platform.category.internal.repository.MerchantCategoryRepository;
+import com.posadvance.platform.common.context.CurrentActorContext;
+import com.posadvance.platform.common.context.CurrentActorContextProvider;
+import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.common.utils.CleanNewEntityUtils;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor 
+public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
+
+    private final CategoryRepository categoryRepository;
+    private final MerchantCategoryRepository assignmentRepository;
+    private final CurrentActorContextProvider catProvider;
+
+    @Override
+    @Transactional
+    public void useInitialCategory(String categoryId) {
+        if (categoryId == null || categoryId.isBlank()) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        CurrentActorContext actor = requireMerchantActor();
+        Category category = categoryRepository.findByCategoryId(categoryId)
+                .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
+
+        if (!category.isInitialCategory()) {
+            throw new BusinessException("CATEGORY_NOT_INITIAL", HttpStatus.BAD_REQUEST);
+        }
+        if (!"ACTIVE".equals(category.getStatus())) {
+            throw new BusinessException("CATEGORY_INACTIVE", HttpStatus.BAD_REQUEST);
+        }
+
+        if (assignmentRepository.existsByMerchantIdAndCategoryId(actor.merchantId(), categoryId)) {
+            return;
+        }
+
+        assignmentRepository.save(MerchantCategoryAssignment.builder()
+                .merchantId(actor.merchantId())
+                .categoryId(categoryId)
+                .createdById(actor.membershipId())
+                .updatedById(actor.membershipId())
+                .build());
+    }
+
+    @Override
+    @Transactional
+    public CategoryResponse createCategory(ManagerCategoryMerchantRequest request) {
+        if (request == null || isNullOrBlank(request.code()) || isNullOrBlank(request.name())) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        CurrentActorContext actor = requireMerchantActor();
+        String code = CleanNewEntityUtils.cleanField(request.code());
+        // CAT-02: merchant categories must not use the SYS_ prefix, and code
+        // uniqueness is scoped to the owning Merchant (not global).
+        if (code != null && code.toUpperCase(java.util.Locale.ROOT).startsWith("SYS_")) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        if (categoryRepository.existsMerchantCategoryCode(actor.merchantId(), code)) {
+            throw new BusinessException("CATEGORY_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+        }
+
+        Category saved = categoryRepository.save(Category.builder()
+                .code(code)
+                .activityCode(CleanNewEntityUtils.cleanField(request.activityCode()))
+                .name(CleanNewEntityUtils.cleanField(request.name()))
+                .description(CleanNewEntityUtils.cleanField(request.description()))
+                .status(normalizeStatus(request.status()))
+                .sortOrder(request.sortOrder() != null ? request.sortOrder() : 0)
+                .initialCategory(false)
+                .build());
+
+        assignmentRepository.save(MerchantCategoryAssignment.builder()
+                .merchantId(actor.merchantId())
+                .categoryId(saved.getCategoryId())
+                .createdById(actor.membershipId())
+                .updatedById(actor.membershipId())
+                .build());
+
+        return toCategoryResponse(saved, actor.merchantId());
+    }
+
+    @Override
+    @Transactional
+    public CategoryResponse updateCategory(ManagerCategoryMerchantRequest request, String categoryId) {
+        if (request == null || isNullOrBlank(categoryId)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        CurrentActorContext actor = requireMerchantActor();
+        Category category = categoryRepository.findByCategoryId(categoryId)
+                .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
+
+        if (category.isInitialCategory()) {
+            throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
+        }
+        requireOwned(actor, categoryId);
+        // CAT-02: code is immutable in a normal update.
+        if (!isNullOrBlank(request.code())
+                && !request.code().trim().equalsIgnoreCase(category.getCode())) {
+            throw new BusinessException("CATEGORY_CODE_IMMUTABLE", HttpStatus.BAD_REQUEST);
+        }
+        category.setActivityCode(CleanNewEntityUtils.checkFieldUpdate(request.activityCode(), category.getActivityCode()));
+        category.setName(CleanNewEntityUtils.checkFieldUpdate(request.name(), category.getName()));
+        category.setDescription(CleanNewEntityUtils.checkFieldUpdate(request.description(), category.getDescription()));
+        if (!isNullOrBlank(request.status())) {
+            category.setStatus(normalizeStatus(request.status()));
+        }
+        if (request.sortOrder() != null) {
+            category.setSortOrder(request.sortOrder());
+        }
+
+        return toCategoryResponse(category, actor.merchantId());
+    }
+
+    @Override
+    @Transactional
+    public void inActiveCategory(String categoryId) {
+        updateStatus(categoryId, "INACTIVE");
+    }
+
+    @Override
+    @Transactional
+    public void activeCategory(String categoryId) {
+        updateStatus(categoryId, "ACTIVE");
+    }
+
+    private void updateStatus(String categoryId, String status) {
+        if (isNullOrBlank(categoryId)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        CurrentActorContext actor = requireMerchantActor();
+        Category category = categoryRepository.findByCategoryId(categoryId)
+                .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
+        if (category.isInitialCategory()) {
+            throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
+        }
+        requireOwned(actor, categoryId);
+        category.setStatus(status);
+    }
+
+    private CurrentActorContext requireMerchantActor() {
+        CurrentActorContext actor = catProvider.current();
+        if (actor == null || isNullOrBlank(actor.merchantId()) || isNullOrBlank(actor.membershipId())) {
+            throw new BusinessException("CATEGORY_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+        }
+        // CAT-02/CAT-05: Store actors read/use catalog, they do not mutate it.
+        if ("STORE".equals(actor.membershipScope())) {
+            throw new BusinessException("CATEGORY_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+        }
+        return actor;
+    }
+
+    private void requireOwned(CurrentActorContext actor, String categoryId) {
+        if (!assignmentRepository.existsByMerchantIdAndCategoryId(actor.merchantId(), categoryId)) {
+            // No existence leak across tenants.
+            throw new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND);
+        }
+    }
+
+    private String normalizeStatus(String status) {
+        if (isNullOrBlank(status)) {
+            return "ACTIVE";
+        }
+        String normalized = status.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!"ACTIVE".equals(normalized) && !"INACTIVE".equals(normalized)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        return normalized;
+    }
+
+    private boolean isNullOrBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private CategoryResponse toCategoryResponse(Category category, String merchantId) {
+        return CategoryResponse.builder()
+                .categoryId(category.getCategoryId())
+                .code(category.getCode())
+                .scope(category.isInitialCategory() ? ScopeEnum.SYSTEM : ScopeEnum.MERCHANT)
+                .merchantId(category.isInitialCategory() ? null : merchantId)
+                .activityCode(category.getActivityCode())
+                .name(category.getName())
+                .description(category.getDescription())
+                .status(category.getStatus())
+                .sortOrder(category.getSortOrder())
+                .version(category.getVersion())
+                .productCount(0L)
+                .createdAt(category.getCreatedAt())
+                .updatedAt(category.getUpdatedAt())
+                .build();
+    }
+}

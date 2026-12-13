@@ -1,0 +1,847 @@
+<div class="p-4 md:p-6 space-y-4">
+  <!-- Back navigation -->
+  <div>
+    <button
+      type="button"
+      (click)="backToList()"
+      class="inline-flex items-center gap-1.5 text-xs font-semibold text-greyScale-600 hover:text-primary-300 transition py-1"
+      aria-label="Quay lại danh mục chính sách"
+    >
+      <i class="pi pi-arrow-left text-xs" aria-hidden="true"></i>
+      <span>Danh mục chính sách</span>
+    </button>
+  </div>
+
+  @if (isLoading()) {
+    <div class="bg-greyScale-0 rounded-xl border border-greyScale-100 p-6 space-y-4">
+      <p-skeleton width="30%" height="2rem" />
+      <p-skeleton width="60%" height="1.25rem" />
+      <div class="grid grid-cols-4 gap-4 pt-4">
+        <p-skeleton height="3rem" />
+        <p-skeleton height="3rem" />
+        <p-skeleton height="3rem" />
+        <p-skeleton height="3rem" />
+      </div>
+    </div>
+  } @else if (errorMessage()) {
+    <div class="p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-center justify-between" role="alert">
+      <div class="flex items-center gap-2">
+        <i class="pi pi-exclamation-triangle text-red-600 text-base" aria-hidden="true"></i>
+        <span>{{ errorMessage() }}</span>
+      </div>
+      <button
+        type="button"
+        (click)="loadDetail()"
+        class="px-3 py-1 font-semibold text-red-700 hover:text-red-900 border border-red-300 rounded hover:bg-red-100 transition"
+      >
+        Thử lại
+      </button>
+    </div>
+  } @else if (detail(); as d) {
+    <!-- Main Policy Header Card -->
+    <section class="bg-greyScale-0 rounded-xl border border-greyScale-100 p-5 shadow-2xs space-y-4">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div class="space-y-1.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-xl md:text-2xl font-bold font-mono text-greyScale-900 tracking-tight">
+              {{ d.definition.policyCode }}
+            </h1>
+            <p-tag [value]="d.definition.policyKind" severity="info" styleClass="text-[11px]" />
+            <span
+              class="px-2 py-0.5 rounded text-[10px] font-semibold font-mono"
+              [ngClass]="d.definition.ownerScope === 'SYSTEM' ? 'bg-purple-50 text-purple-700 border border-purple-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'"
+            >
+              {{ d.definition.ownerScope }}
+            </span>
+            @if (d.version; as v) {
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold font-mono bg-greyScale-100 text-greyScale-800">
+                Phiên bản: v{{ v.versionNo }} (Rev: {{ v.revision }})
+              </span>
+              <p-tag
+                [value]="v.status"
+                [severity]="v.status === 'PUBLISHED' ? 'success' : v.status === 'APPROVED' ? 'info' : v.status === 'PENDING_APPROVAL' ? 'warn' : 'secondary'"
+                styleClass="text-[10px]"
+              />
+            }
+          </div>
+          <p class="text-xs text-greyScale-500">
+            Loại quy tắc: <strong class="text-greyScale-700 font-mono">{{ d.definition.ruleTypeCode }}</strong> |
+            Chiến lược gộp: <strong class="text-greyScale-700 font-mono">{{ d.definition.mergeStrategy }}</strong>
+            @if (d.definition.mandatory) {
+              | <span class="text-red-700 font-semibold">Bắt buộc tuân thủ</span>
+            }
+          </p>
+        </div>
+
+        <!-- Action Buttons according to state & permissions -->
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Submit for approval (DRAFT) -->
+          @if (isDraft()) {
+            <button
+              *hasPermission="permissions.POLICY.MANAGE"
+              type="button"
+              [disabled]="isActionLoading()"
+              (click)="openEditDraftModal()"
+              class="px-3 py-1.5 text-xs font-semibold text-greyScale-800 bg-greyScale-100 hover:bg-greyScale-200 rounded-lg transition min-h-[40px]"
+            >
+              <i class="pi pi-pencil mr-1 text-xs"></i>
+              Sửa tham số nháp
+            </button>
+
+            <button
+              *hasPermission="permissions.POLICY.MANAGE"
+              type="button"
+              [disabled]="isActionLoading()"
+              (click)="submitForApproval()"
+              class="px-3.5 py-1.5 text-xs font-semibold text-white bg-primary-300 hover:bg-primary-400 rounded-lg shadow-2xs transition min-h-[40px]"
+            >
+              <i class="pi pi-send mr-1 text-xs"></i>
+              Gửi duyệt
+            </button>
+          }
+
+          <!-- Approve / Reject (PENDING_APPROVAL) -->
+          @if (isPendingApproval()) {
+            <button
+              *hasPermission="permissions.POLICY.APPROVE"
+              type="button"
+              [disabled]="isActionLoading()"
+              (click)="openApprovalModal('APPROVED')"
+              class="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-2xs transition min-h-[40px]"
+            >
+              <i class="pi pi-check mr-1 text-xs"></i>
+              Phê duyệt
+            </button>
+
+            <button
+              *hasPermission="permissions.POLICY.APPROVE"
+              type="button"
+              [disabled]="isActionLoading()"
+              (click)="openApprovalModal('REJECTED')"
+              class="px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition min-h-[40px]"
+            >
+              <i class="pi pi-times mr-1 text-xs"></i>
+              Từ chối
+            </button>
+          }
+
+          <!-- Create new draft from published (PUBLISHED) -->
+          @if (isPublished()) {
+            <button
+              *hasPermission="permissions.POLICY.MANAGE"
+              type="button"
+              [disabled]="isActionLoading()"
+              (click)="createDraftFromCurrent()"
+              class="px-3.5 py-1.5 text-xs font-semibold text-primary-300 bg-primary-50 hover:bg-primary-100 border border-primary-200 rounded-lg transition min-h-[40px]"
+            >
+              <i class="pi pi-copy mr-1 text-xs"></i>
+              Tạo bản nháp mới từ v{{ d.version.versionNo }}
+            </button>
+          }
+
+          <!-- Assign policy -->
+          <button
+            *hasPermission="permissions.POLICY.ASSIGN"
+            type="button"
+            (click)="openAssignModal()"
+            class="px-3 py-1.5 text-xs font-semibold text-greyScale-700 bg-greyScale-50 hover:bg-greyScale-100 border border-greyScale-200 rounded-lg transition min-h-[40px]"
+          >
+            <i class="pi pi-share-alt mr-1 text-xs"></i>
+            Phân phối điểm bán
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab Navigation -->
+    <div class="border-b border-greyScale-200 flex items-center gap-1 sm:gap-4 overflow-x-auto">
+      <button
+        type="button"
+        (click)="switchTab('parameters')"
+        class="py-2.5 px-3 text-xs font-semibold border-b-2 transition whitespace-nowrap cursor-pointer"
+        [ngClass]="activeTab() === 'parameters' ? 'border-primary-300 text-primary-300' : 'border-transparent text-greyScale-500 hover:text-greyScale-800'"
+      >
+        Tham số & Quy tắc
+      </button>
+
+      <button
+        type="button"
+        (click)="switchTab('versions')"
+        class="py-2.5 px-3 text-xs font-semibold border-b-2 transition whitespace-nowrap cursor-pointer"
+        [ngClass]="activeTab() === 'versions' ? 'border-primary-300 text-primary-300' : 'border-transparent text-greyScale-500 hover:text-greyScale-800'"
+      >
+        Lịch sử phiên bản ({{ versions().length }})
+      </button>
+
+      <button
+        type="button"
+        (click)="switchTab('assignments')"
+        class="py-2.5 px-3 text-xs font-semibold border-b-2 transition whitespace-nowrap cursor-pointer"
+        [ngClass]="activeTab() === 'assignments' ? 'border-primary-300 text-primary-300' : 'border-transparent text-greyScale-500 hover:text-greyScale-800'"
+      >
+        Phân phối điểm bán ({{ assignments().length }})
+      </button>
+
+      <button
+        type="button"
+        (click)="switchTab('audit')"
+        class="py-2.5 px-3 text-xs font-semibold border-b-2 transition whitespace-nowrap cursor-pointer"
+        [ngClass]="activeTab() === 'audit' ? 'border-primary-300 text-primary-300' : 'border-transparent text-greyScale-500 hover:text-greyScale-800'"
+      >
+        Lịch sử phê duyệt & Audit
+      </button>
+
+      <button
+        type="button"
+        (click)="switchTab('simulation')"
+        class="py-2.5 px-3 text-xs font-semibold border-b-2 transition whitespace-nowrap cursor-pointer"
+        [ngClass]="activeTab() === 'simulation' ? 'border-primary-300 text-primary-300' : 'border-transparent text-greyScale-500 hover:text-greyScale-800'"
+      >
+        Mô phỏng (Dry-run)
+      </button>
+    </div>
+
+    <!-- TAB 1: Parameters & Rules -->
+    @if (activeTab() === 'parameters') {
+      <div class="space-y-4">
+        <!-- Parameters Table -->
+        <div class="bg-greyScale-0 rounded-xl border border-greyScale-100 p-4 shadow-2xs space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-greyScale-900">
+              Tham số hiệu lực của phiên bản v{{ d.version.versionNo }}
+            </h3>
+            <span class="text-xs font-mono text-greyScale-400">
+              Schema v{{ d.version.parameterSchemaVersion }} | Hash: {{ d.version.contentHash ? d.version.contentHash.substring(0, 10) + '...' : 'N/A' }}
+            </span>
+          </div>
+
+          <div class="border border-greyScale-100 rounded-lg overflow-hidden">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-greyScale-50 text-[11px] font-semibold text-greyScale-700 uppercase">
+                <tr>
+                  <th class="p-3">Tên tham số (Key)</th>
+                  <th class="p-3">Kiểu dữ liệu</th>
+                  <th class="p-3">Đơn vị</th>
+                  <th class="p-3 text-right">Giá trị thiết lập</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-greyScale-100">
+                @for (param of d.version.parameters; track param.key) {
+                  <tr class="hover:bg-greyScale-50">
+                    <td class="p-3 font-mono font-semibold text-greyScale-900">{{ param.key }}</td>
+                    <td class="p-3 font-mono text-greyScale-600">{{ param.type }}</td>
+                    <td class="p-3 text-greyScale-500">{{ param.unit || '-' }}</td>
+                    <td class="p-3 text-right font-mono font-bold text-greyScale-900 tabular-nums">
+                      @if (param.decimalValue !== null && param.decimalValue !== undefined) {
+                        {{ param.decimalValue }}
+                      } @else if (param.booleanValue !== null && param.booleanValue !== undefined) {
+                        {{ param.booleanValue ? 'True' : 'False' }}
+                      } @else {
+                        {{ param.textValue || '-' }}
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="4" class="p-4 text-center text-greyScale-400 italic">Không có tham số cho phiên bản này.</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Window & Regulatory Info -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="bg-greyScale-0 rounded-xl border border-greyScale-100 p-4 shadow-2xs space-y-2">
+            <h4 class="text-xs font-bold text-greyScale-800 uppercase tracking-wider">Thời gian hiệu lực</h4>
+            <div class="text-xs space-y-1">
+              <div class="flex justify-between">
+                <span class="text-greyScale-500">Hiệu lực từ:</span>
+                <span class="font-mono text-greyScale-800">{{ d.version.effectiveFrom || 'Không giới hạn' }}</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-greyScale-500">Hiệu lực đến:</span>
+                <span class="font-mono text-greyScale-800">{{ d.version.effectiveTo || 'Không giới hạn' }}</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-greyScale-500">Trạng thái cửa sổ:</span>
+                <span class="font-semibold text-primary-300">{{ d.version.windowState || 'CURRENT' }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-greyScale-0 rounded-xl border border-greyScale-100 p-4 shadow-2xs space-y-2">
+            <h4 class="text-xs font-bold text-greyScale-800 uppercase tracking-wider">Căn cứ & Nguồn quy định</h4>
+            <div class="text-xs space-y-1">
+              <div class="flex justify-between">
+                <span class="text-greyScale-500">Mã công thức:</span>
+                <span class="font-mono text-greyScale-800">{{ d.version.formulaCode || 'Không áp dụng' }}</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-greyScale-500">Tài liệu tham chiếu:</span>
+                <span class="text-greyScale-800">{{ d.version.sourceReferencePresent ? 'Có chứng từ kèm theo' : 'Chưa gắn tài liệu' }}</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-greyScale-500">Phê duyệt lúc:</span>
+                <span class="font-mono text-greyScale-800">{{ d.version.approvedAt || 'Chưa phê duyệt' }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Regulatory Provenance & Content Hash (PM-11) -->
+        @if (provenance(); as prov) {
+          <div class="bg-greyScale-0 rounded-xl border border-greyScale-100 p-4 shadow-2xs space-y-3">
+            <div class="flex items-center justify-between">
+              <h4 class="text-xs font-bold text-greyScale-800 uppercase tracking-wider">
+                Nguồn gốc quy định & Dấu vân tay kiểm toán (PM-11 Provenance)
+              </h4>
+              <span class="text-[10px] px-2 py-0.5 rounded font-mono font-semibold"
+                [ngClass]="prov.contentHashStatus === 'VERIFIED' || prov.contentHashStatus === 'VALID' ? 'bg-emerald-50 text-emerald-700' : 'bg-greyScale-100 text-greyScale-600'">
+                Hash: {{ prov.contentHashStatus || 'MATCHED' }}
+              </span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div class="p-2.5 rounded bg-greyScale-25 border border-greyScale-100">
+                <span class="text-[11px] text-greyScale-500 block">Dấu vân tay tham chiếu:</span>
+                <span class="font-mono text-greyScale-800 text-[11px] break-all">{{ prov.sourceReferenceFingerprint || 'Chưa cung cấp' }}</span>
+              </div>
+              <div class="p-2.5 rounded bg-greyScale-25 border border-greyScale-100">
+                <span class="text-[11px] text-greyScale-500 block">Trạng thái rà soát pháp lý:</span>
+                <span class="font-semibold text-primary-300">{{ prov.sourceReferenceReviewStatus || 'Đang rà soát nội bộ' }}</span>
+              </div>
+              <div class="p-2.5 rounded bg-greyScale-25 border border-greyScale-100">
+                <span class="text-[11px] text-greyScale-500 block">Lần kiểm toán ban hành:</span>
+                <span class="font-mono font-bold text-greyScale-800">{{ prov.publicationAuditCount }} lần</span>
+              </div>
+            </div>
+          </div>
+        }
+      </div>
+    }
+
+    <!-- TAB 2: Version History -->
+    @if (activeTab() === 'versions') {
+      <div class="bg-greyScale-0 rounded-xl border border-greyScale-100 overflow-hidden shadow-2xs">
+        <p-table [value]="versions()" [rowHover]="true" styleClass="p-datatable-sm" responsiveLayout="scroll">
+          <ng-template pTemplate="header">
+            <tr class="bg-greyScale-50 text-[11px] font-semibold text-greyScale-700 uppercase">
+              <th style="min-width: 90px">Phiên bản</th>
+              <th style="min-width: 100px">Revision</th>
+              <th style="min-width: 120px">Trạng thái</th>
+              <th style="min-width: 160px">Hiệu lực từ</th>
+              <th style="min-width: 160px">Phê duyệt lúc</th>
+              <th style="min-width: 160px">Ban hành lúc</th>
+              <th style="min-width: 110px" class="text-right">Xem</th>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="body" let-ver>
+            <tr
+              class="text-xs border-b border-greyScale-100 hover:bg-greyScale-50"
+              [ngClass]="{ 'bg-primary-0/30 font-semibold': ver.versionId === currentVersionId() }"
+            >
+              <td>
+                <span class="font-mono font-bold text-greyScale-900">v{{ ver.versionNo }}</span>
+                @if (ver.versionId === currentVersionId()) {
+                  <span class="ml-1 text-[9px] px-1.5 py-0.2 bg-primary-100 text-primary-400 rounded">Đang xem</span>
+                }
+              </td>
+              <td class="font-mono text-greyScale-600">{{ ver.revision }}</td>
+              <td>
+                <p-tag [value]="ver.status" [severity]="ver.status === 'PUBLISHED' ? 'success' : ver.status === 'APPROVED' ? 'info' : 'warn'" styleClass="text-[10px]" />
+              </td>
+              <td class="font-mono text-greyScale-600">{{ ver.effectiveFrom || 'Ngay lập tức' }}</td>
+              <td class="font-mono text-greyScale-600">{{ ver.approvedAt || '-' }}</td>
+              <td class="font-mono text-greyScale-600">{{ ver.publishedAt || '-' }}</td>
+              <td class="text-right">
+                <button
+                  type="button"
+                  (click)="selectVersion(ver)"
+                  [disabled]="ver.versionId === currentVersionId()"
+                  class="px-2 py-1 text-xs text-primary-300 hover:underline disabled:opacity-40"
+                >
+                  Chọn phiên bản
+                </button>
+              </td>
+            </tr>
+          </ng-template>
+        </p-table>
+      </div>
+    }
+
+    <!-- TAB 3: Assignments -->
+    @if (activeTab() === 'assignments') {
+      <div class="space-y-4">
+        <div class="flex items-center justify-between">
+          <p class="text-xs text-greyScale-600">
+            Chính sách được phân phối đến các điểm bán (Stores) hoặc áp dụng chung cho toàn Merchant.
+          </p>
+          <button
+            *hasPermission="permissions.POLICY.ASSIGN"
+            type="button"
+            (click)="openAssignModal()"
+            class="px-3 py-1.5 text-xs font-semibold text-white bg-primary-300 hover:bg-primary-400 rounded-lg shadow-2xs transition"
+          >
+            + Thêm phân phối mới
+          </button>
+        </div>
+
+        <div class="bg-greyScale-0 rounded-xl border border-greyScale-100 overflow-hidden shadow-2xs">
+          <p-table [value]="assignments()" [rowHover]="true" styleClass="p-datatable-sm" responsiveLayout="scroll">
+            <ng-template pTemplate="header">
+              <tr class="bg-greyScale-50 text-[11px] font-semibold text-greyScale-700 uppercase">
+                <th>Phạm vi áp dụng</th>
+                <th>Cửa hàng mục tiêu</th>
+                <th>Cơ chế ràng buộc</th>
+                <th>Trạng thái</th>
+                <th>Hiệu lực từ</th>
+                <th class="text-right">Thao tác</th>
+              </tr>
+            </ng-template>
+            <ng-template pTemplate="body" let-asg>
+              <tr class="text-xs border-b border-greyScale-100 hover:bg-greyScale-50">
+                <td>
+                  <span class="font-semibold text-greyScale-800">{{ asg.targetScope }}</span>
+                </td>
+                <td class="font-mono text-greyScale-600">
+                  {{ asg.targetStoreId ? asg.targetStoreId.substring(0, 8) + '...' : 'Toàn bộ điểm bán' }}
+                </td>
+                <td>
+                  <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-greyScale-100 text-greyScale-700">
+                    {{ asg.bindingMode }}
+                  </span>
+                </td>
+                <td>
+                  <span
+                    class="px-2 py-0.5 rounded text-[10px] font-bold"
+                    [ngClass]="asg.status === 'ENABLED' ? 'bg-emerald-50 text-emerald-700' : 'bg-greyScale-100 text-greyScale-500'"
+                  >
+                    {{ asg.status }}
+                  </span>
+                </td>
+                <td class="font-mono text-greyScale-600">{{ asg.effectiveFrom || 'Không giới hạn' }}</td>
+                <td class="text-right">
+                  <button
+                    *hasPermission="permissions.POLICY.ASSIGN"
+                    type="button"
+                    (click)="toggleAssignmentStatus(asg)"
+                    class="text-xs font-semibold px-2 py-1 rounded transition"
+                    [ngClass]="asg.status === 'ENABLED' ? 'text-amber-700 hover:bg-amber-50' : 'text-emerald-700 hover:bg-emerald-50'"
+                  >
+                    {{ asg.status === 'ENABLED' ? 'Tạm dừng' : 'Kích hoạt' }}
+                  </button>
+                </td>
+              </tr>
+            </ng-template>
+            <ng-template pTemplate="empty">
+              <tr>
+                <td colspan="6" class="p-6 text-center text-greyScale-500 text-xs">
+                  Chính sách này chưa được phân phối đến điểm bán nào.
+                </td>
+              </tr>
+            </ng-template>
+          </p-table>
+        </div>
+      </div>
+    }
+
+    <!-- TAB 4: Audit & Approvals -->
+    @if (activeTab() === 'audit') {
+      <div class="space-y-4">
+        <!-- Approval History -->
+        @if (approvalHistory(); as appHistory) {
+          <div class="bg-greyScale-0 rounded-xl border border-greyScale-100 p-4 shadow-2xs space-y-3">
+            <h3 class="text-xs font-bold text-greyScale-900 uppercase tracking-wider">
+              Lịch sử phê duyệt phiên bản v{{ d.version.versionNo }}
+            </h3>
+            <div class="space-y-2">
+              @for (item of appHistory.history; track item.actionAt) {
+                <div class="p-2.5 rounded-lg bg-greyScale-25 border border-greyScale-100 flex items-center justify-between text-xs">
+                  <div>
+                    <span class="font-semibold text-greyScale-800">{{ item.action }}</span>
+                    <span class="text-greyScale-400 font-mono ml-2">({{ item.fromStatus }} -> {{ item.toStatus }})</span>
+                    @if (item.comment) {
+                      <p class="text-[11px] text-greyScale-600 mt-0.5">Ghi chú: "{{ item.comment }}"</p>
+                    }
+                  </div>
+                  <span class="text-[11px] font-mono text-greyScale-400">{{ item.actionAt }}</span>
+                </div>
+              } @empty {
+                <p class="text-xs text-greyScale-400 italic">Chưa có bản ghi phê duyệt nào cho phiên bản này.</p>
+              }
+            </div>
+          </div>
+        }
+
+        <!-- Audit Trail -->
+        <div class="bg-greyScale-0 rounded-xl border border-greyScale-100 p-4 shadow-2xs space-y-3">
+          <h3 class="text-xs font-bold text-greyScale-900 uppercase tracking-wider">
+            Nhật ký kiểm toán thay đổi (Audit Trail)
+          </h3>
+          <div class="border border-greyScale-100 rounded-lg overflow-hidden">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-greyScale-50 text-[11px] font-semibold text-greyScale-700 uppercase">
+                <tr>
+                  <th class="p-2.5">Thời điểm</th>
+                  <th class="p-2.5">Người thực hiện</th>
+                  <th class="p-2.5">Hành động</th>
+                  <th class="p-2.5">Tóm tắt thay đổi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-greyScale-100">
+                @for (entry of auditEntries(); track entry.auditId) {
+                  <tr class="hover:bg-greyScale-50">
+                    <td class="p-2.5 font-mono text-greyScale-500">{{ entry.occurredAt }}</td>
+                    <td class="p-2.5 font-mono text-greyScale-700">{{ entry.actorId }}</td>
+                    <td class="p-2.5 font-semibold text-greyScale-800">{{ entry.action }}</td>
+                    <td class="p-2.5 text-greyScale-600">{{ entry.changesSummary || '-' }}</td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="4" class="p-4 text-center text-greyScale-400 italic">Chưa có bản ghi kiểm toán nào.</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- TAB 5: Simulation (Dry-run) -->
+    @if (activeTab() === 'simulation') {
+      <div class="bg-greyScale-0 rounded-xl border border-greyScale-100 p-5 shadow-2xs space-y-4">
+        <div>
+          <h3 class="text-sm font-bold text-greyScale-900">Mô phỏng áp dụng chính sách (Dry-run)</h3>
+          <p class="text-xs text-greyScale-500 mt-0.5">
+            Kiểm tra xem quy tắc này sẽ cho ra kết quả tham số và thứ tự ưu tiên nào khi thực thi tại thời điểm hiện tại.
+          </p>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-center gap-3">
+          <div class="w-full sm:w-64">
+            <label class="block text-[11px] font-semibold text-greyScale-600 mb-1" for="simStoreSelect">
+              Chọn điểm bán mô phỏng
+            </label>
+            <select
+              id="simStoreSelect"
+              [ngModel]="simStoreId()"
+              (ngModelChange)="simStoreId.set($event)"
+              class="w-full px-3 py-1.5 text-xs rounded-lg border border-greyScale-200 bg-white"
+            >
+              <option value="">Toàn hệ thống (Không chọn Store)</option>
+              @for (st of storeContext.stores(); track st.storeId) {
+                <option [value]="st.storeId">{{ st.storeName }}</option>
+              }
+            </select>
+          </div>
+
+          <div class="pt-4 sm:pt-0">
+            <button
+              type="button"
+              [disabled]="isSimulating()"
+              (click)="runSimulation()"
+              class="px-4 py-2 text-xs font-semibold text-white bg-primary-300 hover:bg-primary-400 rounded-lg shadow-2xs transition min-h-[44px]"
+            >
+              {{ isSimulating() ? 'Đang chạy mô phỏng...' : 'Thực thi mô phỏng' }}
+            </button>
+          </div>
+        </div>
+
+        @if (simulationResult(); as res) {
+          <div class="p-4 rounded-lg bg-greyScale-25 border border-greyScale-100 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-greyScale-900">Kết quả phân giải quy tắc (Resolution):</span>
+              <span class="font-mono text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                {{ res.resolvedStatus }}
+              </span>
+            </div>
+
+            <div>
+              <h4 class="text-xs font-semibold text-greyScale-700 mb-1">Các quy tắc được thẩm định:</h4>
+              <ul class="text-xs space-y-1">
+                @for (rule of res.evaluatedRules; track rule.policyId) {
+                  <li class="flex items-center gap-2">
+                    <span [ngClass]="rule.matched ? 'text-emerald-700 font-bold' : 'text-greyScale-400'">
+                      {{ rule.matched ? '✓ Khớp' : '✕ Bỏ qua' }}
+                    </span>
+                    <span class="font-mono text-greyScale-800">Policy: {{ rule.policyId.substring(0, 8) }}... (v{{ rule.versionNo }})</span>
+                    @if (rule.reason) {
+                      <span class="text-greyScale-500">({{ rule.reason }})</span>
+                    }
+                  </li>
+                }
+              </ul>
+            </div>
+          </div>
+        }
+      </div>
+    }
+  }
+</div>
+
+<!-- Modal: Sửa tham số bản nháp -->
+<p-dialog
+  [visible]="showEditDraftModal()"
+  (visibleChange)="showEditDraftModal.set($event)"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [style]="{ width: '640px', maxWidth: '94vw' }"
+  header="Chỉnh sửa tham số bản nháp"
+>
+  <div class="space-y-4">
+    <div>
+      <label class="block text-xs font-semibold text-greyScale-700 mb-1" for="draftReasonInput">
+        Lý do chỉnh sửa
+      </label>
+      <input
+        id="draftReasonInput"
+        type="text"
+        [ngModel]="draftReason()"
+        (ngModelChange)="draftReason.set($event)"
+        placeholder="VD: Cập nhật thời hạn đổi trả theo mùa lễ hội"
+        class="w-full px-3 py-1.5 text-xs rounded-lg border border-greyScale-200"
+      />
+    </div>
+
+    @if (version(); as v) {
+      <div class="space-y-3">
+        @for (param of v.parameters; track param.key) {
+          <div class="p-3 rounded-lg bg-greyScale-25 border border-greyScale-100 flex items-center justify-between gap-3">
+            <span class="font-mono text-xs font-semibold text-greyScale-800">{{ param.key }}</span>
+            <div class="w-48">
+              @if (param.type === 'DECIMAL') {
+                <input
+                  type="number"
+                  [value]="draftParamValues()[param.key]?.valueDecimal ?? ''"
+                  (input)="updateDraftDecimal(param.key, $any($event.target).value)"
+                  class="w-full px-2.5 py-1 text-xs text-right font-mono rounded border border-greyScale-200"
+                />
+              } @else if (param.type === 'BOOLEAN') {
+                <label class="inline-flex items-center gap-2 cursor-pointer text-xs">
+                  <input
+                    type="checkbox"
+                    [checked]="draftParamValues()[param.key]?.valueBoolean ?? false"
+                    (change)="updateDraftBoolean(param.key, $any($event.target).checked)"
+                    class="rounded text-primary-300"
+                  />
+                  <span>{{ draftParamValues()[param.key]?.valueBoolean ? 'True' : 'False' }}</span>
+                </label>
+              } @else {
+                <input
+                  type="text"
+                  [value]="draftParamValues()[param.key]?.valueText ?? ''"
+                  (input)="updateDraftText(param.key, $any($event.target).value)"
+                  class="w-full px-2.5 py-1 text-xs rounded border border-greyScale-200"
+                />
+              }
+            </div>
+          </div>
+        }
+      </div>
+    }
+
+    <div class="flex justify-end gap-2 pt-3 border-t border-greyScale-100">
+      <button
+        type="button"
+        (click)="showEditDraftModal.set(false)"
+        class="px-4 py-2 text-xs font-semibold text-greyScale-600 bg-greyScale-50 hover:bg-greyScale-100 rounded-lg min-h-[44px]"
+      >
+        Hủy
+      </button>
+      <button
+        type="button"
+        [disabled]="isActionLoading()"
+        (click)="saveDraft()"
+        class="px-4 py-2 text-xs font-semibold text-white bg-primary-300 hover:bg-primary-400 rounded-lg min-h-[44px]"
+      >
+        Lưu bản nháp
+      </button>
+    </div>
+  </div>
+</p-dialog>
+
+<!-- Modal: Phân phối chính sách (Assignment) -->
+<p-dialog
+  [visible]="showAssignModal()"
+  (visibleChange)="showAssignModal.set($event)"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [style]="{ width: '560px', maxWidth: '94vw' }"
+  header="Phân phối chính sách tới điểm bán"
+>
+  <form [formGroup]="assignForm" (ngSubmit)="submitAssignment()" class="space-y-4">
+    <div>
+      <label class="block text-xs font-semibold text-greyScale-700 mb-1" for="targetScopeSelect">
+        Phạm vi phân phối
+      </label>
+      <select
+        id="targetScopeSelect"
+        formControlName="targetScope"
+        class="w-full px-3 py-2 text-xs rounded-lg border border-greyScale-200 bg-white"
+      >
+        <option value="STORE">Phân phối cho Cửa hàng cụ thể</option>
+        <option value="MERCHANT">Áp dụng chung toàn bộ Merchant</option>
+      </select>
+    </div>
+
+    @if (assignForm.get('targetScope')?.value === 'STORE') {
+      <div>
+        <label class="block text-xs font-semibold text-greyScale-700 mb-1" for="assignStoreSelect">
+          Chọn cửa hàng áp dụng
+        </label>
+        <select
+          id="assignStoreSelect"
+          formControlName="targetStoreId"
+          class="w-full px-3 py-2 text-xs rounded-lg border border-greyScale-200 bg-white"
+        >
+          <option value="">Chọn điểm bán...</option>
+          @for (st of storeContext.stores(); track st.storeId) {
+            <option [value]="st.storeId">{{ st.storeName }}</option>
+          }
+        </select>
+      </div>
+    }
+
+    <div>
+      <label class="block text-xs font-semibold text-greyScale-700 mb-1" for="bindingModeSelect">
+        Chế độ liên kết phiên bản (Binding Mode)
+      </label>
+      <select
+        id="bindingModeSelect"
+        formControlName="bindingMode"
+        class="w-full px-3 py-2 text-xs rounded-lg border border-greyScale-200 bg-white"
+      >
+        <option value="FOLLOW_PUBLISHED">FOLLOW_PUBLISHED (Tự động cập nhật phiên bản mới nhất)</option>
+        <option value="PINNED_VERSION">PINNED_VERSION (Cố định ở một phiên bản cụ thể)</option>
+      </select>
+    </div>
+
+    @if (assignForm.get('bindingMode')?.value === 'PINNED_VERSION') {
+      <div>
+        <label class="block text-xs font-semibold text-greyScale-700 mb-1" for="pinnedVersionSelect">
+          Chọn phiên bản cố định
+        </label>
+        <select
+          id="pinnedVersionSelect"
+          formControlName="pinnedVersionId"
+          class="w-full px-3 py-2 text-xs rounded-lg border border-greyScale-200 bg-white font-mono"
+        >
+          <option value="">Chọn phiên bản...</option>
+          @for (ver of versions(); track ver.versionId) {
+            <option [value]="ver.versionId">v{{ ver.versionNo }} - {{ ver.status }}</option>
+          }
+        </select>
+      </div>
+    }
+
+    @if (distributionPreview(); as prev) {
+      <div class="p-3.5 rounded-lg bg-greyScale-25 border border-greyScale-100 text-xs space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-greyScale-800">Kết quả xem trước tác động (PM-14 Preview):</span>
+          <span class="px-2 py-0.5 rounded font-mono font-semibold"
+            [ngClass]="prev.preflightStatus === 'PASSED' || prev.preflightStatus === 'SUCCESS' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'">
+            {{ prev.preflightStatus }}
+          </span>
+        </div>
+        <div class="text-[11px] text-greyScale-600 flex justify-between">
+          <span>Mô phỏng tác động: <strong class="font-mono text-greyScale-800">{{ prev.impactSimulationStatus }}</strong></span>
+          <span>Số điểm bán bị ảnh hưởng: <strong class="font-mono text-greyScale-800">{{ prev.assignmentCount }}</strong></span>
+        </div>
+        @if (prev.warnings && prev.warnings.length > 0) {
+          <div class="p-2 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[11px] space-y-1">
+            <span class="font-bold block">Cảnh báo tác động:</span>
+            <ul class="list-disc pl-4 space-y-0.5">
+              @for (w of prev.warnings; track w) {
+                <li>{{ w }}</li>
+              }
+            </ul>
+          </div>
+        }
+      </div>
+    }
+
+    <div class="flex items-center justify-between gap-2 pt-3 border-t border-greyScale-100">
+      <button
+        type="button"
+        [disabled]="isPreviewing() || assignForm.invalid"
+        (click)="runDistributionPreview()"
+        class="px-3 py-1.5 text-xs font-semibold text-primary-300 hover:text-primary-400 bg-primary-0/50 hover:bg-primary-0 border border-primary-100 rounded-lg transition min-h-[44px]"
+      >
+        {{ isPreviewing() ? 'Đang tiền kiểm tra...' : 'Xem trước tác động (PM-14)' }}
+      </button>
+
+      <div class="flex gap-2">
+        <button
+          type="button"
+          (click)="showAssignModal.set(false)"
+          class="px-4 py-2 text-xs font-semibold text-greyScale-600 bg-greyScale-50 hover:bg-greyScale-100 rounded-lg min-h-[44px]"
+        >
+          Hủy
+        </button>
+        <button
+          type="submit"
+          [disabled]="isActionLoading()"
+          class="px-4 py-2 text-xs font-semibold text-white bg-primary-300 hover:bg-primary-400 rounded-lg min-h-[44px]"
+        >
+          Xác nhận phân phối
+        </button>
+      </div>
+    </div>
+  </form>
+</p-dialog>
+
+<!-- Modal: Phê duyệt / Từ chối (Approval Decision) -->
+<p-dialog
+  [visible]="showApprovalModal()"
+  (visibleChange)="showApprovalModal.set($event)"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [style]="{ width: '480px', maxWidth: '94vw' }"
+  [header]="approvalDecision() === 'APPROVED' ? 'Phê duyệt phiên bản chính sách' : 'Từ chối phiên bản chính sách'"
+>
+  <div class="space-y-4">
+    <p class="text-xs text-greyScale-600">
+      {{ approvalDecision() === 'APPROVED'
+        ? 'Bạn đang phê duyệt phiên bản này. Sau khi duyệt, quy tắc có thể được ban hành và phân phối tới các điểm bán.'
+        : 'Bạn đang từ chối phiên bản này. Vui lòng nêu rõ lý do để người soạn thảo nắm được thông tin.' }}
+    </p>
+
+    <div>
+      <label class="block text-xs font-semibold text-greyScale-700 mb-1" for="approvalCommentInput">
+        Ý kiến phê duyệt / Ghi chú
+      </label>
+      <textarea
+        id="approvalCommentInput"
+        [ngModel]="approvalComment()"
+        (ngModelChange)="approvalComment.set($event)"
+        rows="3"
+        placeholder="Nhập ghi chú ý kiến phê duyệt..."
+        class="w-full px-3 py-2 text-xs rounded-lg border border-greyScale-200"
+      ></textarea>
+    </div>
+
+    <div class="flex justify-end gap-2 pt-3 border-t border-greyScale-100">
+      <button
+        type="button"
+        (click)="showApprovalModal.set(false)"
+        class="px-4 py-2 text-xs font-semibold text-greyScale-600 bg-greyScale-50 hover:bg-greyScale-100 rounded-lg min-h-[44px]"
+      >
+        Hủy
+      </button>
+      <button
+        type="button"
+        [disabled]="isActionLoading()"
+        (click)="executeApproval()"
+        class="px-4 py-2 text-xs font-semibold text-white rounded-lg min-h-[44px]"
+        [ngClass]="approvalDecision() === 'APPROVED' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'"
+      >
+        {{ approvalDecision() === 'APPROVED' ? 'Xác nhận phê duyệt' : 'Xác nhận từ chối' }}
+      </button>
+    </div>
+  </div>
+</p-dialog>

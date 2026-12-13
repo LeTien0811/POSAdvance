@@ -1,0 +1,20 @@
+<div class="w-full flex flex-col">
+  <div class="w-full flex items-center gap-3 hilight-box-md border-2 px-3 py-2 rounded-lg bg-white overflow-hidden transition-all"
+       [class.border-alertError-100]="isInvalid">
+    
+    @if (iconProps) {
+      <ng-icon [name]="iconProps" size="1.25rem" class="text-greyScale-400 shrink-0" />
+    }
+
+    <input
+      nz-input
+      [formControl]="control"
+      [placeholder]="label"
+      class="!border-none !shadow-none !bg-transparent focus:!ring-0 focus:!outline-none flex-1 w-full"
+    />
+  </div>
+
+  @if (isInvalid) {
+    <span class="text-alertError-100 text-xs mt-1 block">{{ errorMessage }}</span>
+  }
+</div>

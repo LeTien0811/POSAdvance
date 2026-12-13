@@ -1,0 +1,707 @@
+<div class="staff-management-page w-full flex-1 min-h-0 flex flex-col gap-4 p-4 sm:p-6 lg:p-8">
+  <!-- Page Header: Tối giản, chuyên nghiệp, không nhãn in hoa trang trí -->
+  <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0">
+    <div>
+      <h1 class="text-2xl font-bold text-greyScale-900 tracking-tight">
+        Quản lý Nhân sự & Phân quyền
+      </h1>
+      <p class="text-sm text-greyScale-600 mt-0.5">
+        Quản lý danh bạ nhân sự, điều phối yêu cầu tuyển dụng, điều chuyển và phê duyệt nội bộ.
+      </p>
+    </div>
+
+    <div class="flex items-center gap-3 shrink-0">
+      <a
+        *hasPermission="invitePolicy"
+        routerLink="/dashboard/staff/invitations"
+        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-primary-300 hover:bg-primary-400 text-white font-medium text-sm transition cursor-pointer shadow-xs no-underline"
+        aria-label="Thêm nhân viên mới"
+      >
+        <i class="pi pi-user-plus text-sm"></i>
+        <span>Thêm nhân viên</span>
+      </a>
+      <button *hasPermission="actions.UNIMPLEMENTED"
+        type="button"
+        (click)="openRequestModal()"
+        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-white border border-greyScale-200 hover:bg-greyScale-50 text-greyScale-800 font-medium text-sm transition cursor-pointer shadow-xs"
+        aria-label="Tạo yêu cầu nhân sự mới"
+      >
+        <ng-icon name="heroPlusCircleMini" class="text-base" />
+        <span>Tạo yêu cầu</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Inline Metrics Strip: Dữ liệu là trọng tâm, không cồng kềnh -->
+  <div class="flex flex-wrap items-center gap-x-6 gap-y-2 py-2 px-1 text-sm text-greyScale-600 border-b border-greyScale-100 shrink-0">
+    <span class="font-medium text-greyScale-800">
+      Tổng cộng: <strong class="font-mono text-greyScale-900">{{ totalStaffCount() }}</strong> nhân sự
+    </span>
+    <span class="inline-flex items-center gap-1.5 text-xs text-greyScale-500">
+      <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
+      Đang làm việc: <strong class="font-mono text-greyScale-800">{{ activeStaffCount() }}</strong>
+    </span>
+    <span class="inline-flex items-center gap-1.5 text-xs text-greyScale-500">
+      <span class="w-2 h-2 rounded-full bg-amber-600"></span>
+      Chờ duyệt: <strong class="font-mono text-greyScale-800">{{ pendingRequestsCount() }}</strong>
+    </span>
+  </div>
+
+  <!-- Navigation Tabs -->
+  <div class="flex items-center gap-2 border-b border-greyScale-200 shrink-0">
+    <button
+      type="button"
+      (click)="activeTab.set('DIRECTORY')"
+      class="px-4 py-3 text-sm font-bold border-b-2 transition cursor-pointer"
+      [ngClass]="activeTab() === 'DIRECTORY' ? 'border-primary-300 text-primary-300' : 'border-transparent text-greyScale-500 hover:text-greyScale-900'"
+    >
+      Danh bạ nhân viên theo cơ sở
+    </button>
+    <button
+ *hasPermission="actions.UNIMPLEMENTED"      type="button"
+      (click)="activeTab.set('REQUESTS')"
+      class="px-4 py-3 text-sm font-bold border-b-2 transition cursor-pointer flex items-center gap-1.5"
+      [ngClass]="activeTab() === 'REQUESTS' ? 'border-primary-300 text-primary-300' : 'border-transparent text-greyScale-500 hover:text-greyScale-900'"
+    >
+      <span>Yêu cầu nhân sự</span>
+      @if (pendingRequestsCount() > 0) {
+        <span class="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+          {{ pendingRequestsCount() }}
+        </span>
+      }
+    </button>
+    <button
+ *hasPermission="actions.UNIMPLEMENTED"      type="button"
+      (click)="activeTab.set('DISCIPLINE_PROMOTION')"
+      class="px-4 py-3 text-sm font-bold border-b-2 transition cursor-pointer"
+      [ngClass]="activeTab() === 'DISCIPLINE_PROMOTION' ? 'border-primary-300 text-primary-300' : 'border-transparent text-greyScale-500 hover:text-greyScale-900'"
+    >
+      Kỷ luật & Thăng chức
+    </button>
+  </div>
+
+  <!-- Tab 1: Staff Directory -->
+  @if (activeTab() === 'DIRECTORY') {
+    <div class="rounded-2xl bg-white border border-greyScale-100 shadow-2xs overflow-hidden flex flex-col flex-1 min-h-0">
+      <!-- Toolbar: Search & Filters -->
+      <div class="p-4 sm:p-5 border-b border-greyScale-100 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shrink-0">
+        <!-- Search Box -->
+        <div class="w-full md:w-80">
+          <app-search-bar
+            (search)="onSearch($event)"
+            placeholder="Tìm theo họ tên, email, SĐT, cơ sở..."
+          ></app-search-bar>
+        </div>
+
+        <!-- Filter Selectors -->
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Store Filter -->
+          <select
+            [ngModel]="selectedStoreFilter()"
+            (ngModelChange)="onStoreChange($event)"
+            class="h-9 px-3 rounded-xl border border-greyScale-200 text-xs font-semibold text-greyScale-700 bg-white focus:outline-none focus:border-primary-300 cursor-pointer"
+            aria-label="Lọc theo chi nhánh"
+          >
+            <option value="ALL">Tất cả chi nhánh</option>
+            @for (store of availableStores(); track store.id) {
+              <option [value]="store.id">{{ store.name }}</option>
+            }
+          </select>
+
+          <!-- Role / Membership Type Filter (Theo Backend QueryParam: membershipType) -->
+          <select
+            [ngModel]="selectedMembershipType()"
+            (ngModelChange)="onMembershipTypeChange($event)"
+            class="h-9 px-3 rounded-xl border border-greyScale-200 text-xs font-semibold text-greyScale-700 bg-white focus:outline-none focus:border-primary-300 cursor-pointer"
+            aria-label="Lọc theo chức vụ hoặc vai trò"
+          >
+            <option value="ALL">Tất cả loại thành viên</option>
+            <option value="MERCHANT_OWNER">Merchant Owner</option>
+            <option value="MERCHANT_STAFF">Staff</option>
+            
+            <option value="ACCOUNTANT">Kế toán viên</option>
+            <option value="STAFF">Nhân viên cơ sở</option>
+          </select>
+
+          <!-- Status Filter (Theo Backend QueryParam: status) -->
+          <select
+            [ngModel]="selectedStatus()"
+            (ngModelChange)="onStatusChange($event)"
+            class="h-9 px-3 rounded-xl border border-greyScale-200 text-xs font-semibold text-greyScale-700 bg-white focus:outline-none focus:border-primary-300 cursor-pointer"
+            aria-label="Lọc theo trạng thái hoạt động"
+          >
+            <option value="ALL">Tất cả trạng thái</option>
+            <option value="ACTIVE">Đang làm việc</option>
+            <option value="SUSPENDED">Tạm nghỉ</option>
+            <option value="TERMINATED">Đã nghỉ việc</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Error Message Banner (Inline, non-destructive) -->
+      @if (errorMessage()) {
+        <div class="mx-4 mt-4 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2 text-sm font-medium">
+            <i class="pi pi-exclamation-triangle text-base text-red-500"></i>
+            <span>{{ errorMessage() }}</span>
+          </div>
+          <button
+            type="button"
+            (click)="loadMemberships()"
+            class="px-3 py-1.5 rounded-lg bg-white border border-red-200 text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer shadow-2xs"
+          >
+            Thử lại
+          </button>
+        </div>
+      }
+
+      <!-- Main Table with PrimeNG Lazy Loading & Loading Body -->
+      <div class="flex-1 min-h-0 relative flex flex-col">
+        <p-table
+          [value]="members()"
+          [lazy]="true"
+          (onLazyLoad)="onLazyLoad($event)"
+          [paginator]="true"
+          [rows]="pageSize()"
+          [totalRecords]="totalRecords()"
+          [rowsPerPageOptions]="[10, 20, 50]"
+          [loading]="isLoading()"
+          [rowHover]="true"
+          [scrollable]="true"
+          scrollHeight="flex"
+          [tableStyle]="{ 'min-width': '64rem' }"
+          responsiveLayout="scroll"
+          styleClass="p-datatable-sm w-full bg-white text-greyScale-800 finpos-table-fill"
+        >
+          <ng-template pTemplate="header">
+            <tr class="bg-white border-b border-greyScale-100">
+              <th class="p-4 font-bold text-greyScale-900 text-sm whitespace-nowrap">
+                Họ tên & Email
+              </th>
+              <th class="p-4 font-bold text-greyScale-900 text-sm whitespace-nowrap">
+                Cơ sở phân công
+              </th>
+              <th class="p-4 font-bold text-greyScale-900 text-sm whitespace-nowrap">
+                Vai trò / Chức vụ
+              </th>
+              <th class="p-4 font-bold text-greyScale-900 text-sm whitespace-nowrap">
+                Số điện thoại
+              </th>
+              <th pSortableColumn="joinedAt" class="p-4 font-bold text-greyScale-900 text-sm text-center whitespace-nowrap">
+                Ngày gia nhập <p-sortIcon field="joinedAt"></p-sortIcon>
+              </th>
+              <th class="p-4 font-bold text-greyScale-900 text-sm text-center whitespace-nowrap">
+                Trạng thái
+              </th>
+              <th class="p-4 font-bold text-greyScale-900 text-sm text-center whitespace-nowrap">
+                Thao tác
+              </th>
+            </tr>
+          </ng-template>
+
+          <!-- Skeleton Loading Body (Rendered when [loading]="true" without destroying table) -->
+          <ng-template pTemplate="loadingbody">
+            @for (row of [1, 2, 3, 4, 5]; track row) {
+              <tr class="border-b border-greyScale-100">
+                <td class="p-4"><p-skeleton width="70%"></p-skeleton></td>
+                <td class="p-4"><p-skeleton width="80%"></p-skeleton></td>
+                <td class="p-4"><p-skeleton width="50%"></p-skeleton></td>
+                <td class="p-4"><p-skeleton width="60%"></p-skeleton></td>
+                <td class="p-4 text-center"><p-skeleton width="50%"></p-skeleton></td>
+                <td class="p-4 text-center"><p-skeleton width="50%"></p-skeleton></td>
+                <td class="p-4 text-center"><p-skeleton width="40%"></p-skeleton></td>
+              </tr>
+            }
+          </ng-template>
+
+          <ng-template pTemplate="body" let-member>
+            <tr class="border-b border-greyScale-100 hover:bg-greyScale-25 transition-colors">
+              <!-- Họ tên & Email -->
+              <td class="p-4 whitespace-nowrap">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-full bg-primary-50 border border-primary-100 text-primary-300 font-bold text-xs flex items-center justify-center shrink-0">
+                    {{ getMemberInitial(member) }}
+                  </div>
+                  <div class="flex flex-col">
+                    <span class="font-bold text-greyScale-900 text-sm">{{ getMemberFullName(member) }}</span>
+                    <span class="text-xs text-greyScale-400 font-sans">{{ member.email }}</span>
+                  </div>
+                </div>
+              </td>
+
+              <!-- Cơ sở phân công -->
+              <td class="p-4 text-sm text-greyScale-800 whitespace-nowrap">
+                @if (member.stores && member.stores.length > 0) {
+                  <div class="flex items-center gap-1.5 font-medium">
+                    <i class="pi pi-building text-xs text-greyScale-400"></i>
+                    <span>{{ member.stores[0].storeName }}</span>
+                    @if (member.stores.length > 1) {
+                      <span
+                        class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-greyScale-100 text-greyScale-700 cursor-pointer hover:bg-greyScale-200"
+                        (click)="openMemberDetail(member)"
+                        title="Xem toàn bộ các cơ sở phân công"
+                      >
+                        +{{ member.stores.length - 1 }}
+                      </span>
+                    }
+                  </div>
+                } @else {
+                  <span class="text-xs text-greyScale-400 italic">Chưa phân công cơ sở</span>
+                }
+              </td>
+
+              <!-- Vai trò / Chức vụ -->
+              <td class="p-4 whitespace-nowrap">
+                <span class="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-primary-0 text-primary-300 border border-primary-50">
+                  {{ getRoleBadgeLabel(member.membershipType) }}
+                </span><div class="flex gap-1 flex-wrap mt-2">@for(role of member.roles ?? [];track role.roleId) {<span class="text-xs px-2 py-1 bg-greyScale-100 rounded" [title]="role.code">{{role.name}}</span>}</div>
+              </td>
+
+              <!-- Số điện thoại -->
+              <td class="p-4 font-mono text-xs text-greyScale-700 whitespace-nowrap">
+                {{ member.phone || 'Chưa cập nhật' }}
+              </td>
+
+              <!-- Ngày gia nhập -->
+              <td class="p-4 text-center font-mono text-xs text-greyScale-600 whitespace-nowrap">
+                {{ member.joinedAt | date: 'dd/MM/yyyy' }}
+              </td>
+
+              <!-- Trạng thái -->
+              <td class="p-4 text-center whitespace-nowrap">
+                <span
+                  class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border"
+                  [ngClass]="getStatusBadgeClass(member.status)"
+                >
+                  {{ getStatusLabel(member.status) }}
+                </span>
+              </td>
+
+              <!-- Thao tác -->
+              <td class="p-4 text-center whitespace-nowrap">
+                <button
+                  type="button"
+                  (click)="openMemberDetail(member)"
+                  class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-greyScale-200 hover:bg-greyScale-50 text-xs font-medium text-greyScale-700 cursor-pointer transition-colors"
+                  title="Xem chi tiết nhân sự & các cơ sở phân công"
+                >
+                  <i class="pi pi-eye text-xs"></i>
+                  <span>Chi tiết</span>
+                </button>
+              </td>
+            </tr>
+          </ng-template>
+
+          <ng-template pTemplate="empty">
+            <tr>
+              <td colspan="7" class="p-8 text-center text-greyScale-400">
+                <div class="flex flex-col items-center justify-center">
+                  <i class="pi pi-inbox text-3xl mb-2"></i>
+                  <p class="font-medium text-greyScale-600">Không tìm thấy nhân viên nào phù hợp với điều kiện tìm kiếm.</p>
+                  <p class="text-xs text-greyScale-400 mt-1">Hãy thử xóa từ khóa hoặc điều chỉnh lại các bộ lọc vai trò, trạng thái.</p>
+                </div>
+              </td>
+            </tr>
+          </ng-template>
+        </p-table>
+      </div>
+    </div>
+  }
+
+  <!-- Tab 2: Staffing Requests -->
+  @if (activeTab() === 'REQUESTS') {
+    <div class="rounded-2xl bg-white border border-greyScale-100 shadow-2xs overflow-hidden flex flex-col flex-1 min-h-0">
+      <!-- Toolbar -->
+      <div class="p-4 sm:p-5 border-b border-greyScale-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shrink-0">
+        <div>
+          <h2 class="font-bold text-base text-greyScale-900">Danh sách Yêu cầu Bổ sung & Điều chuyển Nhân sự</h2>
+          <span class="text-xs text-greyScale-500">Quy trình Store Manager đề xuất và Owner xét duyệt</span>
+        </div>
+        <div class="w-full sm:w-72">
+          <app-search-bar
+            (search)="onSearch($event)"
+            placeholder="Tìm theo mã YC, cơ sở, lý do..."
+          ></app-search-bar>
+        </div>
+      </div>
+
+      <div class="flex-1 min-h-0 relative flex flex-col">
+        <p-table
+          [value]="filteredStaffingRequests()"
+          [paginator]="true"
+          [rows]="10"
+          [rowsPerPageOptions]="[10, 20, 50]"
+          [rowHover]="true"
+          [scrollable]="true"
+          scrollHeight="flex"
+          [tableStyle]="{ 'min-width': '64rem' }"
+          responsiveLayout="scroll"
+          styleClass="p-datatable-sm w-full bg-white text-greyScale-800 finpos-table-fill"
+        >
+          <ng-template pTemplate="header">
+            <tr class="bg-white border-b border-greyScale-100">
+              <th pSortableColumn="requestId" class="p-4 font-bold text-greyScale-900 text-sm whitespace-nowrap">
+                Mã YC <p-sortIcon field="requestId"></p-sortIcon>
+              </th>
+              <th pSortableColumn="storeName" class="p-4 font-bold text-greyScale-900 text-sm whitespace-nowrap">
+                Cơ sở yêu cầu <p-sortIcon field="storeName"></p-sortIcon>
+              </th>
+              <th pSortableColumn="requestedRole" class="p-4 font-bold text-greyScale-900 text-sm whitespace-nowrap">
+                Vị trí & Số lượng <p-sortIcon field="requestedRole"></p-sortIcon>
+              </th>
+              <th pSortableColumn="requestType" class="p-4 font-bold text-greyScale-900 text-sm whitespace-nowrap">
+                Loại hình <p-sortIcon field="requestType"></p-sortIcon>
+              </th>
+              <th class="p-4 font-bold text-greyScale-900 text-sm whitespace-nowrap">
+                Lý do đề xuất
+              </th>
+              <th pSortableColumn="status" class="p-4 font-bold text-greyScale-900 text-sm text-center whitespace-nowrap">
+                Trạng thái <p-sortIcon field="status"></p-sortIcon>
+              </th>
+              <th class="p-4 font-bold text-greyScale-900 text-sm text-right whitespace-nowrap">
+                Phê duyệt (Owner)
+              </th>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="body" let-req>
+            <tr class="border-b border-greyScale-100 hover:bg-greyScale-25 transition-colors">
+              <td class="p-4 font-mono font-semibold text-xs text-primary-200 whitespace-nowrap">
+                {{ req.requestId }}
+              </td>
+              <td class="p-4 whitespace-nowrap">
+                <div class="font-bold text-greyScale-900">{{ req.storeName }}</div>
+                <div class="text-xs text-greyScale-500">{{ req.requestedBy }}</div>
+              </td>
+              <td class="p-4 whitespace-nowrap">
+                <div class="font-semibold text-greyScale-800">{{ getRoleBadgeLabel(req.requestedRole) }}</div>
+                <div class="text-xs text-secondary-300 font-mono font-bold">+{{ req.quantity }} người</div>
+              </td>
+              <td class="p-4 whitespace-nowrap">
+                <span class="text-xs font-semibold px-2 py-0.5 rounded-md" [ngClass]="req.requestType === 'NEW_HIRE' ? 'bg-primary-0 text-primary-300' : 'bg-secondary-0 text-secondary-300'">
+                  {{ req.requestType === 'NEW_HIRE' ? 'Tuyển mới' : 'Điều chuyển' }}
+                </span>
+              </td>
+              <td class="p-4 text-xs text-greyScale-600 max-w-xs">
+                {{ req.reason }}
+              </td>
+              <td class="p-4 text-center whitespace-nowrap">
+                @if (req.status === 'PENDING') {
+                  <span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-100">
+                    Chờ duyệt
+                  </span>
+                } @else if (req.status === 'APPROVED') {
+                  <span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
+                    Đã duyệt
+                  </span>
+                } @else {
+                  <span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-100">
+                    Từ chối
+                  </span>
+                }
+              </td>
+              <td class="p-4 text-right whitespace-nowrap">
+                @if (req.status === 'PENDING') {
+                  <div class="inline-flex items-center gap-1.5 justify-end">
+                    <button *hasPermission="actions.UNIMPLEMENTED"
+                      type="button"
+                      (click)="handleReviewRequest(req.requestId, 'APPROVED')"
+                      class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition cursor-pointer"
+                    >
+                      Duyệt
+                    </button>
+                    <button *hasPermission="actions.UNIMPLEMENTED"
+                      type="button"
+                      (click)="handleReviewRequest(req.requestId, 'REJECTED')"
+                      class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition cursor-pointer"
+                    >
+                      Từ chối
+                    </button>
+                  </div>
+                } @else {
+                  <span class="text-xs text-greyScale-400">Đã hoàn tất</span>
+                }
+              </td>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="empty">
+            <tr>
+              <td colspan="7" class="p-8 text-center text-greyScale-400">
+                <div class="flex flex-col items-center justify-center">
+                  <i class="pi pi-inbox text-3xl mb-2"></i>
+                  <p>Không tìm thấy yêu cầu nhân sự nào.</p>
+                </div>
+              </td>
+            </tr>
+          </ng-template>
+        </p-table>
+      </div>
+    </div>
+  }
+
+  <!-- Tab 3: Discipline & Promotion -->
+  @if (activeTab() === 'DISCIPLINE_PROMOTION') {
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Discipline Card -->
+      <div class="rounded-2xl bg-white border border-greyScale-100 shadow-2xs p-5 flex flex-col gap-4">
+        <div class="flex items-center justify-between border-b border-greyScale-100 pb-3">
+          <div class="flex items-center gap-2">
+            <div class="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center font-bold">
+              <i class="pi pi-exclamation-triangle"></i>
+            </div>
+            <h3 class="font-bold text-base text-greyScale-900">Xử lý Kỷ luật & Cảnh cáo</h3>
+          </div>
+          <span class="text-xs text-greyScale-500">Disciplinary Actions</span>
+        </div>
+
+        <div class="flex flex-col gap-3">
+          @for (item of disciplinaryActions(); track item.id) {
+            <div class="p-3.5 rounded-xl border border-greyScale-100 bg-greyScale-25 flex flex-col gap-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-greyScale-900">{{ item.staffName }}</span>
+                <span class="px-2 py-0.5 rounded text-xs font-bold bg-amber-100 text-amber-800">
+                  {{ item.incidentType }}
+                </span>
+              </div>
+              <p class="text-xs text-greyScale-600">{{ item.reason }}</p>
+              <div class="flex items-center justify-between text-[11px] text-greyScale-400 pt-1">
+                <span>{{ item.storeName }} - Đề xuất bởi {{ item.proposedBy }}</span>
+                <span>{{ item.createdAt }}</span>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+
+      <!-- Promotion Card -->
+      <div class="rounded-2xl bg-white border border-greyScale-100 shadow-2xs p-5 flex flex-col gap-4">
+        <div class="flex items-center justify-between border-b border-greyScale-100 pb-3">
+          <div class="flex items-center gap-2">
+            <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold">
+              <i class="pi pi-arrow-up"></i>
+            </div>
+            <h3 class="font-bold text-base text-greyScale-900">Đề xuất Thăng chức & Bổ nhiệm</h3>
+          </div>
+          <span class="text-xs text-greyScale-500">Promotion Requests</span>
+        </div>
+
+        <div class="flex flex-col gap-3">
+          @for (item of promotionRequests(); track item.id) {
+            <div class="p-3.5 rounded-xl border border-greyScale-100 bg-greyScale-25 flex flex-col gap-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-greyScale-900">{{ item.staffName }}</span>
+                <span class="px-2 py-0.5 rounded text-xs font-bold bg-emerald-100 text-emerald-800">
+                  {{ getRoleBadgeLabel(item.currentRole) }} → {{ getRoleBadgeLabel(item.proposedRole) }}
+                </span>
+              </div>
+              <p class="text-xs text-greyScale-600"><strong>Thành tích:</strong> {{ item.achievement }}</p>
+              <p class="text-xs text-greyScale-500"><strong>Lý do:</strong> {{ item.reason }}</p>
+              <div class="flex items-center justify-between text-[11px] text-greyScale-400 pt-1">
+                <span>{{ item.storeName }} - Đề xuất bởi {{ item.proposedBy }}</span>
+                <span>{{ item.createdAt }}</span>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Modal: Tạo Yêu cầu Nhân sự mới -->
+  <p-dialog
+    header="Tạo Yêu cầu Bổ sung Nhân sự (Staffing Request)"
+    [(visible)]="showRequestModal"
+    [modal]="true"
+    [style]="{ width: '90vw', maxWidth: '520px' }"
+    [draggable]="false"
+    [resizable]="false"
+  >
+    <form [formGroup]="requestForm" (ngSubmit)="submitStaffingRequest()" class="flex flex-col gap-4 pt-2">
+      <div class="flex flex-col gap-1.5">
+        <label for="storeNameSelect" class="text-xs font-bold uppercase text-greyScale-700">Cơ sở yêu cầu</label>
+        <select
+          id="storeNameSelect"
+          formControlName="storeName"
+          class="h-10 px-3 rounded-xl border border-greyScale-200 text-sm bg-white focus:outline-none focus:border-primary-300"
+        >
+          <option value="Chi nhánh Thủ Đức">Chi nhánh Thủ Đức</option>
+          <option value="Cửa hàng Trung tâm Quận 1">Cửa hàng Trung tâm Quận 1</option>
+          <option value="Chi nhánh Bình Thạnh">Chi nhánh Bình Thạnh</option>
+        </select>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div class="flex flex-col gap-1.5">
+          <label for="requestTypeSelect" class="text-xs font-bold uppercase text-greyScale-700">Loại yêu cầu</label>
+          <select
+            id="requestTypeSelect"
+            formControlName="requestType"
+            class="h-10 px-3 rounded-xl border border-greyScale-200 text-sm bg-white focus:outline-none focus:border-primary-300"
+          >
+            <option value="NEW_HIRE">Tuyển mới</option>
+            <option value="INTERNAL_TRANSFER">Điều chuyển nội bộ</option>
+          </select>
+        </div>
+
+        <div class="flex flex-col gap-1.5">
+          <label for="roleSelect" class="text-xs font-bold uppercase text-greyScale-700">Vị trí cần</label>
+          <select
+            id="roleSelect"
+            formControlName="requestedRole"
+            class="h-10 px-3 rounded-xl border border-greyScale-200 text-sm bg-white focus:outline-none focus:border-primary-300"
+          >
+            <option value="MERCHANT_STAFF">Staff</option>
+            
+            <option value="MERCHANT_OWNER">Merchant Owner</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <label for="reqQuantity" class="text-xs font-bold uppercase text-greyScale-700">Số lượng nhân sự cần bổ sung</label>
+        <input
+          id="reqQuantity"
+          type="number"
+          min="1"
+          max="10"
+          formControlName="quantity"
+          class="h-10 px-3 rounded-xl border border-greyScale-200 text-sm font-mono focus:outline-none focus:border-primary-300"
+        />
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <label for="reqReason" class="text-xs font-bold uppercase text-greyScale-700">Lý do và kế hoạch ca làm việc *</label>
+        <textarea
+          id="reqReason"
+          rows="3"
+          formControlName="reason"
+          placeholder="Nêu rõ lý do cần bổ sung (ví dụ mở thêm quầy, tăng ca cao điểm...)"
+          class="p-3 rounded-xl border border-greyScale-200 text-sm focus:outline-none focus:border-primary-300 resize-none"
+        ></textarea>
+        @if (requestForm.get('reason')?.touched && requestForm.get('reason')?.invalid) {
+          <span class="text-xs text-red-600">Vui lòng nhập lý do tối thiểu 10 ký tự.</span>
+        }
+      </div>
+
+      <div class="flex items-center justify-end gap-3 pt-4 border-t border-greyScale-100">
+        <button
+          type="button"
+          (click)="closeRequestModal()"
+          class="px-4 py-2 rounded-xl border border-greyScale-200 text-xs font-semibold text-greyScale-600 hover:bg-greyScale-50"
+        >
+          Hủy bỏ
+        </button>
+        <button
+          type="submit"
+          [disabled]="isSubmitting()"
+          class="px-5 py-2 rounded-xl bg-primary-300 hover:bg-primary-400 text-white text-xs font-semibold cursor-pointer shadow-sm transition"
+        >
+          {{ isSubmitting() ? 'Đang gửi...' : 'Gửi yêu cầu xét duyệt' }}
+        </button>
+      </div>
+    </form>
+  </p-dialog>
+
+  <!-- Modal Chi tiết Thành viên / Nhân sự & Cơ sở phân công -->
+  <p-dialog
+    header="Chi tiết Thông tin Nhân sự"
+    [visible]="showDetailModal()"
+    (visibleChange)="closeMemberDetail()"
+    [modal]="true"
+    [style]="{ width: '100%', maxWidth: '36rem' }"
+    [draggable]="false"
+    [resizable]="false"
+    styleClass="p-dialog-clean"
+  >
+    @if (selectedMember(); as m) {
+      <div class="flex flex-col gap-5 pt-1">
+          <button *hasPermission="permissions.AUTHORIZATION.ROLE_DIRECTORY" class="btn-md border border-greyScale-200" (click)="accessTarget.set(m)">Vai trò, cửa hàng & lịch sử phân quyền</button>
+        <!-- Profile Header Card -->
+        <div class="flex items-center gap-3.5 p-3.5 rounded-xl bg-greyScale-25 border border-greyScale-100">
+          <div class="w-12 h-12 rounded-full bg-primary-100 text-primary-400 font-bold text-lg flex items-center justify-center shrink-0">
+            {{ getMemberInitial(m) }}
+          </div>
+          <div class="flex flex-col min-w-0 flex-1">
+            <h4 class="font-bold text-base text-greyScale-900 truncate">{{ getMemberFullName(m) }}</h4>
+            <span class="text-xs text-greyScale-500 font-sans truncate">{{ m.email }}</span>
+            <div class="flex items-center gap-2 mt-1">
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-white border border-greyScale-200 text-primary-300">
+                {{ getRoleBadgeLabel(m.membershipType) }}
+              </span>
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full border" [ngClass]="getStatusBadgeClass(m.status)">
+                {{ getStatusLabel(m.status) }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Detailed Attributes Grid -->
+        <div class="grid grid-cols-2 gap-3 text-xs">
+          <div class="p-3 rounded-lg border border-greyScale-100 bg-white">
+            <span class="text-greyScale-500 block mb-0.5">Số điện thoại:</span>
+            <strong class="font-mono text-greyScale-900 text-sm">{{ m.phone || 'Chưa cập nhật' }}</strong>
+          </div>
+          <div class="p-3 rounded-lg border border-greyScale-100 bg-white">
+            <span class="text-greyScale-500 block mb-0.5">Ngày gia nhập:</span>
+            <strong class="font-mono text-greyScale-900 text-sm">{{ m.joinedAt | date: 'dd/MM/yyyy HH:mm' }}</strong>
+          </div>
+          <div class="col-span-2 p-3 rounded-lg border border-greyScale-100 bg-white">
+            <span class="text-greyScale-500 block mb-0.5">Mã thành viên (Membership ID):</span>
+            <code class="font-mono text-greyScale-700 text-xs select-all">{{ m.membershipId }}</code>
+          </div>
+        </div>
+
+        <!-- Assigned Stores Section -->
+        <div>
+          <h5 class="font-bold text-xs uppercase tracking-wider text-greyScale-600 mb-2">
+            Danh sách Cơ sở / Chi nhánh được phân công ({{ m.stores?.length || 0 }})
+          </h5>
+          @if (m.stores && m.stores.length > 0) {
+            <div class="flex flex-col gap-2 max-h-52 overflow-y-auto pr-1">
+              @for (store of m.stores; track store.storeId) {
+                <div class="p-3 rounded-xl border border-greyScale-200 bg-white flex flex-col gap-1 text-xs">
+                  <div class="flex items-center justify-between font-bold text-greyScale-900">
+                    <span class="flex items-center gap-1.5">
+                      <i class="pi pi-building text-primary-300"></i>
+                      <span>{{ store.storeName }}</span>
+                    </span>
+                    @if (store.storePhone) {
+                      <span class="font-mono text-greyScale-500 font-normal">{{ store.storePhone }}</span>
+                    }
+                  </div>
+                  @if (store.storeAddress) {
+                    <p class="text-greyScale-600 text-[11px] leading-relaxed">{{ store.storeAddress }}</p>
+                  }
+                  <div class="flex items-center gap-2 text-[11px] text-greyScale-500 pt-1 border-t border-greyScale-50 mt-1">
+                    <span>Hiệu lực từ: <strong class="font-mono">{{ store.effectiveFrom ? (store.effectiveFrom | date: 'dd/MM/yyyy') : 'Ngày bắt đầu' }}</strong></span>
+                    @if (store.effectiveTo) {
+                      <span>đến: <strong class="font-mono">{{ store.effectiveTo | date: 'dd/MM/yyyy' }}</strong></span>
+                    } @else {
+                      <span class="text-emerald-600 font-medium">(Đang áp dụng)</span>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          } @else {
+            <div class="p-4 rounded-xl border border-dashed border-greyScale-200 text-center text-greyScale-400 text-xs">
+              Nhân viên chưa được liên kết với chi nhánh nào.
+            </div>
+          }
+        </div>
+
+        <!-- Modal Footer -->
+        <div class="flex justify-end pt-3 border-t border-greyScale-100">
+          <button
+            type="button"
+            (click)="closeMemberDetail()"
+            class="px-4 py-2 rounded-lg bg-greyScale-100 hover:bg-greyScale-200 text-xs font-semibold text-greyScale-700 cursor-pointer transition-colors"
+          >
+            Đóng
+          </button>
+        </div>
+      </div>
+    }
+  </p-dialog>
+</div>
+
+@if(accessTarget(); as target) {<app-staff-access-dialog [membershipId]="target.membershipId" [membershipType]="target.membershipType" (closed)="accessTarget.set(null)" (changed)="loadMemberships()" />}

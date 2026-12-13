@@ -1,0 +1,149 @@
+// ==============================================================================
+// FINPOS GLOBAL SCSS ENTRYPOINT
+// ==============================================================================
+
+@use './variables' as *;
+@use './mixins' as *;
+
+// ------------------------------------------------------------------------------
+// GLOBAL KEYFRAME ANIMATIONS
+// ------------------------------------------------------------------------------
+@keyframes finpos-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes finpos-fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.finpos-animate-in {
+  animation: finpos-fade-in-up 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+// ------------------------------------------------------------------------------
+// GLOBAL SCROLLBAR STYLING
+// ------------------------------------------------------------------------------
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-greyScale-25);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-greyScale-200);
+  border-radius: 9999px;
+  transition: background 0.2s ease;
+
+  &:hover {
+    background: var(--color-greyScale-400);
+  }
+}
+
+// ------------------------------------------------------------------------------
+// PRIMENG TOAST OVERRIDES (WCAG 2.2 HIGH CONTRAST & SLEEK ELEVATION)
+// ------------------------------------------------------------------------------
+.p-toast,
+p-toast,
+.p-toast-mask {
+  z-index: 99999 !important;
+
+  .p-toast-message {
+    border-radius: var(--radius-card, 16px) !important;
+    border-width: 1px !important;
+    box-shadow: var(--shadow-elevation-2) !important;
+    backdrop-filter: blur(8px);
+    font-family: var(--font-sans) !important;
+    margin-bottom: 0.75rem !important;
+
+    .p-toast-message-content {
+      padding: 1rem 1.25rem !important;
+      align-items: flex-start !important;
+
+      .p-toast-message-icon {
+        font-size: 1.25rem !important;
+        margin-right: 0.85rem !important;
+        margin-top: 0.15rem !important;
+      }
+
+      .p-toast-summary {
+        font-size: 0.95rem !important;
+        font-weight: 600 !important;
+        line-height: 1.4 !important;
+      }
+
+      .p-toast-detail {
+        font-size: 0.875rem !important;
+        line-height: 1.5 !important;
+        margin-top: 0.25rem !important;
+      }
+    }
+
+    &.p-toast-message-success {
+      background: #f0fdf4 !important;
+      border-color: #86efac !important;
+      color: #14532d !important;
+      .p-toast-message-icon { color: #16a34a !important; }
+    }
+
+    &.p-toast-message-info {
+      background: #f0f9ff !important;
+      border-color: #bae6fd !important;
+      color: #0c4a6e !important;
+      .p-toast-message-icon { color: #0284c7 !important; }
+    }
+
+    &.p-toast-message-warn {
+      background: #fffbeb !important;
+      border-color: #fde68a !important;
+      color: #78350f !important;
+      .p-toast-message-icon { color: #d97706 !important; }
+    }
+
+    &.p-toast-message-error {
+      background: #fef2f2 !important;
+      border-color: #fecaca !important;
+      color: #7f1d1d !important;
+      .p-toast-message-icon { color: #dc2626 !important; }
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------
+// FINPOS Z-INDEX STACKING HIERARCHY
+// Toast & Notifications (99999) > Notification Dropdown (20000+) >
+// Modals/Drawers/Dialogs (10000+) > Command Palette (500-501) >
+// Navbar & Dropdowns (40-50) > Content (0-20)
+// ------------------------------------------------------------------------------
+.p-toast,
+p-toast,
+.p-toast-mask {
+  z-index: 99999 !important;
+}
+
+.p-dialog-mask,
+.p-overlay-mask,
+.p-drawer-mask {
+  z-index: 10000;
+}
+
+.p-dialog,
+.p-drawer,
+.p-confirmdialog {
+  z-index: 10001;
+}
+

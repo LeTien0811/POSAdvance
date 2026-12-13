@@ -1,0 +1,205 @@
+<div class="h-full flex flex-col bg-greyScale-0 flex-1 min-h-0">
+  <!-- Header Bar -->
+  <header
+    class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-4 border-b border-greyScale-100 flex-shrink-0"
+  >
+    <div>
+      <h1 class="title-h2">Hủy Đơn & Đổi Trả Hàng</h1>
+      <p class="body-small mt-1 text-greyScale-500">
+        Tra cứu đơn hàng, thực hiện hủy đơn hoặc quy trình đổi trả hàng bán lẻ (Sales Return) kèm cập nhật tồn kho.
+      </p>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <!-- Nút mở quy trình Đổi trả hàng (Sales Return) -->
+      <button
+        type="button"
+        (click)="openReturnModal()"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-secondary-0 border border-secondary-200 text-secondary-300 hover:bg-secondary-50 text-xs font-semibold transition cursor-pointer shadow-xs"
+      >
+        <i class="pi pi-replay text-xs"></i>
+        <span>Đổi trả hàng (Sales Return)</span>
+      </button>
+
+      <a
+        routerLink="/dashboard/orders/returns"
+        class="px-3 py-1.5 rounded-lg border border-greyScale-300 hover:bg-greyScale-50 text-greyScale-700 text-xs font-medium transition cursor-pointer"
+      >
+        Quản lý Đổi trả & Hoàn tiền
+      </a>
+
+      <a
+        routerLink="/dashboard/orders/list"
+        class="px-3 py-1.5 rounded-lg border border-greyScale-300 hover:bg-greyScale-50 text-greyScale-700 text-xs font-medium transition cursor-pointer"
+      >
+        Danh sách đơn
+      </a>
+      <a
+        routerLink="/dashboard/orders/create"
+        class="px-3 py-1.5 rounded-lg bg-primary-100 hover:bg-primary-200 text-white text-xs font-semibold transition cursor-pointer"
+      >
+        POS Thu ngân
+      </a>
+    </div>
+  </header>
+
+  <div class="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 max-w-4xl w-full mx-auto space-y-6">
+    <!-- PayOS Callback Notice (if redirected from external PayOS cancel) -->
+    @if (isPayosCallback()) {
+      <div class="p-6 bg-amber-50 border border-amber-200 rounded-2xl flex flex-col sm:flex-row items-center gap-5">
+        <div class="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center text-amber-700 flex-shrink-0">
+          <i class="pi pi-exclamation-triangle text-xl"></i>
+        </div>
+        <div class="flex-1 text-center sm:text-left">
+          <h2 class="text-base font-bold text-amber-950">Giao dịch đã hủy trên cổng thanh toán</h2>
+          <p class="text-xs sm:text-sm text-amber-800 mt-1">
+            Khách hàng đã hủy phiên quét mã trên cổng PayOS. Giao dịch này chưa hoàn tất và chưa bị trừ tiền.
+          </p>
+        </div>
+        <button
+          type="button"
+          (click)="resetSearch()"
+          class="px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold transition flex-shrink-0 cursor-pointer"
+        >
+          Đóng thông báo
+        </button>
+      </div>
+    }
+
+    <!-- Search Section -->
+    <div class="bg-white rounded-xl border border-greyScale-200 p-5 shadow-xs space-y-4">
+      <h2 class="text-sm font-bold text-greyScale-900 uppercase tracking-wider">
+        Tra cứu đơn hàng cần xử lý
+      </h2>
+      <div class="flex flex-col sm:flex-row gap-3">
+        <input
+          type="text"
+          [(ngModel)]="orderCodeSearch"
+          (keydown.enter)="searchOrder()"
+          placeholder="Nhập mã đơn hàng (VD: ORD-20261117-...) hoặc UUID..."
+          class="flex-1 px-3.5 py-2 rounded-lg border border-greyScale-300 focus:outline-none focus:ring-2 focus:ring-primary-200 text-xs sm:text-sm text-greyScale-800"
+        />
+        <button
+          type="button"
+          (click)="searchOrder()"
+          [disabled]="isSearching() || !orderCodeSearch().trim()"
+          class="px-5 py-2 rounded-lg bg-primary-100 hover:bg-primary-200 text-white text-xs font-semibold transition disabled:opacity-50 cursor-pointer shadow-xs flex items-center justify-center gap-2"
+        >
+          <i class="pi pi-search text-xs"></i>
+          {{ isSearching() ? 'Đang tra cứu...' : 'Tìm đơn' }}
+        </button>
+      </div>
+
+      <!-- Feedback Messages -->
+      @if (errorMessage()) {
+        <div role="alert" class="p-3 bg-alertError-25 border border-alertError-100 rounded-lg text-xs text-alertError-200">
+          {{ errorMessage() }}
+        </div>
+      }
+      @if (successMessage()) {
+        <div role="status" class="p-3 bg-alertSuccess-25 border border-alertSuccess-100 rounded-lg text-xs text-alertSuccess-200">
+          {{ successMessage() }}
+        </div>
+      }
+    </div>
+
+    <!-- Order Detail & Actions Card -->
+    @if (selectedOrder(); as order) {
+      <div class="bg-white rounded-xl border border-greyScale-200 p-5 shadow-xs space-y-5">
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-4 border-b border-greyScale-100 gap-2">
+          <div>
+            <h3 class="text-base font-bold text-greyScale-900 font-mono">{{ order.orderCode }}</h3>
+            <span class="text-xs text-greyScale-500">Mã ID: {{ order.id }} · Tạo lúc: {{ order.createdAt | date:'dd/MM/yyyy HH:mm' }}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span
+              class="text-xs font-bold px-3 py-1 rounded-full uppercase"
+              [ngClass]="{
+                'bg-alertSuccess-25 text-alertSuccess-200': order.status === 'PAID' || order.status === 'COMPLETED',
+                'bg-alertWarning-25 text-alertWarning-200': order.status === 'AWAITING_PAYMENT',
+                'bg-alertError-25 text-alertError-200': order.status === 'CANCELLED' || order.status === 'FAILED',
+                'bg-greyScale-100 text-greyScale-600': order.status === 'PENDING' || order.status === 'EXPIRED'
+              }"
+            >
+              {{ order.status }}
+            </span>
+
+            @if (order.status === 'PAID' || order.status === 'COMPLETED') {
+              <button
+                type="button"
+                (click)="openReturnModal()"
+                class="px-3 py-1 rounded-lg bg-secondary-0 hover:bg-secondary-50 text-secondary-300 border border-secondary-200 text-xs font-semibold cursor-pointer"
+              >
+                <i class="pi pi-replay text-xs mr-1"></i> Đổi trả hàng
+              </button>
+            }
+          </div>
+        </div>
+
+        <!-- Order Info Grid -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs sm:text-sm">
+          <div class="p-3 bg-greyScale-50 rounded-lg">
+            <span class="text-xs text-greyScale-500 block">Tổng tiền</span>
+            <span class="font-bold font-mono text-greyScale-900 text-base">
+              {{ order.totalAmount | currency:'VND':'symbol':'1.0-0' }}
+            </span>
+          </div>
+          <div class="p-3 bg-greyScale-50 rounded-lg">
+            <span class="text-xs text-greyScale-500 block">Phương thức TT</span>
+            <span class="font-semibold text-greyScale-800">{{ order.paymentMethod }}</span>
+          </div>
+          <div class="p-3 bg-greyScale-50 rounded-lg">
+            <span class="text-xs text-greyScale-500 block">Cửa hàng</span>
+            <span class="font-semibold text-greyScale-800">{{ order.storeId }}</span>
+          </div>
+        </div>
+
+        <!-- Cancellation Section -->
+        @if (order.status !== 'CANCELLED' && order.status !== 'FAILED') {
+          <div class="p-4 bg-rose-50/50 border border-rose-200 rounded-xl space-y-3">
+            <h4 class="text-xs font-bold text-rose-800 uppercase tracking-wider">
+              Xác nhận hủy đơn hàng
+            </h4>
+            <div class="space-y-1">
+              <label class="text-xs font-medium text-greyScale-700">Lý do hủy đơn:</label>
+              <select
+                [(ngModel)]="cancelReason"
+                class="w-full px-3 py-2 rounded-lg border border-greyScale-300 text-xs sm:text-sm bg-white text-greyScale-800 focus:outline-none focus:ring-2 focus:ring-rose-200"
+              >
+                <option value="Khách yêu cầu hủy đơn">Khách yêu cầu hủy đơn</option>
+                <option value="Khách không mang đủ tiền">Khách không mang đủ tiền mặt</option>
+                <option value="Sai thông tin sản phẩm hoặc giá">Sai thông tin sản phẩm hoặc giá</option>
+                <option value="Hết hàng tại quầy">Hết hàng tại quầy</option>
+                <option value="Lỗi thanh toán kỹ thuật">Lỗi thanh toán kỹ thuật</option>
+              </select>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                (click)="submitCancel()"
+                [disabled]="isCancelling()"
+                class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition disabled:opacity-50 cursor-pointer shadow-xs flex items-center gap-1.5"
+              >
+                <i class="pi pi-times-circle text-xs"></i>
+                {{ isCancelling() ? 'Đang thực hiện hủy...' : 'Xác nhận hủy đơn' }}
+              </button>
+            </div>
+          </div>
+        } @else {
+          <div class="p-4 bg-greyScale-50 border border-greyScale-200 rounded-xl text-center text-xs text-greyScale-600">
+            Đơn hàng này hiện đã ở trạng thái <strong>{{ order.status }}</strong>. Không có thao tác hủy khả dụng.
+          </div>
+        }
+      </div>
+    }
+  </div>
+
+  <!-- Modal Đổi trả hàng (Sales Return Modal) -->
+  @if (isReturnModalOpen()) {
+    <app-sales-return-modal
+      [isOpen]="isReturnModalOpen()"
+      [initialOrderCode]="selectedOrder()?.orderCode || orderCodeSearch()"
+      (close)="closeReturnModal()"
+    ></app-sales-return-modal>
+  }
+</div>

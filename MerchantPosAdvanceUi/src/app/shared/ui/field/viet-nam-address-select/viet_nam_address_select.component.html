@@ -1,0 +1,85 @@
+<div
+  class="overflow-visible flex flex-col flex-wrap p-1 gap-2 rounded-[1.25rem] bg-greyScale-50 dark:bg-white/5 border border-greyScale-200 dark:border-white/10 transition-all focus-within:ring-2 focus-within:ring-primary-300"
+>
+  <div class="w-full px-2">
+    <label
+      for="detailAdress"
+      class="right-0 text-greyScale-500! dark:text-greyScale-400! font-bold text-sm"
+      >{{ labelInput }}</label
+    >
+  </div>
+  <div class="flex flex-row flex-wrap gap-2 justify-between">
+    <div
+      class="flex-1 rounded-[calc(1.25rem-4px)] bg-white dark:bg-[#0a0a0a] shadow-[inset_0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] relative"
+    >
+      <p-select
+        id="provinces"
+        [options]="provinces"
+        [(ngModel)]="selectedProvince"
+        (ngModelChange)="onProvinceChange()"
+        [filter]="true"
+        filterBy="name"
+        [showClear]="true"
+        optionLabel="name"
+        placeholder="Tỉnh Thành Phố"
+        required
+        styleClass="w-full border-none! shadow-none! bg-transparent! px-3 pb-0 text-base font-bold text-greyScale-900! dark:text-white! focus:ring-0! focus:outline-none!"
+      >
+      </p-select>
+    </div>
+
+    <div
+      class="flex-1 rounded-[calc(1.25rem-4px)] bg-white dark:bg-[#0a0a0a] shadow-[inset_0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] relative"
+    >
+      <p-select
+        id="districts"
+        [options]="districts"
+        [(ngModel)]="selectedDistrict"
+        (ngModelChange)="onDistrictChange()"
+        [filter]="true"
+        filterBy="name"
+        [showClear]="true"
+        optionLabel="name"
+        placeholder="Quận Huyện"
+        [disabled]="blockDistrict()"
+        required
+        styleClass="w-full border-none! shadow-none! bg-transparent! px-3 pb-0 text-base font-bold text-greyScale-900! dark:text-white! focus:ring-0! focus:outline-none!"
+      >
+      </p-select>
+    </div>
+
+    <div
+      class="flex-1 rounded-[calc(1.25rem-4px)] bg-white dark:bg-[#0a0a0a] shadow-[inset_0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] relative"
+    >
+      <p-select
+        id="wards"
+        [options]="wards"
+        [(ngModel)]="selectedWard"
+        [filter]="true"
+        filterBy="name"
+        [showClear]="true"
+        optionLabel="name"
+        placeholder="Phường Xã"
+        [disabled]="blockWard()"
+        required
+        styleClass="w-full border-none! shadow-none! bg-transparent! px-3 pb-0 text-base font-bold text-greyScale-900! dark:text-white! focus:ring-0! focus:outline-none!"
+      >
+      </p-select>
+    </div>
+  </div>
+
+  <div
+    class="h-full rounded-[calc(1.25rem-4px)] bg-white dark:bg-[#0a0a0a] shadow-[inset_0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] relative"
+  >
+    <textarea
+      [(ngModel)]="detailAdress"
+      (ngModelChange)="checkField()"
+      pTextarea
+      id="detailAdress"
+      rows="2"
+      placeholder="Địa chỉ chi tiết"
+      required
+      class="w-full h-full border-none! shadow-none! bg-transparent! px-3 pt-5 pb-1 text-base font-bold text-greyScale-900! dark:text-white! focus:ring-0! focus:outline-none! resize-none"
+    ></textarea>
+  </div>
+</div>

@@ -1,0 +1,32 @@
+// ==============================================================================
+// POS ADVANCE DESIGN TOKENS — MỘT NGUỒN DUY NHẤT (DEC-22 / BUG-006)
+// Nguồn token canonical là @theme trong src/styles.css (Tailwind phát hành
+// CSS variable tại :root cho cả Merchant Portal và System Portal).
+// File SCSS này KHÔNG định nghĩa lại giá trị màu/font/kích thước chữ đã có
+// trong styles.css; nó chỉ giữ token shadow chưa thuộc @theme và ghi đè dark theme. Component SCSS dùng
+// var(--token) để luôn map về nguồn canonical, không sao chép giá trị.
+// ==============================================================================
+
+:root {
+  // Shadow chưa thuộc @theme; radius/nút/focus lấy từ styles.css.
+  --shadow-subtle: 0 1px 2px rgba(36, 42, 38, 0.04);
+  --shadow-elevation-1: 0 2px 4px rgba(36, 42, 38, 0.04), 0 1px 2px rgba(36, 42, 38, 0.02);
+  --shadow-elevation-2: 0 4px 12px rgba(36, 42, 38, 0.06);
+  --shadow-elevation-3: 0 12px 24px -4px rgba(36, 42, 38, 0.08);
+}
+
+// Ghi đè dark theme cho token ngữ nghĩa của nguồn canonical.
+:is(.dark, .app-dark, [data-theme="dark"]) {
+  --color-canvas: #0b1220;
+  --color-surface: #172334;
+  --color-surface-subtle: #1e293b;
+  --color-border-subtle: #334155;
+  --border-default: #475569;
+  --color-text-primary: #f8fafc;
+  --color-text-secondary: #cbd5e1;
+  --color-text-muted: #94a3b8;
+  --color-brand-primary: #0f766e;
+  --color-brand-primary-hover: #115e59;
+  --color-brand-primary-subtle: #134e4a;
+  --focus-ring-color: #2dd4bf;
+}

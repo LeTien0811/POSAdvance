@@ -1,0 +1,16 @@
+<section id="benefits-section" class="mx-auto w-full max-w-7xl px-6 py-16">
+  <h2 class="title-h2 text-center">Giải pháp bán hàng và tài chính</h2>
+  <div class="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+    @for (benefit of benefits; track benefit.id) {
+      <article class="benefit-card">
+        <span class="feature-icon-wrapper"><ng-icon [name]="benefit.iconName" aria-hidden="true" /></span>
+        <p class="mt-4 text-sm text-primary-300">{{ benefit.tag }}</p>
+        <h3 class="title-h3 mt-1">{{ benefit.title }}</h3>
+        <p class="mt-2 text-sm text-greyScale-600">{{ benefit.description }}</p>
+      </article>
+    }
+  </div>
+  <div class="mt-8 text-center">
+    <button type="button" class="btn-md bg-primary-300 text-white" (click)="onExploreMore()">Bắt đầu thiết lập</button>
+  </div>
+</section>

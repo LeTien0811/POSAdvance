@@ -1,0 +1,56 @@
+package com.posadvance.platform.authorization.api.role;
+
+import com.posadvance.platform.authorization.api.dto.audit.RoleAuditResponse;
+import com.posadvance.platform.authorization.api.dto.role.BusinessRolesResponse;
+import com.posadvance.platform.authorization.api.dto.role.RoleSummaryDto;
+import com.posadvance.platform.authorization.api.dto.role.InvitationRoleSnapshot;
+import com.posadvance.platform.authorization.api.dto.role.HistoricalRoleSummary;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import java.util.Optional;
+import java.util.List;
+import com.posadvance.platform.common.context.CurrentActorContext;
+
+public interface BusinessRoleQueryApi {
+    /** Chỉ dùng để gắn Role Owner hệ thống trong transaction Setup Wizard. */
+    String lockSystemMerchantOwnerRole();
+    /** Chỉ dùng trong transaction nâng cấp Group Owner. */
+    String lockSystemGroupOwnerRole();
+
+    String lockSystemGroupOwnerRoleForSetup();
+
+    /** Kiểm tra Role Store và Permission còn hiệu lực cho đồng bộ identity nội bộ. */
+    boolean isUsableForNativeStore(String roleId, String merchantId);
+    /** Kiểm tra Role tại giờ kích hoạt. Chỉ đọc và khóa Role/Permission trong transaction. */
+    void lockRoleForScheduledActivation(String roleId, String scope, String merchantId, String groupId);
+    /** Nội bộ Workflow: caller xác minh actor và permission trước khi gọi. */
+    InvitationRoleSnapshot inspectInvitationRole(CurrentActorContext actor, String roleId, String targetScope);
+    /** Chỉ gọi trong transaction ghi sau khi đã khóa actor và phân công đích. */
+    RoleSummaryDto lockAssignableRole(String roleId, String targetMembershipId, String targetScope, String targetSpaceId);
+    /** Chỉ dùng trong transaction chuyển Member từ Role mẫu sang bản sao thuộc Merchant. */
+    void lockTemplateReplacement(String templateRoleId, String newRoleId, String merchantId);
+    /** Kiểm tra dữ liệu Role trong workspace hiện tại; không thay thế kiểm tra quyền. */
+    boolean isActiveInCurrentWorkspace(String roleId);
+    /** Kiểm tra Role hiệu lực của actor đã được Member xác thực. */
+    boolean hasActiveRole(CurrentActorContext actor);
+
+    /** Tín hiệu về vị trí quản lý đang được giao, không dùng để cấp quyền. */
+    boolean hasManagementResponsibility(String roleId, String managementCode, String approvalCode);
+
+    /** Lấy Role đang gắn với actor hiện tại; không cấp quyền quản lý Role. */
+    Optional<BusinessRolesResponse> findOwnActiveRole();
+
+    /** Lấy thông tin nhận diện hiện tại của Role trong lịch sử của chính identity đã xác thực. */
+    List<HistoricalRoleSummary> ownHistoricalRoles(String domain, String assignmentId);
+
+
+    Page<BusinessRolesResponse> search(Pageable page, String merchantId, String keyword);
+
+    BusinessRolesResponse detail(String roleId);
+
+    Page<RoleAuditResponse> history(String roleId, Pageable page);
+
+    /** Lịch sử Role trong Merchant hiện tại, có kiểm tra quyền và phạm vi actor. */
+    Page<RoleAuditResponse> historyForMember(String membershipId, Pageable page);
+}

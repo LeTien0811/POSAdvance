@@ -1,0 +1,563 @@
+<p-dialog
+  [visible]="isOpen()"
+  (visibleChange)="onCancel()"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [closable]="!isSubmitting()"
+  styleClass="max-w-3xl w-full mx-4 rounded-xl shadow-lg border border-[var(--color-greyScale-100)] bg-white overflow-hidden"
+  header="Quy trình Tiếp nhận Đổi trả hàng bán (Sales Return & Refund)"
+>
+  <div class="space-y-4 pt-2">
+    <!-- Stepper Tracker (5 Steps) -->
+    <div class="flex items-center justify-between text-xs text-[var(--color-greyScale-500)] pb-2.5 border-b border-[var(--color-greyScale-100)] font-medium">
+      <span class="font-semibold text-[var(--color-greyScale-700)]">Bước {{ step() }} / 5:</span>
+      <span class="text-[var(--color-primary-300)] font-semibold">
+        @switch (step()) {
+          @case (1) { 1. Tra cứu đơn hàng gốc }
+          @case (2) { 2. Kiểm tra chất lượng & Bằng chứng }
+          @case (3) { 3. Hướng xử lý tồn kho (Disposition) }
+          @case (4) { 4. Đề xuất hoàn tiền & Thẩm quyền }
+          @case (5) { 5. Xác nhận & Gửi ReturnCase }
+        }
+      </span>
+    </div>
+
+    <!-- Error Banner -->
+    @if (errorMessage()) {
+      <div class="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i class="pi pi-exclamation-circle text-red-500 text-sm"></i>
+          <span>{{ errorMessage() }}</span>
+        </div>
+        <button
+          type="button"
+          (click)="errorMessage.set(null)"
+          class="text-red-500 hover:text-red-700 font-bold ml-2 cursor-pointer"
+          aria-label="Đóng lỗi"
+        >
+          ✕
+        </button>
+      </div>
+    }
+
+    <!-- ========================================== -->
+    <!-- STEP 1: Tra cứu đơn hàng                   -->
+    <!-- ========================================== -->
+    @if (step() === 1) {
+      <div class="space-y-4 py-2">
+        <div class="space-y-1.5">
+          <label class="block text-xs font-semibold text-[var(--color-greyScale-800)]">
+            Nhập mã đơn hàng hoặc UUID Order <span class="text-red-500">*</span>
+          </label>
+          <div class="flex gap-2">
+            <input
+              type="text"
+              [(ngModel)]="searchInput"
+              (keyup.enter)="lookupOrder()"
+              placeholder="VD: ORD-2026-001 hoặc mã UUID..."
+              class="flex-1 px-3 py-2 text-sm border border-[var(--color-greyScale-200)] rounded-lg focus:outline-none focus:ring-1 focus:ring-[var(--color-primary-300)] font-mono"
+            />
+            <button
+              type="button"
+              (click)="lookupOrder()"
+              [disabled]="isSearching()"
+              class="px-4 py-2 bg-[var(--color-primary-300)] hover:bg-[var(--color-primary-400)] text-white text-xs font-medium rounded-lg transition disabled:opacity-50 cursor-pointer"
+            >
+              @if (isSearching()) {
+                Đang tìm...
+              } @else {
+                Tra cứu
+              }
+            </button>
+          </div>
+          <p class="text-[11px] text-[var(--color-greyScale-500)]">
+            Hệ thống hỗ trợ tra cứu các đơn hàng đã thanh toán (PAID / COMPLETED) tại cửa hàng để lập hồ sơ đổi trả.
+          </p>
+        </div>
+      </div>
+    }
+
+    <!-- ========================================== -->
+    <!-- STEP 2: Kiểm tra chất lượng & Bằng chứng   -->
+    <!-- ========================================== -->
+    @if (step() === 2) {
+      <p role="note">{{ draftWarning }}</p>
+      <p>Ảnh được xem trước tại đây, sau đó upload vào mã hồ sơ do server cấp. Nếu upload lỗi, giữ mã hồ sơ để tiếp tục; không tạo hồ sơ trùng.</p>
+      <div class="space-y-4">
+        <!-- Order Header Strip -->
+        <div class="p-3 bg-[var(--color-greyScale-25)] rounded-lg border border-[var(--color-greyScale-100)] grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+          <div>
+            <span class="text-[var(--color-greyScale-500)]">Mã đơn:</span>
+            <div class="font-mono font-bold text-[var(--color-greyScale-800)]">{{ matchedOrder()?.orderCode }}</div>
+          </div>
+          <div>
+            <span class="text-[var(--color-greyScale-500)]">Trạng thái đơn:</span>
+            <div class="font-semibold text-emerald-700">{{ matchedOrder()?.status }}</div>
+          </div>
+          <div>
+            <span class="text-[var(--color-greyScale-500)]">Thu ngân:</span>
+            <div class="font-medium text-[var(--color-greyScale-700)]">{{ matchedOrder()?.cashierName || 'Thu ngân quầy' }}</div>
+          </div>
+          <div>
+            <span class="text-[var(--color-greyScale-500)]">Thời gian mua:</span>
+            <div class="text-[var(--color-greyScale-700)]">{{ matchedOrder()?.createdAt ? (matchedOrder()?.createdAt | date:'short') : 'N/A' }}</div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-semibold text-[var(--color-greyScale-800)]">Danh sách mặt hàng & Đánh giá tình trạng:</span>
+          <span class="text-[var(--color-greyScale-500)] text-[11px]">Chọn số lượng trả và thẩm định thực tế</span>
+        </div>
+
+        <!-- Inspection Items Table -->
+        <div class="border border-[var(--color-greyScale-100)] rounded-lg overflow-hidden ">
+          <p-table [value]="returnItems()" [rowHover]="true" [scrollable]="true">
+            <ng-template pTemplate="header">
+              <tr>
+                <th class="p-2.5">Sản phẩm & Lô</th>
+                <th class="p-2.5 text-center">Đã mua</th>
+                <th class="p-2.5 text-center">SL Trả</th>
+                <th class="p-2.5">Tình trạng (Condition)</th>
+                <th class="p-2.5">Đánh giá lỗi</th>
+                <th class="p-2.5 text-right">Ảnh chứng cứ</th>
+              </tr>
+            </ng-template>
+            <ng-template pTemplate="body" let-item let-idx="rowIndex">
+                <tr class="hover:bg-[var(--color-greyScale-25)]" [class.bg-blue-50/20]="item.quantity > 0">
+                  <td class="p-2.5">
+                    <div class="font-medium text-[var(--color-greyScale-800)]">{{ item.productName }}</div>
+                    <div class="flex items-center gap-1.5 mt-0.5">
+                      <span class="font-mono text-[10px] text-[var(--color-greyScale-400)]">{{ item.sku }}</span>
+                      @if (item.isVerifiedLot && item.lotNumber) {
+                        <span class="px-1.5 py-0.2 rounded text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          Lô: {{ item.lotNumber }}
+                        </span>
+                      }
+                    </div>
+                  </td>
+                  <td class="p-2.5 text-center font-medium tabular-nums">{{ item.maxReturnableQuantity }}</td>
+                  <td class="p-2.5 text-center">
+                    <input
+                      type="number"
+                      min="0"
+                      [max]="item.maxReturnableQuantity"
+                      [ngModel]="item.quantity"
+                      (ngModelChange)="updateItemQuantity(idx, $event)"
+                      class="w-16 px-2 py-1 text-center border border-[var(--color-greyScale-200)] rounded text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-[var(--color-primary-300)]"
+                    />
+                  </td>
+                  <td class="p-2.5">
+                    <select
+                      [ngModel]="item.condition"
+                      (ngModelChange)="updateItemCondition(idx, $event)"
+                      [disabled]="item.quantity === 0"
+                      class="w-full px-2 py-1 border border-[var(--color-greyScale-200)] rounded text-xs bg-white disabled:bg-gray-100"
+                    >
+                      <option value="GOOD">Tốt / Nguyên vẹn (GOOD)</option>
+                      <option value="DAMAGED">Hư hỏng vật lý (DAMAGED)</option>
+                      <option value="MOLDY">Ẩm mốc / Suy giảm (MOLDY)</option>
+                      <option value="UNKNOWN">Chưa rõ (UNKNOWN)</option>
+                      <option value="EXPIRED">Hết hạn sử dụng (EXPIRED)</option>
+                      <option value="UNKNOWN">Chưa xác định (UNKNOWN)</option>
+                    </select>
+                  </td>
+                  <td class="p-2.5">
+                    <select
+                      [ngModel]="item.faultAssessment"
+                      (ngModelChange)="updateItemFaultAssessment(idx, $event)"
+                      [disabled]="item.quantity === 0"
+                      class="w-full px-2 py-1 border border-[var(--color-greyScale-200)] rounded text-xs bg-white disabled:bg-gray-100"
+                    >
+                      <option value="STORE_FAULT">Lỗi cửa hàng/NSX (STORE_FAULT)</option>
+                      <option value="CUSTOMER_FAULT">Khách đổi ý/Lỗi khách (CUSTOMER_FAULT)</option>
+                      <option value="UNKNOWN">Chưa xác định (UNKNOWN)</option>
+                    </select>
+                  </td>
+                  <td class="p-2.5 text-right">
+                    <div class="flex items-center justify-end gap-1">
+                      <label class="cursor-pointer px-2 py-1 text-[11px] font-medium bg-[var(--color-greyScale-100)] hover:bg-[var(--color-greyScale-200)] text-[var(--color-greyScale-700)] rounded flex items-center gap-1">
+                        <i class="pi pi-camera"></i>
+                        <span>Thêm ảnh</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg"
+                          class="hidden"
+                          [disabled]="item.quantity === 0"
+                          (change)="addPhotoEvidence(idx, $event)"
+                        />
+                      </label>
+                      @if (item.photos && item.photos.length > 0) {
+                        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-700">
+                          {{ item.photos.length }}
+                        </span>
+                      }
+                    </div>
+                  </td>
+                </tr>
+            </ng-template>
+          </p-table>
+        </div>
+
+        <!-- Timestamps & Reasons -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
+          <div>
+            <label class="block font-medium text-[var(--color-greyScale-700)] mb-1">
+              Thời điểm khách báo trả:
+            </label>
+            <input
+              type="datetime-local"
+              [(ngModel)]="customerReportedAt"
+              class="w-full px-3 py-1.5 border border-[var(--color-greyScale-200)] rounded-lg text-xs"
+            />
+          </div>
+          <div>
+            <label class="block font-medium text-[var(--color-greyScale-700)] mb-1">
+              Thời gian bản nháp (chưa lưu):
+            </label>
+            <input
+              type="datetime-local"
+              [(ngModel)]="customerReportedAt"
+              class="w-full px-3 py-1.5 border border-[var(--color-greyScale-200)] rounded-lg text-xs"
+            />
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- ========================================== -->
+    <!-- STEP 3: Hướng xử lý tồn kho (Disposition)  -->
+    <!-- ========================================== -->
+    @if (step() === 3) {
+      <div class="space-y-4">
+        @if (hasMoldyRestockViolation()) {
+          <div class="p-3 bg-red-50 border border-red-300 rounded-lg text-red-800 text-xs flex items-start gap-2">
+            <i class="pi pi-ban text-red-600 mt-0.5 text-base"></i>
+            <div>
+              <div class="font-bold">Cảnh báo nghiêm ngặt về An toàn Chất lượng (MOLDY Restock Violation)</div>
+              <p class="text-[11px] leading-relaxed mt-0.5">
+                Phát hiện sản phẩm ở tình trạng Ẩm mốc (MOLDY). Theo chính sách chất lượng, tuyệt đối không được chọn Nhập lại kho bán (RESTOCK).
+                Vui lòng đổi hướng xử lý sang <strong>Cách ly (QUARANTINE)</strong> hoặc <strong>Đề xuất tiêu hủy (SCRAP)</strong>.
+              </p>
+            </div>
+          </div>
+        }
+
+        <div class="text-xs text-[var(--color-greyScale-600)]">
+          Xác định hướng luân chuyển tồn kho cho từng sản phẩm được tiếp nhận:
+        </div>
+
+        <div class="border border-[var(--color-greyScale-100)] rounded-lg overflow-hidden ">
+          <p-table [value]="returnItems()" [rowHover]="true" [scrollable]="true">
+            <ng-template pTemplate="header">
+              <tr>
+                <th class="p-2.5">Sản phẩm</th>
+                <th class="p-2.5 text-center">SL Trả</th>
+                <th class="p-2.5 text-center">Tình trạng</th>
+                <th class="p-2.5">Hướng xử lý tồn kho (Disposition)</th>
+                <th class="p-2.5">Ghi chú kiểm định</th>
+              </tr>
+            </ng-template>
+            <ng-template pTemplate="body" let-item let-idx="rowIndex">
+                @if (item.quantity > 0) {
+                  <tr class="hover:bg-[var(--color-greyScale-25)]">
+                    <td class="p-2.5 font-medium text-[var(--color-greyScale-800)]">
+                      {{ item.productName }}
+                    </td>
+                    <td class="p-2.5 text-center font-bold tabular-nums">{{ item.quantity }}</td>
+                    <td class="p-2.5 text-center">
+                      <span
+                        class="px-2 py-0.5 rounded text-[10px] font-semibold"
+                        [class.bg-emerald-100]="item.condition === 'GOOD'"
+                        [class.text-emerald-800]="item.condition === 'GOOD'"
+                        [class.bg-amber-100]="item.condition === 'DAMAGED'"
+                        [class.text-amber-800]="item.condition === 'DAMAGED'"
+                        [class.bg-red-100]="item.condition === 'MOLDY' || item.condition === 'EXPIRED'"
+                        [class.text-red-800]="item.condition === 'MOLDY' || item.condition === 'EXPIRED'"
+                      >
+                        {{ item.condition }}
+                      </span>
+                    </td>
+                    <td class="p-2.5">
+                      <select
+                        [ngModel]="item.proposedDisposition"
+                        (ngModelChange)="updateItemDisposition(idx, $event)"
+                        class="w-full px-2 py-1 border border-[var(--color-greyScale-200)] rounded text-xs bg-white font-medium"
+                      >
+                        <option value="RESTOCK" [disabled]="item.condition === 'MOLDY'">
+                          Nhập lại kho bán (RESTOCK - Chỉ khi Tốt)
+                        </option>
+                        <option value="QUARANTINE">Cách ly chờ xử lý (QUARANTINE)</option>
+                        <option value="DISPOSAL">Đề xuất tiêu hủy (DISPOSAL)</option>
+                        <option value="PENDING">Chờ đánh giá thêm (PENDING_INSPECTION)</option>
+                        
+                      </select>
+                    </td>
+                    <td class="p-2.5">
+                      <input
+                        type="text"
+                        [ngModel]="item.conditionNotes"
+                        (ngModelChange)="updateItemNotes(idx, $event)"
+                        placeholder="Ghi chú chi tiết..."
+                        class="w-full px-2 py-1 border border-[var(--color-greyScale-200)] rounded text-xs"
+                      />
+                    </td>
+                  </tr>
+                }
+            </ng-template>
+          </p-table>
+        </div>
+
+        <p class="text-[11px] text-[var(--color-greyScale-500)] italic">
+          * Lưu ý: Mặc định không tự ý nhập lại kho bán (RESTOCK). Hàng RESTOCK chỉ áp dụng cho sản phẩm nguyên vẹn, còn hạn và đạt chuẩn bán lẻ.
+        </p>
+      </div>
+    }
+
+    <!-- ========================================== -->
+    <!-- STEP 4: Đề xuất hoàn tiền & Thẩm quyền     -->
+    <!-- ========================================== -->
+    @if (step() === 4) {
+      <div class="space-y-4">
+        <!-- Explicit Decision Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div
+            (click)="refundRequested.set(true)"
+            class="p-3.5 rounded-lg border-2 cursor-pointer transition flex flex-col justify-between"
+            [class.border-[var(--color-primary-300)]]="refundRequested()"
+            [class.bg-blue-50/30]="refundRequested()"
+            [class.border-[var(--color-greyScale-200)]]="!refundRequested()"
+          >
+            <div>
+              <div class="flex items-center gap-2 font-bold text-sm text-[var(--color-greyScale-800)]">
+                <input type="radio" [checked]="refundRequested()" class="cursor-pointer" />
+                <span>Có đề xuất hoàn tiền (Refund)</span>
+              </div>
+              <p class="text-[11px] text-[var(--color-greyScale-500)] mt-1.5">
+                Yêu cầu hoàn trả tiền cho khách hàng. Hồ sơ sẽ được chuyển tới Quản lý để thẩm định và phê duyệt chi tiền.
+              </p>
+            </div>
+            <div class="mt-3 pt-2 border-t border-[var(--color-greyScale-100)] flex justify-between items-center font-semibold">
+              <span>Dự kiến hoàn:</span>
+              <span class="text-red-600 font-bold text-sm tabular-nums">Server xác định khi tạo hồ sơ</span>
+            </div>
+          </div>
+
+          <div
+            (click)="refundRequested.set(false)"
+            class="p-3.5 rounded-lg border-2 cursor-pointer transition flex flex-col justify-between"
+            [class.border-[var(--color-primary-300)]]="!refundRequested()"
+            [class.bg-blue-50/30]="!refundRequested()"
+            [class.border-[var(--color-greyScale-200)]]="refundRequested()"
+          >
+            <div>
+              <div class="flex items-center gap-2 font-bold text-sm text-[var(--color-greyScale-800)]">
+                <input type="radio" [checked]="!refundRequested()" class="cursor-pointer" />
+                <span>Không yêu cầu hoàn tiền</span>
+              </div>
+              <p class="text-[11px] text-[var(--color-greyScale-500)] mt-1.5">
+                Tiếp tục thu hồi hoặc cách ly hàng hóa mà không phát sinh chi tiền (CASH_OUT). Quyền yêu cầu xử lý tiếp không được suy ra từ trạng thái hồ sơ; chức năng tạo yêu cầu tiền sau đang chờ hợp đồng nghiệp vụ.
+              </p>
+            </div>
+            <div class="mt-3 pt-2 border-t border-[var(--color-greyScale-100)] text-emerald-700 font-semibold text-right">
+              0 VND phát sinh
+            </div>
+          </div>
+        </div>
+
+        @if (refundRequested()) {
+          <!-- Manager Approval Requirement Notice -->
+          <div class="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-xs space-y-1">
+            <div class="font-bold flex items-center gap-1.5">
+              <i class="pi pi-shield text-amber-600"></i>
+              <span>Yêu cầu Thẩm quyền Phê duyệt của Quản lý (SALES_RETURN_REFUND_APPROVE)</span>
+            </div>
+            <p class="text-[11px] leading-relaxed text-amber-800">
+              Nhân viên tiếp nhận chỉ gửi hồ sơ đề xuất hoàn tiền. Quản lý cửa hàng hoặc người có thẩm quyền phê duyệt sẽ trực tiếp xem xét hồ sơ và quyết định chi trả tại màn hình Quản lý Đổi trả.
+            </p>
+          </div>
+
+          <!-- Refund Details Form -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <label class="block font-medium text-[var(--color-greyScale-700)] mb-1">
+                Lý do đề xuất hoàn tiền:
+              </label>
+              <input
+                type="text"
+                [(ngModel)]="refundReason"
+                class="w-full px-3 py-1.5 border border-[var(--color-greyScale-200)] rounded-lg text-xs"
+              />
+            </div>
+            <div>
+              <label class="block font-medium text-[var(--color-greyScale-700)] mb-1">
+                Hình thức hoàn trả dự kiến:
+              </label>
+              <select
+                [(ngModel)]="refundMethod"
+                class="w-full px-3 py-1.5 border border-[var(--color-greyScale-200)] rounded-lg text-xs bg-white"
+              >
+                <option value="CASH">Tiền mặt tại quầy (CASH)</option>
+                <option value="STORE_CREDIT" disabled>Tích điểm / Điểm thưởng (STORE_CREDIT)</option>
+                <option value="ORIGINAL_PAYMENT" disabled>Hoàn về tài khoản ban đầu</option>
+              </select>
+            </div>
+          </div>
+        }
+      </div>
+    }
+
+    <!-- ========================================== -->
+    <!-- STEP 5: Xác nhận & Gửi ReturnCase          -->
+    <!-- ========================================== -->
+    @if (step() === 5) {
+      <div class="space-y-4">
+        @if (createdReturnCase(); as result) {
+          <div role="status" class="border p-3 space-y-2">
+            <p>Đã tạo hồ sơ: {{ result.returnNo }} · ID {{ result.id }}</p>
+            <p>Store {{ result.storeId }} · Hồ sơ {{ result.returnStatus }} · Refund {{ result.refundStatus }}</p>
+            <p>Server tính yêu cầu {{ result.requestedAmount | number }} VND. Thực chi {{ result.actualRefundedAmount | number }} VND.</p>
+            <p>Bước tiếp: quản lý thẩm định hồ sơ và xử lý đề xuất hoàn tiền nếu có. Tạo hồ sơ không đồng nghĩa đã chi tiền hoặc đã xử lý kho.</p>
+          </div>
+        } @else { <p>{{ draftWarning }}</p> }
+        <div class="p-4 bg-[var(--color-greyScale-25)] rounded-lg border border-[var(--color-greyScale-100)] space-y-2.5 text-xs">
+          <div class="flex justify-between items-center pb-2 border-b border-[var(--color-greyScale-100)]">
+            <span class="font-bold text-[var(--color-greyScale-800)]">Tóm tắt Hồ sơ Đổi trả (ReturnCase):</span>
+            <span class="font-mono text-xs px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">
+              {{ createdReturnCase()?.returnStatus || 'BẢN NHÁP CHƯA GỬI' }}
+            </span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div>
+              <span class="text-[var(--color-greyScale-500)]">Đơn hàng gốc:</span>
+              <div class="font-mono font-medium">{{ matchedOrder()?.orderCode }}</div>
+            </div>
+            <div>
+              <span class="text-[var(--color-greyScale-500)]">Tổng số lượng trả:</span>
+              <div class="font-bold tabular-nums">{{ totalReturnQuantity() }} món</div>
+            </div>
+            <div>
+              <span class="text-[var(--color-greyScale-500)]">Đề xuất hoàn tiền:</span>
+              <div class="font-semibold" [class.text-red-600]="refundRequested()" [class.text-emerald-700]="!refundRequested()">
+                {{ refundRequested() ? 'CÓ (chờ server tính tiền)' : 'KHÔNG' }}
+              </div>
+            </div>
+            <div>
+              <span class="text-[var(--color-greyScale-500)]">Hình thức:</span>
+              <div class="font-medium">{{ refundMethod() }}</div>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-[var(--color-greyScale-100)]">
+            <span class="text-[var(--color-greyScale-500)] block mb-1">Các mặt hàng và Hướng xử lý:</span>
+            <div class="space-y-1">
+              @for (item of returnItems(); track item.orderItemId) {
+                @if (item.quantity > 0) {
+                  <div class="flex justify-between items-center text-[11px] bg-white p-1.5 rounded border border-[var(--color-greyScale-100)]">
+                    <div>
+                      <strong class="text-[var(--color-greyScale-800)]">{{ item.productName }}</strong>
+                      <span class="text-[var(--color-greyScale-400)] ml-1">x {{ item.quantity }}</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                      <span class="px-1.5 py-0.2 rounded text-[10px] bg-gray-100 text-gray-700 font-medium">
+                        {{ item.condition }}
+                      </span>
+                      <span class="px-1.5 py-0.2 rounded text-[10px] bg-blue-100 text-blue-800 font-bold">
+                        {{ item.proposedDisposition }}
+                      </span>
+                    </div>
+                  </div>
+                }
+              }
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-[var(--color-greyScale-100)] bg-blue-50/50 p-2 rounded text-blue-900 text-[11px]">
+            <strong>Bước hành động tiếp theo:</strong>
+            @if (refundRequested()) {
+              <span> Hồ sơ sẽ được chuyển tới hàng đợi xét duyệt của Quản lý cửa hàng. Tuyệt đối không chi tiền mặt ngay tại bước này.</span>
+            } @else {
+              <span> Hàng chờ người có quyền thẩm định. Đề xuất chưa tạo nhập kho hoặc tiêu hủy.</span>
+            }
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- ========================================== -->
+    <!-- Footer Actions                             -->
+    <!-- ========================================== -->
+    <div class="flex justify-between items-center pt-3 border-t border-[var(--color-greyScale-100)]">
+      <button
+        type="button"
+        (click)="onCancel()"
+        class="px-4 py-2 text-xs font-medium text-[var(--color-greyScale-600)] hover:bg-[var(--color-greyScale-100)] rounded-lg transition cursor-pointer"
+      >
+        Hủy bỏ
+      </button>
+
+      <div class="flex gap-2">
+        @if (step() > 1 && !createdReturnCase() && !isSubmitting() && !submissionUncertain()) {
+          <button
+            type="button"
+            (click)="step.set(step() - 1)"
+            class="px-4 py-2 text-xs font-medium text-[var(--color-greyScale-700)] bg-[var(--color-greyScale-100)] hover:bg-[var(--color-greyScale-200)] rounded-lg transition cursor-pointer"
+          >
+            Quay lại
+          </button>
+        }
+
+        @if (step() === 2) {
+          <button
+            type="button"
+            (click)="goToStep3()"
+            class="px-4 py-2 text-xs font-semibold text-white bg-[var(--color-primary-300)] hover:bg-[var(--color-primary-400)] rounded-lg transition cursor-pointer"
+          >
+            Tiếp tục: Hướng xử lý kho
+          </button>
+        } @else if (step() === 3) {
+          <button
+            type="button"
+            (click)="goToStep4()"
+            [disabled]="hasMoldyRestockViolation()"
+            class="px-4 py-2 text-xs font-semibold text-white bg-[var(--color-primary-300)] hover:bg-[var(--color-primary-400)] rounded-lg transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Tiếp tục: Đề xuất hoàn tiền
+          </button>
+        } @else if (step() === 4) {
+          <button
+            type="button"
+            (click)="goToStep5()"
+            class="px-4 py-2 text-xs font-semibold text-white bg-[var(--color-primary-300)] hover:bg-[var(--color-primary-400)] rounded-lg transition cursor-pointer"
+          >
+            Tiếp tục: Xác nhận hồ sơ
+          </button>
+        } @else if (step() === 5) {
+          <button
+            type="button"
+            (click)="submitSalesReturn()"
+            [disabled]="isSubmitting() || !!createdReturnCase() || submissionUncertain()"
+            class="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            @if (createdReturnCase()) {
+              Đã tạo hồ sơ
+            } @else if (submissionUncertain()) {
+              Chờ đối chiếu kết quả
+            } @else if (isSubmitting()) {
+              Đang gửi hồ sơ...
+            } @else {
+              Gửi hồ sơ ReturnCase
+            }
+          </button>
+        }
+      </div>
+    </div>
+  </div>
+  @if(createdReturnCase(); as c){
+    <p class="p-3" role="status">Mã hồ sơ đã tạo: {{c.returnNo}} ({{c.id}}). {{c.returnStatus}} / {{c.refundStatus}}. Chưa phải xác nhận hoàn tiền.</p>
+    @if(detailsIncomplete()&&!submissionUncertain()){
+      <button type="button" class="min-h-12 px-4 border border-greyScale-600" [disabled]="isSubmitting()" (click)="completeIntakeDetails()">Tiếp tục lưu ảnh và kiểm tra sơ bộ vào hồ sơ này</button>
+    }
+  }
+</p-dialog>

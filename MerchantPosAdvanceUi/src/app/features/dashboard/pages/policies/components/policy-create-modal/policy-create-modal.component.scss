@@ -1,0 +1,20 @@
+@use '../../../../../../../styles/variables' as *;
+@use '../../../../../../../styles/mixins' as *;
+
+:host {
+  display: block;
+}
+
+:host ::ng-deep .policy-create-dialog {
+  .p-dialog-header {
+    padding: 1.25rem 1.5rem 0.75rem;
+    border-bottom: 1px solid var(--color-greyScale-100);
+    font-size: var(--text-h3);
+    font-weight: 700;
+    color: var(--color-greyScale-900);
+  }
+
+  .p-dialog-content {
+    padding: 1.25rem 1.5rem;
+  }
+}

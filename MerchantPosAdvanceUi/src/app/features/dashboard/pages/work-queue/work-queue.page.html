@@ -1,0 +1,250 @@
+<div class="p-4 md:p-6 space-y-6 max-w-7xl mx-auto">
+  <!-- Header -->
+  <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-greyScale-200 pb-5">
+    <div>
+      <div class="flex items-center gap-2">
+        <span class="px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider rounded bg-primary-50 text-primary-300 border border-primary-100">
+          Operational Inbox
+        </span>
+        <h1 class="text-2xl font-bold tracking-tight text-greyScale-900">Việc Cần Xử Lý (Work Queue)</h1>
+      </div>
+      <p class="text-sm text-greyScale-600 mt-1">
+        Hàng đợi tổng hợp các yêu cầu phê duyệt chính sách, đổi trả hàng, điều chuyển kho và đối soát ca làm việc.
+      </p>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <span class="text-xs px-3 py-1.5 font-bold rounded-lg bg-amber-50 text-amber-700 border border-amber-200">
+        {{ pendingCount() }} việc chờ xử lý
+      </span>
+      @if (highPriorityCount() > 0) {
+        <span class="text-xs px-3 py-1.5 font-bold rounded-lg bg-red-50 text-red-700 border border-red-200">
+          {{ highPriorityCount() }} việc khẩn cấp
+        </span>
+      }
+    </div>
+  </header>
+
+  <!-- Filters Strip -->
+  <div class="p-4 bg-white rounded-xl border border-greyScale-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-2 flex-wrap">
+      <span class="text-xs font-bold text-greyScale-600 uppercase">Phân loại:</span>
+      <button
+        type="button"
+        (click)="selectedCategory.set('ALL')"
+        class="px-3 py-1 text-xs font-semibold rounded-lg border transition"
+        [ngClass]="selectedCategory() === 'ALL' ? 'bg-primary-300 text-white border-primary-300' : 'bg-greyScale-50 text-greyScale-700 border-greyScale-200 hover:bg-greyScale-100'"
+      >
+        Tất cả
+      </button>
+      <button
+        type="button"
+        (click)="selectedCategory.set('POLICY')"
+        class="px-3 py-1 text-xs font-semibold rounded-lg border transition"
+        [ngClass]="selectedCategory() === 'POLICY' ? 'bg-primary-300 text-white border-primary-300' : 'bg-greyScale-50 text-greyScale-700 border-greyScale-200 hover:bg-greyScale-100'"
+      >
+        Chính sách
+      </button>
+      <button
+        type="button"
+        (click)="selectedCategory.set('RETURN')"
+        class="px-3 py-1 text-xs font-semibold rounded-lg border transition"
+        [ngClass]="selectedCategory() === 'RETURN' ? 'bg-primary-300 text-white border-primary-300' : 'bg-greyScale-50 text-greyScale-700 border-greyScale-200 hover:bg-greyScale-100'"
+      >
+        Đổi trả & Hoàn tiền
+      </button>
+      <button
+        type="button"
+        (click)="selectedCategory.set('STOCK')"
+        class="px-3 py-1 text-xs font-semibold rounded-lg border transition"
+        [ngClass]="selectedCategory() === 'STOCK' ? 'bg-primary-300 text-white border-primary-300' : 'bg-greyScale-50 text-greyScale-700 border-greyScale-200 hover:bg-greyScale-100'"
+      >
+        Kho & Điều chuyển
+      </button>
+      <button
+        type="button"
+        (click)="selectedCategory.set('SHIFT')"
+        class="px-3 py-1 text-xs font-semibold rounded-lg border transition"
+        [ngClass]="selectedCategory() === 'SHIFT' ? 'bg-primary-300 text-white border-primary-300' : 'bg-greyScale-50 text-greyScale-700 border-greyScale-200 hover:bg-greyScale-100'"
+      >
+        Ca thu ngân
+      </button>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <span class="text-xs font-bold text-greyScale-600 uppercase">Mức ưu tiên:</span>
+      <select
+        [ngModel]="selectedPriority()"
+        (ngModelChange)="selectedPriority.set($event)"
+        class="px-2.5 py-1 text-xs border border-greyScale-300 rounded-lg focus:outline-none focus:border-primary-300"
+      >
+        <option value="ALL">Tất cả mức độ</option>
+        <option value="HIGH">Ưu tiên cao</option>
+        <option value="MEDIUM">Trung bình</option>
+        <option value="LOW">Thấp</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- Table View -->
+  <section class="bg-white border border-greyScale-200 rounded-xl p-5 shadow-2xs space-y-4">
+    <p-table
+      [value]="filteredItems()"
+      [rowHover]="true"
+      [scrollable]="true"
+      responsiveLayout="scroll"
+      styleClass="p-datatable-sm"
+    >
+      <ng-template pTemplate="header">
+        <tr>
+          <th class="text-xs font-bold text-greyScale-700 uppercase">Yêu cầu / Tác vụ</th>
+          <th class="text-xs font-bold text-greyScale-700 uppercase">Phân loại</th>
+          <th class="text-xs font-bold text-greyScale-700 uppercase">Phạm vi điểm bán</th>
+          <th class="text-xs font-bold text-greyScale-700 uppercase text-center">Ưu tiên</th>
+          <th class="text-xs font-bold text-greyScale-700 uppercase text-center">Thời gian</th>
+          <th class="text-xs font-bold text-greyScale-700 uppercase text-center">Trạng thái</th>
+          <th class="text-xs font-bold text-greyScale-700 uppercase text-right">Thao tác</th>
+        </tr>
+      </ng-template>
+
+      <ng-template pTemplate="body" let-item>
+        <tr>
+          <td>
+            <div class="flex flex-col min-w-0 max-w-md">
+              <span class="font-bold text-greyScale-900 text-sm truncate">{{ item.title }}</span>
+              <span class="text-xs text-greyScale-500 mt-0.5 line-clamp-1">{{ item.description }}</span>
+            </div>
+          </td>
+          <td>
+            <span class="px-2 py-0.5 text-xs font-semibold rounded bg-greyScale-100 text-greyScale-700">
+              {{ item.categoryLabel }}
+            </span>
+          </td>
+          <td class="text-xs text-greyScale-800 font-medium">{{ item.storeName }}</td>
+          <td class="text-center">
+            @if (item.priority === 'HIGH') {
+              <span class="px-2 py-0.5 text-[11px] font-bold rounded bg-red-50 text-red-700 border border-red-200">
+                KHẨN CẤP
+              </span>
+            } @else if (item.priority === 'MEDIUM') {
+              <span class="px-2 py-0.5 text-[11px] font-bold rounded bg-amber-50 text-amber-700 border border-amber-200">
+                TRUNG BÌNH
+              </span>
+            } @else {
+              <span class="px-2 py-0.5 text-[11px] font-bold rounded bg-greyScale-50 text-greyScale-600 border border-greyScale-200">
+                THẤP
+              </span>
+            }
+          </td>
+          <td class="text-center font-mono text-xs text-greyScale-500">{{ item.createdAt }}</td>
+          <td class="text-center">
+            @if (item.status === 'PENDING') {
+              <span class="px-2 py-0.5 text-[11px] font-bold rounded bg-amber-50 text-amber-800 border border-amber-200">
+                CHỜ DUYỆT
+              </span>
+            } @else if (item.status === 'APPROVED') {
+              <span class="px-2 py-0.5 text-[11px] font-bold rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                ĐÃ DUYỆT
+              </span>
+            } @else {
+              <span class="px-2 py-0.5 text-[11px] font-bold rounded bg-red-50 text-red-800 border border-red-200">
+                TỪ CHỐI
+              </span>
+            }
+          </td>
+          <td class="text-right">
+            <div class="flex items-center justify-end gap-1.5">
+              @if (item.status === 'PENDING') {
+                <button
+                  type="button"
+                  (click)="openConfirmDialog(item, 'APPROVE')"
+                  class="px-2.5 py-1 text-xs font-semibold rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition"
+                >
+                  Duyệt
+                </button>
+                <button
+                  type="button"
+                  (click)="openConfirmDialog(item, 'REJECT')"
+                  class="px-2.5 py-1 text-xs font-semibold rounded bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 transition"
+                >
+                  Từ chối
+                </button>
+              }
+              <button
+                type="button"
+                (click)="navigateToItem(item)"
+                class="px-2.5 py-1 text-xs font-semibold rounded bg-greyScale-100 text-greyScale-700 hover:bg-greyScale-200 transition"
+                title="Đến màn hình nghiệp vụ"
+              >
+                Chi tiết
+              </button>
+            </div>
+          </td>
+        </tr>
+      </ng-template>
+
+      <ng-template pTemplate="empty">
+        <tr>
+          <td colspan="7" class="text-center py-8 text-greyScale-500 text-sm">
+            Không có công việc nào cần xử lý trong danh mục đã chọn.
+          </td>
+        </tr>
+      </ng-template>
+    </p-table>
+  </section>
+</div>
+
+<!-- Modal: Xác nhận phê duyệt / từ chối -->
+<p-dialog
+  [header]="actionType() === 'APPROVE' ? 'Xác nhận Phê duyệt Yêu cầu' : 'Từ chối Yêu cầu'"
+  [visible]="confirmDialogOpen()"
+  (visibleChange)="closeConfirmDialog()"
+  [modal]="true"
+  [style]="{ width: '480px' }"
+  [draggable]="false"
+  [resizable]="false"
+>
+  @if (selectedItem(); as it) {
+    <div class="space-y-4 pt-2">
+      <div class="p-3 rounded-lg bg-greyScale-50 border border-greyScale-200 text-xs">
+        <p class="font-bold text-greyScale-900 text-sm">{{ it.title }}</p>
+        <p class="text-greyScale-600 mt-1">{{ it.description }}</p>
+        <div class="flex items-center gap-4 mt-2 text-greyScale-500 font-mono text-[11px]">
+          <span>Mã: {{ it.entityId }}</span>
+          <span>Điểm bán: {{ it.storeName }}</span>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold text-greyScale-700 uppercase mb-1">
+          Ghi chú thẩm định / Lý do {{ actionType() === 'APPROVE' ? 'phê duyệt' : 'từ chối' }}
+        </label>
+        <textarea
+          [ngModel]="actionNote()"
+          (ngModelChange)="actionNote.set($event)"
+          rows="3"
+          class="w-full px-3 py-2 text-sm border border-greyScale-300 rounded-lg focus:outline-none focus:border-primary-300"
+          placeholder="Nhập nội dung giải trình hoặc căn cứ nghiệp vụ..."
+        ></textarea>
+      </div>
+
+      <div class="pt-4 border-t border-greyScale-200 flex justify-end gap-2.5">
+        <button
+          type="button"
+          (click)="closeConfirmDialog()"
+          class="px-4 py-2 text-sm font-semibold rounded-lg border border-greyScale-300 text-greyScale-700 hover:bg-greyScale-50"
+        >
+          Hủy bỏ
+        </button>
+        <button
+          type="button"
+          (click)="executeAction()"
+          class="px-4 py-2 text-sm font-semibold rounded-lg text-white"
+          [ngClass]="actionType() === 'APPROVE' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'"
+        >
+          Xác nhận {{ actionType() === 'APPROVE' ? 'Phê duyệt' : 'Từ chối' }}
+        </button>
+      </div>
+    </div>
+  }
+</p-dialog>

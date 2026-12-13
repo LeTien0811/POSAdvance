@@ -1,0 +1,86 @@
+<p-dialog
+  [header]="'Thêm tài khoản ngân hàng'"
+  [(visible)]="isOpen"
+  [modal]="true"
+  [closable]="!isLoading"
+  [draggable]="false"
+  [resizable]="false"
+  styleClass="w-full md:w-[500px]"
+  (onHide)="onHide()"
+>
+  <form [formGroup]="form" (ngSubmit)="onSubmit()" class="flex flex-col gap-4 mt-2">
+    <!-- Ngân hàng -->
+    <div class="flex flex-col gap-2">
+      <label class="text-sm font-semibold text-greyScale-700"
+        >Ngân hàng <span class="text-alertError-100">*</span></label
+      >
+      <p-select
+        [options]="banks"
+        formControlName="bankCode"
+        placeholder="Chọn ngân hàng"
+        styleClass="w-full"
+        [ngClass]="{
+          'ng-invalid ng-dirty': form.get('bankCode')?.invalid && form.get('bankCode')?.touched,
+        }"
+      ></p-select>
+      <small
+        class="text-alertError-100"
+        *ngIf="form.get('bankCode')?.hasError('required') && form.get('bankCode')?.touched"
+      >
+        Vui lòng chọn ngân hàng.
+      </small>
+    </div>
+
+    <!-- Số tài khoản -->
+    <div class="flex flex-col gap-2">
+      <label class="text-sm font-semibold text-greyScale-700"
+        >Số tài khoản <span class="text-alertError-100">*</span></label
+      >
+      <input
+        pInputText
+        type="text"
+        formControlName="bankAccountNumber"
+        placeholder="Nhập số tài khoản"
+        class="w-full"
+        [ngClass]="{
+          'ng-invalid ng-dirty':
+            form.get('bankAccountNumber')?.invalid && form.get('bankAccountNumber')?.touched,
+        }"
+      />
+      <small
+        class="text-alertError-100"
+        *ngIf="
+          form.get('bankAccountNumber')?.hasError('required') &&
+          form.get('bankAccountNumber')?.touched
+        "
+      >
+        Vui lòng nhập số tài khoản.
+      </small>
+      <small
+        class="text-alertError-100"
+        *ngIf="
+          form.get('bankAccountNumber')?.hasError('pattern') &&
+          form.get('bankAccountNumber')?.touched
+        "
+      >
+        Số tài khoản chỉ chứa các chữ số.
+      </small>
+    </div>
+
+    <!-- Actions -->
+    <div class="flex justify-end gap-3 mt-4 pt-4 border-t border-greyScale-100">
+      <p-button
+        label="Hủy"
+        styleClass="p-button-text p-button-secondary"
+        (onClick)="onHide()"
+        [disabled]="isLoading"
+      ></p-button>
+      <p-button
+        type="submit"
+        label="Lưu tài khoản"
+        [loading]="isLoading"
+        [disabled]="form.invalid || isLoading"
+      ></p-button>
+    </div>
+  </form>
+</p-dialog>

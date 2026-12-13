@@ -1,0 +1,71 @@
+<main class="p-4 md:p-6 space-y-4">
+  <h1 class="title-h2">Workspace cửa hàng</h1>
+  @if (busy()) { <p role="status">Đang tải dữ liệu…</p> }
+  @if (error()) { <p role="alert">{{ error() }}</p> }
+  @if (notice()) { <p role="status">{{ notice() }}</p> }
+  @if (!busy() && !error() && workspaces().length === 0) {
+    <p>Không có workspace cửa hàng đang hoạt động.</p>
+  }
+  <div class="flex flex-wrap gap-2">
+    @for (workspace of workspaces(); track workspace.membershipId) {
+      <button type="button" class="btn-md border" [disabled]="busy()"
+        [attr.aria-pressed]="selected()?.membershipId === workspace.membershipId"
+        (click)="select(workspace)">{{ workspace.storeName }}</button>
+    }
+  </div>
+
+  @if (selected(); as workspace) {
+    <h2 class="title-h2">{{ workspace.storeName }}</h2>
+    <div class="flex gap-2">
+      <button type="button" class="btn-md border" [disabled]="busy()" (click)="loadMembers()">Xem thành viên</button>
+      <button type="button" class="btn-md border" [disabled]="busy()" (click)="loadInvitations()">Xem lời mời</button>
+    </div>
+  }
+
+  @if (members(); as rows) {
+    <p-table [value]="rows.content">
+      <ng-template pTemplate="header"><tr><th>Thành viên</th><th>Trạng thái</th></tr></ng-template>
+      <ng-template pTemplate="body" let-member>
+        <tr><td>{{ member.firstName }} {{ member.lastName }}</td><td>{{ member.status }}</td></tr>
+      </ng-template>
+      <ng-template pTemplate="emptymessage"><tr><td colspan="2">Chưa có thành viên.</td></tr></ng-template>
+    </p-table>
+    @if (rows.totalPages > 1) {
+      <div class="flex gap-2">
+        <button type="button" class="btn-sm border" [disabled]="busy() || rows.number === 0"
+          (click)="loadMembers(rows.number - 1)">Trang trước</button>
+        <span>Trang {{ rows.number + 1 }} / {{ rows.totalPages }}</span>
+        <button type="button" class="btn-sm border" [disabled]="busy() || rows.number + 1 >= rows.totalPages"
+          (click)="loadMembers(rows.number + 1)">Trang sau</button>
+      </div>
+    }
+  }
+
+  @if (invitations(); as rows) {
+    <p-table [value]="rows.content">
+      <ng-template pTemplate="header"><tr><th>Mã lời mời</th><th>Trạng thái</th><th>Hết hạn</th><th>Thao tác</th></tr></ng-template>
+      <ng-template pTemplate="body" let-invitation>
+        <tr>
+          <td>{{ invitation.id }}</td><td>{{ invitation.status }}</td>
+          <td>{{ invitation.expiresAt | date:'dd/MM/yyyy HH:mm' }}</td>
+          <td>
+            @if (canReissue(invitation)) {
+              <button type="button" class="btn-sm border" [disabled]="busy()"
+                (click)="reissue(invitation)">Gửi lại</button>
+            }
+          </td>
+        </tr>
+      </ng-template>
+      <ng-template pTemplate="emptymessage"><tr><td colspan="4">Chưa có lời mời.</td></tr></ng-template>
+    </p-table>
+    @if (rows.totalPages > 1) {
+      <div class="flex gap-2">
+        <button type="button" class="btn-sm border" [disabled]="busy() || rows.number === 0"
+          (click)="loadInvitations(rows.number - 1)">Trang trước</button>
+        <span>Trang {{ rows.number + 1 }} / {{ rows.totalPages }}</span>
+        <button type="button" class="btn-sm border" [disabled]="busy() || rows.number + 1 >= rows.totalPages"
+          (click)="loadInvitations(rows.number + 1)">Trang sau</button>
+      </div>
+    }
+  }
+</main>

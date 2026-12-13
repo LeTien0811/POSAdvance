@@ -1,0 +1,255 @@
+<app-modal
+  [isOpen]="isOpen"
+  title="Tạo Phiếu Xuất Chuyển Kho"
+  (closed)="onClose()"
+>
+  <div class="flex flex-col gap-5 p-1 max-w-3xl w-full">
+    <!-- Error Alert -->
+    @if (errorMessage()) {
+      <div role="alert" class="p-3.5 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2.5 text-xs sm:text-sm text-rose-800 shadow-xs">
+        <i class="pi pi-exclamation-circle text-rose-600 mt-0.5 shrink-0"></i>
+        <span class="flex-1">{{ errorMessage() }}</span>
+      </div>
+    }
+
+    <!-- 1. Thông tin phiếu điều chuyển -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 bg-greyScale-25 rounded-xl border border-greyScale-200">
+      <!-- Kho xuất -->
+      <div class="space-y-1.5">
+        <label class="block text-xs font-bold text-greyScale-800">
+          Chi nhánh xuất (Kho đi) <span class="text-rose-500">*</span>
+        </label>
+        <select
+          [value]="fromStoreId()"
+          (change)="onFromStoreChange($any($event.target).value)"
+          class="w-full px-3 py-2 border border-greyScale-300 rounded-lg text-xs sm:text-sm bg-white text-greyScale-900 focus:outline-none focus:ring-2 focus:ring-primary-300"
+        >
+          <option value="">Chọn chi nhánh xuất hàng</option>
+          @for (store of sourceStores(); track store.storeId) {
+            <option [value]="store.storeId">{{ store.storeName }}</option>
+          }
+        </select>
+        @if (sourceStores().length === 0) {
+          <p class="text-[11px] text-amber-700 mt-1">
+            Bạn chưa được phân quyền tạo phiếu điều chuyển (STOCK_TRANSFER_MANAGEMENT) tại bất kỳ chi nhánh nào.
+          </p>
+        }
+      </div>
+
+      <!-- Kho nhận -->
+      <div class="space-y-1.5">
+        <label class="block text-xs font-bold text-greyScale-800">
+          Chi nhánh nhận (Kho đến) <span class="text-rose-500">*</span>
+        </label>
+        <select
+          [value]="toStoreId()"
+          (change)="toStoreId.set($any($event.target).value)"
+          class="w-full px-3 py-2 border border-greyScale-300 rounded-lg text-xs sm:text-sm bg-white text-greyScale-900 focus:outline-none focus:ring-2 focus:ring-primary-300"
+        >
+          <option value="">Chọn chi nhánh đích</option>
+          @for (store of destinationStores(); track store.storeId) {
+            <option [value]="store.storeId">{{ store.storeName }}</option>
+          }
+        </select>
+        @if (fromStoreId() && destinationStores().length === 0) {
+          <p class="text-[11px] text-amber-700">Tổ chức chưa có chi nhánh thứ hai để điều chuyển nội bộ.</p>
+        }
+      </div>
+
+      <!-- Số phiếu chuyển -->
+      <div class="space-y-1.5">
+        <label class="block text-xs font-bold text-greyScale-800">
+          Số phiếu điều chuyển <span class="text-rose-500">*</span>
+        </label>
+        <div class="flex items-center gap-2">
+          <input
+            type="text"
+            [value]="transferNo()"
+            (input)="transferNo.set($any($event.target).value)"
+            placeholder="TRF-YYYYMMDD-XXXX"
+            class="flex-1 px-3 py-2 border border-greyScale-300 rounded-lg text-xs sm:text-sm font-mono text-greyScale-900 uppercase focus:outline-none focus:ring-2 focus:ring-primary-300"
+          />
+          <button
+            type="button"
+            (click)="generateNewTransferNo()"
+            title="Tạo mã ngẫu nhiên mới"
+            class="px-2.5 py-2 border border-greyScale-300 rounded-lg hover:bg-greyScale-50 text-greyScale-600 text-xs transition cursor-pointer"
+          >
+            <i class="pi pi-refresh"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Ghi chú -->
+      <div class="space-y-1.5">
+        <label class="block text-xs font-bold text-greyScale-800">Lý do / Ghi chú</label>
+        <input
+          type="text"
+          [value]="notes()"
+          (input)="notes.set($any($event.target).value)"
+          placeholder="Ví dụ: Cân đối tồn kho cuối tuần..."
+          class="w-full px-3 py-2 border border-greyScale-300 rounded-lg text-xs sm:text-sm text-greyScale-900 focus:outline-none focus:ring-2 focus:ring-primary-300"
+        />
+      </div>
+    </div>
+
+    <!-- 2. Thêm mặt hàng điều chuyển -->
+    <div class="p-4 bg-white rounded-xl border border-greyScale-200 space-y-3">
+      <h3 class="text-xs font-bold text-greyScale-900 uppercase tracking-wider">
+        Thêm mặt hàng từ kho xuất
+      </h3>
+
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+        <!-- Chọn sản phẩm -->
+        <div class="sm:col-span-6 space-y-1">
+          <label class="block text-[11px] font-semibold text-greyScale-600">Sản phẩm</label>
+          <select
+            [value]="selectedProductId()"
+            (change)="selectedProductId.set($any($event.target).value)"
+            [disabled]="isProductsLoading() || !fromStoreId()"
+            class="w-full px-3 py-2 border border-greyScale-300 rounded-lg text-xs bg-white text-greyScale-900 focus:outline-none focus:ring-2 focus:ring-primary-300 disabled:opacity-50"
+          >
+            <option value="">{{ fromStoreId() ? (isProductsLoading() ? 'Đang nạp sản phẩm...' : 'Chọn sản phẩm cần chuyển') : 'Vui lòng chọn kho xuất trước' }}</option>
+            @for (p of availableProducts(); track p.productId) {
+              <option [value]="p.productId">
+                {{ p.name }} (SKU: {{ p.sku || 'N/A' }} · Tồn: {{ p.availableQuantity ?? p.onHandQuantity ?? 0 }})
+              </option>
+            }
+          </select>
+        </div>
+
+        <!-- Số lượng -->
+        <div class="sm:col-span-3 space-y-1">
+          <label class="block text-[11px] font-semibold text-greyScale-600">Số lượng chuyển</label>
+          <input
+            type="number"
+            min="1"
+            [value]="itemQuantity()"
+            (input)="itemQuantity.set(+$any($event.target).value)"
+            class="w-full px-3 py-2 border border-greyScale-300 rounded-lg text-xs font-mono text-greyScale-900 focus:outline-none focus:ring-2 focus:ring-primary-300"
+          />
+        </div>
+
+        <!-- Nút Thêm -->
+        <div class="sm:col-span-3">
+          <button
+            type="button"
+            (click)="addItem()"
+            [disabled]="!selectedProductId() || itemQuantity() <= 0"
+            class="w-full px-3 py-2 rounded-lg bg-primary-100 hover:bg-primary-200 text-white text-xs font-semibold transition cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <i class="pi pi-plus text-xs mr-1"></i>
+            <span>Thêm vào phiếu</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Bảng các mặt hàng trong phiếu -->
+    <div class="border border-greyScale-200 rounded-xl overflow-hidden bg-white">
+      <div class="p-3 bg-greyScale-50 border-b border-greyScale-200 flex items-center justify-between text-xs">
+        <span class="font-bold text-greyScale-800">Danh sách mặt hàng điều chuyển ({{ selectedItems().length }})</span>
+      </div>
+
+      @if (selectedItems().length === 0) {
+        <div class="p-8 text-center text-xs text-greyScale-500">
+          <i class="pi pi-inbox text-2xl text-greyScale-300 mb-2 block"></i>
+          Chưa có mặt hàng nào. Vui lòng chọn sản phẩm và bấm "Thêm vào phiếu".
+        </div>
+      } @else {
+        <div class="max-h-60 overflow-y-auto">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-greyScale-25 text-greyScale-700 border-b border-greyScale-200">
+              <tr>
+                <th class="p-2.5 font-bold">Tên sản phẩm</th>
+                <th class="p-2.5 font-bold">SKU</th>
+                <th class="p-2.5 font-bold text-center w-28">Tồn khả dụng</th>
+                <th class="p-2.5 font-bold text-center w-24">Số lượng</th>
+                <th class="p-2.5 font-bold text-center w-16">Xóa</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-greyScale-100">
+              @for (item of selectedItems(); track item.product.productId; let idx = $index) {
+                <tr class="hover:bg-greyScale-25">
+                  <td class="p-2.5 font-medium text-greyScale-900">
+                    <div class="flex items-center gap-1.5">
+                      <span>{{ item.product.name }}</span>
+                      @if (item.quantity > (item.product.availableQuantity ?? item.product.onHandQuantity ?? 0)) {
+                        <span class="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 px-1 py-0.5 rounded font-medium shrink-0" title="Số lượng chuyển vượt quá tồn khả dụng tại kho xuất">
+                          Vượt tồn
+                        </span>
+                      }
+                    </div>
+                  </td>
+                  <td class="p-2.5 font-mono text-greyScale-600">{{ item.product.sku || 'N/A' }}</td>
+                  <td class="p-2.5 text-center font-mono font-medium text-greyScale-800">
+                    {{ item.product.availableQuantity ?? item.product.onHandQuantity ?? 0 }}
+                  </td>
+                  <td class="p-2.5 text-center">
+                    <input
+                      type="number"
+                      min="1"
+                      [value]="item.quantity"
+                      (change)="updateItemQuantity(idx, +$any($event.target).value)"
+                      class="w-16 px-2 py-1 border border-greyScale-300 rounded text-center font-mono text-xs focus:ring-1 focus:ring-primary-300"
+                    />
+                  </td>
+                  <td class="p-2.5 text-center">
+                    <button
+                      type="button"
+                      (click)="removeItem(idx)"
+                      class="text-rose-600 hover:text-rose-800 p-1 cursor-pointer"
+                      title="Xóa mặt hàng"
+                    >
+                      <i class="pi pi-trash text-xs"></i>
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+      <div class="px-3 py-2 bg-greyScale-25 border-t border-greyScale-200 text-[11px] text-greyScale-500">
+        <i class="pi pi-info-circle mr-1"></i>
+        <span>Số tồn hiển thị mang tính tham khảo. Máy chủ sẽ đối chiếu và khóa tồn kho thực tế chính xác tại thời điểm duyệt xuất kho.</span>
+      </div>
+    </div>
+
+    <!-- Modal Actions -->
+    <div class="flex items-center justify-between pt-2 border-t border-greyScale-100">
+      <span class="text-xs text-greyScale-500">
+        @if (selectedItems().length > 0) {
+          Đã chọn {{ selectedItems().length }} mặt hàng
+        }
+      </span>
+
+      <div class="flex items-center gap-3">
+        <button
+          type="button"
+          (click)="onClose()"
+          [disabled]="submitting()"
+          class="px-4 py-2 rounded-lg border border-greyScale-300 hover:bg-greyScale-50 text-greyScale-700 text-xs font-semibold transition cursor-pointer"
+        >
+          Hủy bỏ
+        </button>
+
+        <button
+          type="button"
+          (click)="onSubmit()"
+          [disabled]="!isValid() || submitting()"
+          [title]="!canCreateAtFromStore() ? 'Bạn không có quyền tạo phiếu điều chuyển tại chi nhánh xuất này' : 'Tạo phiếu chuyển kho'"
+          class="px-4 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white text-xs font-semibold transition cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+        >
+          @if (submitting()) {
+            <i class="pi pi-spin pi-spinner text-xs"></i>
+            <span>Đang tạo phiếu...</span>
+          } @else {
+            <i class="pi pi-check text-xs"></i>
+            <span>Tạo phiếu chuyển (DRAFT)</span>
+          }
+        </button>
+      </div>
+    </div>
+  </div>
+</app-modal>

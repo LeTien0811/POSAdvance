@@ -1,0 +1,60 @@
+<section class="space-y-4 border-t border-greyScale-200 pt-4">
+  <h2 class="title-h3">Bàn giao và quỹ tiền mặt</h2>
+  <p>Quỹ đầu ca và tiền nạp bổ sung không phải doanh thu. Đề xuất chưa xác nhận không làm tăng tiền khả dụng.</p>
+  @if(error()){<p role="alert">{{error()}} <button type="button" class="min-h-11 border border-greyScale-600 px-3" (click)="load()" [disabled]="busy()">Tải lại chứng cứ</button></p>}
+  @if(notice()){<p role="status">{{notice()}}</p>}
+  @if(loading()){<p-skeleton width="100%" height="3rem"/>}
+  @if(configuration(); as c){<p>Mức cấu hình: {{c.amount|number:'1.0-4'}} {{c.currencyCode}} · Revision {{c.revision}}. Chỉ là cấu hình, không phải quỹ đã nhận.</p>}
+  @else if(configurationLoaded()){<p>Store chưa có mức quỹ được cấu hình. Không tự đặt mức hoặc đơn vị mặc định.</p>}
+  @if(canConfigure()){
+    <form class="flex flex-wrap items-end gap-3" (ngSubmit)="configure()">
+      <label>Mức quỹ cấu hình<input class="p-inputtext block" name="defaultAmount" [(ngModel)]="defaultAmount" inputmode="decimal" required/></label>
+      <label>Tiền tệ<input class="p-inputtext block" name="defaultCurrency" [(ngModel)]="defaultCurrency" maxlength="3" pattern="[A-Z]{3}" required/></label>
+      <button class="min-h-12 px-4 border border-greyScale-600" [disabled]="busy()">Lưu phiên bản cấu hình</button>
+    </form>
+  }@else{<p class="text-sm">Chỉ người có quyền cấu hình quỹ tại Store mới được sửa mức cấu hình.</p>}
+  @if(shift();as s){
+    @if(s.cashPosition;as p){
+      <dl class="grid grid-cols-2 md:grid-cols-4 gap-3 tabular-nums">
+        <div><dt>Quỹ đầu ca đã nhận</dt><dd>{{p.openingCashFloat}} {{p.currencyCode}}</dd></div>
+        <div><dt>Tiền bán CASH</dt><dd>{{p.cashSales}} {{p.currencyCode}}</dd></div>
+        <div><dt>Nạp bổ sung đã nhận</dt><dd>{{p.authorizedCashIn}} {{p.currencyCode}}</dd></div>
+        <div><dt>Hoàn tiền đã chi</dt><dd>{{p.cashRefunds}} {{p.currencyCode}}</dd></div>
+        <div><dt>Chi khác</dt><dd>{{p.otherCashOut}} {{p.currencyCode}}</dd></div>
+        <div><dt>Chuyển quỹ ra</dt><dd>{{p.cashTransfersOut}} {{p.currencyCode}}</dd></div>
+        <div><dt>Dự kiến cuối ca</dt><dd>{{p.expectedCash}} {{p.currencyCode}}</dd></div>
+      </dl>
+      <h3 class="font-semibold">Sổ quỹ đã xác nhận</h3>
+      <p-table [value]="p.entries" [rowHover]="true" [scrollable]="true">
+        <ng-template pTemplate="header"><tr><th>Loại</th><th>Số tiền</th><th>Người giao / nhận</th><th>Thời điểm / Refund ID</th></tr></ng-template>
+        <ng-template pTemplate="body" let-e><tr><td>{{e.kind}}</td><td class="tabular-nums">{{e.amount}} {{e.currencyCode}}</td><td>{{e.giverId}} / {{e.recipientId}}</td><td>{{e.confirmedAt}}<br>{{e.refundTransactionId}}</td></tr></ng-template>
+        <ng-template pTemplate="emptymessage"><tr><td colspan="4">Chưa có bút ghi quỹ đã xác nhận.</td></tr></ng-template>
+      </p-table>
+    }@else{<p>Ca lịch sử chưa có cashPosition. Không suy các thành phần quỹ bằng 0.</p>}
+    @if(canFund()){
+      <form class="flex flex-wrap items-end gap-3" (ngSubmit)="propose()">
+        <label>Loại bàn giao<select class="p-inputtext block" name="kind" [(ngModel)]="kind"><option value="OPENING_FLOAT">Quỹ đầu ca</option><option value="CASH_IN">Nạp bổ sung</option></select></label>
+        <label>Số tiền bàn giao<input class="p-inputtext block" name="amount" [(ngModel)]="amount" inputmode="decimal" required/></label>
+        <label>Tiền tệ<input class="p-inputtext block" name="currency" [(ngModel)]="currency" maxlength="3" pattern="[A-Z]{3}" required/></label>
+        <label>Ghi chú bàn giao<input class="p-inputtext block" name="note" [(ngModel)]="note" maxlength="1000" required/></label>
+        <button class="min-h-12 px-4 border border-greyScale-600" [disabled]="busy()||proposalUncertain()">Lưu đề xuất bàn giao</button>
+      </form>
+      @if(proposalUncertain()){<p role="alert">Đề xuất trước chưa rõ kết quả. Đối chiếu lịch sử trước khi tạo chứng từ khác; không sinh key mới để vượt timeout.</p>}
+    }@else{<p>Đề xuất quỹ chỉ mở với ca OPEN và quyền CASH_SHIFT_FUND tại Store.</p>}
+    <h3 class="font-semibold">Đề xuất bàn giao</h3>
+    <p-table [value]="funding()" [rowHover]="true" [scrollable]="true">
+      <ng-template pTemplate="header"><tr><th>Chứng từ / loại</th><th>Tiền đề xuất</th><th>Người giao</th><th>Trạng thái</th><th></th></tr></ng-template>
+      <ng-template pTemplate="body" let-f><tr><td>{{f.id}}<br>{{f.kind}}</td><td>{{f.amount|number:'1.0-4'}} {{f.currencyCode}}</td><td>{{f.giverId}}<br>{{f.proposedAt}}</td><td>{{isConfirmed(f) ? 'Đã xác nhận thực nhận' : 'Chưa xác nhận thực nhận'}}</td><td>@if(canConfirm(f)){<button class="min-h-11 border border-greyScale-600 px-3" type="button" [disabled]="busy()" (click)="beginConfirm(f)">Xác nhận thực nhận</button>}</td></tr></ng-template>
+      <ng-template pTemplate="emptymessage"><tr><td colspan="5">Chưa có đề xuất bàn giao.</td></tr></ng-template>
+    </p-table>
+    @if(confirmation();as f){
+      <form class="space-y-3 border border-greyScale-600 p-3" (ngSubmit)="confirm()">
+        <p>Xác nhận thực nhận {{f.amount|number:'1.0-4'}} {{f.currencyCode}} cho chứng từ {{f.id}} từ {{f.giverId}}.</p>
+        <label>Số thực nhận<input class="p-inputtext block" name="received" [(ngModel)]="receivedAmount" inputmode="decimal" required/></label>
+        <label class="block"><input type="checkbox" name="accepted" [(ngModel)]="confirmationAccepted"/> Tôi đã kiểm tiền và thực nhận đúng số bàn giao.</label>
+        <button class="min-h-12 px-4 border border-greyScale-600" [disabled]="busy()||!confirmationAccepted">Ghi nhận thực nhận</button>
+        <button type="button" class="min-h-12 px-4" [disabled]="busy()" (click)="confirmation.set(null)">Hủy thao tác</button>
+      </form>
+    }
+  }
+</section>

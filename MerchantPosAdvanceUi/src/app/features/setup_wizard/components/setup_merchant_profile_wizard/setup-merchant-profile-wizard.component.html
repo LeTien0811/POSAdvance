@@ -1,0 +1,159 @@
+<div class="flex-1 w-full flex flex-col gap-4 mx-auto pb-4">
+  @if (showLoading()) {
+    <app-pos-loading [durationMs]="1000" (completed)="onLoadingFinish()" />
+  } @else {
+    <div class="mb-2 shrink-0 mt-0">
+      <h2
+        class="font-prata text-xl md:text-2xl font-bold tracking-tight text-greyScale-900! dark:text-white!"
+      >
+        Hồ sơ doanh nghiệp
+      </h2>
+      <p
+        class="font-cormorant text-base text-greyScale-600! dark:text-greyScale-400! mt-2 max-w-[40ch] leading-relaxed"
+      >
+        Xin vui lòng cung cấp thông tin chính xác. Các thông tin này sẽ được dùng để định danh Doanh
+        Nghiệp và đối soát doanh thu.
+      </p>
+    </div>
+
+    <div class="flex-1 flex flex-col gap-6">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- display name -->
+        <div class="flex flex-col gap-1">
+        <div
+          class="p-1 rounded-[1.25rem] bg-greyScale-100/50 dark:bg-white/5 border transition-all focus-within:ring-2 focus-within:ring-primary-300"
+          [ngClass]="wizardState.getError('merchantProfile.displayName') ? 'border-red-500!' : 'border-greyScale-200 dark:border-white/10'"
+        >
+          <div
+            class="rounded-[calc(1.25rem-4px)] bg-white dark:bg-[#0a0a0a] shadow-[inset_0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] relative"
+          >
+            <p-floatLabel>
+              <input
+                [(ngModel)]="displayName"
+                (ngModelChange)="checkActiveView()"
+                pInputText
+                id="displayName"
+                type="text"
+                required
+                class="w-full border-none! shadow-none! bg-transparent! px-3 pt-5 pb-1 text-base font-bold text-greyScale-900! dark:text-white! focus:ring-0! focus:outline-none!"
+              />
+              <label
+                for="displayName"
+                class="left-3 text-greyScale-500! dark:text-greyScale-400! font-bold text-sm"
+                >Tên hiển thị của doanh nghiệp</label
+              >
+            </p-floatLabel>
+          </div>
+        </div>
+        <small *ngIf="wizardState.getError('merchantProfile.displayName')" class="text-red-500 text-xs block mt-1">
+          <ng-icon name="matErrorOutline" class="mr-1"></ng-icon>
+          {{ wizardState.getError('merchantProfile.displayName') }}
+        </small>
+      </div>
+
+      <div class="flex flex-col gap-1">
+        <div
+          class="p-1 rounded-[1.25rem] bg-greyScale-100/50 dark:bg-white/5 border transition-all focus-within:ring-2 focus-within:ring-primary-300"
+          [ngClass]="wizardState.getError('merchantProfile.representativeName') ? 'border-red-500!' : 'border-greyScale-200 dark:border-white/10'"
+        >
+          <div
+            class="rounded-[calc(1.25rem-4px)] bg-white dark:bg-[#0a0a0a] shadow-[inset_0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] relative"
+          >
+            <p-floatLabel>
+              <input
+                [(ngModel)]="representativeName"
+                (ngModelChange)="checkActiveView()"
+                pInputText
+                id="representativeName"
+                type="text"
+                required
+                class="w-full border-none! shadow-none! bg-transparent! px-3 pt-5 pb-1 text-base font-bold text-greyScale-900! dark:text-white! focus:ring-0! focus:outline-none!"
+              />
+              <label
+                for="representativeName"
+                class="left-3 text-greyScale-500! dark:text-greyScale-400! font-bold text-sm"
+                >Tên đại diện pháp lý</label
+              >
+            </p-floatLabel>
+          </div>
+        </div>
+        <small *ngIf="wizardState.getError('merchantProfile.representativeName')" class="text-red-500 text-xs block mt-1">
+          <ng-icon name="matErrorOutline" class="mr-1"></ng-icon>
+          {{ wizardState.getError('merchantProfile.representativeName') }}
+        </small>
+      </div>
+    </div>
+
+    <!-- Business Name -->
+    <div class="flex flex-col gap-1">
+      <div
+        class="p-1 rounded-[1.25rem] bg-greyScale-100/50 dark:bg-white/5 border transition-all focus-within:ring-2 focus-within:ring-primary-300"
+        [ngClass]="wizardState.getError('merchantProfile.legalName') ? 'border-red-500!' : 'border-greyScale-200 dark:border-white/10'"
+      >
+        <div
+          class="rounded-[calc(1.25rem-4px)] bg-white dark:bg-[#0a0a0a] shadow-[inset_0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] relative"
+        >
+          <p-floatLabel>
+            <input
+              [(ngModel)]="legalName"
+              (ngModelChange)="checkActiveView()"
+              pInputText
+              id="legalName"
+              type="text"
+              required
+              class="w-full border-none! shadow-none! bg-transparent! px-3 pt-5 pb-1 text-base font-bold text-greyScale-900! dark:text-white! focus:ring-0! focus:outline-none!"
+            />
+            <label
+              for="legalName"
+              class="left-3 text-greyScale-500! dark:text-greyScale-400! font-bold text-sm"
+              >Tên pháp lý của doanh nghiệp</label
+            >
+          </p-floatLabel>
+        </div>
+      </div>
+      <small *ngIf="wizardState.getError('merchantProfile.legalName')" class="text-red-500 text-xs block mt-1">
+        <ng-icon name="matErrorOutline" class="mr-1"></ng-icon>
+        {{ wizardState.getError('merchantProfile.legalName') }}
+      </small>
+    </div>
+
+    @if (!showLoading()) {
+      <div class="flex flex-col gap-1">
+        <label for="merchantTimeZone">Múi giờ doanh nghiệp</label>
+        <input
+          id="merchantTimeZone"
+          name="merchantTimeZone"
+          type="text"
+          pInputText
+          [(ngModel)]="timeZoneId"
+          (ngModelChange)="checkActiveView()"
+          placeholder="Ví dụ: Asia/Ho_Chi_Minh"
+          maxlength="64"
+          required
+        />
+        <small>Nhập tên múi giờ IANA để xác định thời hạn làm việc.</small>
+        @if (timeZoneId && !validTimeZone()) {
+          <small class="text-red-500">Múi giờ không hợp lệ.</small>
+        }
+      </div>
+      <div class="flex flex-col gap-1 mt-2">
+        <!-- Business Address -->
+        <app-viet-nam-address-select
+          (fullAddress)="setLegalAddress($event)"
+          [dataFirts]="legalAddress"
+          labelInput="Địa chỉ doanh nghiệp"
+        ></app-viet-nam-address-select>
+        <small *ngIf="wizardState.getError('merchantProfile.legalAddress')" class="text-red-500 text-xs block">
+          <ng-icon name="matErrorOutline" class="mr-1"></ng-icon>
+          {{ wizardState.getError('merchantProfile.legalAddress') }}
+        </small>
+      </div>
+
+      <div class="mt-4">
+        <h3 class="font-bold text-lg mb-3">Hoạt động kinh doanh</h3>
+        <app-merchant-activities-selector></app-merchant-activities-selector>
+      </div>
+    }
+  </div>
+  }
+</div>

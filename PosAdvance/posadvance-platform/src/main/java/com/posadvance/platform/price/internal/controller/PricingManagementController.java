@@ -1,0 +1,162 @@
+package com.posadvance.platform.price.internal.controller;
+
+import com.posadvance.platform.price.internal.service.PricePageables;
+
+import com.posadvance.platform.catalog.api.CatalogPermissions;
+import com.posadvance.platform.common.dto.ApiResponse;
+import com.posadvance.platform.common.security.RequirePermission;
+import com.posadvance.platform.price.api.dto.management.PriceHistoryDetailDto;
+import com.posadvance.platform.price.api.dto.management.PriceMatrixRowDto;
+import com.posadvance.platform.price.api.dto.management.PricingRowDto;
+import com.posadvance.platform.price.api.dto.management.PricingView;
+import com.posadvance.platform.price.api.dto.request.ScheduledPricingRequest;
+import com.posadvance.platform.price.api.dto.response.ScheduledPricingResponse;
+import com.posadvance.platform.price.internal.enums.PriceChangeType;
+import com.posadvance.platform.price.internal.enums.PriceScope;
+import com.posadvance.platform.price.internal.enums.PricingMode;
+import com.posadvance.platform.price.internal.enums.PricingStatus;
+import com.posadvance.platform.price.internal.service.PricingManagementService;
+import com.posadvance.platform.price.internal.service.ScheduledPricingService;
+
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * Controller phục vụ cổng quản lý giá bán tập trung (Multi-Tenant Pricing Management Hub).
+ * Cung cấp Composite Read API (Merchant / Store / Matrix), History và Scheduled Pricing.
+ */
+@RestController
+@RequestMapping("/api/v1/pricing-management")
+@RequiredArgsConstructor
+public class PricingManagementController {
+
+    private final PricingManagementService pricingManagementService;
+    private final ScheduledPricingService scheduledPricingService;
+
+    /**
+     * Composite Read API cho Bảng giá (Merchant view hoặc Store view).
+     */
+    @GetMapping("/prices")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    public ResponseEntity<ApiResponse<Page<PricingRowDto>>> getPrices(
+            @RequestParam(defaultValue = "MERCHANT") PricingView view,
+            @RequestParam(required = false) String storeId,
+            @RequestParam(required = false) String scope,
+            @RequestParam(required = false) String categoryId,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "name") String sortBy,
+            @RequestParam(defaultValue = "asc") String sortDirection) {
+
+        Pageable pageable = PricePageables.productSort(page, size, sortBy, sortDirection);
+
+        Page<PricingRowDto> results = pricingManagementService.getPrices(
+                view, storeId, scope, categoryId, status, keyword, pageable);
+
+        return ResponseEntity.ok(ApiResponse.ok(results, "Lấy danh sách giá sản phẩm thành công"));
+    }
+
+    /**
+     * Composite Read API cho Ma trận giá đa cửa hàng (Multi-Store Price Matrix).
+     */
+    @GetMapping("/matrix")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    public ResponseEntity<ApiResponse<Page<PriceMatrixRowDto>>> getPriceMatrix(
+            @RequestParam List<String> storeIds,
+            @RequestParam(required = false) String categoryId,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "name") String sortBy,
+            @RequestParam(defaultValue = "asc") String sortDirection) {
+
+        Pageable pageable = PricePageables.productSort(page, size, sortBy, sortDirection);
+
+        Page<PriceMatrixRowDto> results = pricingManagementService.getPriceMatrix(
+                storeIds, categoryId, keyword, pageable);
+
+        return ResponseEntity.ok(ApiResponse.ok(results, "Lấy ma trận so sánh giá đa cửa hàng thành công"));
+    }
+
+    /**
+     * Price History Read API với ngữ cảnh đầy đủ (Tên SP, SKU, Store, Người thay đổi).
+     */
+    @GetMapping("/history")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    public ResponseEntity<ApiResponse<Page<PriceHistoryDetailDto>>> getPriceHistory(
+            @RequestParam(required = false) String productId,
+            @RequestParam(required = false) String storeId,
+            @RequestParam(required = false) PriceScope priceScope,
+            @RequestParam(required = false) PriceChangeType changeType,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime toDate,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+
+        Pageable pageable = PricePageables.recentFirst(page, size);
+
+        Page<PriceHistoryDetailDto> results = pricingManagementService.getPriceHistory(
+                productId, storeId, priceScope, changeType, fromDate, toDate, pageable);
+
+        return ResponseEntity.ok(ApiResponse.ok(results, "Lấy lịch sử biến động giá thành công"));
+    }
+
+    /**
+     * Quản lý Lịch giá (Scheduled Pricing): Tra cứu danh sách.
+     */
+    @GetMapping("/scheduled")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    public ResponseEntity<ApiResponse<Page<ScheduledPricingResponse>>> searchScheduledPricing(
+            @RequestParam(required = false) String storeId,
+            @RequestParam(required = false) String merchantProductId,
+            @RequestParam(required = false) PricingMode pricingMode,
+            @RequestParam(required = false) PricingStatus status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+
+        Pageable pageable = PricePageables.recentFirst(page, size);
+        Page<ScheduledPricingResponse> results = scheduledPricingService.searchScheduledPricing(
+                storeId, merchantProductId, pricingMode, status, pageable);
+
+        return ResponseEntity.ok(ApiResponse.ok(results, "Lấy danh sách lịch giá thành công"));
+    }
+
+    /**
+     * Tạo mới lịch giá theo thời gian.
+     */
+    @PostMapping("/scheduled")
+    @RequirePermission(action = CatalogPermissions.PRICE_SCHEDULING, resourceType = "PRICE")
+    public ResponseEntity<ApiResponse<ScheduledPricingResponse>> createScheduledPricing(
+            @Valid @RequestBody ScheduledPricingRequest request) {
+
+        ScheduledPricingResponse response = scheduledPricingService.createScheduledPricing(request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.created(response, "Thiết lập lịch giá theo thời gian thành công"));
+    }
+
+    /**
+     * Hủy lịch giá theo thời gian.
+     */
+    @DeleteMapping("/scheduled/{id}")
+    @RequirePermission(action = CatalogPermissions.PRICE_SCHEDULING, resourceType = "PRICE")
+    public ResponseEntity<ApiResponse<ScheduledPricingResponse>> cancelScheduledPricing(
+            @PathVariable String id) {
+
+        ScheduledPricingResponse response = scheduledPricingService.cancelScheduledPricing(id);
+        return ResponseEntity.ok(ApiResponse.ok(response, "Hủy lịch giá thành công"));
+    }
+}
+

@@ -1,0 +1,161 @@
+<div class="flex flex-col items-center justify-center py-6 w-full">
+  <div class="w-full max-w-2xl rounded-2xl border border-greyScale-100 bg-white p-8 shadow-lg">
+    <div class="mb-8 text-center">
+      <h2 class="text-2xl font-bold text-greyScale-900 font-sans">Hoàn Thiện Hồ Sơ Doanh Nghiệp</h2>
+      <p class="mt-2 text-sm text-greyScale-400 font-sans">
+        Vui lòng cung cấp thông tin đăng ký doanh nghiệp để kích hoạt các kênh ví giao dịch M2M.
+      </p>
+    </div>
+
+    <form [formGroup]="form" (ngSubmit)="onSubmit()" class="space-y-6">
+      <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <!-- Mã số thuế -->
+        <div class="flex flex-col gap-1.5">
+          <label
+            for="taxCode"
+            class="text-xs font-semibold uppercase tracking-wider text-greyScale-500 font-sans"
+            >Mã số thuế *</label
+          >
+          <input
+            id="taxCode"
+            type="text"
+            formControlName="taxCode"
+            placeholder="Nhập mã số thuế (10, 12 hoặc 13 số)"
+            class="w-full rounded-xl border border-greyScale-200 px-4 py-3 text-sm font-sans transition-all focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-100"
+          />
+          @if (form.get('taxCode')?.touched && form.get('taxCode')?.invalid) {
+            <span class="text-xs text-red-500 font-sans"
+              >Mã số thuế không đúng định dạng (10 chữ số, 12 chữ số định danh hoặc 13 chữ
+              số).</span
+            >
+          }
+        </div>
+
+        <!-- Email doanh nghiệp -->
+        <div class="flex flex-col gap-1.5">
+          <label
+            for="email"
+            class="text-xs font-semibold uppercase tracking-wider text-greyScale-500 font-sans"
+            >Email doanh nghiệp *</label
+          >
+          <input
+            id="email"
+            type="email"
+            formControlName="email"
+            placeholder="email@company.com"
+            class="w-full rounded-xl border border-greyScale-200 px-4 py-3 text-sm font-sans transition-all focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-100"
+          />
+          @if (form.get('email')?.touched && form.get('email')?.invalid) {
+            <span class="text-xs text-red-500 font-sans">Email không hợp lệ.</span>
+          }
+        </div>
+
+        <!-- Tên công ty -->
+        <div class="flex flex-col gap-1.5 md:col-span-2">
+          <label
+            for="organizationsName"
+            class="text-xs font-semibold uppercase tracking-wider text-greyScale-500 font-sans"
+            >Tên doanh nghiệp / Công ty *</label
+          >
+          <input
+            id="organizationsName"
+            type="text"
+            formControlName="organizationsName"
+            placeholder="Nhập tên đầy đủ chính xác của doanh nghiệp"
+            class="w-full rounded-xl border border-greyScale-200 px-4 py-3 text-sm font-sans transition-all focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-100"
+          />
+          @if (form.get('organizationsName')?.touched && form.get('organizationsName')?.invalid) {
+            <span class="text-xs text-red-500 font-sans">Vui lòng điền tên doanh nghiệp.</span>
+          }
+        </div>
+
+        <!-- Địa chỉ công ty -->
+        <div class="flex flex-col gap-1.5 md:col-span-2">
+          <label
+            for="organizationsAddress"
+            class="text-xs font-semibold uppercase tracking-wider text-greyScale-500 font-sans"
+            >Địa chỉ trụ sở *</label
+          >
+          <input
+            id="organizationsAddress"
+            type="text"
+            formControlName="organizationsAddress"
+            placeholder="Số nhà, tên đường, phường/xã, quận/huyện, tỉnh/thành phố"
+            class="w-full rounded-xl border border-greyScale-200 px-4 py-3 text-sm font-sans transition-all focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-100"
+          />
+          @if (
+            form.get('organizationsAddress')?.touched && form.get('organizationsAddress')?.invalid
+          ) {
+            <span class="text-xs text-red-500 font-sans">Vui lòng điền địa chỉ công ty.</span>
+          }
+        </div>
+
+        <!-- Họ người đại diện -->
+        <div class="flex flex-col gap-1.5">
+          <label
+            for="lastName"
+            class="text-xs font-semibold uppercase tracking-wider text-greyScale-500 font-sans"
+            >Họ người đại diện *</label
+          >
+          <input
+            id="lastName"
+            type="text"
+            formControlName="lastName"
+            placeholder="Họ"
+            class="w-full rounded-xl border border-greyScale-200 px-4 py-3 text-sm font-sans transition-all focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-100"
+          />
+          @if (form.get('lastName')?.touched && form.get('lastName')?.invalid) {
+            <span class="text-xs text-red-500 font-sans">Vui lòng điền họ.</span>
+          }
+        </div>
+
+        <!-- Tên người đại diện -->
+        <div class="flex flex-col gap-1.5">
+          <label
+            for="firstName"
+            class="text-xs font-semibold uppercase tracking-wider text-greyScale-500 font-sans"
+            >Tên người đại diện *</label
+          >
+          <input
+            id="firstName"
+            type="text"
+            formControlName="firstName"
+            placeholder="Tên"
+            class="w-full rounded-xl border border-greyScale-200 px-4 py-3 text-sm font-sans transition-all focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-100"
+          />
+          @if (form.get('firstName')?.touched && form.get('firstName')?.invalid) {
+            <span class="text-xs text-red-500 font-sans">Vui lòng điền tên.</span>
+          }
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <label
+            for="numberPhone"
+            class="text-xs font-semibold uppercase tracking-wider text-greyScale-500 font-sans"
+            >Số điện thoại *</label
+          >
+          <input
+            id="numberPhone"
+            type="text"
+            formControlName="numberPhone"
+            placeholder="Số điện thoại"
+            class="w-full rounded-xl border border-greyScale-200 px-4 py-3 text-sm font-sans transition-all focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-100"
+          />
+          @if (form.get('numberPhone')?.touched && form.get('numberPhone')?.invalid) {
+            <span class="text-xs text-red-500 font-sans">Vui lòng điền số điện thoại.</span>
+          }
+        </div>
+      </div>
+
+      <!-- Nút submit kích hoạt -->
+      <div class="mt-8 flex justify-end">
+        <button
+          type="submit"
+          [disabled]="form.invalid"
+          class="w-full rounded-xl bg-primary-200 px-6 py-3.5 text-sm font-semibold text-white transition-all hover:bg-primary-300 focus:outline-none focus:ring-2 focus:ring-primary-100 disabled:cursor-not-allowed disabled:bg-greyScale-100 disabled:text-greyScale-400 md:w-auto"
+        >
+          Xác Nhận & Khởi Tạo Ví
+        </button>
+      </div>
+    </form>
+  </div>
+</div>

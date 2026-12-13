@@ -1,0 +1,388 @@
+<p-dialog
+  [visible]="isOpen()"
+  (visibleChange)="onCancel()"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [closable]="true"
+  styleClass="max-w-3xl w-full mx-4 rounded-xl shadow-lg border border-[var(--color-greyScale-100)] bg-white overflow-hidden"
+  [header]="'Quản lý Lô hàng & Chính sách Xuất: ' + productName()"
+>
+  <div class="space-y-4 pt-2">
+    <!-- Tab Navigation -->
+    <div class="flex items-center gap-2 border-b border-[var(--color-greyScale-100)] pb-2 text-xs font-semibold">
+      <button
+        type="button"
+        (click)="activeTab.set('LOTS')"
+        class="px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer"
+        [ngClass]="activeTab() === 'LOTS' ? 'bg-[var(--color-primary-0)] text-[var(--color-primary-300)] border border-[var(--color-primary-100)]' : 'text-[var(--color-greyScale-600)] hover:bg-[var(--color-greyScale-50)]'"
+      >
+        <i class="pi pi-box mr-1.5"></i> Danh sách Lô hàng
+      </button>
+
+      <button
+        type="button"
+        (click)="activeTab.set('POLICY')"
+        class="px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer"
+        [ngClass]="activeTab() === 'POLICY' ? 'bg-[var(--color-primary-0)] text-[var(--color-primary-300)] border border-[var(--color-primary-100)]' : 'text-[var(--color-greyScale-600)] hover:bg-[var(--color-greyScale-50)]'"
+      >
+        <i class="pi pi-sliders-h mr-1.5"></i> Chính sách Xuất kho (FEFO / FIFO)
+      </button>
+
+      <button
+        type="button"
+        (click)="activeTab.set('SIMULATION')"
+        class="px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer"
+        [ngClass]="activeTab() === 'SIMULATION' ? 'bg-[var(--color-primary-0)] text-[var(--color-primary-300)] border border-[var(--color-primary-100)]' : 'text-[var(--color-greyScale-600)] hover:bg-[var(--color-greyScale-50)]'"
+      >
+        <i class="pi pi-chart-line mr-1.5"></i> Mô phỏng Phân bổ Tự động
+      </button>
+    </div>
+
+    <!-- Security & POS Safety Invariant Banner -->
+    <div class="p-3 bg-[var(--color-secondary-0)] border border-[var(--color-secondary-100)] rounded-lg text-xs text-[var(--color-secondary-300)] flex items-center gap-2">
+      <i class="pi pi-shield text-sm shrink-0"></i>
+      <span>
+        <strong>Nguyên tắc an toàn POS:</strong> Thu ngân bán lẻ tại quầy không tự chọn số lô khi thanh toán. Hệ thống tự động phân bổ lô theo chính sách FEFO hoặc FIFO được cấu hình tại đây.
+      </span>
+    </div>
+
+    <!-- TAB 1: Danh sách Lô hàng -->
+    @if (activeTab() === 'LOTS') {
+      <div class="space-y-3">
+        <!-- Filter Bar -->
+        <div class="flex items-center justify-between text-xs">
+          <div class="inline-flex items-center p-0.5 bg-[var(--color-greyScale-50)] rounded-lg border border-[var(--color-greyScale-100)]">
+            <button
+              type="button"
+              (click)="onFilterStatus('ALL')"
+              class="px-2.5 py-1 rounded text-xs transition"
+              [class.bg-white]="selectedStatusFilter() === 'ALL'"
+              [class.font-semibold]="selectedStatusFilter() === 'ALL'"
+              [class.shadow-2xs]="selectedStatusFilter() === 'ALL'"
+            >
+              Tất cả
+            </button>
+            <button
+              type="button"
+              (click)="onFilterStatus('ACTIVE')"
+              class="px-2.5 py-1 rounded text-xs transition text-emerald-700"
+              [class.bg-white]="selectedStatusFilter() === 'ACTIVE'"
+              [class.font-semibold]="selectedStatusFilter() === 'ACTIVE'"
+              [class.shadow-2xs]="selectedStatusFilter() === 'ACTIVE'"
+            >
+              Khả dụng (Active)
+            </button>
+            <button
+              type="button"
+              (click)="onFilterStatus('QUARANTINE')"
+              class="px-2.5 py-1 rounded text-xs transition text-amber-700"
+              [class.bg-white]="selectedStatusFilter() === 'QUARANTINE'"
+              [class.font-semibold]="selectedStatusFilter() === 'QUARANTINE'"
+              [class.shadow-2xs]="selectedStatusFilter() === 'QUARANTINE'"
+            >
+              Kiểm định (Quarantine)
+            </button>
+            <button
+              type="button"
+              (click)="onFilterStatus('EXPIRED')"
+              class="px-2.5 py-1 rounded text-xs transition text-red-700"
+              [class.bg-white]="selectedStatusFilter() === 'EXPIRED'"
+              [class.font-semibold]="selectedStatusFilter() === 'EXPIRED'"
+              [class.shadow-2xs]="selectedStatusFilter() === 'EXPIRED'"
+            >
+              Hết hạn (Expired)
+            </button>
+          </div>
+
+          <span class="text-[var(--color-greyScale-500)] text-xs">
+            Tổng: <strong class="tabular-nums text-[var(--color-greyScale-800)]">{{ lots().length }}</strong> lô
+          </span>
+        </div>
+
+        @if (isLoading()) {
+          <div class="space-y-2">
+            <p-skeleton width="100%" height="40px" />
+            <p-skeleton width="100%" height="40px" />
+            <p-skeleton width="100%" height="40px" />
+          </div>
+        } @else {
+          <div class="border border-[var(--color-greyScale-100)] rounded-lg overflow-hidden max-h-72 overflow-y-auto">
+            <table class="w-full text-xs text-left divide-y divide-[var(--color-greyScale-100)]">
+              <thead class="bg-[var(--color-greyScale-50)] text-[var(--color-greyScale-600)] font-semibold uppercase">
+                <tr>
+                  <th class="p-2.5">Số Lô (Lot Number)</th>
+                  <th class="p-2.5 text-center">Hạn dùng</th>
+                  <th class="p-2.5 text-center">Ngày SX</th>
+                  <th class="p-2.5 text-right">Tồn thực tế</th>
+                  <th class="p-2.5 text-right">Khả dụng</th>
+                  <th class="p-2.5 text-center">Trạng thái</th>
+                  <th class="p-2.5 text-right">Hành động</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[var(--color-greyScale-100)]">
+                @for (lot of lots(); track lot.id) {
+                  <tr class="hover:bg-[var(--color-greyScale-50)]">
+                    <td class="p-2.5 font-mono font-medium text-[var(--color-greyScale-800)]">
+                      {{ lot.lotNumber }}
+                    </td>
+                    <td class="p-2.5 text-center text-[var(--color-greyScale-700)]">
+                      {{ lot.expiryDate || 'Không có' }}
+                    </td>
+                    <td class="p-2.5 text-center text-[var(--color-greyScale-500)]">
+                      {{ lot.mfgDate || '-' }}
+                    </td>
+                    <td class="p-2.5 text-right tabular-nums font-medium text-[var(--color-greyScale-700)]">
+                      {{ lot.onHandQty }}
+                    </td>
+                    <td class="p-2.5 text-right tabular-nums font-semibold text-emerald-700">
+                      {{ lot.availableQty }}
+                    </td>
+                    <td class="p-2.5 text-center">
+                      <p-tag
+                        [value]="lot.status"
+                        [severity]="lot.status === 'ACTIVE' ? 'success' : (lot.status === 'QUARANTINE' ? 'warn' : 'danger')"
+                      />
+                    </td>
+                    <td class="p-2.5 text-right">
+                      <button
+                        type="button"
+                        (click)="openStatusModal(lot)"
+                        class="px-2 py-1 rounded bg-[var(--color-greyScale-100)] hover:bg-[var(--color-greyScale-200)] text-[var(--color-greyScale-700)] font-medium transition cursor-pointer"
+                        title="Đổi trạng thái lô"
+                      >
+                        Đổi trạng thái
+                      </button>
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="7" class="p-6 text-center text-[var(--color-greyScale-400)]">
+                      Không có lô hàng nào trong danh mục hoặc bộ lọc.
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </div>
+    }
+
+    <!-- TAB 2: Cấu hình Chính sách Xuất kho (FEFO / FIFO) -->
+    @if (activeTab() === 'POLICY') {
+      <div class="space-y-4">
+        <div class="p-4 bg-[var(--color-greyScale-25)] rounded-lg border border-[var(--color-greyScale-100)] space-y-3">
+          <h4 class="text-xs font-semibold text-[var(--color-greyScale-800)] uppercase">
+            Chính sách ưu tiên xuất hàng tại chi nhánh
+          </h4>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <label
+              class="p-3 border rounded-lg flex items-start gap-2.5 cursor-pointer hover:bg-white transition"
+              [class.border-[var(--color-primary-300)]]="currentPickingPolicy() === 'FEFO'"
+              [class.bg-white]="currentPickingPolicy() === 'FEFO'"
+              [class.shadow-2xs]="currentPickingPolicy() === 'FEFO'"
+            >
+              <input
+                type="radio"
+                name="policy"
+                value="FEFO"
+                [ngModel]="currentPickingPolicy()"
+                (ngModelChange)="currentPickingPolicy.set($event)"
+                class="mt-0.5"
+              />
+              <div>
+                <div class="font-semibold text-[var(--color-greyScale-800)]">FEFO (First Expired, First Out)</div>
+                <div class="text-[var(--color-greyScale-500)] mt-0.5">
+                  Lô có hạn sử dụng gần nhất sẽ được tự động xuất trước. Phù hợp thực phẩm, dược phẩm và đồ uống.
+                </div>
+              </div>
+            </label>
+
+            <label
+              class="p-3 border rounded-lg flex items-start gap-2.5 cursor-pointer hover:bg-white transition"
+              [class.border-[var(--color-primary-300)]]="currentPickingPolicy() === 'FIFO'"
+              [class.bg-white]="currentPickingPolicy() === 'FIFO'"
+              [class.shadow-2xs]="currentPickingPolicy() === 'FIFO'"
+            >
+              <input
+                type="radio"
+                name="policy"
+                value="FIFO"
+                [ngModel]="currentPickingPolicy()"
+                (ngModelChange)="currentPickingPolicy.set($event)"
+                class="mt-0.5"
+              />
+              <div>
+                <div class="font-semibold text-[var(--color-greyScale-800)]">FIFO (First In, First Out)</div>
+                <div class="text-[var(--color-greyScale-500)] mt-0.5">
+                  Lô nhập kho hoặc sản xuất sớm nhất sẽ được xuất trước. Phù hợp hàng tiêu dùng không hạn sử dụng gắt gao.
+                </div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="text-xs text-[var(--color-greyScale-500)]">
+          Thứ tự phân bổ thực tế sẽ áp dụng ngay khi đơn hàng POS hoặc phiếu xuất kho được phê duyệt.
+        </div>
+      </div>
+    }
+
+    <!-- TAB 3: Mô phỏng Phân bổ Tự động -->
+    @if (activeTab() === 'SIMULATION') {
+      <div class="space-y-4">
+        <div class="flex items-end gap-3 bg-[var(--color-greyScale-25)] p-3 rounded-lg border border-[var(--color-greyScale-100)] text-xs">
+          <div>
+            <label class="block font-medium text-[var(--color-greyScale-700)] mb-1">
+              Số lượng xuất thử nghiệm:
+            </label>
+            <input
+              type="number"
+              min="1"
+              [(ngModel)]="simulationQty"
+              class="w-32 px-3 py-1.5 border border-[var(--color-greyScale-200)] rounded-lg text-sm font-semibold tabular-nums focus:outline-none focus:ring-1 focus:ring-[var(--color-primary-300)]"
+            />
+          </div>
+
+          <div>
+            <label class="block font-medium text-[var(--color-greyScale-700)] mb-1">
+              Chính sách áp dụng:
+            </label>
+            <span class="inline-block px-3 py-1.5 rounded-lg bg-white border border-[var(--color-greyScale-200)] font-semibold text-[var(--color-primary-300)]">
+              {{ currentPickingPolicy() }}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            (click)="runSimulation()"
+            [disabled]="isSimulating()"
+            class="px-4 py-2 bg-[var(--color-primary-300)] hover:bg-[var(--color-primary-400)] text-white font-medium rounded-lg transition disabled:opacity-50 cursor-pointer"
+          >
+            Mô phỏng phân bổ
+          </button>
+        </div>
+
+        @if (simulationResult(); as res) {
+          <div class="space-y-3">
+            <div class="flex items-center justify-between text-xs p-2.5 rounded-lg bg-[var(--color-greyScale-50)] border border-[var(--color-greyScale-100)]">
+              <span>Yêu cầu: <strong class="tabular-nums">{{ res.requestedQty }}</strong></span>
+              <span>Đã phân bổ: <strong class="tabular-nums text-emerald-700">{{ res.totalAllocatedQty }}</strong></span>
+              <span>Còn thiếu: <strong class="tabular-nums text-red-600">{{ res.remainingShortageQty }}</strong></span>
+              <span class="font-semibold" [class.text-emerald-700]="res.isFullyAllocated" [class.text-amber-700]="!res.isFullyAllocated">
+                {{ res.isFullyAllocated ? 'Đủ hàng xuất kho' : 'Không đủ hàng khả dụng' }}
+              </span>
+            </div>
+
+            <div class="border border-[var(--color-greyScale-100)] rounded-lg overflow-hidden">
+              <table class="w-full text-xs text-left divide-y divide-[var(--color-greyScale-100)]">
+                <thead class="bg-[var(--color-greyScale-50)] text-[var(--color-greyScale-600)] font-semibold">
+                  <tr>
+                    <th class="p-2 text-center">Thứ tự</th>
+                    <th class="p-2">Số Lô</th>
+                    <th class="p-2 text-center">Hạn dùng</th>
+                    <th class="p-2 text-right">Lượng lấy</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--color-greyScale-100)]">
+                  @for (item of res.allocatedLots; track item.lotId) {
+                    <tr>
+                      <td class="p-2 text-center font-bold text-[var(--color-primary-300)]">{{ item.rank }}</td>
+                      <td class="p-2 font-mono font-medium">{{ item.lotNumber }}</td>
+                      <td class="p-2 text-center text-[var(--color-greyScale-600)]">{{ item.expiryDate || 'N/A' }}</td>
+                      <td class="p-2 text-right tabular-nums font-bold text-emerald-700">{{ item.allocatedQty }}</td>
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td colspan="4" class="p-4 text-center text-[var(--color-greyScale-400)]">
+                        Không có lô nào thỏa mãn điều kiện xuất hàng.
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        }
+      </div>
+    }
+
+    <!-- Footer -->
+    <div class="flex justify-end pt-3 border-t border-[var(--color-greyScale-100)]">
+      <button
+        type="button"
+        (click)="onCancel()"
+        class="px-4 py-2 text-xs font-medium text-[var(--color-greyScale-700)] bg-[var(--color-greyScale-100)] hover:bg-[var(--color-greyScale-200)] rounded-lg transition"
+      >
+        Đóng
+      </button>
+    </div>
+  </div>
+</p-dialog>
+
+<!-- Sub-dialog: Đổi trạng thái Lô hàng -->
+@if (isStatusModalOpen() && selectedLotForStatus()) {
+  <p-dialog
+    [visible]="isStatusModalOpen()"
+    (visibleChange)="closeStatusModal()"
+    [modal]="true"
+    [draggable]="false"
+    [resizable]="false"
+    styleClass="max-w-md w-full mx-4 rounded-xl shadow-lg border border-[var(--color-greyScale-100)] bg-white"
+    header="Thay đổi trạng thái Lô hàng"
+  >
+    <div class="space-y-4 pt-2 text-xs">
+      <div>
+        <span class="text-[var(--color-greyScale-500)]">Số Lô:</span>
+        <strong class="font-mono text-[var(--color-greyScale-800)] ml-1">{{ selectedLotForStatus()?.lotNumber }}</strong>
+      </div>
+
+      <div class="space-y-1">
+        <label class="block font-medium text-[var(--color-greyScale-700)]">
+          Trạng thái mới <span class="text-red-500">*</span>
+        </label>
+        <select
+          [(ngModel)]="newTargetStatus"
+          class="w-full px-3 py-2 border border-[var(--color-greyScale-200)] rounded-lg focus:outline-none focus:ring-1 focus:ring-[var(--color-primary-300)]"
+        >
+          <option value="ACTIVE">ACTIVE (Khả dụng)</option>
+          <option value="QUARANTINE">QUARANTINE (Tạm giữ kiểm định)</option>
+          <option value="BLOCKED">BLOCKED (Khóa xuất kho)</option>
+          <option value="EXPIRED">EXPIRED (Đã hết hạn)</option>
+        </select>
+      </div>
+
+      <div class="space-y-1">
+        <label class="block font-medium text-[var(--color-greyScale-700)]">
+          Lý do thay đổi:
+        </label>
+        <textarea
+          [(ngModel)]="statusChangeReason"
+          rows="3"
+          placeholder="Nhập lý do kiểm định, thu hồi hoặc điều chỉnh..."
+          class="w-full px-3 py-2 border border-[var(--color-greyScale-200)] rounded-lg focus:outline-none focus:ring-1 focus:ring-[var(--color-primary-300)]"
+        ></textarea>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-[var(--color-greyScale-100)]">
+        <button
+          type="button"
+          (click)="closeStatusModal()"
+          class="px-3 py-1.5 text-xs text-[var(--color-greyScale-600)] hover:bg-[var(--color-greyScale-100)] rounded-lg"
+        >
+          Hủy
+        </button>
+        <button
+          type="button"
+          (click)="submitStatusChange()"
+          [disabled]="isActionLoading()"
+          class="px-4 py-1.5 text-xs text-white bg-[var(--color-primary-300)] hover:bg-[var(--color-primary-400)] rounded-lg font-medium disabled:opacity-50"
+        >
+          Xác nhận
+        </button>
+      </div>
+    </div>
+  </p-dialog>
+}

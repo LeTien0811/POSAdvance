@@ -1,0 +1,1035 @@
+<div
+  class="pricing-hub-page w-full flex-1 min-h-0 flex flex-col gap-3 p-4 sm:p-6 lg:p-8 bg-greyScale-0"
+>
+  <p-toast position="top-right"></p-toast>
+
+  <!-- 1. Header -->
+  <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0">
+    <div>
+      <h1 class="text-2xl font-bold text-greyScale-900 tracking-tight">Quản lý Giá & Khuyến mãi</h1>
+      <p class="text-sm text-greyScale-600 mt-0.5">
+        Quản lý giá chuẩn Merchant, giá theo từng Cửa hàng, Ma trận so sánh đa chi nhánh và Lên lịch khuyến mãi.
+      </p>
+    </div>
+
+    <div class="flex items-center gap-3 shrink-0">
+      <span
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-primary-50 text-primary-700 border border-primary-200 shadow-2xs"
+      >
+        <i class="pi pi-shield text-xs"></i>
+        <span>Đa khách thuê & Multi-store</span>
+      </span>
+    </div>
+  </header>
+
+  <!-- 2. Chuyển đổi Phân hệ Xem & Quản lý Giá (View Selector Tabs) -->
+  <div class="flex items-center justify-between border-b border-greyScale-200 pb-1 shrink-0 overflow-x-auto">
+    <div class="flex items-center gap-1.5 sm:gap-2">
+      <button *hasPermission="{ownerOnly: true}"
+        type="button"
+        (click)="switchTab('MERCHANT')"
+        class="flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-t-lg transition border-b-2 cursor-pointer whitespace-nowrap"
+        [ngClass]="{
+          'border-primary-300 text-primary-400 bg-primary-25/30': activeTab() === 'MERCHANT',
+          'border-transparent text-greyScale-600 hover:text-greyScale-900': activeTab() !== 'MERCHANT',
+        }"
+      >
+        <i class="pi pi-building text-xs"></i>
+        <span>Bảng giá Chuẩn Merchant</span>
+      </button>
+
+      <button
+        type="button"
+        (click)="switchTab('STORE')"
+        class="flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-t-lg transition border-b-2 cursor-pointer whitespace-nowrap"
+        [ngClass]="{
+          'border-primary-300 text-primary-400 bg-primary-25/30': activeTab() === 'STORE',
+          'border-transparent text-greyScale-600 hover:text-greyScale-900': activeTab() !== 'STORE',
+        }"
+      >
+        <i class="pi pi-shop text-xs"></i>
+        <span>Bảng giá Cửa hàng (Effective)</span>
+      </button>
+
+      <button *hasPermission="{ownerOnly: true}"
+        type="button"
+        (click)="switchTab('MATRIX')"
+        class="flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-t-lg transition border-b-2 cursor-pointer whitespace-nowrap"
+        [ngClass]="{
+          'border-primary-300 text-primary-400 bg-primary-25/30': activeTab() === 'MATRIX',
+          'border-transparent text-greyScale-600 hover:text-greyScale-900': activeTab() !== 'MATRIX',
+        }"
+      >
+        <i class="pi pi-th-large text-xs"></i>
+        <span>Ma trận Giá Đa chi nhánh</span>
+      </button>
+
+      <button
+        type="button"
+        (click)="switchTab('BULK')"
+        class="flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-t-lg transition border-b-2 cursor-pointer whitespace-nowrap"
+        [ngClass]="{
+          'border-primary-300 text-primary-400 bg-primary-25/30': activeTab() === 'BULK',
+          'border-transparent text-greyScale-600 hover:text-greyScale-900': activeTab() !== 'BULK',
+        }"
+      >
+        <i class="pi pi-bolt text-xs"></i>
+        <span>Điều chỉnh Giá Hàng loạt</span>
+      </button>
+
+      <button
+        type="button"
+        (click)="switchTab('HISTORY')"
+        class="flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-t-lg transition border-b-2 cursor-pointer whitespace-nowrap"
+        [ngClass]="{
+          'border-primary-300 text-primary-400 bg-primary-25/30': activeTab() === 'HISTORY',
+          'border-transparent text-greyScale-600 hover:text-greyScale-900': activeTab() !== 'HISTORY',
+        }"
+      >
+        <i class="pi pi-history text-xs"></i>
+        <span>Lịch sử Biến động Giá</span>
+      </button>
+
+      <button
+        type="button"
+        (click)="switchTab('SCHEDULED')"
+        class="flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-t-lg transition border-b-2 cursor-pointer whitespace-nowrap"
+        [ngClass]="{
+          'border-primary-300 text-primary-400 bg-primary-25/30': activeTab() === 'SCHEDULED',
+          'border-transparent text-greyScale-600 hover:text-greyScale-900': activeTab() !== 'SCHEDULED',
+        }"
+      >
+        <i class="pi pi-calendar text-xs"></i>
+        <span>Lịch giá & Khuyến mãi</span>
+      </button>
+
+      <button
+        type="button"
+        (click)="switchTab('SYNC_DIFF')"
+        class="flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-t-lg transition border-b-2 cursor-pointer whitespace-nowrap"
+        [ngClass]="{
+          'border-primary-300 text-primary-400 bg-primary-25/30': activeTab() === 'SYNC_DIFF',
+          'border-transparent text-greyScale-600 hover:text-greyScale-900': activeTab() !== 'SYNC_DIFF',
+        }"
+      >
+        <i class="pi pi-sync text-xs"></i>
+        <span>Đồng bộ Giá & Sai lệch (Sync Diff)</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- 3. Thanh tìm kiếm & Bộ lọc linh hoạt -->
+  <div
+    class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-white p-3 rounded-lg border border-greyScale-100 shadow-xs shrink-0"
+  >
+    <!-- Tìm kiếm từ khóa -->
+    <div class="w-full lg:max-w-md">
+      <app-search-bar
+        (search)="onSearch($event)"
+        placeholder="Tìm theo tên sản phẩm, mã SKU..."
+      ></app-search-bar>
+    </div>
+
+    <!-- Bộ lọc linh hoạt -->
+    <div class="flex flex-wrap items-center gap-2.5">
+      <!-- Store Selector for Store View -->
+      @if (activeTab() === 'STORE') {
+        <div class="flex items-center gap-1.5">
+          <label for="select-store-context" class="text-xs font-semibold text-greyScale-600 shrink-0">
+            Cửa hàng:
+          </label>
+          <select
+            id="select-store-context"
+            [ngModel]="selectedStoreId()"
+            (ngModelChange)="onStoreChange($event)"
+            class="text-xs px-2.5 py-1.5 bg-white border border-primary-200 rounded-lg text-primary-400 font-semibold focus:outline-none focus:ring-1 focus:ring-primary-100 cursor-pointer shadow-xs"
+          >
+            @for (store of stores(); track store.storeId || store.id) {
+              <option [value]="store.storeId || store.id">{{ store.storeName || store.name }}</option>
+            }
+          </select>
+        </div>
+      }
+
+      <!-- Category Filter -->
+      <div class="flex items-center gap-1.5">
+        <label for="filter-category" class="text-xs font-semibold text-greyScale-600 shrink-0">
+          Danh mục:
+        </label>
+        <select
+          id="filter-category"
+          [ngModel]="selectedCategoryId()"
+          (ngModelChange)="onCategoryChange($event)"
+          class="text-xs px-2.5 py-1.5 bg-white border border-greyScale-200 rounded-lg text-greyScale-800 focus:outline-none focus:ring-1 focus:ring-primary-100 cursor-pointer"
+        >
+          <option value="">Tất cả danh mục</option>
+          @for (cat of categories(); track cat.id) {
+            <option [value]="cat.id">{{ cat.name }}</option>
+          }
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <!-- Matrix Store Selector Chips (Chỉ hiện khi Tab = MATRIX) -->
+  @if (activeTab() === 'MATRIX') {
+    <div
+      class="flex flex-wrap items-center gap-1.5 bg-white p-2.5 rounded-lg border border-greyScale-100 shrink-0 shadow-2xs"
+    >
+      <span class="text-xs font-bold text-greyScale-600 mr-1 shrink-0">So sánh chi nhánh (tối đa 10):</span>
+      @for (s of stores(); track s.storeId || s.id) {
+        @let sid = s.storeId || s.id;
+        <button
+          type="button"
+          class="text-xs px-2.5 py-1 rounded-full border transition-all cursor-pointer font-medium"
+          [ngClass]="isMatrixStoreSelected(sid)
+            ? 'bg-primary-300 text-white border-primary-300 shadow-2xs'
+            : 'bg-white text-greyScale-600 border-greyScale-200 hover:border-primary-200'"
+          (click)="toggleMatrixStore(sid)"
+        >
+          <i class="pi mr-1" [ngClass]="isMatrixStoreSelected(sid) ? 'pi-check-circle' : 'pi-plus'"></i>
+          {{ s.storeName || s.name }}
+        </button>
+      }
+    </div>
+  }
+
+  <!-- 4. BẢNG DỮ LIỆU: TAB 1 & 2 (MERCHANT & STORE VIEWS) -->
+  @if (activeTab() === 'MERCHANT' || activeTab() === 'STORE') {
+    <div class="flex-1 min-h-0 relative flex flex-col">
+      <p-table
+        [value]="pricingRows()"
+        [lazy]="true"
+        (onLazyLoad)="onLazyLoad($event)"
+        [paginator]="true"
+        [rows]="pageSize()"
+        [totalRecords]="totalRecords()"
+        [rowsPerPageOptions]="[10, 20, 50]"
+        [loading]="isLoading()"
+        [scrollable]="true"
+        scrollHeight="flex"
+        responsiveLayout="scroll"
+        [rowHover]="true"
+        [tableStyle]="{ 'min-width': activeTab() === 'STORE' ? '68rem' : '60rem' }"
+        styleClass="p-datatable-sm w-full bg-white text-greyScale-800 finpos-table-fill"
+      >
+        <ng-template pTemplate="header">
+          <tr
+            class="bg-greyScale-25 border-b border-greyScale-100 text-xs text-greyScale-600 font-semibold uppercase tracking-wider text-left"
+          >
+            <th class="p-3.5 whitespace-nowrap">Mã SKU</th>
+            <th class="p-3.5 whitespace-nowrap">Tên sản phẩm</th>
+            <th class="p-3.5 text-center whitespace-nowrap">Đơn vị</th>
+            <th class="p-3.5 whitespace-nowrap">Danh mục</th>
+            <th class="p-3.5 text-right whitespace-nowrap">Giá Merchant (VND)</th>
+            @if (activeTab() === 'STORE') {
+              <th class="p-3.5 text-right whitespace-nowrap">Giá Store (VND)</th>
+              <th class="p-3.5 text-center whitespace-nowrap">Nguồn giá</th>
+            }
+            <th class="p-3.5 text-center whitespace-nowrap">Trạng thái SP</th>
+            <th class="p-3.5 text-right whitespace-nowrap">Thao tác</th>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="body" let-row>
+          <tr class="border-b border-greyScale-100 text-sm text-greyScale-700 hover:bg-greyScale-50">
+            <!-- Mã SKU -->
+            <td class="p-3.5 whitespace-nowrap font-mono text-xs font-semibold text-greyScale-900">
+              {{ row.sku || '-' }}
+            </td>
+
+            <!-- Tên sản phẩm -->
+            <td class="p-3.5">
+              <div class="flex flex-col">
+                <span class="font-medium text-greyScale-900">{{ row.productName }}</span>
+                @if (row.storeId) {
+                  <span
+                    class="inline-block mt-0.5 text-[10px] px-1.5 py-0.5 bg-amber-50 text-amber-700 rounded border border-amber-200 w-fit"
+                  >
+                    Riêng Store: {{ row.storeId }}
+                  </span>
+                }
+              </div>
+            </td>
+
+            <!-- Đơn vị -->
+            <td class="p-3.5 text-center text-xs font-semibold text-greyScale-600 whitespace-nowrap">
+              {{ row.unitCode || 'Cái' }}
+            </td>
+
+            <!-- Danh mục -->
+            <td class="p-3.5 text-xs text-greyScale-600 whitespace-nowrap">
+              {{ row.categoryName || '-' }}
+            </td>
+
+            <!-- Giá Merchant -->
+            <td class="p-3.5 text-right font-mono font-bold text-greyScale-900 whitespace-nowrap">
+              {{ row.merchantBasePrice ? (row.merchantBasePrice | currency: 'VND' : 'symbol' : '1.0-0') : '-' }}
+            </td>
+
+            <!-- Giá Store & Nguồn giá (Chỉ ở tab STORE) -->
+            @if (activeTab() === 'STORE') {
+              <td
+                class="p-3.5 text-right font-mono font-bold whitespace-nowrap"
+                [ngClass]="row.hasOverride ? 'text-purple-700' : 'text-greyScale-800'"
+              >
+                {{ (row.storeBasePrice ?? row.merchantBasePrice) | currency: 'VND' : 'symbol' : '1.0-0' }}
+              </td>
+              <td class="p-3.5 text-center whitespace-nowrap">
+                @if (row.hasOverride) {
+                  <span
+                    class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200"
+                  >
+                    <i class="pi pi-bolt mr-1 text-[10px]"></i> Ghi đè
+                  </span>
+                } @else {
+                  <span
+                    class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-greyScale-100 text-greyScale-600"
+                  >
+                    Kế thừa
+                  </span>
+                }
+              </td>
+            }
+
+            <!-- Trạng thái sản phẩm -->
+            <td class="p-3.5 text-center whitespace-nowrap">
+              <span
+                class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
+                [ngClass]="row.productStatus === 'ACTIVE'
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  : 'bg-greyScale-100 text-greyScale-600 border border-greyScale-200'"
+              >
+                {{ row.productStatus === 'ACTIVE' ? 'Đang kinh doanh' : 'Ngừng KD' }}
+              </span>
+            </td>
+
+            <!-- Thao tác -->
+            <td class="p-3.5 text-right whitespace-nowrap">
+              <div class="flex items-center justify-end gap-1.5">
+                <button *hasPermission="{anyOf: [permissions.PRICING.MANAGEMENT, permissions.PRICING.MANAGEMENT]}"
+                  type="button"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-greyScale-700 font-semibold cursor-pointer transition shadow-2xs"
+                  (click)="openEditPriceModal(row)"
+                >
+                  <i class="pi pi-pencil text-[11px] text-greyScale-500"></i>
+                  <span>{{ activeTab() === 'STORE' ? 'Ghi đè giá' : 'Đổi giá' }}</span>
+                </button>
+                @if (activeTab() === 'STORE' && row.hasOverride) {
+                  <button *hasPermission="permissions.PRICING.MANAGEMENT"
+                    type="button"
+                    class="inline-flex items-center gap-1 px-2 py-1 text-xs rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold cursor-pointer transition"
+                    title="Xóa giá ghi đè để kế thừa giá Merchant"
+                    (click)="revertStorePrice(row)"
+                  >
+                    <i class="pi pi-replay text-[11px]"></i>
+                    <span>Hoàn tác</span>
+                  </button>
+                }
+              </div>
+            </td>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="empty">
+          <div class="flex flex-col items-center justify-center p-8 text-center text-greyScale-400">
+            <i class="pi pi-inbox text-3xl mb-2 text-greyScale-300"></i>
+            <p class="text-sm font-semibold text-greyScale-600">Không tìm thấy dữ liệu giá sản phẩm</p>
+            <p class="text-xs text-greyScale-400 mt-1">Vui lòng thử điều chỉnh lại bộ lọc hoặc từ khóa tìm kiếm.</p>
+          </div>
+        </ng-template>
+      </p-table>
+    </div>
+  }
+
+  <!-- 5. BẢNG DỮ LIỆU: TAB 3 (MULTI-STORE PRICE MATRIX) -->
+  @if (activeTab() === 'MATRIX') {
+    <div class="flex-1 min-h-0 relative flex flex-col">
+      <p-table
+        [value]="matrixRows()"
+        [lazy]="true"
+        (onLazyLoad)="onLazyLoad($event)"
+        [paginator]="true"
+        [rows]="pageSize()"
+        [totalRecords]="totalRecords()"
+        [rowsPerPageOptions]="[10, 20, 50]"
+        [loading]="isLoading()"
+        [scrollable]="true"
+        scrollHeight="flex"
+        responsiveLayout="scroll"
+        [rowHover]="true"
+        [tableStyle]="{ 'min-width': '65rem' }"
+        styleClass="p-datatable-sm w-full bg-white text-greyScale-800 finpos-table-fill"
+      >
+        <ng-template pTemplate="header">
+          <tr
+            class="bg-greyScale-25 border-b border-greyScale-100 text-xs text-greyScale-600 font-semibold uppercase tracking-wider text-left"
+          >
+            <th class="p-3.5 sticky left-0 bg-greyScale-25 z-10 min-w-[220px]">Sản phẩm / SKU</th>
+            <th class="p-3.5 text-center min-w-[80px]">Đơn vị</th>
+            <th class="p-3.5 text-right min-w-[140px] bg-greyScale-50 text-greyScale-900 font-bold">Giá Merchant</th>
+            <!-- Dynamic Store Columns -->
+            @for (sid of selectedMatrixStoreIds(); track sid) {
+              <th class="p-3.5 text-right min-w-[140px] border-l border-greyScale-100">
+                <div class="truncate text-xs font-bold text-primary-400">
+                  Store: {{ sid }}
+                </div>
+              </th>
+            }
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="body" let-row>
+          <tr class="border-b border-greyScale-100 hover:bg-greyScale-50 text-sm">
+            <td class="p-3.5 sticky left-0 bg-white z-10">
+              <div class="font-medium text-greyScale-900">{{ row.productName }}</div>
+              <div class="text-[11px] text-greyScale-500 font-mono">SKU: {{ row.sku }}</div>
+            </td>
+            <td class="p-3.5 text-center text-xs font-semibold text-greyScale-600">{{ row.unitCode || 'Cái' }}</td>
+            <td class="p-3.5 text-right font-mono font-bold bg-greyScale-25 text-greyScale-900">
+              {{ row.merchantBasePrice ? (row.merchantBasePrice | currency: 'VND' : 'symbol' : '1.0-0') : '-' }}
+            </td>
+
+            <!-- Store Cells -->
+            @for (sid of selectedMatrixStoreIds(); track sid) {
+              @let cell = row.storePrices[sid];
+              <td class="p-3.5 text-right font-mono border-l border-greyScale-100">
+                @if (cell && cell.priceSource === 'NOT_APPLICABLE') {
+                  <span class="text-xs text-greyScale-400 italic">Không áp dụng</span>
+                } @else if (cell && cell.price) {
+                  <div class="font-bold" [ngClass]="cell.isOverride ? 'text-purple-700' : 'text-greyScale-800'">
+                    {{ cell.price | currency: 'VND' : 'symbol' : '1.0-0' }}
+                  </div>
+                  <span
+                    class="text-[9px] px-1 rounded inline-block font-sans uppercase font-bold"
+                    [ngClass]="cell.isOverride ? 'bg-purple-100 text-purple-700' : 'bg-greyScale-100 text-greyScale-500'"
+                  >
+                    {{ cell.isOverride ? 'Override' : 'Merchant' }}
+                  </span>
+                } @else {
+                  <span class="text-xs text-rose-500 italic">Chưa có giá</span>
+                }
+              </td>
+            }
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="empty">
+          <div class="flex flex-col items-center justify-center p-8 text-center text-greyScale-400">
+            <i class="pi pi-inbox text-3xl mb-2 text-greyScale-300"></i>
+            <p class="text-sm font-semibold text-greyScale-600">Không tìm thấy sản phẩm trong ma trận so sánh</p>
+          </div>
+        </ng-template>
+      </p-table>
+    </div>
+  }
+
+  <!-- 6. TAB 4: BULK PRICE ADJUSTMENT -->
+  @if (activeTab() === 'BULK') {
+    <div class="flex-1 min-h-0 relative flex flex-col md:flex-row gap-4">
+      <!-- Left Configuration Panel -->
+      <div
+        class="w-full md:w-96 bg-white p-4 rounded-xl border border-greyScale-200 shadow-xs flex flex-col gap-3.5 shrink-0 overflow-y-auto"
+      >
+        <h2 class="text-base font-bold text-greyScale-900 border-b border-greyScale-100 pb-2">
+          <i class="pi pi-sliders-h mr-1 text-primary-300"></i> Cấu hình Điều chỉnh Hàng loạt
+        </h2>
+
+        <!-- Scope Selection -->
+        <div>
+          <label class="block text-xs font-semibold text-greyScale-700 mb-1">Phạm vi áp dụng</label>
+          <div class="flex gap-2">
+            <button
+              type="button"
+              class="flex-1 py-1.5 text-xs font-semibold rounded-lg border transition-all cursor-pointer"
+              [ngClass]="bulkScope() === 'MERCHANT' ? 'bg-primary-50 border-primary-300 text-primary-400 shadow-2xs' : 'bg-white border-greyScale-200 text-greyScale-600'"
+              (click)="bulkScope.set('MERCHANT'); fetchProductsForBulk()"
+            >
+              Toàn chuỗi (Merchant)
+            </button>
+            <button
+              type="button"
+              class="flex-1 py-1.5 text-xs font-semibold rounded-lg border transition-all cursor-pointer"
+              [ngClass]="bulkScope() === 'STORE' ? 'bg-primary-50 border-primary-300 text-primary-400 shadow-2xs' : 'bg-white border-greyScale-200 text-greyScale-600'"
+              (click)="bulkScope.set('STORE'); fetchProductsForBulk()"
+            >
+              Tại Cửa hàng
+            </button>
+          </div>
+        </div>
+
+        @if (bulkScope() === 'STORE') {
+          <div>
+            <label class="block text-xs font-semibold text-greyScale-700 mb-1">Chọn cửa hàng</label>
+            <select
+              class="w-full border border-greyScale-200 rounded-lg p-2 text-xs bg-white text-greyScale-800"
+              [ngModel]="bulkStoreId()"
+              (ngModelChange)="bulkStoreId.set($event); fetchProductsForBulk()"
+            >
+              @for (st of stores(); track st.storeId || st.id) {
+                <option [value]="st.storeId || st.id">{{ st.storeName || st.name }}</option>
+              }
+            </select>
+          </div>
+        }
+
+        <!-- Adjustment Type -->
+        <div>
+          <label class="block text-xs font-semibold text-greyScale-700 mb-1">Phương thức điều chỉnh</label>
+          <select
+            class="w-full border border-greyScale-200 rounded-lg p-2 text-xs bg-white text-greyScale-800"
+            [ngModel]="bulkAdjustmentType()"
+            (ngModelChange)="bulkAdjustmentType.set($event); bulkPreviewResult.set(null)"
+          >
+            <option value="PERCENTAGE_INCREASE">Tăng theo phần trăm (%)</option>
+            <option value="PERCENTAGE_DECREASE">Giảm theo phần trăm (%)</option>
+            <option value="FIXED_AMOUNT_INCREASE">Tăng số tiền cố định (+VND)</option>
+            <option value="FIXED_AMOUNT_DECREASE">Giảm số tiền cố định (-VND)</option>
+            <option value="SET_FIXED_PRICE">Thiết lập giá đồng giá (=VND)</option>
+          </select>
+        </div>
+
+        <!-- Adjustment Value -->
+        <div>
+          <label class="block text-xs font-semibold text-greyScale-700 mb-1">
+            Giá trị điều chỉnh {{ bulkAdjustmentType().includes('PERCENTAGE') ? '(%)' : '(VND)' }}
+          </label>
+          <input
+            type="number"
+            class="w-full border border-greyScale-200 rounded-lg p-2 text-sm font-bold font-mono focus:ring-1 focus:ring-primary-100 outline-none"
+            [ngModel]="bulkAdjustmentValue()"
+            (ngModelChange)="bulkAdjustmentValue.set($event); bulkPreviewResult.set(null)"
+            min="0.01"
+            step="any"
+          />
+        </div>
+
+        <!-- Rounding Mode -->
+        <div>
+          <label class="block text-xs font-semibold text-greyScale-700 mb-1">Quy tắc làm tròn</label>
+          <select
+            class="w-full border border-greyScale-200 rounded-lg p-2 text-xs bg-white text-greyScale-800"
+            [ngModel]="bulkRoundingMode()"
+            (ngModelChange)="bulkRoundingMode.set($event); bulkPreviewResult.set(null)"
+          >
+            <option value="NONE">Không làm tròn</option>
+            <option value="ROUND_TO_100">Làm tròn đến 100đ</option>
+            <option value="ROUND_TO_500">Làm tròn đến 500đ</option>
+            <option value="ROUND_TO_1000">Làm tròn đến 1,000đ</option>
+          </select>
+        </div>
+
+        <!-- Reason -->
+        <div>
+          <label class="block text-xs font-semibold text-greyScale-700 mb-1">Lý do điều chỉnh (Audit Log)</label>
+          <input
+            type="text"
+            class="w-full border border-greyScale-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-primary-100 outline-none"
+            placeholder="Ví dụ: Tăng giá nguyên vật liệu tháng 11"
+            [ngModel]="bulkReason()"
+            (ngModelChange)="bulkReason.set($event)"
+          />
+        </div>
+
+        <div class="mt-2 flex flex-col gap-2">
+          <button *hasPermission="permissions.PRICING.MANAGEMENT"
+            type="button"
+            class="w-full py-2.5 px-4 rounded-lg bg-primary-300 hover:bg-primary-400 text-white font-bold text-sm shadow-xs transition cursor-pointer disabled:opacity-50"
+            [disabled]="bulkSelectedProductIds().length === 0 || isPreviewLoading()"
+            (click)="previewBulk()"
+          >
+            <i class="pi mr-1" [ngClass]="isPreviewLoading() ? 'pi-spin pi-spinner' : 'pi-eye'"></i>
+            Xem trước kết quả ({{ bulkSelectedProductIds().length }} SP)
+          </button>
+
+          @if (bulkPreviewResult() && bulkPreviewResult()!.invalidCount === 0) {
+            <button *hasPermission="permissions.PRICING.MANAGEMENT"
+              type="button"
+              class="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-xs transition cursor-pointer disabled:opacity-50"
+              [disabled]="isCommitLoading()"
+              (click)="commitBulk()"
+            >
+              <i class="pi mr-1" [ngClass]="isCommitLoading() ? 'pi-spin pi-spinner' : 'pi-check'"></i>
+              Xác nhận Áp Dụng Toàn Bộ
+            </button>
+          }
+        </div>
+      </div>
+
+      <!-- Right Selection & Preview Table (PrimeNG) -->
+      <div class="flex-1 min-w-0 bg-white rounded-xl border border-greyScale-200 shadow-xs flex flex-col min-h-0 relative overflow-hidden">
+        <!-- Preview Summary Banner -->
+        @if (bulkPreviewResult(); as preview) {
+          <div
+            class="p-3 border-b flex items-center justify-between gap-4"
+            [ngClass]="preview.invalidCount > 0 ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-emerald-50 border-emerald-200 text-emerald-900'"
+          >
+            <div class="flex items-center gap-3 text-xs font-bold">
+              <span>Tổng: {{ preview.totalCount }}</span>
+              <span class="text-emerald-700"><i class="pi pi-check mr-1"></i>Hợp lệ: {{ preview.validCount }}</span>
+              @if (preview.invalidCount > 0) {
+                <span class="text-rose-700"><i class="pi pi-times-circle mr-1"></i>Không hợp lệ: {{ preview.invalidCount }}</span>
+              }
+            </div>
+            <span class="text-xs font-semibold">
+              {{ preview.invalidCount === 0 ? 'Tất cả hợp lệ, sẵn sàng cam kết' : 'Vui lòng sửa các lỗi trước khi áp dụng' }}
+            </span>
+          </div>
+        }
+
+        <!-- Table of Products for Bulk Selection / Preview Results (PrimeNG) -->
+        <div class="flex-1 min-h-0 relative flex flex-col">
+          @if (!bulkPreviewResult()) {
+            <!-- Selection Mode Table -->
+            <p-table
+              [value]="pricingRows()"
+              [scrollable]="true"
+              scrollHeight="flex"
+              responsiveLayout="scroll"
+              [rowHover]="true"
+              [tableStyle]="{ 'min-width': '36rem' }"
+              styleClass="p-datatable-sm w-full bg-white text-greyScale-800 finpos-table-fill"
+            >
+              <ng-template pTemplate="header">
+                <tr
+                  class="bg-greyScale-25 border-b border-greyScale-100 text-xs text-greyScale-600 font-semibold uppercase tracking-wider text-left"
+                >
+                  <th class="p-3 w-10 text-center">
+                    <input
+                      type="checkbox"
+                      (change)="toggleSelectAll($any($event.target).checked)"
+                    />
+                  </th>
+                  <th class="p-3 whitespace-nowrap">Sản phẩm / SKU</th>
+                  <th class="p-3 text-center whitespace-nowrap">Đơn vị</th>
+                  <th class="p-3 text-right whitespace-nowrap">Giá hiện tại</th>
+                </tr>
+              </ng-template>
+
+              <ng-template pTemplate="body" let-p>
+                <tr class="border-b border-greyScale-100 hover:bg-greyScale-50 text-sm">
+                  <td class="p-3 text-center">
+                    <input
+                      type="checkbox"
+                      [checked]="isProductSelected(p.productId)"
+                      (change)="toggleProductSelection(p.productId)"
+                    />
+                  </td>
+                  <td class="p-3">
+                    <div class="font-medium text-greyScale-900">{{ p.productName }}</div>
+                    <div class="text-[11px] text-greyScale-500 font-mono">SKU: {{ p.sku }}</div>
+                  </td>
+                  <td class="p-3 text-center text-xs font-semibold text-greyScale-600">{{ p.unitCode || 'Cái' }}</td>
+                  <td class="p-3 text-right font-mono font-bold text-greyScale-900">
+                    {{ (bulkScope() === 'STORE' ? (p.storeBasePrice ?? p.merchantBasePrice) : p.merchantBasePrice) | currency: 'VND' : 'symbol' : '1.0-0' }}
+                  </td>
+                </tr>
+              </ng-template>
+
+              <ng-template pTemplate="empty">
+                <div class="flex flex-col items-center justify-center p-8 text-center text-greyScale-400">
+                  <i class="pi pi-inbox text-3xl mb-2 text-greyScale-300"></i>
+                  <p class="text-sm font-semibold text-greyScale-600">Không có sản phẩm nào để điều chỉnh</p>
+                </div>
+              </ng-template>
+            </p-table>
+          } @else {
+            <!-- Preview Results Table -->
+            <p-table
+              [value]="bulkPreviewResult()!.items"
+              [scrollable]="true"
+              scrollHeight="flex"
+              responsiveLayout="scroll"
+              [rowHover]="true"
+              [tableStyle]="{ 'min-width': '40rem' }"
+              styleClass="p-datatable-sm w-full bg-white text-greyScale-800 finpos-table-fill"
+            >
+              <ng-template pTemplate="header">
+                <tr
+                  class="bg-greyScale-25 border-b border-greyScale-100 text-xs text-greyScale-600 font-semibold uppercase tracking-wider text-left"
+                >
+                  <th class="p-3 whitespace-nowrap">Sản phẩm / SKU</th>
+                  <th class="p-3 text-right whitespace-nowrap">Giá cũ</th>
+                  <th class="p-3 text-right whitespace-nowrap">Giá mới</th>
+                  <th class="p-3 text-right whitespace-nowrap">Chênh lệch</th>
+                  <th class="p-3 text-center whitespace-nowrap">Trạng thái</th>
+                </tr>
+              </ng-template>
+
+              <ng-template pTemplate="body" let-item>
+                <tr class="border-b border-greyScale-100 hover:bg-greyScale-50 text-sm">
+                  <td class="p-3">
+                    <div class="font-medium text-greyScale-900">{{ item.productName }}</div>
+                    <div class="text-[11px] text-greyScale-500 font-mono">SKU: {{ item.sku }}</div>
+                  </td>
+                  <td class="p-3 text-right font-mono text-greyScale-600">
+                    {{ item.currentPrice ? (item.currentPrice | currency: 'VND' : 'symbol' : '1.0-0') : '-' }}
+                  </td>
+                  <td class="p-3 text-right font-mono font-bold text-primary-300">
+                    {{ item.newPrice ? (item.newPrice | currency: 'VND' : 'symbol' : '1.0-0') : '-' }}
+                  </td>
+                  <td
+                    class="p-3 text-right font-mono text-xs whitespace-nowrap"
+                    [ngClass]="(item.diffAmount || 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'"
+                  >
+                    {{ (item.diffAmount || 0) >= 0 ? '+' : '' }}{{ item.diffAmount | currency: 'VND' : 'symbol' : '1.0-0' }}
+                    <span class="text-[10px]">({{ item.diffPercent }}%)</span>
+                  </td>
+                  <td class="p-3 text-center whitespace-nowrap">
+                    @if (item.valid) {
+                      <span
+                        class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      >
+                        Hợp lệ
+                      </span>
+                    } @else {
+                      <span
+                        class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200"
+                        [title]="item.validationError || ''"
+                      >
+                        {{ item.validationError }}
+                      </span>
+                    }
+                  </td>
+                </tr>
+              </ng-template>
+
+              <ng-template pTemplate="empty">
+                <div class="flex flex-col items-center justify-center p-8 text-center text-greyScale-400">
+                  <i class="pi pi-inbox text-3xl mb-2 text-greyScale-300"></i>
+                  <p class="text-sm font-semibold text-greyScale-600">Không có dữ liệu xem trước</p>
+                </div>
+              </ng-template>
+            </p-table>
+          }
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- 7. BẢNG DỮ LIỆU: TAB 5 (PRICE HISTORY) -->
+  @if (activeTab() === 'HISTORY') {
+    <div class="flex-1 min-h-0 relative flex flex-col">
+      <p-table
+        [value]="historyRows()"
+        [lazy]="true"
+        (onLazyLoad)="onLazyLoad($event)"
+        [paginator]="true"
+        [rows]="pageSize()"
+        [totalRecords]="totalRecords()"
+        [rowsPerPageOptions]="[10, 20, 50]"
+        [loading]="isLoading()"
+        [scrollable]="true"
+        scrollHeight="flex"
+        responsiveLayout="scroll"
+        [rowHover]="true"
+        [tableStyle]="{ 'min-width': '70rem' }"
+        styleClass="p-datatable-sm w-full bg-white text-greyScale-800 finpos-table-fill"
+      >
+        <ng-template pTemplate="header">
+          <tr
+            class="bg-greyScale-25 border-b border-greyScale-100 text-xs text-greyScale-600 font-semibold uppercase tracking-wider text-left"
+          >
+            <th class="p-3.5 whitespace-nowrap">Thời gian</th>
+            <th class="p-3.5 whitespace-nowrap">Sản phẩm / SKU</th>
+            <th class="p-3.5 whitespace-nowrap">Cửa hàng / Phạm vi</th>
+            <th class="p-3.5 text-center whitespace-nowrap">Loại đổi</th>
+            <th class="p-3.5 text-right whitespace-nowrap">Giá trước</th>
+            <th class="p-3.5 text-right whitespace-nowrap">Giá sau</th>
+            <th class="p-3.5 text-right whitespace-nowrap">Chênh lệch</th>
+            <th class="p-3.5 whitespace-nowrap">Lý do</th>
+            <th class="p-3.5 text-right whitespace-nowrap">Người thực hiện</th>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="body" let-row>
+          <tr class="border-b border-greyScale-100 hover:bg-greyScale-50 text-sm">
+            <td class="p-3.5 text-greyScale-500 whitespace-nowrap text-xs">
+              {{ row.createdAt | date: 'dd/MM/yyyy HH:mm' }}
+            </td>
+            <td class="p-3.5">
+              <div class="font-medium text-greyScale-900">{{ row.productName }}</div>
+              <div class="text-[11px] text-greyScale-500 font-mono">SKU: {{ row.sku }}</div>
+            </td>
+            <td class="p-3.5 text-greyScale-700 whitespace-nowrap text-xs">{{ row.storeName || 'Toàn Merchant' }}</td>
+            <td class="p-3.5 text-center whitespace-nowrap">
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-greyScale-100 text-greyScale-700">
+                {{ row.changeType }}
+              </span>
+            </td>
+            <td class="p-3.5 text-right font-mono text-greyScale-600 whitespace-nowrap text-xs">
+              {{ row.oldPrice ? (row.oldPrice | currency: 'VND' : 'symbol' : '1.0-0') : '-' }}
+            </td>
+            <td class="p-3.5 text-right font-mono font-bold text-greyScale-900 whitespace-nowrap text-xs">
+              {{ row.newPrice ? (row.newPrice | currency: 'VND' : 'symbol' : '1.0-0') : '-' }}
+            </td>
+            <td
+              class="p-3.5 text-right font-mono font-bold whitespace-nowrap text-xs"
+              [ngClass]="(row.diffAmount || 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'"
+            >
+              {{ row.diffAmount ? ((row.diffAmount >= 0 ? '+' : '') + (row.diffAmount | currency: 'VND' : 'symbol' : '1.0-0')) : '-' }}
+            </td>
+            <td class="p-3.5 text-greyScale-600 max-w-xs truncate text-xs" [title]="row.reason || ''">
+              {{ row.reason || '-' }}
+            </td>
+            <td class="p-3.5 text-right text-greyScale-700 font-semibold whitespace-nowrap text-xs">
+              {{ row.changedByName || 'Hệ thống' }}
+            </td>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="empty">
+          <div class="flex flex-col items-center justify-center p-8 text-center text-greyScale-400">
+            <i class="pi pi-clock text-3xl mb-2 text-greyScale-300"></i>
+            <p class="text-sm font-semibold text-greyScale-600">Chưa có lịch sử biến động giá nào được ghi nhận</p>
+          </div>
+        </ng-template>
+      </p-table>
+    </div>
+  }
+
+  <!-- 8. BẢNG DỮ LIỆU: TAB 6 (SCHEDULED PRICING & PROMOTION) -->
+  @if (activeTab() === 'SCHEDULED') {
+    <div class="flex-1 min-h-0 relative flex flex-col">
+      <p-table
+        [value]="scheduledRows()"
+        [lazy]="true"
+        (onLazyLoad)="onLazyLoad($event)"
+        [paginator]="true"
+        [rows]="pageSize()"
+        [totalRecords]="totalRecords()"
+        [rowsPerPageOptions]="[10, 20, 50]"
+        [loading]="isLoading()"
+        [scrollable]="true"
+        scrollHeight="flex"
+        responsiveLayout="scroll"
+        [rowHover]="true"
+        [tableStyle]="{ 'min-width': '65rem' }"
+        styleClass="p-datatable-sm w-full bg-white text-greyScale-800 finpos-table-fill"
+      >
+        <ng-template pTemplate="header">
+          <tr
+            class="bg-greyScale-25 border-b border-greyScale-100 text-xs text-greyScale-600 font-semibold uppercase tracking-wider text-left"
+          >
+            <th class="p-3.5 whitespace-nowrap">Mã Lịch</th>
+            <th class="p-3.5 whitespace-nowrap">Mã SP</th>
+            <th class="p-3.5 whitespace-nowrap">Phạm vi</th>
+            <th class="p-3.5 text-right whitespace-nowrap">Giá Lên Lịch (VND)</th>
+            <th class="p-3.5 whitespace-nowrap">Bắt đầu</th>
+            <th class="p-3.5 whitespace-nowrap">Kết thúc</th>
+            <th class="p-3.5 text-center whitespace-nowrap">Trạng thái</th>
+            <th class="p-3.5 text-right whitespace-nowrap">Thao tác</th>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="body" let-row>
+          <tr class="border-b border-greyScale-100 hover:bg-greyScale-50 text-sm">
+            <td class="p-3.5 font-mono text-xs font-semibold text-greyScale-900 whitespace-nowrap">
+              {{ row.id }}
+            </td>
+            <td class="p-3.5 font-mono text-xs text-greyScale-700 whitespace-nowrap">
+              {{ row.merchantProductId }}
+            </td>
+            <td class="p-3.5 whitespace-nowrap">
+              <span
+                class="px-2 py-0.5 rounded text-[10px] font-semibold"
+                [ngClass]="row.storeId ? 'bg-indigo-50 text-indigo-700' : 'bg-primary-50 text-primary-700'"
+              >
+                {{ row.storeId ? 'Store: ' + row.storeId : 'Toàn Merchant' }}
+              </span>
+            </td>
+            <td class="p-3.5 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">
+              {{ row.baseSalePrice | currency: 'VND' : 'symbol' : '1.0-0' }}
+            </td>
+            <td class="p-3.5 font-mono text-xs text-greyScale-600 whitespace-nowrap">
+              {{ row.startsAt | date: 'dd/MM/yyyy HH:mm' }}
+            </td>
+            <td class="p-3.5 font-mono text-xs text-greyScale-600 whitespace-nowrap">
+              {{ row.endsAt | date: 'dd/MM/yyyy HH:mm' }}
+            </td>
+            <td class="p-3.5 text-center whitespace-nowrap">
+              <p-tag
+                [value]="row.status"
+                [severity]="row.status === 'PUBLISHED' ? 'success' : row.status === 'DRAFT' ? 'info' : 'danger'"
+              ></p-tag>
+            </td>
+            <td class="p-3.5 text-right whitespace-nowrap">
+              @if (row.status !== 'CANCELLED') {
+                <button *hasPermission="permissions.PRICING.MANAGEMENT"
+                  type="button"
+                  class="px-2.5 py-1 text-xs text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded-lg font-semibold cursor-pointer border border-rose-200 transition"
+                  (click)="cancelScheduledPrice(row.id)"
+                  title="Hủy lịch giá"
+                >
+                  <i class="pi pi-times mr-1 text-[10px]"></i>Hủy
+                </button>
+              } @else {
+                <span class="text-greyScale-400 text-xs italic">Đã hủy</span>
+              }
+            </td>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="empty">
+          <div class="flex flex-col items-center justify-center p-8 text-center text-greyScale-400">
+            <i class="pi pi-calendar-times text-3xl mb-2 text-greyScale-300"></i>
+            <p class="text-sm font-semibold text-greyScale-600">Chưa có lịch hẹn giá nào được thiết lập</p>
+          </div>
+        </ng-template>
+      </p-table>
+    </div>
+  }
+
+  <!-- TAB 7: ĐỒNG BỘ GIÁ & SAI LỆCH (SYNC DIFF) -->
+  @if (activeTab() === 'SYNC_DIFF') {
+    <div class="bg-white rounded-xl border border-greyScale-100 overflow-hidden shadow-xs">
+      <div class="p-4 border-b border-greyScale-100 flex justify-between items-center bg-greyScale-25">
+        <div>
+          <h3 class="text-sm font-bold text-greyScale-900">Sai lệch Giá giữa Doanh nghiệp và Cửa hàng</h3>
+          <p class="text-xs text-greyScale-500 mt-0.5">
+            Xem xét và phê duyệt hoặc từ chối đồng bộ khi danh mục chuẩn Doanh nghiệp có cập nhật giá mới.
+          </p>
+        </div>
+        <button
+          type="button"
+          (click)="fetchPriceSyncDiffs()"
+          class="px-3 py-1.5 text-xs font-medium text-greyScale-700 bg-white border border-greyScale-200 rounded-lg hover:bg-greyScale-50 transition cursor-pointer"
+        >
+          <i class="pi pi-refresh mr-1 text-xs"></i> Tải lại
+        </button>
+      </div>
+
+      <!-- Backend SSOT Sync Workflow Alert -->
+      <div class="p-3.5 m-4 mb-0 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 flex items-start gap-2">
+        <i class="pi pi-exclamation-triangle text-sm shrink-0 mt-0.5 text-amber-600"></i>
+        <div>
+          <strong>Lưu ý Backend SSOT:</strong> Quy trình đề xuất đồng bộ giá (Sync Proposal Workflow) hiện đang chờ Backend triển khai endpoint ghi nhận và xử lý xung đột phiên bản giá (Version Conflict Resolution). Các nút phê duyệt bị vô hiệu hóa để bảo đảm tính trung thực dữ liệu. Vui lòng chuyển sang tab <strong>Ma trận Giá (Price Matrix)</strong> để so sánh giá có thẩm quyền (authoritative) giữa các cửa hàng.
+        </div>
+      </div>
+
+      <p-table
+        [value]="priceSyncDiffs()"
+        [loading]="isLoading()"
+        [rowHover]="true"
+        styleClass="p-datatable-sm"
+      >
+        <ng-template pTemplate="header">
+          <tr class="bg-greyScale-50 text-xs font-semibold text-greyScale-600 uppercase">
+            <th class="p-3.5">Sản phẩm</th>
+            <th class="p-3.5">Cửa hàng</th>
+            <th class="p-3.5 text-right">Giá Cửa hàng</th>
+            <th class="p-3.5 text-right">Giá Chuẩn Merchant</th>
+            <th class="p-3.5 text-right">Chênh lệch</th>
+            <th class="p-3.5 text-center">Trạng thái</th>
+            <th class="p-3.5 text-right">Hành động</th>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="body" let-diff>
+          <tr class="hover:bg-greyScale-25 transition-colors text-sm">
+            <td class="p-3.5 font-medium text-greyScale-900">
+              <div>{{ diff.productName }}</div>
+              <div class="font-mono text-xs text-greyScale-400">{{ diff.sku }}</div>
+            </td>
+            <td class="p-3.5 text-xs text-greyScale-700">{{ diff.storeName }}</td>
+            <td class="p-3.5 text-right font-mono font-medium tabular-nums">
+              {{ diff.currentStorePrice | number }} đ
+            </td>
+            <td class="p-3.5 text-right font-mono font-bold text-primary-300 tabular-nums">
+              {{ diff.sourceMerchantPrice | number }} đ
+            </td>
+            <td class="p-3.5 text-right font-mono text-xs font-semibold tabular-nums" [ngClass]="diff.priceDifference > 0 ? 'text-emerald-700' : 'text-amber-700'">
+              {{ diff.priceDifference > 0 ? '+' : '' }}{{ diff.priceDifference | number }} đ
+              ({{ diff.percentageDiff }}%)
+            </td>
+            <td class="p-3.5 text-center">
+              <span class="px-2 py-0.5 rounded text-xs font-semibold" [ngClass]="diff.hasPendingUpdate ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'">
+                {{ diff.hasPendingUpdate ? 'Có bản cập nhật' : 'Đã đồng bộ' }}
+              </span>
+            </td>
+            <td class="p-3.5 text-right whitespace-nowrap">
+              @if (diff.hasPendingUpdate) {
+                <div class="inline-flex gap-1.5">
+                  <button
+                    type="button"
+                    [disabled]="true"
+                    title="Chờ Backend triển khai API Sync Proposal Workflow (BLOCKED)"
+                    class="px-2.5 py-1 text-xs bg-emerald-600 text-white rounded font-medium opacity-40 cursor-not-allowed"
+                  >
+                    Chờ Backend
+                  </button>
+                  <button
+                    type="button"
+                    [disabled]="true"
+                    title="Chờ Backend triển khai API Sync Proposal Workflow (BLOCKED)"
+                    class="px-2.5 py-1 text-xs bg-greyScale-100 text-greyScale-700 rounded font-medium opacity-40 cursor-not-allowed"
+                  >
+                    Bỏ qua
+                  </button>
+                </div>
+              } @else {
+                <span class="text-xs text-greyScale-400 italic">Khớp giá</span>
+              }
+            </td>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="empty">
+          <div class="p-8 text-center text-xs text-greyScale-500">
+            Không có sai lệch giá nào cần xử lý giữa Doanh nghiệp và Cửa hàng.
+          </div>
+        </ng-template>
+      </p-table>
+    </div>
+  }
+
+  <!-- MODAL: CHỈNH SỬA GIÁ ĐƠN LẺ -->
+  @if (isEditModalOpen()) {
+    <div class="fixed inset-0 z-[10000] flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+      <div class="bg-white rounded-xl shadow-xl w-full max-w-md p-6 border border-greyScale-200">
+        <h3 class="text-base font-bold text-greyScale-900 mb-1">
+          {{ activeTab() === 'STORE' ? 'Cấu hình giá riêng tại Cửa hàng' : 'Cập nhật giá gốc Merchant' }}
+        </h3>
+        <p class="text-xs text-greyScale-500 mb-4">
+          Sản phẩm: <span class="font-bold text-greyScale-800">{{ editingItem()?.productName }}</span> (SKU: {{ editingItem()?.sku }})
+        </p>
+
+        <div class="space-y-4">
+          <div>
+            <label for="input-new-price" class="block text-xs font-bold text-greyScale-700 mb-1">
+              Giá bán mới (VND)
+            </label>
+            <input
+              id="input-new-price"
+              type="number"
+              class="w-full border border-greyScale-200 rounded-lg p-2.5 text-base font-bold font-mono focus:border-primary-500 outline-none"
+              [ngModel]="newPriceValue()"
+              (ngModelChange)="newPriceValue.set($event)"
+              min="1000"
+              step="500"
+            />
+          </div>
+
+          <div class="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              class="px-4 py-2 text-xs font-bold rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-greyScale-700 cursor-pointer transition"
+              (click)="closeEditPriceModal()"
+            >
+              Hủy
+            </button>
+            <button *hasPermission="{anyOf: [permissions.PRICING.MANAGEMENT, permissions.PRICING.MANAGEMENT]}"
+              type="button"
+              class="px-4 py-2 text-xs font-bold rounded-lg bg-primary-300 hover:bg-primary-400 text-white cursor-pointer transition disabled:opacity-50"
+              [disabled]="isSavingPrice()"
+              (click)="savePrice()"
+            >
+              <i class="pi mr-1" [ngClass]="isSavingPrice() ? 'pi-spin pi-spinner' : 'pi-check'"></i>
+              Lưu thay đổi
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  }
+</div>

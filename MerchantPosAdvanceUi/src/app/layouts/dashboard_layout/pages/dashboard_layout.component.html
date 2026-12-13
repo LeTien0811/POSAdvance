@@ -1,0 +1,91 @@
+<p-toast></p-toast>
+<div class="flex h-screen bg-greyScale-25">
+  <!-- Desktop Persistent Responsive Sidebar (>= 1024px) -->
+  <aside
+    class="hidden lg:flex flex-col h-full shrink-0 border-r border-greyScale-100 bg-greyScale-0 transition-all duration-300 ease-in-out"
+    [class.w-72]="isDesktopSidebarOpen()"
+    [class.w-0]="!isDesktopSidebarOpen()"
+    [class.overflow-hidden]="!isDesktopSidebarOpen()"
+    [class.border-r-0]="!isDesktopSidebarOpen()"
+    aria-label="Menu quản trị hệ thống FINPOS"
+  >
+    <div class="w-72 h-full flex flex-col">
+      <layout-dashboard-sidebar class="w-full h-full" (closeRequested)="toggleSidebar()" />
+    </div>
+  </aside>
+
+  <!-- Mobile Overlay Drawer (< 1024px) with Full Backdrop & Dismissibility -->
+  <p-drawer
+    [visible]="mobileDrawerVisible()"
+    (visibleChange)="mobileDrawerVisible.set($event)"
+    position="left"
+    [modal]="true"
+    [dismissible]="true"
+    [closable]="false"
+    [style]="{ width: '280px', maxWidth: '85vw', height: '100%' }"
+    styleClass="lg:hidden"
+  >
+    <ng-template pTemplate="headless">
+      <layout-dashboard-sidebar (closeRequested)="closeMobileDrawer()" />
+    </ng-template>
+  </p-drawer>
+
+  <!-- Main Content Area -->
+  <main class="flex-1 flex flex-col p-2 sm:p-3 min-h-0 min-w-0 relative">
+    <layout-dashboard-nav (closeRequested)="toggleSidebar()" />
+
+    <div class="flex-1 min-h-0 min-w-0 flex flex-col mt-2 sm:mt-3 relative z-0 overflow-scroll">
+      @if (!auth.isBusiness() && !auth.activeMerchantId() && auth.merchantChoices().length) {
+        <section class="bg-greyScale-0 p-5 rounded-lg border border-greyScale-200 space-y-3">
+          <h2 class="title-h3">Chọn doanh nghiệp làm việc</h2>
+          <select
+            aria-label="Doanh nghiệp làm việc"
+            class="border rounded p-3 w-full"
+            (change)="selectMerchant($event)"
+          >
+            <option value="">Chọn doanh nghiệp</option>
+            @for (merchant of auth.merchantChoices(); track merchant.merchantId) {
+              <option [value]="merchant.merchantId">{{ merchant.displayName }}</option>
+            }
+          </select>
+        </section>
+      }
+      @if (authorization.loading()) {
+        <p role="status" class="p-4">Đang xác minh quyền truy cập...</p>
+      }
+      @if (authorization.errorMessage()) {
+        <div role="alert" class="p-4">
+          {{ authorization.errorMessage() }}
+          <button class="btn-md" (click)="authorization.refresh().subscribe()">
+            Tải lại quyền
+          </button>
+        </div>
+      }
+      @if (authorization.hasContext() && !context.isMerchantScope() && !context.currentStoreId()) {
+        <section class="bg-greyScale-0 p-5 rounded-lg border border-greyScale-200 space-y-3">
+          <h2 class="title-h3">Chọn cửa hàng làm việc</h2>
+          <p>Chỉ hiển thị cửa hàng đang hoạt động và được backend xác minh.</p>
+          <select
+            aria-label="Cửa hàng làm việc"
+            class="border border-greyScale-600 rounded p-3 w-full"
+            (change)="selectStore($event)"
+          >
+            <option value="">Chọn cửa hàng</option>
+            @for (store of context.stores(); track store.storeId) {
+              <option [value]="store.storeId">{{ store.storeName }}</option>
+            }
+          </select>
+          @if (!context.stores().length) {
+            <p>Bạn chưa được phân công cửa hàng đang hoạt động.</p>
+          }
+        </section>
+      }
+      @if (
+        auth.isBusiness() ||
+        (authorization.hasContext() && (context.isMerchantScope() || context.currentStoreId()))
+      ) {
+        <router-outlet></router-outlet>
+      }
+    </div>
+  </main>
+</div>

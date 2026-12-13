@@ -1,0 +1,279 @@
+<div class="h-full flex flex-col bg-greyScale-0 flex-1 min-h-0">
+  <!-- Header Bar -->
+  <header
+    class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-4 border-b border-greyScale-100 flex-shrink-0"
+  >
+    <div>
+      <h1 class="title-h2">Xuất Kho & Điều Chuyển</h1>
+      <p class="body-small mt-1 text-greyScale-500">
+        Theo dõi chứng từ điều chuyển hàng hóa giữa các chi nhánh hoặc xuất kho.
+      </p>
+    </div>
+
+    <div class="flex items-center gap-2.5 sm:gap-3 flex-wrap">
+      <a
+        routerLink="/dashboard/products/inventory"
+        class="px-3 py-2 rounded-lg border border-greyScale-300 hover:bg-greyScale-50 text-greyScale-700 text-xs font-medium transition cursor-pointer shadow-xs"
+      >
+        Tra cứu tồn kho
+      </a>
+      <a
+        routerLink="/dashboard/products/receipt"
+        class="px-3 py-2 rounded-lg border border-greyScale-300 hover:bg-greyScale-50 text-greyScale-700 text-xs font-medium transition cursor-pointer shadow-xs"
+      >
+        Xem nhập kho
+      </a>
+
+      <!-- Nút Tạo phiếu chuyển kho -->
+      <button
+        type="button"
+        (click)="openCreateModal()"
+        [disabled]="!canCreateTransfer().allowed"
+        [title]="canCreateTransfer().reason"
+        class="px-3.5 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white text-xs font-semibold transition cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+      >
+        <i class="pi pi-plus text-xs"></i>
+        <span>Tạo phiếu điều chuyển</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Thông báo kết quả thao tác thành công -->
+  @if (actionMessage()) {
+    <div role="status" class="m-4 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between shadow-xs">
+      <div class="flex items-center gap-2 text-xs sm:text-sm text-emerald-800 font-medium">
+        <i class="pi pi-check-circle text-emerald-600"></i>
+        <span>{{ actionMessage() }}</span>
+      </div>
+      <button
+        type="button"
+        (click)="actionMessage.set(null)"
+        class="text-xs text-emerald-700 hover:text-emerald-900 px-2 py-1"
+      >
+        Đóng
+      </button>
+    </div>
+  }
+
+  <!-- Thông báo lỗi thao tác -->
+  @if (actionError()) {
+    <div role="alert" class="m-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between shadow-xs">
+      <div class="flex items-center gap-2 text-xs sm:text-sm text-rose-800 font-medium">
+        <i class="pi pi-exclamation-circle text-rose-600"></i>
+        <span>{{ actionError() }}</span>
+      </div>
+      <button
+        type="button"
+        (click)="actionError.set(null)"
+        class="text-xs text-rose-700 hover:text-rose-900 px-2 py-1"
+      >
+        Đóng
+      </button>
+    </div>
+  }
+
+  <!-- Error Banner tải bảng -->
+  @if (errorMessage()) {
+    <div role="alert" class="m-4 p-4 rounded-xl bg-alertError-25 border border-alertError-100 flex items-center justify-between">
+      <span class="text-xs sm:text-sm text-alertError-200 font-medium">{{ errorMessage() }}</span>
+      <button
+        type="button"
+        (click)="retry()"
+        class="px-3 py-1.5 rounded-lg bg-alertError-200 text-white text-xs font-semibold hover:bg-alertError-300 transition"
+      >
+        Thử lại
+      </button>
+    </div>
+  }
+
+  <!-- Main Table Container -->
+  <div class="flex-1 min-h-0 relative p-4 flex flex-col">
+    <div class="rounded-xl bg-white border border-greyScale-100 overflow-hidden flex flex-col shadow-xs flex-1 min-h-0">
+      <div class="flex-1 min-h-0 relative flex flex-col">
+        <p-table
+          [value]="visibleDocuments()"
+          [paginator]="true"
+          [lazy]="true"
+          (onLazyLoad)="onLazyLoad($event)"
+          [first]="first()"
+          [rows]="pageSize()"
+          [totalRecords]="totalRecords()"
+          [rowsPerPageOptions]="[10, 15, 25, 50]"
+          [loading]="isLoading()"
+          [rowHover]="true"
+          [scrollable]="true"
+          scrollHeight="flex"
+          [tableStyle]="{'min-width': '60rem'}"
+          responsiveLayout="scroll"
+          styleClass="p-datatable-sm w-full bg-white text-slate-800 finpos-table-fill"
+        >
+          <!-- Table Header -->
+          <ng-template pTemplate="header">
+            <tr class="bg-greyScale-50 border-b border-greyScale-100">
+              <th pSortableColumn="documentNumber" class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">
+                Số chứng từ <p-sortIcon field="documentNumber"></p-sortIcon>
+              </th>
+              <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">
+                Kho xuất
+              </th>
+              <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">
+                Kho nhận
+              </th>
+              <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm text-center whitespace-nowrap">
+                Số mặt hàng
+              </th>
+              <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm text-center whitespace-nowrap">
+                Tổng SL
+              </th>
+              <th pSortableColumn="status" class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">
+                Trạng thái <p-sortIcon field="status"></p-sortIcon>
+              </th>
+              <th pSortableColumn="createdAt" class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">
+                Ngày tạo <p-sortIcon field="createdAt"></p-sortIcon>
+              </th>
+              <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm text-center whitespace-nowrap">
+                Thao tác
+              </th>
+            </tr>
+          </ng-template>
+
+          <!-- Table Body -->
+          <ng-template pTemplate="body" let-doc>
+            <tr class="border-b border-greyScale-100 hover:bg-greyScale-25 transition-colors">
+              <td class="p-3 font-mono font-semibold text-primary-300">
+                {{ doc.documentNumber }}
+              </td>
+              <td class="p-3 text-greyScale-800 text-xs sm:text-sm">
+                {{ doc.storeName || doc.storeId }}
+              </td>
+              <td class="p-3 text-greyScale-800 text-xs sm:text-sm">
+                {{ doc.targetStoreName || doc.targetStoreId || 'Kho chỉ định' }}
+              </td>
+              <td class="p-3 text-center text-xs sm:text-sm font-medium">
+                {{ doc.totalItems }}
+              </td>
+              <td class="p-3 text-center text-xs sm:text-sm font-bold font-mono">
+                {{ doc.totalQuantity }}
+              </td>
+              <td class="p-3 whitespace-nowrap">
+                <span
+                  class="text-[10px] font-bold px-2.5 py-1 rounded-full uppercase"
+                  [ngClass]="{
+                    'bg-emerald-50 text-emerald-700 border border-emerald-200': doc.status === 'RECEIVED' || doc.status === 'COMPLETED',
+                    'bg-amber-50 text-amber-700 border border-amber-200': doc.status === 'IN_TRANSIT' || doc.status === 'DISPATCH',
+                    'bg-blue-50 text-blue-700 border border-blue-200': doc.status === 'DRAFT' || doc.status === 'PENDING',
+                    'bg-rose-50 text-rose-700 border border-rose-200': doc.status === 'CANCELLED'
+                  }"
+                >
+                  {{ doc.status }}
+                </span>
+              </td>
+              <td class="p-3 text-greyScale-600 text-xs whitespace-nowrap">
+                {{ doc.createdAt | date:'dd/MM/yyyy HH:mm' }}
+              </td>
+              <td class="p-3 text-center whitespace-nowrap">
+                <div class="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    (click)="viewDetail(doc)"
+                    class="px-2.5 py-1 text-xs font-medium rounded-md border border-greyScale-200 hover:bg-greyScale-50 text-greyScale-700 transition cursor-pointer"
+                  >
+                    Chi tiết
+                  </button>
+
+                  <!-- Nut Dispatch neu trang thai DRAFT -->
+                  @if (doc.status === 'DRAFT' || doc.status === 'PENDING') {
+                    <button
+                      type="button"
+                      [disabled]="!canDispatch(doc).allowed || actionSubmittingId() === doc.id"
+                      [title]="canDispatch(doc).reason"
+                      (click)="dispatchTransfer(doc)"
+                      class="px-2.5 py-1 text-xs font-semibold rounded-md bg-amber-600 hover:bg-amber-700 text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {{ actionSubmittingId() === doc.id ? 'Đang xuất...' : 'Xuất kho' }}
+                    </button>
+                    <button
+                      type="button"
+                      [disabled]="!canCancelDraft(doc).allowed || actionSubmittingId() === doc.id"
+                      [title]="canCancelDraft(doc).reason"
+                      (click)="cancelTransfer(doc)"
+                      class="px-2 py-1 text-xs font-medium rounded-md border border-rose-200 text-rose-600 hover:bg-rose-50 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      Hủy
+                    </button>
+                  }
+
+                  <!-- Nut Receive neu trang thai IN_TRANSIT -->
+                  @if (doc.status === 'IN_TRANSIT' || doc.status === 'DISPATCH') {
+                    <button
+                      type="button"
+                      [disabled]="!canReceive(doc).allowed || actionSubmittingId() === doc.id"
+                      [title]="canReceive(doc).reason"
+                      (click)="receiveTransfer(doc)"
+                      class="px-2.5 py-1 text-xs font-semibold rounded-md bg-primary-300 hover:bg-primary-400 text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {{ actionSubmittingId() === doc.id ? 'Đang nhận...' : 'Nhận hàng' }}
+                    </button>
+                    <button
+                      type="button"
+                      [disabled]="!canCancelInTransit(doc).allowed || actionSubmittingId() === doc.id"
+                      [title]="canCancelInTransit(doc).reason"
+                      (click)="cancelTransfer(doc)"
+                      class="px-2 py-1 text-xs font-medium rounded-md border border-rose-200 text-rose-600 hover:bg-rose-50 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      Hủy
+                    </button>
+                  }
+                </div>
+              </td>
+            </tr>
+          </ng-template>
+
+          <!-- Skeleton Loading -->
+          <ng-template pTemplate="loadingbody">
+            @for (row of [1, 2, 3, 4, 5]; track row) {
+              <tr class="border-b border-greyScale-100">
+                <td class="p-3"><p-skeleton width="70%"></p-skeleton></td>
+                <td class="p-3"><p-skeleton width="50%"></p-skeleton></td>
+                <td class="p-3"><p-skeleton width="50%"></p-skeleton></td>
+                <td class="p-3 text-center"><p-skeleton width="40%"></p-skeleton></td>
+                <td class="p-3 text-center"><p-skeleton width="40%"></p-skeleton></td>
+                <td class="p-3"><p-skeleton width="50%"></p-skeleton></td>
+                <td class="p-3"><p-skeleton width="60%"></p-skeleton></td>
+                <td class="p-3 text-center"><p-skeleton width="40%"></p-skeleton></td>
+              </tr>
+            }
+          </ng-template>
+
+          <!-- Empty State -->
+          <ng-template pTemplate="emptymessage">
+            <tr>
+              <td colspan="8" class="text-center py-12 text-greyScale-400">
+                <div class="flex flex-col items-center justify-center space-y-2">
+                  <i class="pi pi-send text-3xl text-greyScale-300"></i>
+                  <p class="text-sm font-medium text-greyScale-600">Chưa có phiếu xuất chuyển kho nào</p>
+                  <p class="text-xs text-greyScale-400">Các giao dịch điều chuyển giữa các chi nhánh sẽ hiển thị tại đây</p>
+                </div>
+              </td>
+            </tr>
+          </ng-template>
+        </p-table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Tạo phiếu chuyển kho -->
+  <app-stock-transfer-create-modal
+    [isOpen]="isCreateModalOpen()"
+    [defaultFromStoreId]="storeContext.currentStoreId()"
+    (save)="onTransferCreated($event)"
+    (cancel)="closeCreateModal()"
+  ></app-stock-transfer-create-modal>
+
+  <!-- Document Detail Modal -->
+  <app-inventory-document-detail-modal
+    [isOpen]="isDetailOpen()"
+    [documentDetail]="selectedDetail()"
+    (close)="closeDetail()"
+  ></app-inventory-document-detail-modal>
+</div>

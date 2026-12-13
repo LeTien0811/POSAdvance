@@ -1,0 +1,370 @@
+import { Routes } from '@angular/router';
+import { MainLanding } from './features/landing_page/pages/main.component';
+import { MainLayout } from './layouts/main_layout/pages/main-layout.component';
+import { OverView } from './features/dashboard/pages/overview/overview.page';
+import { DashBoardayout } from './layouts/dashboard_layout/pages/dashboard_layout.component';
+import { Transactions } from './features/dashboard/pages/transactions/main.component';
+import { Forbidden } from './features/forbidden/pages/main.component';
+import { ServerErrorComponent } from './features/server_error/pages/server-error.component';
+import { authGuard, permissionGuard, wizardGuard } from './core/guards/auth.guard';
+import { ProductListPage } from './features/dashboard/pages/products/pages/product-list/product-list.page';
+import { InventoryListPage } from './features/dashboard/pages/products/pages/inventory-list/inventory-list.page';
+import { CategoryListPage } from './features/dashboard/pages/products/pages/category-list/category-list.page';
+import { PricingHubPage } from './features/dashboard/pages/products/pages/pricing-hub/pricing-hub.page';
+import { OrdersListPage } from './features/dashboard/pages/orders/pages/orders-list/orders-list.page';
+import { OrderCreatePage } from './features/dashboard/pages/orders/pages/orders-create/order-create.page';
+import { OrderCancelPage } from './features/dashboard/pages/orders/pages/order-cancel/order-cancel.page';
+import { ImportReportsPage } from './features/dashboard/pages/products/pages/import-reports/import-reports.page';
+import { PayOsConfigPage } from './features/dashboard/pages/settlements/pages/payos-config/payos-config.page';
+import { BankPosPage } from './features/dashboard/pages/settlements/pages/bank-pos/bank-pos.page';
+import { MerchantSettingsPage } from './features/dashboard/pages/merchant_settings/merchant-settings.page';
+import { MoneyOverviewPage } from './features/dashboard/pages/settlements/pages/overview/money-overview.page';
+import { TransactionHistoryPage } from './features/dashboard/pages/settlements/pages/ledger-history/transaction-history.page';
+import { SetupWizardPage } from './features/setup_wizard/setup-wizard.page';
+import { StoreListPage } from './features/dashboard/pages/stores/pages/store-list/store-list.page';
+import { StaffDirectoryPage } from './features/dashboard/pages/staff/pages/staff-directory/staff-directory.page';
+
+export const routes: Routes = [
+  {
+    path: 'workspace-start',
+    loadComponent: () => import('./features/workspace-start/workspace-start.page').then(m => m.WorkspaceStartPage),
+  },
+  {
+    path: 'store-workspaces',
+    loadComponent: () =>
+      import('./features/native-store-workspace/native-store-workspace.page').then(
+        (m) => m.NativeStoreWorkspacePage,
+      ),
+  },
+  {
+    path: 'store-invitation/:id',
+    data: { nativeStore: true },
+    loadComponent: () =>
+      import('./features/staff-invitation/staff-invitation-accept.page').then(
+        (m) => m.StaffInvitationAcceptPage,
+      ),
+  },
+  {
+    path: 'staff-invitation/:id',
+    loadComponent: () =>
+      import('./features/staff-invitation/staff-invitation-accept.page').then(
+        (m) => m.StaffInvitationAcceptPage,
+      ),
+  },
+  {
+    path: '',
+    component: MainLayout,
+    children: [
+      {
+        path: '',
+        component: MainLanding,
+      },
+    ],
+  },
+
+  {
+    path: 'setup-wizard',
+    component: SetupWizardPage,
+    canActivate: [wizardGuard],
+  },
+
+  {
+    path: 'verify-email',
+    loadComponent: () => import('./features/verify-email/verify-email.page').then(m => m.VerifyEmailPage),
+  },
+
+  {
+    path: 'forbidden',
+    component: Forbidden,
+  },
+
+  {
+    path: 'server-error',
+    component: ServerErrorComponent,
+  },
+
+  {
+    path: 'dashboard',
+    component: DashBoardayout,
+    canActivate: [authGuard],
+    canActivateChild: [permissionGuard],
+    data: {
+    },
+    children: [
+      {
+        path: '',
+        loadComponent: () =>
+          import('./core/authorization/workspace-landing.component').then(
+            (m) => m.WorkspaceLandingComponent,
+          ),
+        pathMatch: 'full',
+      },
+      {
+        path: 'business',
+        loadComponent: () =>
+          import('./features/dashboard/pages/business/business.page').then((m) => m.BusinessPage),
+      },
+      {
+        path: 'overview',
+        component: OverView,
+      },
+      {
+        path: 'ai-assistant',
+        loadComponent: () =>
+          import('./features/dashboard/pages/ai-assistant/ai-assistant.page').then(
+            (m) => m.AiAssistantPage,
+          ),
+      },
+      {
+        path: 'work-queue',
+        loadComponent: () =>
+          import('./features/dashboard/pages/work-queue/work-queue.page').then(
+            (m) => m.WorkQueuePage,
+          ),
+      },
+      {
+        path: 'targets',
+        loadComponent: () =>
+          import('./features/dashboard/pages/targets/targets.page').then((m) => m.TargetsPage),
+      },
+
+      {
+        path: 'products',
+        children: [
+          {
+            path: '',
+            redirectTo: 'list',
+            pathMatch: 'full',
+          },
+          {
+            path: 'list',
+            component: ProductListPage,
+          },
+          {
+            path: 'inventory',
+            component: InventoryListPage,
+          },
+          {
+            path: 'categories',
+            component: CategoryListPage,
+          },
+          {
+            path: 'pricing',
+            component: PricingHubPage,
+          },
+          {
+            path: 'import-reports',
+            component: ImportReportsPage,
+          },
+          {
+            path: 'receipt',
+            loadComponent: () =>
+              import('./features/dashboard/pages/products/pages/stock-receipt/stock-receipt.page').then(
+                (m) => m.StockReceiptPage,
+              ),
+          },
+          {
+            path: 'transfer',
+            loadComponent: () =>
+              import('./features/dashboard/pages/products/pages/stock-transfer/stock-transfer.page').then(
+                (m) => m.StockTransferPage,
+              ),
+          },
+        ],
+      },
+
+      {
+        path: 'orders',
+        children: [
+          {
+            path: '',
+            redirectTo: 'list',
+            pathMatch: 'full',
+          },
+          {
+            path: 'list',
+            component: OrdersListPage,
+          },
+
+          {
+            path: 'detail/:id',
+            loadComponent: () =>
+              import('./features/dashboard/pages/orders/pages/order-detail/order-detail.page').then(
+                (m) => m.OrderDetailPage,
+              ),
+          },
+          {
+            path: 'cancel',
+            component: OrderCancelPage,
+          },
+          {
+            path: 'returns',
+            loadComponent: () =>
+              import('./features/dashboard/pages/orders/pages/sales-return-management/sales-return-management.page').then(
+                (m) => m.SalesReturnManagementPage,
+              ),
+          },
+          {
+            path: 'create',
+            component: OrderCreatePage,
+          },
+        ],
+      },
+
+      {
+        path: 'transactions',
+        component: Transactions,
+      },
+      {
+        path: 'settlements',
+        children: [
+          {
+            path: 'draft-tax-data',
+            loadComponent: () =>
+              import('./features/dashboard/pages/settlements/pages/draft-tax-data/draft-tax-data.page').then(
+                (m) => m.DraftTaxDataPage,
+              ),
+          },
+          {
+            path: 'reconciliation',
+            loadComponent: () =>
+              import('./features/dashboard/pages/settlements/pages/reconciliation/reconciliation.page').then(
+                (m) => m.ReconciliationPage,
+              ),
+          },
+          {
+            path: 'cash-shifts',
+            loadComponent: () =>
+              import('./features/dashboard/pages/settlements/pages/cash-shifts/cash-shifts.page').then(
+                (m) => m.CashShiftsPage,
+              ),
+          },
+          {
+            path: 'overview',
+            component: MoneyOverviewPage,
+          },
+          {
+            path: 'config',
+            component: PayOsConfigPage,
+          },
+          {
+            path: 'bank-pos',
+            component: BankPosPage,
+          },
+
+          {
+            path: 'ledger',
+            children: [
+              {
+                path: '',
+                redirectTo: 'history',
+                pathMatch: 'full',
+              },
+              {
+                path: 'history',
+                component: TransactionHistoryPage,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        path: 'merchant_settings',
+        component: MerchantSettingsPage,
+      },
+      {
+        path: 'tax-profiles',
+        loadComponent: () =>
+          import('./features/dashboard/pages/stores/pages/tax-profiles/tax-profiles.page').then(
+            (m) => m.TaxProfilesPage,
+          ),
+      },
+      {
+        path: 'excel-templates',
+        loadComponent: () =>
+          import('./features/dashboard/pages/stores/pages/excel-templates/excel-templates.page').then(
+            (m) => m.ExcelTemplatesPage,
+          ),
+      },
+      {
+        path: 'store-forms',
+        loadComponent: () =>
+          import('./features/dashboard/pages/stores/pages/excel-templates/excel-templates.page').then(
+            (m) => m.ExcelTemplatesPage,
+          ),
+      },
+      {
+        path: 'stores',
+        children: [
+          {
+            path: '',
+            redirectTo: 'list',
+            pathMatch: 'full',
+          },
+          {
+            path: 'list',
+            component: StoreListPage,
+          },
+        ],
+      },
+      {
+        path: 'staff',
+        children: [
+          {
+            path: '',
+            redirectTo: 'directory',
+            pathMatch: 'full',
+          },
+          {
+            path: 'directory',
+            component: StaffDirectoryPage,
+          },
+          {
+            path: 'roles',
+            loadComponent: () =>
+              import('./features/dashboard/pages/staff/pages/role-management/role-management.page').then(
+                (m) => m.RoleManagementPage,
+              ),
+          },
+          {
+            path: 'invitations',
+            loadComponent: () =>
+              import('./features/dashboard/pages/staff/pages/staff-invitations/staff-invitations.page').then(
+                (m) => m.StaffInvitationsPage,
+              ),
+          },
+        ],
+      },
+      {
+        path: 'policies',
+        children: [
+          {
+            path: '',
+            redirectTo: 'list',
+            pathMatch: 'full',
+          },
+          {
+            path: 'list',
+            loadComponent: () =>
+              import('./features/dashboard/pages/policies/pages/policy-list/policy-list.page').then(
+                (m) => m.PolicyListPage,
+              ),
+          },
+          {
+            path: ':id',
+            loadComponent: () =>
+              import('./features/dashboard/pages/policies/pages/policy-detail/policy-detail.page').then(
+                (m) => m.PolicyDetailPage,
+              ),
+          },
+        ],
+      },
+    ],
+  },
+  {
+    // Route không tồn tại: quay về trang đích mặc định thay vì màn hình trắng.
+    // TODO: thay bằng trang 404 riêng khi Design System có NotFoundPage.
+    path: '**',
+    redirectTo: '',
+  },
+];

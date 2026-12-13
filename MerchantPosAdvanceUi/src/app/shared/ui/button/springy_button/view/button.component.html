@@ -1,0 +1,11 @@
+<button
+  id="springy-btn"
+  (click)="RunHandle()"
+  [class]="isScale ? 'justify-center!' : 'justify-start!'"
+  class="w-full h-auto flex flex-row gap-4 items-center cursor-pointer hover:btn-base px-2 py-2"
+>
+  @if (ngIconName?.trim()) {
+    <ng-icon [name]="ngIconName" class="title-h2 shrink-0" />
+  }
+  <span [class]="isScale ? 'hidden!' : 'flex!'" class="md:flex hidden">{{ label }}</span>
+</button>

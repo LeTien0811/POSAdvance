@@ -1,0 +1,63 @@
+import { HttpClient } from '@angular/common/http';
+import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
+import { Observable, of, throwError } from 'rxjs';
+import { systemAuthGuard } from './system-auth.guard';
+
+/**
+ * Kiểm chứng guard System Portal (H-01), chưa chạy trong vòng này.
+ * Bằng chứng membership lấy từ Backend, không suy từ JWT role.
+ */
+describe('systemAuthGuard', () => {
+  let evidence: Observable<unknown>;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: HttpClient, useValue: { get: () => evidence } },
+      ],
+    });
+  });
+
+  function resolve(): unknown {
+    let result: unknown;
+    TestBed.runInInjectionContext(() => {
+      (systemAuthGuard({} as never, {} as never) as Observable<unknown>).subscribe(
+        (value) => (result = value),
+      );
+    });
+    return result;
+  }
+
+  function resolvedPath(): string {
+    return TestBed.inject(Router).serializeUrl(resolve() as never);
+  }
+
+  it('cho qua actor có scope SYSTEM do Backend xác minh', () => {
+    evidence = of({ membershipScope: 'SYSTEM', membershipType: 'SYSTEM_MANAGER' });
+    expect(resolve()).toBe(true);
+  });
+
+  it('chặn Merchant Member thuần khỏi layout quản trị', () => {
+    evidence = of({ membershipScope: 'MERCHANT', membershipType: 'MERCHANT_STAFF' });
+    expect(resolvedPath()).toBe('/forbidden');
+  });
+
+  it('thiếu bằng chứng nhận diện được thì chặn catalogue, không cho qua', () => {
+    evidence = of({ views: [] });
+    expect(resolvedPath()).toBe('/blocked-authorization');
+  });
+
+  it('endpoint bằng chứng chưa công bố (404) thì chặn catalogue', () => {
+    evidence = throwError(() => ({ status: 404 }));
+    expect(resolvedPath()).toBe('/blocked-authorization');
+  });
+
+  it('403 thì ACCESS_DENIED, lỗi máy chủ thì server-error', () => {
+    evidence = throwError(() => ({ status: 403 }));
+    expect(resolvedPath()).toBe('/forbidden');
+    evidence = throwError(() => ({ status: 500 }));
+    expect(resolvedPath()).toBe('/server-error');
+  });
+});

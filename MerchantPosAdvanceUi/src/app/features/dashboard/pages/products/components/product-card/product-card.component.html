@@ -1,0 +1,65 @@
+<div
+  class="bg-white text-slate-800 border border-greyScale-100 px-3 py-2 w-full flex flex-col gap-1.5 rounded-lg transition-all duration-300 hover:shadow-md hover:-translate-y-1"
+>
+  <div class="flex justify-between items-start">
+    <div class="flex flex-col">
+      <span class="text-[10px] font-bold text-primary-200 uppercase tracking-wider mb-0.5">{{
+        item.type || 'Product'
+      }}</span>
+      <h3 class="text-sm font-bold text-greyScale-900 m-0">{{ item.name }}</h3>
+
+      @if (item.sku !== undefined) {
+        <div class="flex items-center gap-2 mt-0.5">
+          <span class="text-xs text-greyScale-400">SKU: {{ item.sku }}</span>
+          <span class="text-xs text-greyScale-400">|</span>
+          <span
+            class="text-xs font-semibold"
+            [ngClass]="{
+              'text-alertError-100': item.stock === 0,
+              'text-greyScale-500': item.stock > 0,
+            }"
+          >
+            Tồn kho: {{ item.stock !== undefined ? item.stock : 0 }}
+          </span>
+        </div>
+      } @else {
+        <div class="flex items-center gap-2 mt-0.5">
+          <span class="text-xs text-primary-300 font-medium">
+            {{ item.variants?.length ? item.variants.length + ' phân loại' : 'Sản phẩm gốc' }}
+          </span>
+        </div>
+      }
+    </div>
+    <div class="flex flex-col items-end">
+      @if (item.sellingPrice > 0) {
+        <span class="text-[10px] text-greyScale-400 line-through">{{
+          item.originalPrice | currency: 'VND' : 'symbol' : '1.0-0'
+        }}</span>
+        <span class="font-bold text-sm text-alertError-100">{{
+          item.sellingPrice | currency: 'VND' : 'symbol' : '1.0-0'
+        }}</span>
+      } @else {
+        <span class="font-bold text-sm text-primary-300">{{
+          (item.originalPrice !== undefined ? item.originalPrice : item.price)
+            | currency: 'VND' : 'symbol' : '1.0-0'
+        }}</span>
+      }
+      @if (item.status) {
+        <span
+          [ngClass]="{
+            'bg-alertSuccess-25 text-alertSuccess-200': item.status === 'ACTIVE',
+            'bg-alertWarning-25 text-alertWarning-200': item.status === 'OUT_OF_STOCK',
+            'bg-greyScale-100 text-greyScale-600': item.status === 'INACTIVE',
+          }"
+          class="text-[10px] font-bold px-1.5 py-0.5 rounded mt-1"
+        >
+          {{ item.status }}
+        </span>
+      }
+    </div>
+  </div>
+
+  <div class="mt-0.5 pt-1.5 border-t border-greyScale-100 flex justify-end gap-2">
+    <ng-content select="[actions]"></ng-content>
+  </div>
+</div>

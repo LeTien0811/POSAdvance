@@ -1,0 +1,61 @@
+@use '../../../../../styles/variables' as *;
+@use '../../../../../styles/mixins' as *;
+
+.footer-main {
+  background-color: var(--color-greyScale-25, #f7f8f6);
+  border-top: 1px solid var(--color-greyScale-100, #e3e7e2);
+}
+
+.footer-link {
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  color: var(--color-greyScale-500, #606b63);
+  transition: color 0.15s ease-in-out;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-primary-300, #456a56);
+  }
+
+  @include focus-ring(var(--color-primary-300, #456a56), 2px);
+}
+
+.newsletter-input {
+  height: 40px;
+  background-color: #ffffff;
+  border: 1px solid var(--color-greyScale-100, #e3e7e2);
+  border-right: none;
+  border-top-left-radius: var(--radius-btn, 8px);
+  border-bottom-left-radius: var(--radius-btn, 8px);
+  padding: 0 0.875rem;
+  font-size: 0.875rem;
+  color: var(--color-greyScale-800, #242a26);
+
+  &:focus {
+    outline: none;
+    border-color: var(--color-primary-300, #456a56);
+  }
+}
+
+.newsletter-btn {
+  height: 40px;
+  padding: 0 1rem;
+  background-color: var(--color-primary-300, #456a56);
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 600;
+  border-top-right-radius: var(--radius-btn, 8px);
+  border-bottom-right-radius: var(--radius-btn, 8px);
+  border: 1px solid var(--color-primary-300, #456a56);
+  cursor: pointer;
+  transition: background-color 0.15s ease-in-out;
+  @include btn-press;
+
+  &:hover {
+    background-color: var(--color-primary-400, #365644);
+  }
+}
+
+.bottom-copyright-bar {
+  background-color: var(--color-greyScale-50, #f1f3f0);
+}

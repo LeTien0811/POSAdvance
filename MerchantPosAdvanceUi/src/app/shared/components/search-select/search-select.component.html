@@ -1,0 +1,69 @@
+<div class="relative w-full">
+  <!-- Hiển thị Box Select -->
+  <button
+    type="button"
+    class="w-full flex items-center justify-between px-3 py-2 border border-greyScale-200 rounded-lg focus:outline-none focus:border-primary-100 focus:ring-1 focus:ring-primary-100 transition-colors"
+    [class.bg-white]="!disabled()"
+    [class.bg-greyScale-50]="disabled()"
+    [class.cursor-pointer]="!disabled()"
+    [class.cursor-not-allowed]="disabled()"
+    [disabled]="disabled()"
+    (click)="toggleDropdown()"
+  >
+    <span
+      class="truncate block text-sm"
+      [class.text-greyScale-900]="selectedDisplayText()"
+      [class.text-greyScale-400]="!selectedDisplayText()"
+    >
+      {{ selectedDisplayText() || placeholder() }}
+    </span>
+    <i class="pi pi-chevron-down text-greyScale-500 text-sm"></i>
+  </button>
+
+  <!-- Dropdown Option List -->
+  @if (isOpen()) {
+    <div
+      class="absolute z-50 w-full mt-1 bg-white border border-greyScale-200 rounded-lg shadow-lg flex flex-col max-h-[300px] overflow-hidden"
+    >
+      <!-- Thanh tìm kiếm -->
+      <div class="p-2 border-b border-greyScale-100">
+        <div class="relative">
+          <i
+            class="pi pi-search absolute left-3 top-1/2 -translate-y-1/2 text-greyScale-400 text-sm"
+          ></i>
+          <input
+            type="text"
+            class="w-full pl-9 pr-3 py-1.5 bg-greyScale-25 border border-greyScale-100 rounded-md text-sm focus:outline-none focus:border-primary-100 focus:bg-white transition-colors"
+            placeholder="Tìm kiếm..."
+            [ngModel]="searchQuery()"
+            (ngModelChange)="searchQuery.set($event)"
+            (click)="$event.stopPropagation()"
+          />
+        </div>
+      </div>
+
+      <!-- Danh sách item -->
+      <div class="overflow-y-auto flex-1 p-1">
+        @for (item of filteredItems(); track item[valueField()] ?? $index) {
+          <button
+            type="button"
+            class="w-full text-left px-3 py-2 text-sm text-greyScale-800 rounded-md hover:bg-primary-25 hover:text-primary-300 transition-colors cursor-pointer flex items-center justify-between group"
+            [class.bg-primary-0]="selectedValue() === item[valueField()]"
+            [class.text-primary-200]="selectedValue() === item[valueField()]"
+            [class.text-greyScale-700]="selectedValue() !== item[valueField()]"
+            (click)="selectItem(item)"
+          >
+            <span class="truncate text-greyScale-800">{{ item[displayField()] }}</span>
+            @if (selectedValue() === item[valueField()]) {
+              <i class="pi pi-check text-greyScale-800 text-sm"></i>
+            }
+          </button>
+        } @empty {
+          <div class="px-3 py-4 text-center text-sm text-greyScale-400">
+            Không tìm thấy kết quả phù hợp.
+          </div>
+        }
+      </div>
+    </div>
+  }
+</div>

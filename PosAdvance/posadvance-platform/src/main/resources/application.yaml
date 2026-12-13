@@ -1,0 +1,181 @@
+# ==============================================================================
+# POSADVANCE PLATFORM — CANONICAL EXTERNALIZED CONFIGURATION
+# Không hardcode credentials/secrets; bắt buộc Flyway + Hibernate ddl-auto=validate.
+# ==============================================================================
+
+server:
+  port: ${SERVER_PORT:8080}
+  servlet:
+    context-path: /
+  shutdown: graceful
+
+spring:
+  application:
+    name: ${SPRING_APPLICATION_NAME:posadvance-platform}
+
+  threads:
+    virtual:
+      enabled: true
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      pool-name: PosAdvanceHikariPool
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:30}
+      minimum-idle: ${DB_POOL_MIN_IDLE:10}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
+
+  flyway:
+    enabled: ${SPRING_FLYWAY_ENABLED:true}
+    default-schema: ${SPRING_FLYWAY_DEFAULT_SCHEMA:merchants_schema}
+    schemas: ${SPRING_FLYWAY_SCHEMAS:merchants_schema,authorization_schema,catalog_schema,product_schema,order_schema,finance_schema,accounting_schema}
+    create-schemas: ${SPRING_FLYWAY_CREATE_SCHEMAS:true}
+    clean-disabled: true
+    baseline-on-migrate: false
+    table: ${SPRING_FLYWAY_TABLE:flyway_schema_history}
+    locations: ${SPRING_FLYWAY_LOCATIONS:classpath:db/migration}
+    validate-on-migrate: ${SPRING_FLYWAY_VALIDATE_ON_MIGRATE:true}
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    listener:
+      auto-startup: ${SPRING_KAFKA_LISTENER_AUTO_STARTUP:true}
+    producer:
+      acks: all
+      retries: 3
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:}
+
+  mail:
+    host: ${SPRING_MAIL_HOST:}
+    port: ${SPRING_MAIL_PORT:587}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
+
+  vietqr:
+    api-key: ${VIETQR_API_KEY:}
+    client-id: ${VIETQR_CLIENT_ID:}
+
+keycloak:
+  auth-server-url: ${KEYCLOAK_AUTH_SERVER_URL}
+  realm: ${KEYCLOAK_REALM}
+  client-id: ${KEYCLOAK_CLIENT_ID}
+  client-secret: ${KEYCLOAK_CLIENT_SECRET}
+
+app:
+  authorization:
+    group-owner-role-code: ${APP_AUTH_GROUP_OWNER_ROLE_CODE:}
+
+accounting:
+  kafka:
+    consumer:
+      group-id: ${ACCOUNTING_KAFKA_CONSUMER_GROUP_ID:accounting-event-consumer-group}
+
+kafka:
+  outbox:
+    role-assignment-topic: ${MERCHANT_ROLE_ASSIGNMENT_REQUESTED_TOPIC:identity.role-assignment.requested.v1}
+    role-assignment-type: ${MERCHANT_ROLE_ASSIGNMENT_REQUESTED_TYPE:ROLE_ASSIGNMENT_REQUESTED}
+
+finance:
+  security:
+    aes-secret-key: ${FINANCE_AES_SECRET_KEY:}
+
+posadvance:
+  casso:
+    webhook-key: ${CASSO_WEBHOOK_KEY:}
+    merchant-id: ${CASSO_MERCHANT_ID:}
+    account-ref: ${CASSO_ACCOUNT_REF:}
+  returns:
+    evidence-root: ${POSADVANCE_RETURNS_EVIDENCE_ROOT:}
+
+inventory:
+  reservation:
+    checkout-admission-enabled: ${INVENTORY_RESERVATION_CHECKOUT_ADMISSION_ENABLED:false}
+    payment-ttl-minutes: ${INVENTORY_RESERVATION_PAYMENT_TTL_MINUTES:30}
+  valuation:
+    method: ${INVENTORY_VALUATION_METHOD:MOVING_WEIGHTED_AVERAGE}
+
+staff:
+  invitation:
+    token-key: ${STAFF_INVITATION_TOKEN_KEY:}
+    web-url: ${STAFF_INVITATION_WEB_URL:}
+    mail-from: ${STAFF_INVITATION_MAIL_FROM:}
+
+identity:
+  bridge:
+    issuer: ${IDENTITY_BRIDGE_ISSUER:}
+    audience: ${IDENTITY_BRIDGE_AUDIENCE:}
+    client-id: ${IDENTITY_BRIDGE_CLIENT_ID:}
+    subject: ${IDENTITY_BRIDGE_SUBJECT:}
+  store:
+    claim-duration: ${IDENTITY_STORE_CLAIM_DURATION:PT1M}
+    reconcile-age: ${IDENTITY_STORE_RECONCILE_AGE:PT15M}
+
+workflow:
+  camunda:
+    process-definition-key: ${WORKFLOW_CAMUNDA_PROCESS_DEFINITION_KEY:0}
+  approval:
+    request-ttl: ${WORKFLOW_APPROVAL_REQUEST_TTL:PT0S}
+  bridge:
+    issuer: ${WORKFLOW_BRIDGE_ISSUER:}
+    audience: ${WORKFLOW_BRIDGE_AUDIENCE:}
+    client-id: ${WORKFLOW_BRIDGE_CLIENT_ID:}
+
+membership:
+  group:
+    invitation:
+      expiry-cron: ${MEMBERSHIP_GROUP_INVITATION_EXPIRY_CRON:0 */5 * * * *}
+  working:
+    scheduler:
+      cron: ${MEMBERSHIP_WORKING_SCHEDULER_CRON:0 * * * * *}
+    signature-notifications:
+      cron: ${MEMBERSHIP_WORKING_SIGNATURE_NOTIFICATIONS_CRON:0 */5 * * * *}
+    notifications:
+      cron: ${MEMBERSHIP_WORKING_NOTIFICATIONS_CRON:0 5 * * * *}
+
+outbox:
+  publisher:
+    delay-ms: ${OUTBOX_PUBLISHER_DELAY_MS:1000}
+
+notification:
+  delivery:
+    delay-ms: ${NOTIFICATION_DELIVERY_DELAY_MS:5000}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when_authorized

@@ -1,0 +1,232 @@
+<app-modal [title]="'Thêm mới Sản phẩm'" [isOpen]="isOpen()" (closed)="onCancel()">
+  <div class="flex flex-col gap-4">
+    <!-- Category Select -->
+    <div class="flex flex-col gap-1">
+      <label class="text-sm font-bold text-greyScale-900">
+        Danh mục <span class="text-alertError-100">*</span>
+      </label>
+      <app-search-select
+        [items]="categories()"
+        searchField="name"
+        displayField="name"
+        valueField="id"
+        placeholder="Tìm và chọn danh mục..."
+        [selectedValue]="categoryId()"
+        (selectionChange)="categoryId.set($event)"
+      ></app-search-select>
+    </div>
+
+    <!-- Tên Sản phẩm -->
+    <div class="flex flex-col gap-1">
+      <label class="text-sm font-bold text-greyScale-900">
+        Tên sản phẩm <span class="text-alertError-100">*</span>
+      </label>
+      <input
+        type="text"
+        [ngModel]="name()"
+        (ngModelChange)="name.set($event)"
+        class="w-full px-3 py-2 border border-greyScale-200 rounded-lg text-sm text-greyScale-900 placeholder-greyScale-400 focus:outline-none focus:border-primary-100 focus:ring-1 focus:ring-primary-100 transition-colors"
+        placeholder="Nhập tên sản phẩm..."
+      />
+    </div>
+
+    <!-- Đơn vị cơ bản & Giá bán mặc định -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div class="flex flex-col gap-1">
+        <label for="product-base-unit" class="text-sm font-bold text-greyScale-900">
+          Đơn vị cơ bản <span class="text-alertError-100">*</span>
+        </label>
+        <input
+          id="product-base-unit"
+          type="text"
+          list="baseUnitSuggestions"
+          [ngModel]="baseUnit()"
+          (ngModelChange)="baseUnit.set($event)"
+          class="w-full px-3 py-2 border border-greyScale-200 rounded-lg text-sm text-greyScale-900 placeholder-greyScale-400 focus:outline-none focus:border-primary-100 focus:ring-1 focus:ring-primary-100 transition-colors"
+          placeholder="Ví dụ: Lốc, Thùng, Hộp..."
+        />
+        <datalist id="baseUnitSuggestions">
+          <!-- 1. Đồ uống & Chất lỏng -->
+          <option value="Chai"></option>
+          <option value="Lon"></option>
+          <option value="Hộp"></option>
+          <option value="Ly"></option>
+          <option value="Cốc"></option>
+          <option value="Bình"></option>
+
+          <!-- 2. Thực phẩm đóng gói & Đồ ăn vặt -->
+          <option value="Gói"></option>
+          <option value="Bịch"></option>
+          <option value="Cây"></option>
+          <option value="Thỏi"></option>
+          <option value="Thanh"></option>
+          <option value="Cái"></option>
+          <option value="Lốc"></option>
+          <option value="Thùng"></option>
+
+          <!-- 3. Cân đo đong đếm -->
+          <option value="Kg"></option>
+          <option value="Ký"></option>
+          <option value="Gram"></option>
+          <option value="Lạng"></option>
+          <option value="Bó"></option>
+          <option value="Nải"></option>
+
+          <!-- 4. Gia dụng & Tạp phẩm -->
+          <option value="Cuộn"></option>
+          <option value="Tuýp"></option>
+          <option value="Cục"></option>
+          <option value="Bánh"></option>
+          <option value="Chiếc"></option>
+          <option value="Đôi"></option>
+        </datalist>
+      </div>
+
+      <div class="flex flex-col gap-1">
+        <label for="product-initial-price" class="text-sm font-bold text-greyScale-900">
+          Giá bán mặc định (VND) <span class="text-alertError-100">*</span>
+        </label>
+        <input
+          id="product-initial-price"
+          type="number"
+          inputmode="decimal"
+          step="any"
+          required
+          [ngModel]="baseSalePrice()"
+          (ngModelChange)="baseSalePrice.set($event)"
+          aria-describedby="product-initial-price-hint"
+          class="w-full px-3 py-2 border border-greyScale-200 rounded-lg text-sm text-greyScale-900 placeholder-greyScale-400 focus:outline-none focus:border-primary-100 focus:ring-1 focus:ring-primary-100 transition-colors"
+          placeholder="Ví dụ: 15000"
+        />
+        @if (!hasValidPrice) {
+          <span id="product-initial-price-hint" class="text-xs text-greyScale-600">Nhập giá lớn hơn 0.</span>
+        } @else {
+          <span id="product-initial-price-hint" class="text-xs text-greyScale-600">Giá tính theo đơn vị cơ bản.</span>
+        }
+      </div>
+    </div>
+
+    <!-- Mã SKU & Mã vạch (Barcode) -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div class="flex flex-col gap-1">
+        <label for="product-sku" class="text-sm font-bold text-greyScale-900">Mã SKU</label>
+        <input
+          id="product-sku"
+          type="text"
+          [ngModel]="sku()"
+          (ngModelChange)="sku.set($event)"
+          class="w-full px-3 py-2 border border-greyScale-200 rounded-lg text-sm text-greyScale-900 placeholder-greyScale-400 focus:outline-none focus:border-primary-100 focus:ring-1 focus:ring-primary-100 transition-colors font-mono"
+          placeholder="Ví dụ: SP-001 (tùy chọn)"
+        />
+      </div>
+
+      <div class="flex flex-col gap-1">
+        <label for="product-barcode" class="text-sm font-bold text-greyScale-900">Mã vạch (Barcode)</label>
+        <input
+          id="product-barcode"
+          type="text"
+          [ngModel]="barcode()"
+          (ngModelChange)="barcode.set($event)"
+          class="w-full px-3 py-2 border border-greyScale-200 rounded-lg text-sm text-greyScale-900 placeholder-greyScale-400 focus:outline-none focus:border-primary-100 focus:ring-1 focus:ring-primary-100 transition-colors font-mono"
+          placeholder="Ví dụ: 8934567890123"
+        />
+      </div>
+    </div>
+
+    <!-- Thuế suất & Trạng thái -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div class="flex flex-col gap-1">
+        <label for="product-tax-profile" class="text-sm font-bold text-greyScale-900">Mã hồ sơ thuế</label>
+        <select
+          id="product-tax-profile"
+          [ngModel]="taxProfileCode()"
+          (ngModelChange)="taxProfileCode.set($event)"
+          class="w-full px-3 py-2 border border-greyScale-200 rounded-lg text-sm text-greyScale-900 bg-white focus:outline-none focus:border-primary-100 focus:ring-1 focus:ring-primary-100 transition-colors"
+        >
+          <option value="">Mặc định theo cửa hàng</option>
+          <option value="NO_TAX">Không chịu thuế</option>
+          <option value="VAT_0">VAT 0%</option>
+          <option value="VAT_5">VAT 5%</option>
+          <option value="VAT_8">VAT 8%</option>
+          <option value="VAT_10">VAT 10%</option>
+        </select>
+      </div>
+
+      <div class="flex flex-col gap-1">
+        <label for="product-status" class="text-sm font-bold text-greyScale-900">Trạng thái</label>
+        <select
+          id="product-status"
+          [ngModel]="status()"
+          (ngModelChange)="status.set($event)"
+          class="w-full px-3 py-2 border border-greyScale-200 rounded-lg text-sm text-greyScale-900 bg-white focus:outline-none focus:border-primary-100 focus:ring-1 focus:ring-primary-100 transition-colors"
+        >
+          <option value="ACTIVE">Đang kinh doanh</option>
+          <option value="INACTIVE">Ngừng kinh doanh</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- URL Hình ảnh & Theo dõi tồn kho -->
+    <div class="flex flex-col gap-1">
+      <label for="product-image-url" class="text-sm font-bold text-greyScale-900">Đường dẫn hình ảnh (URL)</label>
+      <input
+        id="product-image-url"
+        type="url"
+        [ngModel]="imageUrl()"
+        (ngModelChange)="imageUrl.set($event)"
+        class="w-full px-3 py-2 border border-greyScale-200 rounded-lg text-sm text-greyScale-900 placeholder-greyScale-400 focus:outline-none focus:border-primary-100 focus:ring-1 focus:ring-primary-100 transition-colors"
+        placeholder="https://example.com/product.jpg (không bắt buộc)"
+      />
+    </div>
+
+    <div class="flex items-center gap-2">
+      <input
+        id="product-track-inventory"
+        type="checkbox"
+        [ngModel]="trackInventory()"
+        (ngModelChange)="trackInventory.set($event)"
+        class="w-4 h-4 rounded border-greyScale-200 text-primary-300 focus:ring-primary-100"
+      />
+      <label for="product-track-inventory" class="text-sm font-medium text-greyScale-800 cursor-pointer">
+        Theo dõi tồn kho sản phẩm này
+      </label>
+    </div>
+
+    <!-- Mô tả -->
+    <div class="flex flex-col gap-1">
+      <label class="text-sm font-bold text-greyScale-900">Mô tả chi tiết</label>
+      <textarea
+        [ngModel]="description()"
+        (ngModelChange)="description.set($event)"
+        rows="3"
+        class="w-full px-3 py-2 border border-greyScale-200 rounded-lg text-sm text-greyScale-900 placeholder-greyScale-400 focus:outline-none focus:border-primary-100 focus:ring-1 focus:ring-primary-100 transition-colors resize-none"
+        placeholder="Nhập mô tả sản phẩm (không bắt buộc)..."
+      ></textarea>
+    </div>
+
+    <!-- Actions -->
+    <div class="flex justify-end gap-3 mt-2 pt-4 border-t border-greyScale-100">
+      <button
+        type="button"
+        class="btn-sm bg-greyScale-50 hover:bg-greyScale-100 text-greyScale-900 transition-colors"
+        (click)="onCancel()"
+      >
+        Hủy
+      </button>
+      <button
+        type="button"
+        class="btn-sm transition-colors"
+        [class.bg-primary-100]="isValid"
+        [class.hover:bg-primary-200]="isValid"
+        [class.text-white]="isValid"
+        [class.bg-greyScale-100]="!isValid"
+        [class.text-greyScale-400]="!isValid"
+        [class.cursor-not-allowed]="!isValid"
+        [disabled]="!isValid"
+        (click)="onConfirm()"
+      >
+        Tạo mới
+      </button>
+    </div>
+  </div>
+</app-modal>

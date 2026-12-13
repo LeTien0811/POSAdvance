@@ -1,0 +1,19 @@
+<dialog
+  #modal
+  class="rounded-xl shadow-lg border-0 p-0 m-auto bg-greyScale-0 backdrop:bg-greyScale-900/50 backdrop:backdrop-blur-sm min-w-[400px]"
+>
+  <div class="box-full-h gap-4 p-6">
+    <header class="flex justify-between items-center w-full">
+      <h2 class="title-h3 m-0">{{ title }}</h2>
+      <button
+        (click)="close()"
+        class="text-greyScale-400 hover:text-greyScale-900 transition-colors p-1 rounded-full hover:bg-greyScale-50 cursor-pointer"
+      >
+        <i class="pi pi-times text-xl"></i>
+      </button>
+    </header>
+    <div class="w-full body-text">
+      <ng-content></ng-content>
+    </div>
+  </div>
+</dialog>

@@ -1,0 +1,54 @@
+<div class="p-4 md:p-6 space-y-4">
+  <h1 class="title-h2">Ca của tôi và kiểm tiền cuối ca</h1>
+  <p>Tiền bán CASH, quỹ đầu ca, tiền nạp bổ sung và tiền hoàn được ghi nhận riêng theo chứng cứ. Không dùng tổng Store hoặc chốt kho để thay số tiền của nhân viên.</p>
+  @if(error()){<p role="alert">{{error()}} <button (click)="loadCapability()">Thử lại</button></p>}
+  @if(notice()){<p role="status">{{notice()}}</p>}
+  @if(loading()){<p aria-busy="true">Đang tải dữ liệu...</p>}
+  @if(capability();as c){
+    <p>{{c.warning}}</p>
+    @if(!c.enabled){
+      <div class="p-4 bg-alertWarning-25 border border-alertWarning-100 rounded-lg space-y-3">
+        <p role="alert" class="text-alertWarning-200 font-semibold">Chưa khả dụng: {{c.boundaryStatus}}. Cần migration sandbox và timezone Store được xác minh; không có nút bật giả.</p>
+        @if(auth.isOwner()&&auth.can(permissions.STORE.CONFIGURATION)&&storeDetails();as store){
+          @if(!store.timeZoneId){
+            <form class="flex gap-3 flex-wrap items-center" (ngSubmit)="setStoreZone()">
+              <label>Múi giờ IANA của Store <input name="zone" [(ngModel)]="storeZone" placeholder="Asia/Ho_Chi_Minh" required class="p-inputtext p-component" /></label>
+              <button class="btn-md bg-primary-300 text-white" [disabled]="busy()">Lưu timezone Store</button>
+            </form>
+            <p class="text-sm text-greyScale-600">Đổi timezone đã cấu hình cần kế hoạch cutover riêng để không chia lại ngày/ca.</p>
+          }
+        }
+      </div>
+    } @else {
+      <p>Múi giờ: {{c.zoneId}}. Nhiều ca/ngày: {{c.multipleShiftsPerDay ? 'Có' : 'Không'}}.</p>
+      <form class="flex gap-3 flex-wrap" (ngSubmit)="open()"><label>Ngày nghiệp vụ <input type="date" name="date" [(ngModel)]="businessDate" required /></label><button class="btn-md border border-greyScale-600" [disabled]="busy()">Mở ca / Lấy lại yêu cầu</button></form>
+      @if(auth.can(permissions.FINANCE.PAYMENT_RECONCILIATION)){<label><input type="checkbox" [(ngModel)]="managerView" (change)="page=0;load();pending()" /> Xem các cashier trong Store để duyệt</label>}
+      <p-table [value]="rows()" [lazy]="true" (onLazyLoad)="lazy($event)" [paginator]="true" [rows]="size" [totalRecords]="total()" [rowsPerPageOptions]="[10,25,50]" [loading]="loading()" [rowHover]="true" [scrollable]="true">
+        <ng-template pTemplate="header"><tr><th>Ngày</th><th>Cashier</th><th>Trạng thái</th><th>Dự kiến CASH</th><th>Đếm</th><th>Chênh lệch</th><th></th></tr></ng-template>
+        <ng-template pTemplate="body" let-s><tr><td>{{s.businessDate}}</td><td>{{s.cashierId}}</td><td>{{s.status}}</td><td>{{s.expected}}</td><td>{{s.counted??'Chưa đếm'}}</td><td>{{s.variance??'Chưa tính'}}</td><td><button (click)="select(s)">Chi tiết</button></td></tr></ng-template>
+        <ng-template pTemplate="emptymessage"><tr><td colspan="7">Chưa có ca trong phạm vi này.</td></tr></ng-template>
+      </p-table>
+      <app-cash-funding-panel [shift]="current()" (updated)="select($event);load()"/>
+      @if(current();as s){
+        <section class="space-y-3 p-4 bg-white border border-greyScale-200"><h2 class="title-h3">Ca {{s.id}}</h2><p>{{s.status}} · Revision {{s.revision}} · Dự kiến {{s.expected}} · Đếm {{s.counted??'Chưa đếm'}} · Dư/thiếu {{s.variance??'Chưa tính'}} · {{s.currencyCode??'Chưa có currency snapshot'}}</p>
+          <p>Snapshot hash: {{s.evidenceHash}} · Khóa lúc: {{s.closedAt??'Chưa khóa'}}</p>
+          <button class="btn-md border border-greyScale-600" [disabled]="busy()" (click)="reloadCurrent()">Tải lại trạng thái</button>
+          <button class="btn-md border border-greyScale-600" [disabled]="busy()" (click)="download()">Tải Excel kiểm tiền</button>
+          @if(canWriteShift(s)&&!managerView){
+            <button [disabled]="busy()" (click)="refresh()">Làm mới giao dịch và hủy số đếm cũ</button>
+            <form class="flex gap-3 flex-wrap" (ngSubmit)="count()"><label>Tiền đếm thực tế <input name="count" inputmode="decimal" [(ngModel)]="counted" required /></label><label>Lý do/ghi chú <input name="reason" [(ngModel)]="reason" maxlength="1000" required /></label><button [disabled]="busy()">Lưu kiểm đếm</button></form>
+            <label>Nộp Excel đã đếm <input type="file" accept=".xlsx" [disabled]="busy()" (change)="upload($event)" /></label>
+            <p>Chỉ sửa tiền đếm B6 và lý do B7. Không sửa ID, số tiền giao dịch hoặc phiên bản.</p>
+            <label><input type="checkbox" [(ngModel)]="lastCustomerHandled" /> Tôi đã xử lý khách cuối và xác nhận thời điểm khóa ca.</label>
+            <button class="btn-md border border-greyScale-600" [disabled]="busy()||!lastCustomerHandled||s.counted===null" (click)="close()">Đóng và LOCKED ca</button>
+          } @else {<p>Ca LOCKED hoặc đang xem ca quản lý chỉ đọc. Khoản đến muộn vẫn được lưu ở Order/Finance và chờ đối soát, không sửa ca này.</p>}
+          <p-table [value]="s.transactions" [rowHover]="true" [scrollable]="true"><ng-template pTemplate="header"><tr><th>Payment</th><th>Order</th><th>Tiền CASH</th><th>Thời điểm xác nhận</th></tr></ng-template><ng-template pTemplate="body" let-r><tr><td>{{r.paymentId}}</td><td>{{r.orderId}}</td><td>{{r.amount}}</td><td>{{r.occurredAt|date:'dd/MM/yyyy HH:mm'}}</td></tr></ng-template><ng-template pTemplate="emptymessage"><tr><td colspan="4">Không có CASH receipt đủ điều kiện; không tự gán giao dịch thiếu cashier.</td></tr></ng-template></p-table>
+          @if(s.status==='LOCKED'&&auth.can(permissions.FINANCE.PAYMENT_RECONCILIATION)){<form class="flex gap-3 flex-wrap" (ngSubmit)="review()"><label>Quyết định <select name="decision" [(ngModel)]="decision"><option value="APPROVE_VARIANCE">Duyệt chênh lệch</option><option value="REQUEST_RECONCILIATION">Yêu cầu đối soát</option></select></label><label>Lý do <input name="reviewReason" [(ngModel)]="reviewReason" required maxlength="1000" /></label><button [disabled]="busy()">Thêm quyết định quản lý</button></form>}
+          <h3 class="title-h3">Lịch sử duyệt append-only</h3><p-table [value]="history()" [rowHover]="true" [scrollable]="true"><ng-template pTemplate="header"><tr><th>Người duyệt</th><th>Quyết định</th><th>Lý do</th><th>Thời điểm</th></tr></ng-template><ng-template pTemplate="body" let-r><tr><td>{{r.actorId}}</td><td>{{r.decision}}</td><td>{{r.reason}}</td><td>{{r.createdAt|date:'dd/MM/yyyy HH:mm'}}</td></tr></ng-template><ng-template pTemplate="emptymessage"><tr><td colspan="4">Chưa có quyết định.</td></tr></ng-template></p-table>
+        </section>
+      }
+      <h2 class="title-h3">Khoản chờ đối soát, chưa phân bổ</h2><p>Không chuyển tự động khoản đến muộn vào ca mới. Khoản thiếu cashier/currency cần kiểm tra nguồn chứng cứ.</p>
+      <p-table [value]="pendingRows()" [lazy]="true" (onLazyLoad)="pending($event)" [paginator]="true" [rows]="10" [totalRecords]="pendingTotal()" [rowHover]="true" [scrollable]="true"><ng-template pTemplate="header"><tr><th>Order</th><th>Cashier</th><th>Số tiền</th><th>Lý do</th></tr></ng-template><ng-template pTemplate="body" let-r><tr><td>{{r.orderId}}</td><td>{{r.cashierId??'Chưa xác minh'}}</td><td>{{r.amount}}</td><td>{{r.reason}}</td></tr></ng-template><ng-template pTemplate="emptymessage"><tr><td colspan="4">Không có khoản chưa phân bổ trong phạm vi này.</td></tr></ng-template></p-table>
+    }
+  }
+</div>

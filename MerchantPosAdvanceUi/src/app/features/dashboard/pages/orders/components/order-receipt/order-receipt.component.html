@@ -1,0 +1,38 @@
+<div class="space-y-3">
+  <button
+    type="button"
+    class="btn-md border border-greyScale-600 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+    [disabled]="loading() || !canViewReceipt()"
+    [title]="canViewReceipt() ? 'In phiếu / Tải lại bản in từ máy chủ' : 'Tài khoản cần có quyền xem đơn hàng (ORDER_DIRECTORY) hoặc quyền xác nhận đơn của mình để in phiếu'"
+    (click)="preview()"
+  >
+    In phiếu / Tải lại bản in
+  </button>
+  @if (loading()) { <p-skeleton height="8rem" /> }
+  @if (error()) { <p role="alert" class="text-alertError-200 text-sm">{{ error() }}</p> }
+  @if (notice()) { <p role="status" class="text-primary-300 text-sm">{{ notice() }}</p> }
+  @if (receipt(); as r) {
+    <div class="flex gap-3 items-center flex-wrap">
+      <label>Khổ giấy <select aria-label="Khổ giấy" [value]="width()" (change)="width.set($any($event.target).value === '58' ? 58 : 80)"><option value="58">58 mm</option><option value="80">80 mm</option></select></label>
+      <button type="button" class="btn-md border border-greyScale-600 cursor-pointer" [disabled]="r.items.length === 0" (click)="print()">Mở hộp thoại in / In lại</button>
+    </div>
+    @if (r.items.length === 0) { <p>Phiếu không có dòng hàng để in.</p> }
+    <section #receiptContent class="receipt bg-white p-3 border border-greyScale-200" [style.width.mm]="width()" aria-label="Xem trước phiếu bán hàng">
+      <h2>PHIẾU BÁN HÀNG</h2><p>Không phải hóa đơn điện tử hợp pháp.</p>
+      <p>{{ r.storeName ?? r.storeId }}</p><p>{{ r.header }}</p>
+      <p>Merchant: {{ r.merchantId }}<br />Store: {{ r.storeId }}</p>
+      <p>{{ r.orderCode }}<br />{{ formatSoldAt(r.soldAt) }}</p>
+      <p>Trạng thái: {{ r.status }} · {{ r.paymentMethod }}</p>
+      @for (item of r.items; track item.orderItemId) {
+        <div class="receipt-line"><strong>{{ item.name }}</strong><p>{{ item.sku }}</p>
+          <p>{{ item.quantity }} {{ item.unit }} × {{ item.unitPrice }} = {{ item.lineTotal }}</p>
+          @if (item.allocatedDiscount !== null) { <p>Giảm giá phân bổ (đã phản ánh trong tiền hàng): {{ item.allocatedDiscount }}</p> }
+        </div>
+      }
+      <p>Giảm giá đơn (thông tin snapshot): {{ r.orderDiscount ?? 'Chưa lưu' }}</p>
+      @if (r.taxDisclosure === 'RECORDED_SNAPSHOT') { <p>VAT theo snapshot: {{ r.vatAmount ?? 'Chưa đủ dữ liệu' }}</p> }
+      <p class="receipt-total">Tổng tiền: {{ r.totalAmount }} {{ r.currencyCode ?? '(đơn vị tiền tệ chưa lưu)' }}</p>
+      <p>{{ r.footer }}</p><ul>@for (warning of r.warnings; track warning) { <li>{{ warning }}</li> }</ul>
+    </section>
+  }
+</div>

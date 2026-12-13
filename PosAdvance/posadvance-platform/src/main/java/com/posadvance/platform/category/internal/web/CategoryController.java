@@ -1,0 +1,159 @@
+package com.posadvance.platform.category.internal.web;
+
+import com.posadvance.platform.category.api.CategoryQueryApi;
+import com.posadvance.platform.category.api.CategoryWriteApi;
+import com.posadvance.platform.category.api.MerchantCategoryAssignmentQueryApi;
+import com.posadvance.platform.category.api.MerchantCategoryAssignmentWriteApi;
+import com.posadvance.platform.category.api.dto.CategoryResponse;
+import com.posadvance.platform.category.api.dto.ManagerCategoryMerchantRequest;
+import com.posadvance.platform.category.api.dto.MerchantCategoryDto;
+import com.posadvance.platform.category.api.dto.SystemCategoryResponse;
+import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.common.security.RequirePermission;
+import com.posadvance.platform.common.dto.ApiResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Set;
+
+@RestController
+@RequestMapping("/api/v1/categories")
+@RequiredArgsConstructor
+public class CategoryController {
+
+    private final CategoryQueryApi categoryQueryApi;
+    private final CategoryWriteApi categoryWriteApi;
+    private final MerchantCategoryAssignmentQueryApi merchantCategoryQueryApi;
+    private final MerchantCategoryAssignmentWriteApi merchantCategoryWriteApi;
+
+    @GetMapping
+    @RequirePermission(action = "CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
+    public ResponseEntity<ApiResponse<Page<CategoryResponse>>> search(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "sortOrder,asc") String sort) {
+        int validSize = Math.min(Math.max(1, size), 100);
+        Pageable pageable = PageRequest.of(Math.max(0, page), validSize, parseCategorySort(sort));
+        return ResponseEntity.ok(ApiResponse.ok(categoryQueryApi.searchForMerchant(keyword, pageable)));
+    }
+
+    @GetMapping("/system")
+    public ResponseEntity<ApiResponse<Page<SystemCategoryResponse>>> searchSystemCategory(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "sortOrder,asc") String sort) {
+        int validSize = Math.min(Math.max(1, size), 100);
+        Pageable pageable = PageRequest.of(Math.max(0, page), validSize, parseCategorySort(sort));
+        return ResponseEntity.ok(ApiResponse.ok(categoryQueryApi.searchForSystem(keyword, pageable)));
+    }
+
+    @GetMapping("/{categoryId}")
+    @RequirePermission(action = "CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    public ResponseEntity<ApiResponse<CategoryResponse>> detail(@PathVariable String categoryId) {
+        return ResponseEntity.ok(ApiResponse.ok(categoryQueryApi.detail(categoryId)));
+    }
+
+    @PostMapping
+    @RequirePermission(action = "CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
+    public ResponseEntity<ApiResponse<CategoryResponse>> create(
+            @RequestBody ManagerCategoryMerchantRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(categoryWriteApi.createCategory(request)));
+    }
+
+    @PutMapping("/{categoryId}")
+    @RequirePermission(action = "CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    public ResponseEntity<ApiResponse<CategoryResponse>> update(
+            @PathVariable String categoryId,
+            @RequestBody ManagerCategoryMerchantRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(categoryWriteApi.updateCategory(request, categoryId)));
+    }
+
+    @PatchMapping("/{categoryId}/inactive")
+    @RequirePermission(action = "CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    public ResponseEntity<ApiResponse<Void>> inActive(@PathVariable String categoryId) {
+        categoryWriteApi.inActiveCategory(categoryId);
+        return ResponseEntity.ok(ApiResponse.ok(null));
+    }
+
+    @PatchMapping("/{categoryId}/active")
+    @RequirePermission(action = "CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    public ResponseEntity<ApiResponse<Void>> active(@PathVariable String categoryId) {
+        categoryWriteApi.activeCategory(categoryId);
+        return ResponseEntity.ok(ApiResponse.ok(null));
+    }
+
+    @PostMapping("/{categoryId}/use-initial")
+    @RequirePermission(action = "CATEGORY_ADOPTION,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    public ResponseEntity<ApiResponse<Void>> useInitialCategory(@PathVariable String categoryId) {
+        categoryWriteApi.useInitialCategory(categoryId);
+        return ResponseEntity.ok(ApiResponse.ok(null));
+    }
+
+    @GetMapping("/merchant-assignments")
+    @RequirePermission(action = "CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
+    public ResponseEntity<ApiResponse<List<MerchantCategoryDto>>> getMerchantAssignments(
+            @RequestParam String merchantId) {
+        return ResponseEntity.ok(ApiResponse.ok(merchantCategoryQueryApi.getByMerchant(merchantId)));
+    }
+
+    @PostMapping("/merchant-assignments")
+    @RequirePermission(action = "CATEGORY_ADOPTION,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
+    public ResponseEntity<ApiResponse<MerchantCategoryDto>> createMerchantAssignment(
+            @RequestParam String merchantId,
+            @RequestParam String categoryId) {
+        return ResponseEntity.ok(ApiResponse.ok(merchantCategoryWriteApi.createMerchantAssignment(merchantId, categoryId)));
+    }
+
+    @PutMapping("/merchant-assignments")
+    @RequirePermission(action = "CATEGORY_ADOPTION,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
+    public ResponseEntity<ApiResponse<MerchantCategoryDto>> updateMerchantAssignment(
+            @RequestBody MerchantCategoryDto request) {
+        return ResponseEntity.ok(ApiResponse.ok(merchantCategoryWriteApi.updateMerchantAssignment(request)));
+    }
+
+    // LOCAL-CAT-01: Category sort allowlist. ManagePage.parseSort only allows
+    // joinedAt/effectiveFrom/effectiveTo, none of which exist on Category, so it
+    // must not be used for these endpoints. Fields below are real Category
+    // entity properties also exposed by CategoryResponse/SystemCategoryResponse.
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of(
+            "sortOrder", "name", "code", "status", "activityCode",
+            "createdAt", "updatedAt", "categoryId");
+
+    private static Sort parseCategorySort(String sort) {
+        if (sort == null || sort.isBlank()) {
+            return Sort.by(Sort.Direction.ASC, "sortOrder")
+                    .and(Sort.by(Sort.Direction.ASC, "categoryId"));
+        }
+        String[] parts = sort.split(",", -1);
+        if (parts.length > 2) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        String field = parts[0].trim();
+        if (!ALLOWED_SORT_FIELDS.contains(field)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        Sort.Direction direction = Sort.Direction.ASC;
+        if (parts.length == 2) {
+            String rawDirection = parts[1].trim();
+            if ("desc".equalsIgnoreCase(rawDirection)) {
+                direction = Sort.Direction.DESC;
+            } else if (!"asc".equalsIgnoreCase(rawDirection)) {
+                throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+            }
+        }
+        Sort primary = Sort.by(direction, field);
+        // Stable pagination when the primary field ties (sortOrder defaults to 0).
+        return "categoryId".equals(field)
+                ? primary
+                : primary.and(Sort.by(Sort.Direction.ASC, "categoryId"));
+    }
+}

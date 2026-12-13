@@ -1,0 +1,497 @@
+<p-dialog
+  [visible]="isOpen()"
+  (visibleChange)="onCancel()"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [closable]="true"
+  styleClass="max-w-2xl w-full mx-4 rounded-xl shadow-lg border border-[var(--color-greyScale-100)] bg-white overflow-hidden"
+  header="Tiếp nhận danh mục vào cửa hàng (Category Adoption Wizard)"
+>
+  <div class="space-y-6 pt-2 pb-1">
+    <!-- Wizard Step Tracker (8 Steps) -->
+    <div class="border-b border-[var(--color-greyScale-100)] pb-4">
+      <div class="flex items-center justify-between text-xs text-[var(--color-greyScale-500)] mb-2 font-medium">
+        <span>Bước {{ currentStep() }} / 8:</span>
+        <span class="text-[var(--color-primary-300)] font-semibold">
+          @switch (currentStep()) {
+            @case (1) { Chọn danh mục nguồn }
+            @case (2) { Xem trước cấu trúc & metadata }
+            @case (3) { Chọn cửa hàng tiếp nhận }
+            @case (4) { Chế độ tiếp nhận (Mode) }
+            @case (5) { Chiến lược đồng bộ (Sync) }
+            @case (6) { Giải quyết xung đột mã & tên }
+            @case (7) { Xác nhận tiếp nhận }
+            @case (8) { Hoàn tất }
+          }
+        </span>
+      </div>
+      <div class="w-full bg-[var(--color-greyScale-100)] h-1.5 rounded-full overflow-hidden">
+        <div
+          class="bg-[var(--color-primary-300)] h-full transition-all duration-300"
+          [style.width.%]="(currentStep() / 8) * 100"
+        ></div>
+      </div>
+    </div>
+
+    <!-- Error Banner -->
+    @if (errorMessage()) {
+      <div
+        class="p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg flex items-center justify-between"
+        role="alert"
+      >
+        <span>{{ errorMessage() }}</span>
+        <button
+          type="button"
+          (click)="errorMessage.set(null)"
+          class="text-red-500 hover:text-red-700 font-bold ml-2"
+          aria-label="Đóng thông báo lỗi"
+        >
+          ✕
+        </button>
+      </div>
+    }
+
+    <!-- STEP 1: Select Source Category -->
+    @if (currentStep() === 1) {
+      <div class="space-y-4">
+        <h4 class="text-sm font-semibold text-[var(--color-greyScale-800)]">
+          1. Chọn danh mục nguồn từ danh mục Merchant / Hệ thống:
+        </h4>
+        <p class="text-xs text-[var(--color-greyScale-500)]">
+          Danh mục được tiếp nhận sẽ được kế thừa vào phạm vi của cửa hàng mục tiêu.
+        </p>
+
+        @if (isLoading()) {
+          <div class="space-y-2">
+            <p-skeleton width="100%" height="40px" />
+            <p-skeleton width="100%" height="40px" />
+            <p-skeleton width="100%" height="40px" />
+          </div>
+        } @else {
+          <div class="max-h-64 overflow-y-auto border border-[var(--color-greyScale-100)] rounded-lg divide-y divide-[var(--color-greyScale-100)]">
+            @for (cat of availableSourceCategories(); track cat.id) {
+              <div
+                (click)="onSelectSource(cat)"
+                class="p-3 cursor-pointer transition-colors flex items-center justify-between hover:bg-[var(--color-greyScale-50)]"
+                [class.bg-[var(--color-primary-0)]]="selectedSourceCategory()?.id === cat.id"
+                [class.border-l-4]="selectedSourceCategory()?.id === cat.id"
+                [class.border-l-[var(--color-primary-300)]]="selectedSourceCategory()?.id === cat.id"
+              >
+                <div>
+                  <div class="text-sm font-medium text-[var(--color-greyScale-800)]">
+                    {{ cat.name }}
+                  </div>
+                  <div class="text-xs text-[var(--color-greyScale-400)]">
+                    Mã: {{ cat.code || 'CAT-' + cat.id }} | Phạm vi: {{ cat.scope || 'MERCHANT' }}
+                  </div>
+                </div>
+                <p-tag
+                  [value]="cat.status || 'ACTIVE'"
+                  [severity]="cat.status === 'ACTIVE' ? 'success' : 'warn'"
+                />
+              </div>
+            } @empty {
+              <div class="p-6 text-center text-sm text-[var(--color-greyScale-400)]">
+                Không tìm thấy danh mục nguồn phù hợp để tiếp nhận.
+              </div>
+            }
+          </div>
+        }
+      </div>
+    }
+
+    <!-- STEP 2: Preview Source Metadata -->
+    @if (currentStep() === 2) {
+      <div class="space-y-4">
+        <h4 class="text-sm font-semibold text-[var(--color-greyScale-800)]">
+          2. Thông tin chi tiết danh mục nguồn:
+        </h4>
+        @if (selectedSourceCategory(); as cat) {
+          <div class="bg-[var(--color-greyScale-50)] p-4 rounded-lg space-y-3 border border-[var(--color-greyScale-100)]">
+            <div class="flex justify-between items-center text-sm">
+              <span class="text-[var(--color-greyScale-500)]">Tên danh mục:</span>
+              <span class="font-semibold text-[var(--color-greyScale-800)]">{{ cat.name }}</span>
+            </div>
+            <div class="flex justify-between items-center text-sm">
+              <span class="text-[var(--color-greyScale-500)]">Mã định danh:</span>
+              <span class="font-mono text-[var(--color-greyScale-700)]">{{ cat.code || 'CAT-' + cat.id }}</span>
+            </div>
+            <div class="flex justify-between items-center text-sm">
+              <span class="text-[var(--color-greyScale-500)]">Phạm vi dữ liệu:</span>
+              <span class="text-[var(--color-greyScale-700)]">{{ cat.scope || 'MERCHANT_WIDE' }}</span>
+            </div>
+            <div class="flex justify-between items-center text-sm">
+              <span class="text-[var(--color-greyScale-500)]">Sản phẩm liên kết:</span>
+              <span class="tabular-nums font-medium text-[var(--color-primary-300)]">{{ cat.productCount || 0 }}</span>
+            </div>
+            <div class="flex justify-between items-center text-sm">
+              <span class="text-[var(--color-greyScale-500)]">Danh mục chính (Primary):</span>
+              <span class="text-[var(--color-greyScale-700)]">{{ cat.isPrimary !== false ? 'Có' : 'Không' }}</span>
+            </div>
+          </div>
+        }
+      </div>
+    }
+
+    <!-- STEP 3: Select Target Store -->
+    @if (currentStep() === 3) {
+      <div class="space-y-4">
+        <h4 class="text-sm font-semibold text-[var(--color-greyScale-800)]">
+          3. Chọn phạm vi tiếp nhận danh mục:
+        </h4>
+        <label for="category-adoption-target" class="block text-xs font-medium">Phạm vi đích</label>
+        <select
+          id="category-adoption-target"
+          class="w-full px-3 py-2 text-sm border rounded-lg"
+          [ngModel]="targetScope()"
+          (ngModelChange)="targetScope.set($event); errorMessage.set(null)"
+        >
+          <option value="STORE">Cửa hàng (Store)</option>
+          <option value="MERCHANT">Merchant</option>
+        </select>
+        @if (targetScope() === 'MERCHANT') {
+          <p class="text-xs text-amber-700">Bản sao thuộc Merchant đang hoạt động trong phiên này.</p>
+        } @else {
+          <div class="space-y-2">
+            <label class="block text-xs font-medium text-[var(--color-greyScale-600)]">
+              Cửa hàng đích <span class="text-red-500">*</span>
+            </label>
+            <select
+              [(ngModel)]="selectedTargetStoreId"
+              class="w-full px-3 py-2 text-sm border border-[var(--color-greyScale-200)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--color-primary-300)]"
+            >
+              @for (s of stores(); track (s.storeId || s.id)) {
+                <option [value]="s.storeId || s.id">
+                  {{ s.storeName || s.name }} ({{ s.storeId || s.id }})
+                </option>
+              }
+            </select>
+          </div>
+        }
+      </div>
+    }
+
+    <!-- STEP 4: Adoption Mode -->
+    @if (currentStep() === 4) {
+      <div class="space-y-4">
+        <h4 class="text-sm font-semibold text-[var(--color-greyScale-800)]">
+          4. Chọn chế độ cấu trúc tiếp nhận:
+        </h4>
+        <div class="space-y-3">
+          <label
+            class="p-3 border rounded-lg flex items-start gap-3 cursor-pointer hover:bg-[var(--color-greyScale-50)]"
+            [class.border-[var(--color-primary-300)]]="selectedMode() === 'WITH_ANCESTORS'"
+            [class.bg-[var(--color-primary-0)]]="selectedMode() === 'WITH_ANCESTORS'"
+          >
+            <input
+              type="radio"
+              name="adoptMode"
+              value="WITH_ANCESTORS"
+              [ngModel]="selectedMode()"
+              (ngModelChange)="selectedMode.set($event)"
+              class="mt-1"
+            />
+            <div>
+              <div class="text-sm font-medium text-[var(--color-greyScale-800)]">
+                Kèm danh mục tổ tiên (WITH_ANCESTORS) - Khuyến nghị
+              </div>
+              <div class="text-xs text-[var(--color-greyScale-500)]">
+                Tự động tiếp nhận toàn bộ các danh mục cha phía trên để đảm bảo cây phân cấp tại cửa hàng giống hệt nguồn.
+              </div>
+            </div>
+          </label>
+
+          <label
+            class="p-3 border rounded-lg flex items-start gap-3 cursor-pointer hover:bg-[var(--color-greyScale-50)]"
+            [class.border-[var(--color-primary-300)]]="selectedMode() === 'SUBTREE'"
+            [class.bg-[var(--color-primary-0)]]="selectedMode() === 'SUBTREE'"
+          >
+            <input
+              type="radio"
+              name="adoptMode"
+              value="SUBTREE"
+              [ngModel]="selectedMode()"
+              (ngModelChange)="selectedMode.set($event)"
+              class="mt-1"
+            />
+            <div>
+              <div class="text-sm font-medium text-[var(--color-greyScale-800)]">
+                Toàn bộ nhánh con cháu (SUBTREE)
+              </div>
+              <div class="text-xs text-[var(--color-greyScale-500)]">
+                Tiếp nhận danh mục được chọn cùng toàn bộ các danh mục con cháu bên dưới.
+              </div>
+            </div>
+          </label>
+
+          <label
+            class="p-3 border rounded-lg flex items-start gap-3 cursor-pointer hover:bg-[var(--color-greyScale-50)]"
+            [class.border-[var(--color-primary-300)]]="selectedMode() === 'SINGLE'"
+            [class.bg-[var(--color-primary-0)]]="selectedMode() === 'SINGLE'"
+          >
+            <input
+              type="radio"
+              name="adoptMode"
+              value="SINGLE"
+              [ngModel]="selectedMode()"
+              (ngModelChange)="selectedMode.set($event)"
+              class="mt-1"
+            />
+            <div>
+              <div class="text-sm font-medium text-[var(--color-greyScale-800)]">
+                Chỉ danh mục đơn lẻ (SINGLE)
+              </div>
+              <div class="text-xs text-[var(--color-greyScale-500)]">
+                Chỉ tiếp nhận đúng danh mục này làm danh mục gốc tại cửa hàng đích.
+              </div>
+            </div>
+          </label>
+        </div>
+      </div>
+    }
+
+    <!-- STEP 5: Sync Strategy -->
+    @if (currentStep() === 5) {
+      <div class="space-y-4">
+        <h4 class="text-sm font-semibold text-[var(--color-greyScale-800)]">
+          5. Chọn chiến lược liên kết dữ liệu (Sync Strategy):
+        </h4>
+        <div class="space-y-3">
+          <label
+            class="p-3 border rounded-lg flex items-start gap-3 cursor-pointer hover:bg-[var(--color-greyScale-50)]"
+            [class.border-[var(--color-primary-300)]]="selectedSyncStrategy() === 'COPY_ONLY'"
+            [class.bg-[var(--color-primary-0)]]="selectedSyncStrategy() === 'COPY_ONLY'"
+          >
+            <input
+              type="radio"
+              name="syncStrat"
+              value="COPY_ONLY"
+              [ngModel]="selectedSyncStrategy()"
+              (ngModelChange)="selectedSyncStrategy.set($event)"
+              class="mt-1"
+            />
+            <div>
+              <div class="text-sm font-medium text-[var(--color-greyScale-800)]">
+                Bản sao độc lập (COPY_ONLY)
+              </div>
+              <div class="text-xs text-[var(--color-greyScale-500)]">
+                Tạo bản sao độc lập tại cửa hàng. Cửa hàng có toàn quyền sửa đổi mà không bị ảnh hưởng khi nguồn cập nhật.
+              </div>
+            </div>
+          </label>
+
+          <label
+            class="p-3 border rounded-lg flex items-start gap-3 cursor-pointer hover:bg-[var(--color-greyScale-50)]"
+            [class.border-[var(--color-primary-300)]]="selectedSyncStrategy() === 'SUBSCRIBE_SYNC'"
+            [class.bg-[var(--color-primary-0)]]="selectedSyncStrategy() === 'SUBSCRIBE_SYNC'"
+          >
+            <input
+              type="radio"
+              name="syncStrat"
+              value="SUBSCRIBE_SYNC"
+              [ngModel]="selectedSyncStrategy()"
+              (ngModelChange)="selectedSyncStrategy.set($event)"
+              class="mt-1"
+            />
+            <div>
+              <div class="text-sm font-medium text-[var(--color-greyScale-800)]">
+                Đăng ký theo dõi đồng bộ (SUBSCRIBE_SYNC)
+              </div>
+              <div class="text-xs text-[var(--color-greyScale-500)]">
+                Liên kết với danh mục nguồn. Cửa hàng sẽ nhận thông báo khi danh mục nguồn có thay đổi hoặc bổ sung.
+              </div>
+            </div>
+          </label>
+        </div>
+      </div>
+    }
+
+    <!-- STEP 6: Conflict Resolution -->
+    @if (currentStep() === 6) {
+      <div class="space-y-4">
+        <h4 class="text-sm font-semibold text-[var(--color-greyScale-800)]">
+          6. Thiết lập tránh xung đột mã định danh:
+        </h4>
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs font-medium text-[var(--color-greyScale-600)] mb-1">
+              Tiền tố mã tùy chọn (Prefix):
+            </label>
+            <input
+              type="text"
+              [(ngModel)]="customCodePrefix"
+              placeholder="VD: HN, SG, CN1"
+              class="w-full px-3 py-2 text-sm border border-[var(--color-greyScale-200)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--color-primary-300)]"
+            />
+            <p class="text-[11px] text-[var(--color-greyScale-400)] mt-1">
+              Nếu nhập, mã danh mục tại cửa hàng sẽ có dạng: [PREFIX]-[MÃ_NGUỒN]
+            </p>
+          </div>
+
+          <label class="flex items-center gap-2 cursor-pointer pt-2">
+            <input
+              type="checkbox"
+              [(ngModel)]="autoResolveConflict"
+              class="rounded text-[var(--color-primary-300)] focus:ring-[var(--color-primary-300)]"
+            />
+            <span class="text-xs text-[var(--color-greyScale-700)]">
+              Tự động thêm hậu tố số thứ tự nếu trùng mã với danh mục đã có tại cửa hàng.
+            </span>
+          </label>
+        </div>
+      </div>
+    }
+
+    <!-- STEP 7: Confirm & Preview -->
+    @if (currentStep() === 7 && targetScope() === 'MERCHANT') {
+      <p>Xác nhận tiếp nhận {{ selectedSourceCategory()?.name }} về Merchant theo chế độ {{ selectedMode() }}.</p>
+    } @else if (currentStep() === 7) {
+      <div class="space-y-4">
+        <h4 class="text-sm font-semibold text-[var(--color-greyScale-800)]">
+          7. Xác nhận danh mục chuẩn bị tiếp nhận:
+        </h4>
+        @if (previewData(); as preview) {
+          <div class="border border-[var(--color-greyScale-100)] rounded-lg p-3 bg-[var(--color-greyScale-25)] text-xs space-y-1">
+            <div class="flex justify-between">
+              <span class="text-[var(--color-greyScale-500)]">Nguồn:</span>
+              <span class="font-medium text-[var(--color-greyScale-800)]">{{ preview.sourceCategoryName }}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-[var(--color-greyScale-500)]">Chế độ:</span>
+              <span class="font-medium text-[var(--color-greyScale-800)]">{{ preview.mode }}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-[var(--color-greyScale-500)]">Chiến lược:</span>
+              <span class="font-medium text-[var(--color-greyScale-800)]">{{ preview.syncStrategy }}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-[var(--color-greyScale-500)]">Số lượng danh mục tạo mới:</span>
+              <span class="font-bold text-[var(--color-primary-300)]">{{ preview.totalCount }}</span>
+            </div>
+          </div>
+
+          <div class="max-h-48 overflow-y-auto border border-[var(--color-greyScale-100)] rounded-lg text-xs">
+            <table class="w-full divide-y divide-[var(--color-greyScale-100)]">
+              <thead class="bg-[var(--color-greyScale-50)] text-[var(--color-greyScale-600)]">
+                <tr>
+                  <th class="p-2 text-left font-medium">Tên danh mục</th>
+                  <th class="p-2 text-left font-medium">Mã tiếp nhận</th>
+                  <th class="p-2 text-center font-medium">Cấp độ</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[var(--color-greyScale-100)]">
+                @for (item of preview.categoriesToAdopt; track item.id) {
+                  <tr>
+                    <td class="p-2 font-medium text-[var(--color-greyScale-800)]">{{ item.name }}</td>
+                    <td class="p-2 font-mono text-[var(--color-greyScale-600)]">{{ item.code }}</td>
+                    <td class="p-2 text-center text-[var(--color-greyScale-500)]">{{ item.level }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </div>
+    }
+
+    <!-- STEP 8: Success Result -->
+    @if (currentStep() === 8) {
+      <div class="text-center py-6 space-y-3">
+        <div class="w-12 h-12 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto text-xl font-bold">
+          ✓
+        </div>
+        <h4 class="text-base font-semibold text-[var(--color-greyScale-800)]">
+          Tiếp nhận danh mục thành công
+        </h4>
+        <p class="text-xs text-[var(--color-greyScale-500)] max-w-sm mx-auto">
+          {{ resultSummary()?.message || 'Các danh mục đã được tạo mới và liên kết vào cửa hàng thành công.' }}
+        </p>
+
+        @if (resultSummary()?.binding; as binding) {
+          <div class="border border-[var(--color-greyScale-100)] rounded-lg p-3 bg-[var(--color-greyScale-25)] text-xs space-y-1.5 max-w-md mx-auto text-left">
+            <div class="flex justify-between">
+              <span class="text-[var(--color-greyScale-500)]">Mã liên kết (Binding ID):</span>
+              <span class="font-mono font-medium text-[var(--color-greyScale-800)]">{{ binding.bindingId }}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-[var(--color-greyScale-500)]">Phạm vi tiếp nhận (Adoption Mode):</span>
+              <span class="font-semibold text-[var(--color-primary-300)]">{{ binding.adoptionMode }}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-[var(--color-greyScale-500)]">Đăng ký đồng bộ (Sync Subscription):</span>
+              <span class="font-medium text-emerald-700">{{ binding.syncSubscription ? 'BẬT (Tự động đồng bộ)' : 'TẮT (Bản sao độc lập)' }}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-[var(--color-greyScale-500)]">Phiên bản nguồn (Source Version):</span>
+              <span class="font-mono text-[var(--color-greyScale-700)]">v{{ binding.sourceVersion }}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-[var(--color-greyScale-500)]">Trạng thái liên kết:</span>
+              <span class="font-semibold text-emerald-600">{{ binding.status }}</span>
+            </div>
+          </div>
+        }
+      </div>
+    }
+
+    <!-- Wizard Actions Footer -->
+    <div class="flex items-center justify-between pt-4 border-t border-[var(--color-greyScale-100)]">
+      @if (currentStep() < 8) {
+        <button
+          type="button"
+          (click)="onCancel()"
+          class="px-4 py-2 text-xs font-medium text-[var(--color-greyScale-600)] hover:bg-[var(--color-greyScale-100)] rounded-lg transition-colors"
+        >
+          Hủy bỏ
+        </button>
+
+        <div class="flex items-center gap-2">
+          @if (currentStep() > 1) {
+            <button
+              type="button"
+              (click)="goToPrevStep()"
+              class="px-4 py-2 text-xs font-medium text-[var(--color-greyScale-700)] bg-[var(--color-greyScale-100)] hover:bg-[var(--color-greyScale-200)] rounded-lg transition-colors"
+            >
+              Quay lại
+            </button>
+          }
+
+          @if (currentStep() < 7) {
+            <button
+              type="button"
+              (click)="goToNextStep()"
+              [disabled]="isLoading()"
+              class="px-4 py-2 text-xs font-medium text-white bg-[var(--color-primary-300)] hover:bg-[var(--color-primary-400)] rounded-lg transition-colors disabled:opacity-50"
+            >
+              Tiếp tục
+            </button>
+          } @else if (currentStep() === 7) {
+            <button
+              type="button"
+              (click)="executeAdoption()"
+              [disabled]="isSubmitting()"
+              class="px-4 py-2 text-xs font-medium text-white bg-[var(--color-primary-300)] hover:bg-[var(--color-primary-400)] rounded-lg transition-colors disabled:opacity-50 font-semibold"
+            >
+              @if (isSubmitting()) {
+                Đang xử lý...
+              } @else {
+                Xác nhận tiếp nhận
+              }
+            </button>
+          }
+        </div>
+      } @else {
+        <div class="w-full flex justify-end">
+          <button
+            type="button"
+            (click)="onFinish()"
+            class="px-6 py-2 text-xs font-medium text-white bg-[var(--color-primary-300)] hover:bg-[var(--color-primary-400)] rounded-lg transition-colors font-semibold"
+          >
+            Đóng và xem danh mục
+          </button>
+        </div>
+      }
+    </div>
+  </div>
+</p-dialog>

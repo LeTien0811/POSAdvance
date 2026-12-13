@@ -1,0 +1,551 @@
+<div class="w-full p-4 sm:p-6 lg:p-8 space-y-6 bg-greyScale-25">
+  <!-- Page Header -->
+  <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+      <h1 class="text-2xl font-bold text-greyScale-900 tracking-tight">
+        Thêm & Mời nhân viên
+      </h1>
+      <p class="text-sm text-greyScale-600 mt-1">
+        Một nhân viên có thể nhận nhiều vai trò và làm việc tại nhiều cửa hàng được phép.
+      </p>
+    </div>
+
+    <div class="flex items-center gap-3 shrink-0">
+      <button
+        *hasPermission="invitePolicy"
+        type="button"
+        (click)="open()"
+        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-primary-300 hover:bg-primary-400 text-white font-medium text-sm transition cursor-pointer shadow-xs"
+        aria-label="Thêm nhân viên mới"
+      >
+        <i class="pi pi-user-plus text-sm"></i>
+        <span>Thêm nhân viên</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Inline Notice / Error -->
+  @if (notice()) {
+    <div
+      role="status"
+      class="p-3.5 rounded-xl bg-primary-50 border border-primary-100 text-primary-500 text-sm font-medium flex items-center gap-2"
+    >
+      <i class="pi pi-check-circle text-primary-300"></i>
+      <span>{{ notice() }}</span>
+    </div>
+  }
+
+  @if (error()) {
+    <div
+      role="alert"
+      class="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium flex items-center justify-between gap-3"
+    >
+      <div class="flex items-center gap-2">
+        <i class="pi pi-exclamation-triangle text-red-500"></i>
+        <span>{{ error() }}</span>
+      </div>
+      <button
+        type="button"
+        (click)="load()"
+        class="px-3 py-1.5 rounded-lg bg-white border border-red-200 text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer transition"
+      >
+        Thử lại
+      </button>
+    </div>
+  }
+
+  <!-- Main Invitations Table -->
+  <div class="rounded-2xl bg-white border border-greyScale-100 shadow-2xs overflow-hidden">
+    <p-table
+      [value]="rows()"
+      [lazy]="true"
+      (onLazyLoad)="load($event)"
+      [paginator]="true"
+      [rows]="size()"
+      [first]="page() * size()"
+      [totalRecords]="total()"
+      [rowsPerPageOptions]="[10, 20, 50]"
+      [rowHover]="true"
+      [scrollable]="true"
+      [loading]="loading()"
+      [tableStyle]="{ 'min-width': '60rem' }"
+      styleClass="p-datatable-sm w-full bg-white text-greyScale-800"
+    >
+      <ng-template pTemplate="header">
+        <tr class="bg-greyScale-25 border-b border-greyScale-100 text-xs text-greyScale-600 font-semibold uppercase tracking-wider">
+          <th class="p-3.5 text-left">Nhân viên</th>
+          <th class="p-3.5 text-left">Vai trò / Cửa hàng</th>
+          <th class="p-3.5 text-left">Trạng thái</th>
+          <th class="p-3.5 text-left">Email</th>
+          <th class="p-3.5 text-left">Hết hạn</th>
+          <th class="p-3.5 text-right">Thao tác</th>
+        </tr>
+      </ng-template>
+
+      <ng-template pTemplate="body" let-invitation>
+        <tr class="border-b border-greyScale-100 hover:bg-greyScale-25 transition-colors text-sm">
+          <td class="p-3.5">
+            <span class="font-semibold text-greyScale-900">{{ invitation.firstName }} {{ invitation.lastName }}</span>
+            <span class="block text-xs text-greyScale-500 mt-0.5">{{ invitation.email }}</span>
+          </td>
+          <td class="p-3.5 text-greyScale-700">
+            {{ (invitation.roleVersions | keyvalue).length }} Role · {{ invitation.storeIds.length }} Store
+          </td>
+          <td class="p-3.5">
+            <span
+              class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
+              [ngClass]="{
+                'bg-emerald-50 text-emerald-700': invitation.status === 'ACCEPTED',
+                'bg-amber-50 text-amber-700': invitation.status === 'PENDING',
+                'bg-greyScale-100 text-greyScale-600': invitation.status !== 'ACCEPTED' && invitation.status !== 'PENDING'
+              }"
+            >
+              {{ invitation.status }}
+            </span>
+          </td>
+          <td class="p-3.5">
+            <span class="text-greyScale-700">
+              {{
+                invitation.deliveryStatus === 'SENT'
+                  ? 'Đã gửi'
+                  : invitation.deliveryStatus === 'SENDING'
+                    ? 'Đang gửi'
+                    : 'Đang chờ / sẽ thử lại'
+              }}
+            </span>
+            @if (invitation.deliveryErrorCode) {
+              <span class="block text-xs text-alertError-200 mt-0.5">{{ invitation.deliveryErrorCode }}</span>
+            }
+          </td>
+          <td class="p-3.5 font-mono text-xs text-greyScale-600">
+            {{ invitation.expiresAt | date: 'dd/MM/yyyy HH:mm' }}
+          </td>
+          <td class="p-3.5 text-right">
+            <div class="inline-flex flex-wrap justify-end gap-2">
+              @if (invitation.status === 'PENDING') {
+                <button
+                  type="button"
+                  (click)="confirm(invitation, 'revoke')"
+                  class="px-3 py-1.5 rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-xs font-medium text-greyScale-700 transition cursor-pointer"
+                >
+                  Thu hồi
+                </button>
+              }
+              @if (invitation.status !== 'ACCEPTED') {
+                <button
+                  *hasPermission="invitePolicy"
+                  type="button"
+                  (click)="confirm(invitation, 'reissue')"
+                  class="px-3 py-1.5 rounded-lg border border-primary-200 bg-primary-50 hover:bg-primary-100 text-xs font-medium text-primary-500 transition cursor-pointer"
+                >
+                  Xác nhận Role & gửi lại
+                </button>
+              }
+            </div>
+          </td>
+        </tr>
+      </ng-template>
+
+      <ng-template pTemplate="emptymessage">
+        <tr>
+          <td colspan="6" class="p-10 text-center text-greyScale-500 text-sm">
+            Chưa có lời mời. Nhấn "Thêm nhân viên" để tạo lời mời mới.
+          </td>
+        </tr>
+      </ng-template>
+    </p-table>
+  </div>
+
+  <!-- Store Invitations Section -->
+  @if (activeStore()) {
+    <section class="rounded-2xl bg-white border border-greyScale-100 shadow-2xs p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-base font-semibold text-greyScale-900">Lời mời của cửa hàng đang chọn</h2>
+        <button
+          *hasPermission="invitePolicy"
+          type="button"
+          (click)="open('STORE')"
+          class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white text-xs font-medium transition cursor-pointer"
+        >
+          <i class="pi pi-user-plus text-xs"></i>
+          <span>Thêm nhân viên Store</span>
+        </button>
+      </div>
+
+      <div class="divide-y divide-greyScale-100">
+        @for (invitation of storeRows(); track invitation.id) {
+          <div class="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="font-mono text-xs text-greyScale-700">{{ invitation.id }}</span>
+              <span class="px-2 py-0.5 rounded-full text-xs font-medium bg-greyScale-50 text-greyScale-700">
+                {{ invitation.status }}
+              </span>
+              <span class="text-xs text-greyScale-500">
+                Hết hạn {{ invitation.expiresAt | date: 'dd/MM/yyyy HH:mm' }}
+              </span>
+            </div>
+            <div class="flex items-center gap-2">
+              @if (invitation.status === 'PENDING') {
+                <button
+                  *hasPermission="invitePolicy"
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="changeStoreInvitation(invitation, 'revoke')"
+                  class="px-3 py-1.5 rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-xs font-medium text-greyScale-700 disabled:opacity-50 cursor-pointer transition"
+                >
+                  Thu hồi
+                </button>
+              }
+              @if (invitation.status !== 'ACCEPTED') {
+                <button
+                  *hasPermission="invitePolicy"
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="changeStoreInvitation(invitation, 'reissue')"
+                  class="px-3 py-1.5 rounded-lg border border-primary-200 bg-primary-50 hover:bg-primary-100 text-xs font-medium text-primary-500 disabled:opacity-50 cursor-pointer transition"
+                >
+                  Gửi lại
+                </button>
+              }
+            </div>
+          </div>
+        } @empty {
+          <p class="py-4 text-sm text-greyScale-500">Chưa có lời mời Store trên trang này.</p>
+        }
+      </div>
+
+      <div class="flex items-center gap-2 pt-2">
+        <button
+          type="button"
+          [disabled]="storePage() === 0"
+          (click)="loadStore(storePage() - 1)"
+          class="px-3 py-1.5 rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-xs font-medium text-greyScale-700 disabled:opacity-50 cursor-pointer transition"
+        >
+          Trang trước
+        </button>
+        <button
+          type="button"
+          [disabled]="(storePage() + 1) * 20 >= storeTotal()"
+          (click)="loadStore(storePage() + 1)"
+          class="px-3 py-1.5 rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-xs font-medium text-greyScale-700 disabled:opacity-50 cursor-pointer transition"
+        >
+          Trang sau
+        </button>
+      </div>
+    </section>
+  }
+
+  <!-- Approval Inbox Section -->
+  @if (canReview() || trackedRequestId()) {
+    <section class="rounded-2xl bg-white border border-greyScale-100 shadow-2xs p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-base font-semibold text-greyScale-900">Phê duyệt lời mời nhân viên</h2>
+        <div class="flex items-center gap-2">
+          @if (trackedRequestId(); as id) {
+            <button
+              type="button"
+              (click)="openApproval(id)"
+              class="px-3 py-1.5 rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-xs font-medium text-greyScale-700 cursor-pointer transition"
+            >
+              Kiểm tra trạng thái yêu cầu vừa xử lý
+            </button>
+          }
+          @if (canReview()) {
+            <button
+              type="button"
+              [disabled]="reviewLoading()"
+              (click)="loadApprovals(0)"
+              class="px-3 py-1.5 rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-xs font-medium text-greyScale-700 disabled:opacity-50 cursor-pointer transition"
+            >
+              Tải lại hàng đợi
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (canReview()) {
+        <div class="divide-y divide-greyScale-100">
+          @for (row of approvals(); track row.requestId) {
+            <div class="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+              <div class="flex items-center gap-3">
+                <span class="font-medium text-greyScale-800">
+                  {{ row.type === 'STORE_INVITATION' ? 'Lời mời Store' : 'Lời mời Merchant' }}
+                </span>
+                <span class="text-xs text-greyScale-500 font-mono">
+                  {{ row.createdAt | date: 'dd/MM/yyyy HH:mm' }}
+                </span>
+              </div>
+              <button
+                type="button"
+                (click)="openApproval(row.requestId)"
+                class="px-3 py-1.5 rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-xs font-medium text-greyScale-700 cursor-pointer transition"
+              >
+                Xem yêu cầu
+              </button>
+            </div>
+          } @empty {
+            <p class="py-4 text-sm text-greyScale-500">
+              {{ reviewLoading() ? 'Đang tải...' : 'Trang này không có lời mời chờ duyệt.' }}
+            </p>
+          }
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            [disabled]="reviewLoading() || approvalPage() === 0"
+            (click)="loadApprovals(approvalPage() - 1)"
+            class="px-3 py-1.5 rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-xs font-medium text-greyScale-700 disabled:opacity-50 cursor-pointer transition"
+          >
+            Trang trước
+          </button>
+          <button
+            type="button"
+            [disabled]="reviewLoading() || !canPageApprovals()"
+            (click)="loadApprovals(approvalPage() + 1)"
+            class="px-3 py-1.5 rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-xs font-medium text-greyScale-700 disabled:opacity-50 cursor-pointer transition"
+          >
+            Trang sau
+          </button>
+        </div>
+      }
+
+      @if (reviewError()) {
+        <p role="alert" class="text-sm text-alertError-200">{{ reviewError() }}</p>
+      }
+
+      @if (approval(); as detail) {
+        <div class="p-4 rounded-xl bg-greyScale-25 border border-greyScale-100 space-y-3">
+          <p class="text-sm font-medium text-greyScale-800">
+            Mã yêu cầu <span class="font-mono">{{ detail.requestId }}</span> · {{ detail.status }}
+          </p>
+          @if (invitationProposal(); as proposal) {
+            <p class="text-sm text-greyScale-700">{{ proposal.name }} · {{ proposal.email }}</p>
+            <p class="text-xs text-greyScale-600">Vai trò đề xuất: {{ proposal.roles }}</p>
+          }
+          @if (canDecide()) {
+            <div class="space-y-2 pt-2">
+              <label for="staff-review-reason" class="block text-xs font-semibold text-greyScale-700">
+                Lý do quyết định
+              </label>
+              <textarea
+                id="staff-review-reason"
+                class="block w-full rounded-lg border border-greyScale-300 bg-white p-2.5 text-sm text-greyScale-800 focus:outline-none focus:border-primary-300"
+                maxlength="1000"
+                rows="2"
+                [ngModel]="reviewReason()"
+                (ngModelChange)="reviewReason.set($event)"
+              ></textarea>
+              <div class="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  [disabled]="busy() || !reviewReason().trim()"
+                  (click)="decide(true)"
+                  class="px-3.5 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white text-xs font-medium disabled:opacity-50 cursor-pointer transition"
+                >
+                  Phê duyệt
+                </button>
+                <button
+                  type="button"
+                  [disabled]="busy() || !reviewReason().trim()"
+                  (click)="decide(false)"
+                  class="px-3.5 py-2 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-medium disabled:opacity-50 cursor-pointer transition"
+                >
+                  Từ chối
+                </button>
+              </div>
+            </div>
+          }
+        </div>
+      }
+    </section>
+  }
+
+  <!-- Invite Dialog -->
+  <p-dialog
+    appendTo="body"
+    header="Thêm nhân viên mới"
+    [visible]="dialog()"
+    (visibleChange)="dialog.set($event)"
+    [modal]="true"
+    [style]="{ width: '95vw', maxWidth: '750px' }"
+    [contentStyle]="{ maxHeight: '75vh', overflow: 'auto' }"
+  >
+    @if (formError()) {
+      <p role="alert" class="p-3 mb-4 rounded-lg bg-red-50 border border-red-200 text-sm text-alertError-200">
+        {{ formError() }}
+      </p>
+    }
+
+    <div class="grid md:grid-cols-2 gap-4">
+      <label class="block text-sm font-medium text-greyScale-700">
+        Họ (First name)
+        <input
+          class="mt-1.5 border border-greyScale-300 rounded-lg px-3 py-2 w-full block text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
+          [ngModel]="firstName()"
+          (ngModelChange)="firstName.set($event)"
+          maxlength="120"
+        />
+      </label>
+
+      <label class="block text-sm font-medium text-greyScale-700">
+        Tên (Last name)
+        <input
+          class="mt-1.5 border border-greyScale-300 rounded-lg px-3 py-2 w-full block text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
+          [ngModel]="lastName()"
+          (ngModelChange)="lastName.set($event)"
+          maxlength="120"
+        />
+      </label>
+
+      <label class="block text-sm font-medium text-greyScale-700">
+        Email
+        <input
+          type="email"
+          class="mt-1.5 border border-greyScale-300 rounded-lg px-3 py-2 w-full block text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
+          [ngModel]="email()"
+          (ngModelChange)="email.set($event)"
+          maxlength="320"
+        />
+      </label>
+
+      @if (inviteTarget() === 'MERCHANT') {
+        <label class="block text-sm font-medium text-greyScale-700">
+          Số điện thoại
+          <input
+            type="tel"
+            class="mt-1.5 border border-greyScale-300 rounded-lg px-3 py-2 w-full block text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
+            [ngModel]="phone()"
+            (ngModelChange)="phone.set($event)"
+            maxlength="40"
+          />
+        </label>
+      }
+
+      <label class="md:col-span-2 block text-sm font-medium text-greyScale-700">
+        Vai trò
+        <p-multiselect
+          [options]="availableRoles()"
+          optionLabel="name"
+          optionValue="roleId"
+          [ngModel]="roleIds()"
+          (ngModelChange)="roleIds.set($event)"
+          [filter]="true"
+          [loading]="rolesLoading()"
+          placeholder="Chọn một hoặc nhiều Role ACTIVE"
+          display="chip"
+          styleClass="w-full mt-1.5"
+          appendTo="body"
+        />
+        @if (inviteTarget() === 'MERCHANT' && hasStoreRole()) {
+          <span class="mt-1 block text-xs text-greyScale-600">Role cửa hàng cần được gán cho đúng một cửa hàng.</span>
+        }
+      </label>
+
+      @if (inviteTarget() === 'MERCHANT') {
+        <label class="md:col-span-2 block text-sm font-medium text-greyScale-700">
+          Phạm vi làm việc
+          <select
+            [ngModel]="membershipScope()"
+            (ngModelChange)="changeMembershipScope($event)"
+            class="mt-1.5 border border-greyScale-300 rounded-lg px-3 py-2 w-full block text-sm text-greyScale-900 bg-white focus:outline-none focus:border-primary-300"
+          >
+            <option value="MERCHANT">Doanh nghiệp</option>
+            <option value="STORE">Một cửa hàng</option>
+          </select>
+        </label>
+
+        <label class="md:col-span-2 block text-sm font-medium text-greyScale-700">
+          Cửa hàng
+          <p-multiselect
+            [options]="authorization.context.stores()"
+            optionLabel="storeName"
+            optionValue="storeId"
+            [ngModel]="storeIds()"
+            (ngModelChange)="storeIds.set($event)"
+            placeholder="Chọn cửa hàng được phép phân công"
+            display="chip"
+            styleClass="w-full mt-1.5"
+            appendTo="body"
+          />
+        </label>
+      } @else {
+        <p class="md:col-span-2 text-sm text-greyScale-600">
+          Lời mời áp dụng cho cửa hàng đang chọn.
+        </p>
+      }
+    </div>
+
+    <section class="mt-5 p-3.5 bg-greyScale-50 border border-greyScale-100 rounded-xl">
+      <h3 class="text-sm font-semibold text-greyScale-900">Quyền dự kiến từ các Role đã chọn</h3>
+      <p class="text-sm text-greyScale-600 mt-1">{{ preview().join(', ') || 'Chưa chọn Role.' }}</p>
+      <p class="text-xs text-greyScale-500 mt-2">
+        Đây là preview. Backend kiểm tra lại delegation, Role/version và Store tại thời điểm Accept.
+      </p>
+      @if (sensitive()) {
+        <p role="alert" class="text-xs font-medium text-alertError-200 mt-2">
+          Role đã chọn có quyền quản lý nhạy cảm. Hãy kiểm tra phạm vi trước khi gửi.
+        </p>
+      }
+    </section>
+
+    <p class="text-xs text-greyScale-600 mt-4">
+      Email hiện có được dùng lại; membership tại doanh nghiệp khác được giữ nguyên. Nhân viên mới đăng ký qua Keycloak, xác minh email rồi Accept. Không gửi mật khẩu.
+    </p>
+
+    <div class="flex justify-end gap-2 mt-5">
+      <button
+        type="button"
+        (click)="dialog.set(false)"
+        class="px-4 py-2.5 rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-sm font-medium text-greyScale-700 cursor-pointer transition"
+      >
+        Hủy
+      </button>
+      <button
+        type="button"
+        class="px-4 py-2.5 rounded-lg bg-primary-300 hover:bg-primary-400 text-white text-sm font-medium disabled:opacity-50 cursor-pointer transition"
+        [disabled]="!valid() || busy() || rolesLoading()"
+        (click)="invite()"
+      >
+        {{ busy() ? 'Đang tạo lời mời...' : 'Gửi yêu cầu mời nhân viên' }}
+      </button>
+    </div>
+  </p-dialog>
+
+  <!-- Confirmation Dialog -->
+  <p-dialog
+    appendTo="body"
+    header="Xác nhận xử lý lời mời"
+    [visible]="!!confirmation()"
+    (visibleChange)="confirmation.set(null)"
+    [modal]="true"
+    [style]="{ width: '95vw', maxWidth: '500px' }"
+  >
+    @if (confirmation(); as target) {
+      <p class="text-sm text-greyScale-700">
+        {{
+          target.action === 'revoke'
+            ? 'Thu hồi lời mời sẽ không kích hoạt nhân viên.'
+            : 'Gửi lại sẽ xác nhận bộ quyền Role hiện tại, cập nhật version và vô hiệu hóa link cũ.'
+        }}
+      </p>
+      <div class="flex justify-end gap-2 mt-5">
+        <button
+          type="button"
+          (click)="confirmation.set(null)"
+          class="px-4 py-2 rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-sm font-medium text-greyScale-700 cursor-pointer transition"
+        >
+          Hủy
+        </button>
+        <button
+          type="button"
+          class="px-4 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white text-sm font-medium disabled:opacity-50 cursor-pointer transition"
+          [disabled]="busy()"
+          (click)="execute()"
+        >
+          Xác nhận
+        </button>
+      </div>
+    }
+  </p-dialog>
+</div>

@@ -1,0 +1,922 @@
+<html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"/><title>Định Hướng Chức Năng:</title><style>
+/* cspell:disable-file */
+/* webkit printing magic: print all background colors */
+html {
+	-webkit-print-color-adjust: exact;
+}
+* {
+	box-sizing: border-box;
+	-webkit-print-color-adjust: exact;
+}
+
+html,
+body {
+	margin: 0;
+	padding: 0;
+}
+@media only screen {
+	body {
+		margin: 2em auto;
+		max-width: 900px;
+		color: rgb(55, 53, 47);
+	}
+}
+
+body {
+	line-height: 1.5;
+	white-space: pre-wrap;
+}
+
+a,
+a.visited {
+	color: inherit;
+	text-decoration: underline;
+}
+
+.pdf-relative-link-path {
+	font-size: 80%;
+	color: #444;
+}
+
+h1,
+h2,
+h3 {
+	letter-spacing: -0.01em;
+	line-height: 1.2;
+	font-weight: 600;
+	margin-bottom: 0;
+}
+
+/* Override strong tags inside headings to maintain consistent weight */
+h1 strong,
+h2 strong,
+h3 strong {
+	font-weight: 600;
+}
+
+.page-title {
+	font-size: 2.5rem;
+	font-weight: 700;
+	margin-top: 0;
+	margin-bottom: 0.75em;
+}
+
+h1 {
+	font-size: 1.875rem;
+	margin-top: 1.875rem;
+}
+
+h2 {
+	font-size: 1.5rem;
+	margin-top: 1.5rem;
+}
+
+h3 {
+	font-size: 1.25rem;
+	margin-top: 1.25rem;
+}
+
+.source {
+	border: 1px solid #ddd;
+	border-radius: 3px;
+	padding: 1.5em;
+	word-break: break-all;
+}
+
+.callout {
+	border-radius: 10px;
+	padding: 1rem;
+	/* Paint a complete callout box on every PDF page fragment. */
+	-webkit-box-decoration-break: clone;
+	box-decoration-break: clone;
+}
+
+/* For default-background callouts, render the border outline. */
+.callout.block-color-default_background {
+	border: 1px solid rgba(55, 53, 47, 0.09);
+}
+
+figure {
+	margin: 1.25em 0;
+	page-break-inside: avoid;
+}
+
+/*
+ * Toggles and callouts hold arbitrary content, so they can easily be taller
+ * than a page. They must stay breakable: avoiding breaks inside them makes
+ * Chromium push the whole block onto the next page, which leaves the previous
+ * page mostly empty before every long toggle.
+ */
+details,
+aside {
+	margin: 1.25em 0;
+}
+
+/* Keep a toggle's title on the same page as the start of its content. */
+summary {
+	page-break-after: avoid;
+	break-after: avoid;
+}
+
+/*
+ * Toggle headings render as <h1/h2/h3 style="display:inline-block"> inside
+ * <summary>. Without this reset, the heading's margin-top pushes it below the
+ * ::marker (▼), so the triangle and the title appear on separate lines.
+ */
+summary h1,
+summary h2,
+summary h3,
+summary h4 {
+	margin-top: 0;
+}
+
+figcaption {
+	opacity: 0.5;
+	font-size: 85%;
+	margin-top: 0.5em;
+}
+
+mark {
+	background-color: transparent;
+}
+
+.indented {
+	padding-left: 1.5em;
+}
+
+hr {
+	background: transparent;
+	display: block;
+	width: 100%;
+	height: 1px;
+	visibility: visible;
+	border: none;
+	border-bottom: 1px solid rgba(55, 53, 47, 0.09);
+}
+
+img {
+	max-width: 100%;
+}
+
+@media only print {
+	img {
+		max-height: 100vh;
+		object-fit: contain;
+	}
+
+	table.collection-content {
+		width: 100%;
+		table-layout: fixed;
+	}
+
+	table.collection-content th,
+	table.collection-content td {
+		overflow-wrap: anywhere;
+	}
+
+	table.collection-content td > .user,
+	table.collection-content td > time {
+		white-space: pre-wrap;
+	}
+}
+
+@page {
+	margin: 1in;
+}
+
+.collection-content-wrapper {
+	overflow-x: auto;
+}
+
+@media only print {
+	.collection-content-wrapper {
+		overflow-x: visible;
+	}
+}
+
+.collection-content {
+	font-size: 0.875rem;
+}
+
+.collection-content td {
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.column-list {
+	display: flex;
+	gap: 46px;
+}
+
+.column {
+	min-width: 0;
+	overflow: hidden;
+}
+
+.column > *:first-child {
+	margin-top: 0;
+}
+
+.table_of_contents-item {
+	display: block;
+	font-size: 0.875rem;
+	line-height: 1.3;
+	padding-inline: 0.125rem;
+	padding-block: 0.375rem;
+}
+
+.table_of_contents-indent-1 {
+	margin-left: 1.5rem;
+}
+
+.table_of_contents-indent-2 {
+	margin-left: 3rem;
+}
+
+.table_of_contents-indent-3 {
+	margin-left: 4.5rem;
+}
+
+.table_of_contents-link {
+	text-decoration: none;
+	opacity: 0.7;
+	border-bottom: 1px solid rgba(55, 53, 47, 0.18);
+}
+
+table,
+th,
+td {
+	border: 1px solid rgba(55, 53, 47, 0.09);
+}
+
+table {
+	border-collapse: collapse;
+	border-left: none;
+	border-right: none;
+}
+
+th,
+td {
+	font-weight: normal;
+	padding: 0.25em 0.5em;
+	line-height: 1.5;
+	min-height: 1.5em;
+	text-align: left;
+}
+
+th {
+	color: rgba(55, 53, 47, 0.6);
+}
+
+ol,
+ul {
+	margin: 0;
+	margin-block-start: 0.6em;
+	margin-block-end: 0.6em;
+}
+
+li > ol:first-child,
+li > ul:first-child {
+	margin-block-start: 0.6em;
+}
+
+ul > li {
+	list-style: disc;
+}
+
+ul.to-do-list {
+	padding-inline-start: 0;
+}
+
+ul.to-do-list > li {
+	list-style: none;
+}
+
+.to-do-children-checked {
+	text-decoration: line-through;
+	opacity: 0.375;
+}
+
+ul.toggle > li {
+	list-style: none;
+}
+
+ul {
+	padding-inline-start: 1.7em;
+}
+
+ul > li {
+	padding-left: 0.1em;
+}
+
+ol {
+	padding-inline-start: 1.6em;
+}
+
+ol.numbered-list.numbered-list-digits-2 {
+	padding-inline-start: 2em;
+}
+
+ol.numbered-list.numbered-list-digits-3plus {
+	padding-inline-start: 2.4em;
+}
+
+ol > li {
+	padding-left: 0.2em;
+}
+
+.mono ol {
+	padding-inline-start: 2em;
+}
+
+.mono ol > li {
+	text-indent: -0.4em;
+}
+
+.toggle {
+	padding-inline-start: 0em;
+	list-style-type: none;
+}
+
+/* Indent toggle children */
+.toggle > li > details {
+	padding-left: 1.7em;
+}
+
+.toggle > li > details > summary {
+	margin-left: -1.1em;
+}
+
+.selected-value {
+	display: inline-block;
+	padding: 0 0.5em;
+	background: rgba(206, 205, 202, 0.5);
+	border-radius: 3px;
+	margin-right: 0.5em;
+	margin-top: 0.3em;
+	margin-bottom: 0.3em;
+	white-space: nowrap;
+}
+
+.collection-title {
+	display: inline-block;
+	margin-right: 1em;
+}
+
+.page-description {
+	margin-bottom: 2em;
+}
+
+.simple-table {
+	margin-top: 1em;
+	font-size: 0.875rem;
+	empty-cells: show;
+}
+.simple-table td {
+	height: 29px;
+	min-width: 120px;
+}
+
+.simple-table th {
+	height: 29px;
+	min-width: 120px;
+}
+
+.simple-table-header-color {
+	background: rgb(247, 246, 243);
+	color: black;
+}
+.simple-table-header {
+	font-weight: 500;
+}
+
+time {
+	opacity: 0.5;
+}
+
+.icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	max-width: 1.2em;
+	max-height: 1.2em;
+	text-decoration: none;
+	vertical-align: text-bottom;
+	margin-right: 0.5em;
+}
+
+/*
+ * Render emoji icons using a ::before pseudo-element to keep the glyph
+ * out of the DOM textContent traversal. This avoids double-rendering icons
+ * in callouts and page titles.
+ * NOTE(slim/html-export-pseudo-icons): I can't tagref this because it will
+ * flag as a duplicate tag after codegen.
+ */
+.icon[data-emoji]::before {
+	content: attr(data-emoji);
+}
+
+img.icon {
+	border-radius: 3px;
+}
+
+.callout img.notion-static-icon {
+	width: 1em;
+	height: 1em;
+}
+
+.callout p {
+	margin: 0;
+}
+
+.callout h1,
+.callout h2,
+.callout h3 {
+	margin: 0 0 0.6rem;
+}
+
+.user-icon {
+	width: 1.5em;
+	height: 1.5em;
+	border-radius: 100%;
+	margin-right: 0.5rem;
+}
+
+.user-icon-inner {
+	font-size: 0.8em;
+}
+
+.text-icon {
+	border: 1px solid #000;
+	text-align: center;
+}
+
+.page-cover-image {
+	display: block;
+	object-fit: cover;
+	width: 100%;
+	max-height: 30vh;
+}
+
+.page-header-icon {
+	font-size: 3rem;
+	margin-bottom: 1rem;
+}
+
+.page-header-icon-with-cover {
+	margin-top: -0.72em;
+	margin-left: 0.07em;
+}
+
+.page-header-icon img {
+	border-radius: 3px;
+}
+
+.link-to-page {
+	margin: 1em 0;
+	padding: 0;
+	border: none;
+	font-weight: 500;
+}
+
+p > .user {
+	opacity: 0.5;
+}
+
+td > .user,
+td > time {
+	white-space: nowrap;
+}
+
+input[type="checkbox"] {
+	margin-right: 0.4em;
+	vertical-align: middle;
+}
+
+p {
+	margin-top: 0.5em;
+	margin-bottom: 0.5em;
+}
+
+.image {
+	border: none;
+	margin: 1.5em 0;
+	padding: 0;
+	border-radius: 0;
+	text-align: center;
+}
+
+.code,
+code {
+	background: rgba(135, 131, 120, 0.15);
+	border-radius: 3px;
+	padding: 0.2em 0.4em;
+	border-radius: 3px;
+	font-size: 85%;
+	tab-size: 2;
+}
+
+code {
+	color: #eb5757;
+}
+
+.code {
+	padding: 1.5em 1em;
+}
+
+.code-wrap {
+	white-space: pre-wrap;
+	word-break: break-all;
+}
+
+.code > code {
+	background: none;
+	padding: 0;
+	font-size: 100%;
+	color: inherit;
+}
+
+blockquote {
+	font-size: 1em;
+	margin: 1em 0;
+	padding-left: 1em;
+	border-left: 3px solid rgb(55, 53, 47);
+}
+
+blockquote.quote-large {
+	font-size: 1.25em;
+}
+
+.bookmark {
+	text-decoration: none;
+	max-height: 8em;
+	padding: 0;
+	display: flex;
+	width: 100%;
+	align-items: stretch;
+}
+
+.bookmark-title {
+	font-size: 0.85em;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	height: 1.75em;
+	white-space: nowrap;
+}
+
+.bookmark-text {
+	display: flex;
+	flex-direction: column;
+}
+
+.bookmark-info {
+	flex: 4 1 180px;
+	padding: 12px 14px 14px;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+}
+
+.bookmark-image {
+	width: 33%;
+	flex: 1 1 180px;
+	display: block;
+	position: relative;
+	object-fit: cover;
+	border-radius: 1px;
+}
+
+.bookmark-description {
+	color: rgba(55, 53, 47, 0.6);
+	font-size: 0.75em;
+	overflow: hidden;
+	max-height: 4.5em;
+	word-break: break-word;
+}
+
+.bookmark-href {
+	font-size: 0.75em;
+	margin-top: 0.25em;
+}
+
+.tab {
+	margin: 1.25em 0;
+	padding-inline: 1rem;
+	border: 1px solid rgba(55, 53, 47, 0.09);
+}
+
+.sans { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Helvetica, "Apple Color Emoji", "Noto Sans Arabic", "Noto Sans Hebrew", Arial, sans-serif, "Segoe UI Emoji", "Segoe UI Symbol"; }
+.code { font-family: "SFMono-Regular", Menlo, Consolas, "PT Mono", "Liberation Mono", Courier, monospace; }
+.serif { font-family: Lyon-Text, Georgia, ui-serif, serif; }
+.mono { font-family: iawriter-mono, Nitti, Menlo, Courier, monospace; }
+.pdf .sans { font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Helvetica, "Apple Color Emoji", "Noto Sans Arabic", "Noto Sans Hebrew", Arial, sans-serif, "Segoe UI Emoji", "Segoe UI Symbol", 'Twemoji', 'Noto Color Emoji', 'Noto Sans CJK JP'; }
+.pdf:lang(zh-CN) .sans { font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Helvetica, "Apple Color Emoji", "Noto Sans Arabic", "Noto Sans Hebrew", Arial, sans-serif, "Segoe UI Emoji", "Segoe UI Symbol", 'Twemoji', 'Noto Color Emoji', 'Noto Sans CJK SC'; }
+.pdf:lang(zh-TW) .sans { font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Helvetica, "Apple Color Emoji", "Noto Sans Arabic", "Noto Sans Hebrew", Arial, sans-serif, "Segoe UI Emoji", "Segoe UI Symbol", 'Twemoji', 'Noto Color Emoji', 'Noto Sans CJK TC'; }
+.pdf:lang(ko-KR) .sans { font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Helvetica, "Apple Color Emoji", "Noto Sans Arabic", "Noto Sans Hebrew", Arial, sans-serif, "Segoe UI Emoji", "Segoe UI Symbol", 'Twemoji', 'Noto Color Emoji', 'Noto Sans CJK KR'; }
+.pdf .code { font-family: Source Code Pro, "SFMono-Regular", Menlo, Consolas, "PT Mono", "Liberation Mono", Courier, monospace, 'Twemoji', 'Noto Color Emoji', 'Noto Sans Mono CJK JP'; }
+.pdf:lang(zh-CN) .code { font-family: Source Code Pro, "SFMono-Regular", Menlo, Consolas, "PT Mono", "Liberation Mono", Courier, monospace, 'Twemoji', 'Noto Color Emoji', 'Noto Sans Mono CJK SC'; }
+.pdf:lang(zh-TW) .code { font-family: Source Code Pro, "SFMono-Regular", Menlo, Consolas, "PT Mono", "Liberation Mono", Courier, monospace, 'Twemoji', 'Noto Color Emoji', 'Noto Sans Mono CJK TC'; }
+.pdf:lang(ko-KR) .code { font-family: Source Code Pro, "SFMono-Regular", Menlo, Consolas, "PT Mono", "Liberation Mono", Courier, monospace, 'Twemoji', 'Noto Color Emoji', 'Noto Sans Mono CJK KR'; }
+.pdf .serif { font-family: PT Serif, Lyon-Text, Georgia, ui-serif, serif, 'Twemoji', 'Noto Color Emoji', 'Noto Serif CJK JP'; }
+.pdf:lang(zh-CN) .serif { font-family: PT Serif, Lyon-Text, Georgia, ui-serif, serif, 'Twemoji', 'Noto Color Emoji', 'Noto Serif CJK SC'; }
+.pdf:lang(zh-TW) .serif { font-family: PT Serif, Lyon-Text, Georgia, ui-serif, serif, 'Twemoji', 'Noto Color Emoji', 'Noto Serif CJK TC'; }
+.pdf:lang(ko-KR) .serif { font-family: PT Serif, Lyon-Text, Georgia, ui-serif, serif, 'Twemoji', 'Noto Color Emoji', 'Noto Serif CJK KR'; }
+.pdf .mono { font-family: PT Mono, iawriter-mono, Nitti, Menlo, Courier, monospace, 'Twemoji', 'Noto Color Emoji', 'Noto Sans Mono CJK JP'; }
+.pdf:lang(zh-CN) .mono { font-family: PT Mono, iawriter-mono, Nitti, Menlo, Courier, monospace, 'Twemoji', 'Noto Color Emoji', 'Noto Sans Mono CJK SC'; }
+.pdf:lang(zh-TW) .mono { font-family: PT Mono, iawriter-mono, Nitti, Menlo, Courier, monospace, 'Twemoji', 'Noto Color Emoji', 'Noto Sans Mono CJK TC'; }
+.pdf:lang(ko-KR) .mono { font-family: PT Mono, iawriter-mono, Nitti, Menlo, Courier, monospace, 'Twemoji', 'Noto Color Emoji', 'Noto Sans Mono CJK KR'; }
+.highlight-default {
+	color: rgba(44, 44, 43, 1);
+}
+.highlight-gray {
+	color: rgba(125, 122, 117, 1);
+	fill: rgba(125, 122, 117, 1);
+}
+.highlight-brown {
+	color: rgba(159, 118, 90, 1);
+	fill: rgba(159, 118, 90, 1);
+}
+.highlight-orange {
+	color: rgba(210, 123, 45, 1);
+	fill: rgba(210, 123, 45, 1);
+}
+.highlight-yellow {
+	color: rgba(203, 148, 52, 1);
+	fill: rgba(203, 148, 52, 1);
+}
+.highlight-teal {
+	color: rgba(80, 148, 110, 1);
+	fill: rgba(80, 148, 110, 1);
+}
+.highlight-blue {
+	color: rgba(56, 125, 201, 1);
+	fill: rgba(56, 125, 201, 1);
+}
+.highlight-purple {
+	color: rgba(154, 107, 180, 1);
+	fill: rgba(154, 107, 180, 1);
+}
+.highlight-pink {
+	color: rgba(193, 76, 138, 1);
+	fill: rgba(193, 76, 138, 1);
+}
+.highlight-red {
+	color: rgba(207, 81, 72, 1);
+	fill: rgba(207, 81, 72, 1);
+}
+.highlight-default_background {
+	color: rgba(44, 44, 43, 1);
+}
+.highlight-gray_background {
+	background: rgba(42, 28, 0, 0.07);
+}
+.highlight-brown_background {
+	background: rgba(139, 46, 0, 0.086);
+}
+.highlight-orange_background {
+	background: rgba(224, 101, 1, 0.129);
+}
+.highlight-yellow_background {
+	background: rgba(211, 168, 0, 0.137);
+}
+.highlight-teal_background {
+	background: rgba(0, 100, 45, 0.09);
+}
+.highlight-blue_background {
+	background: rgba(0, 124, 215, 0.094);
+}
+.highlight-purple_background {
+	background: rgba(102, 0, 178, 0.078);
+}
+.highlight-pink_background {
+	background: rgba(197, 0, 93, 0.086);
+}
+.highlight-red_background {
+	background: rgba(223, 22, 0, 0.094);
+}
+.block-color-default {
+	color: inherit;
+	fill: inherit;
+}
+.block-color-gray {
+	color: rgba(125, 122, 117, 1);
+	fill: rgba(125, 122, 117, 1);
+}
+.block-color-brown {
+	color: rgba(159, 118, 90, 1);
+	fill: rgba(159, 118, 90, 1);
+}
+.block-color-orange {
+	color: rgba(210, 123, 45, 1);
+	fill: rgba(210, 123, 45, 1);
+}
+.block-color-yellow {
+	color: rgba(203, 148, 52, 1);
+	fill: rgba(203, 148, 52, 1);
+}
+.block-color-teal {
+	color: rgba(80, 148, 110, 1);
+	fill: rgba(80, 148, 110, 1);
+}
+.block-color-blue {
+	color: rgba(56, 125, 201, 1);
+	fill: rgba(56, 125, 201, 1);
+}
+.block-color-purple {
+	color: rgba(154, 107, 180, 1);
+	fill: rgba(154, 107, 180, 1);
+}
+.block-color-pink {
+	color: rgba(193, 76, 138, 1);
+	fill: rgba(193, 76, 138, 1);
+}
+.block-color-red {
+	color: rgba(207, 81, 72, 1);
+	fill: rgba(207, 81, 72, 1);
+}
+.block-color-default_background {
+	color: inherit;
+	fill: inherit;
+}
+.block-color-gray_background {
+	background: rgba(240, 239, 237, 1);
+}
+.block-color-brown_background {
+	background: rgba(245, 237, 233, 1);
+}
+.block-color-orange_background {
+	background: rgba(251, 235, 222, 1);
+}
+.block-color-yellow_background {
+	background: rgba(249, 243, 220, 1);
+}
+.block-color-teal_background {
+	background: rgba(232, 241, 236, 1);
+}
+.block-color-blue_background {
+	background: rgba(229, 242, 252, 1);
+}
+.block-color-purple_background {
+	background: rgba(243, 235, 249, 1);
+}
+.block-color-pink_background {
+	background: rgba(250, 233, 241, 1);
+}
+.block-color-red_background {
+	background: rgba(252, 233, 231, 1);
+}
+.select-value-color-default { background-color: rgba(42, 28, 0, 0.07); }
+.select-value-color-gray { background-color: rgba(28, 19, 1, 0.11); }
+.select-value-color-brown { background-color: rgba(127, 51, 0, 0.156); }
+.select-value-color-orange { background-color: rgba(196, 88, 0, 0.203); }
+.select-value-color-yellow { background-color: rgba(209, 156, 0, 0.282); }
+.select-value-color-green { background-color: rgba(0, 96, 38, 0.156); }
+.select-value-color-blue { background-color: rgba(0, 118, 217, 0.203); }
+.select-value-color-purple { background-color: rgba(92, 0, 163, 0.141); }
+.select-value-color-pink { background-color: rgba(183, 0, 78, 0.152); }
+.select-value-color-red { background-color: rgba(206, 24, 0, 0.164); }
+
+.checkbox {
+	display: inline-flex;
+	vertical-align: text-bottom;
+	width: 16;
+	height: 16;
+	background-size: 16px;
+	margin-left: 2px;
+	margin-right: 5px;
+}
+
+.checkbox-on {
+	background-image: url("data:image/svg+xml;charset=UTF-8,%3Csvg%20width%3D%2216%22%20height%3D%2216%22%20viewBox%3D%220%200%2016%2016%22%20fill%3D%22none%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%0A%3Crect%20width%3D%2216%22%20height%3D%2216%22%20fill%3D%22%2358A9D7%22%2F%3E%0A%3Cpath%20d%3D%22M6.71429%2012.2852L14%204.9995L12.7143%203.71436L6.71429%209.71378L3.28571%206.2831L2%207.57092L6.71429%2012.2852Z%22%20fill%3D%22white%22%2F%3E%0A%3C%2Fsvg%3E");
+}
+
+.checkbox-off {
+	background-image: url("data:image/svg+xml;charset=UTF-8,%3Csvg%20width%3D%2216%22%20height%3D%2216%22%20viewBox%3D%220%200%2016%2016%22%20fill%3D%22none%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%0A%3Crect%20x%3D%220.75%22%20y%3D%220.75%22%20width%3D%2214.5%22%20height%3D%2214.5%22%20fill%3D%22white%22%20stroke%3D%22%2336352F%22%20stroke-width%3D%221.5%22%2F%3E%0A%3C%2Fsvg%3E");
+}
+	
+</style><style>@import url('https://cdn.jsdelivr.net/npm/katex@0.16.25/dist/katex-swap.min.css')</style></head><body><article id="3e418502-2afc-80e3-a09d-e52dd6ae9f3b" class="page sans"><header><h1 class="page-title" dir="auto">Định Hướng Chức Năng:</h1><p class="page-description" dir="auto"></p></header><div class="page-body"><p id="3e418502-2afc-80a8-b5ae-d744e574b816" class="" dir="auto">Ổn, nhưng tôi sẽ <strong>đổi cách chia một chút</strong> để nghiệp vụ sạch hơn và về sau triển khai Camunda/RBAC không bị chồng chéo. Hiện tại một số tên như <code>Accept New Staff</code>, <code>Warning</code>, <code>UpRole</code> đang mô tả <strong>hành động</strong>, trong khi tốt hơn nên đặt theo <strong>nghiệp vụ/domain</strong>.</p><p id="3e418502-2afc-80c2-bb5f-f21b40b1e9cc" class="" dir="auto">Tôi đề xuất chốt Staff Management thành bảng sau:</p><table id="3e418502-2afc-8022-a84d-fa4b1ea993a0" class="simple-table" dir="ltr"><thead class="simple-table-header"><tr id="3e418502-2afc-807f-85e9-f5269bd88f4f" dir="ltr"><th id="GIbg" class="simple-table-header-color simple-table-header">Nhóm nghiệp vụ</th><th id="sPou" class="simple-table-header-color simple-table-header">Owner</th><th id="vTtm" class="simple-table-header-color simple-table-header">Store Manager</th><th id="mvk:" class="simple-table-header-color simple-table-header">Ý nghĩa</th></tr></thead><tbody><tr id="3e418502-2afc-80e7-bf35-db663b1c1eb9" dir="ltr"><td id="GIbg" class=""><strong>Staff Directory</strong></td><td id="sPou" class="">Xem toàn bộ nhân viên của Merchant</td><td id="vTtm" class="">Chỉ xem Staff thuộc Store mình quản lý</td><td id="mvk:" class="">Danh sách nhân viên</td></tr><tr id="3e418502-2afc-8090-91d5-ef25ac83abe5" dir="ltr"><td id="GIbg" class=""><strong>Staffing Request</strong></td><td id="sPou" class="">Xem/duyệt/từ chối</td><td id="vTtm" class="">Tạo yêu cầu cần nhân sự</td><td id="mvk:" class="">Nhu cầu bổ sung nhân sự</td></tr><tr id="3e418502-2afc-8066-8a9e-cfa2f65a4dcc" dir="ltr"><td id="GIbg" class=""><strong>Staff Onboarding</strong></td><td id="sPou" class="">Tạo/duyệt Staff mới, gán role/store</td><td id="vTtm" class="">Không trực tiếp tạo nếu policy yêu cầu duyệt</td><td id="mvk:" class="">Đưa nhân viên mới vào hệ thống</td></tr><tr id="3e418502-2afc-80f0-87c6-fe286682c4dc" dir="ltr"><td id="GIbg" class=""><strong>Store Assignment</strong></td><td id="sPou" class="">Điều chuyển/gán Store</td><td id="vTtm" class="">Có thể gửi yêu cầu điều chuyển</td><td id="mvk:" class="">Nơi làm việc của Staff</td></tr><tr id="3e418502-2afc-8069-8ae5-ca90c5511498" dir="ltr"><td id="GIbg" class=""><strong>Disciplinary Action</strong></td><td id="sPou" class="">Duyệt/xử lý</td><td id="vTtm" class="">Tạo đề xuất cảnh cáo Staff dưới quyền</td><td id="mvk:" class="">Vi phạm/kỷ luật</td></tr><tr id="3e418502-2afc-803e-9d7c-febd9e2de7ba" dir="ltr"><td id="GIbg" class=""><strong>Promotion Request</strong></td><td id="sPou" class="">Duyệt hoặc chủ động thăng chức</td><td id="vTtm" class="">Gửi đề xuất thăng chức</td><td id="mvk:" class="">Thay đổi Business Role</td></tr><tr id="3e418502-2afc-8076-a252-c0dbc64ec929" dir="ltr"><td id="GIbg" class=""><strong>Membership History</strong></td><td id="sPou" class="">Xem toàn bộ</td><td id="vTtm" class="">Xem trong Store được phép</td><td id="mvk:" class="">Lịch sử làm việc/thay đổi</td></tr></tbody></table><p id="3e418502-2afc-8041-9e01-eb01edaf2b66" class="" dir="auto">Điểm đầu tiên tôi sẽ sửa là:</p><blockquote id="3e418502-2afc-8046-8a1c-d771d3737b76" class="" dir="auto"><code>New Staff Requirement</code></blockquote><p id="3e418502-2afc-800b-a2b3-d8e8e3b7038a" class="" dir="auto">Tên nghiệp vụ tốt hơn:</p><script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js" integrity="sha512-7Z9J3l1+EYfeaPKcGXu3MS/7T+w19WtKQY/n+xzmw4hZhJ9tyYmcUS+4QqAlzhicE5LAfMQSF3iFTK9bQdTxXg==" crossorigin="anonymous" referrerPolicy="no-referrer"></script><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism.min.css" integrity="sha512-tN7Ec6zAFaVSG3TpNAKtk4DOHNpSwKHxxrsiw4GHKESGPs5njn/0sMCUMl2svV4wo4BK/rCP7juYz+zx+l6oeQ==" crossorigin="anonymous" referrerPolicy="no-referrer"/><pre id="3e418502-2afc-80ce-927b-c1eb17044f97" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Staffing Request</code></pre><p id="3e418502-2afc-80a0-8ad8-c0f28a5a6025" class="" dir="auto">Một request nên có:</p><pre id="3e418502-2afc-8045-b18b-e11ae9b6aab1" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">requestId
+storeId
+requestedBy
+requestedRole
+quantity
+reason
+requestType
+status
+createdAt
+reviewedBy
+reviewedAt</code></pre><p id="3e418502-2afc-8089-9193-da40b0748032" class="" dir="auto">Trong đó:</p><pre id="3e418502-2afc-80cf-9a0b-d1f90085f984" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">requestType
+├── NEW_HIRE
+└── INTERNAL_TRANSFER</code></pre><p id="3e418502-2afc-8076-850e-d17fc03f0bf2" class="" dir="auto">Đây rất đúng với ý tưởng của bạn:</p><pre id="3e418502-2afc-80d0-95a6-f6afcb73d4ee" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Store Manager cần thêm người
+        ↓
+Staffing Request
+        ↓
+Owner Review
+        ↓
+     APPROVED
+      /     \
+ NEW_HIRE   INTERNAL_TRANSFER</code></pre><p id="3e418502-2afc-805c-9f8f-cbe3de594f74" class="" dir="auto">Như vậy <strong>không cần tách “Accept New Staff” thành một module riêng</strong>. Nó là bước fulfillment sau khi <code>Staffing Request</code> được duyệt.</p><p id="3e418502-2afc-80f1-ae37-c6eea97a59be" class="" dir="auto">Ví dụ:</p><pre id="3e418502-2afc-8041-b686-ffa6c7162542" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Staffing Request
+status = APPROVED
+        ↓
+Fulfillment
+├── Create New Staff
+└── Transfer Existing Staff</code></pre><hr id="3e418502-2afc-80f0-82d2-d085894be01c" dir="auto"/><h3 id="3e418502-2afc-80f9-9de3-ea197dfb2564" class="" dir="auto"><code>Membership</code> của bạn đang đi đúng hướng</h3><p id="3e418502-2afc-8064-abd9-ff5625a942c0" class="" dir="auto">Tôi rất thích UI bạn mô tả theo Store:</p><pre id="3e418502-2afc-80d1-8818-fd3de1bcc0bf" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Store Thủ Đức
+Địa chỉ: ...
+Tổng nhân viên: 12
+Đang làm: 9
+Tạm nghỉ: 2
+Đã nghỉ: 1
+
+▼ Danh sách nhân viên</code></pre><p id="3e418502-2afc-80b2-ac20-dcab09d52f6f" class="" dir="auto">Owner thấy:</p><pre id="3e418502-2afc-8052-9233-c80d40d289ad" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Merchant
+├── Store A
+│   └── Staff[]
+├── Store B
+│   └── Staff[]
+└── Store C
+    └── Staff[]</code></pre><p id="3e418502-2afc-80a8-96a2-d0e7b5369bf8" class="" dir="auto">Manager chỉ thấy:</p><pre id="3e418502-2afc-80c4-938f-de69c263f46a" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Store mình quản lý
+└── Staff[]</code></pre><p id="3e418502-2afc-80d0-946b-e6f73e418973" class="" dir="auto">Nhưng nên phân biệt:</p><pre id="3e418502-2afc-8084-9768-fa4fe64438ec" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Membership Status</code></pre><p id="3e418502-2afc-8007-b149-ca7e0be7a81c" class="" dir="auto">và:</p><pre id="3e418502-2afc-807a-8754-c63ce79c7274" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Store Assignment Status</code></pre><p id="3e418502-2afc-8093-bfbd-c855f3831fd2" class="" dir="auto">Ví dụ:</p><pre id="3e418502-2afc-80a6-9047-fbe80aba81c7" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Membership
+ACTIVE
+SUSPENDED
+TERMINATED</code></pre><p id="3e418502-2afc-8016-8d7b-cb53d5c7729c" class="" dir="auto">còn:</p><pre id="3e418502-2afc-8071-a2af-f4d363e74370" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">StoreAssignment
+ACTIVE
+TEMPORARILY_INACTIVE
+ENDED</code></pre><p id="3e418502-2afc-80c4-a484-e46f7ee6969c" class="" dir="auto">Một người có thể:</p><pre id="3e418502-2afc-805b-8d02-d050b771698d" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Membership = ACTIVE</code></pre><p id="3e418502-2afc-80f0-b0d1-cb716f5b3e8e" class="" dir="auto">nhưng assignment cũ:</p><pre id="3e418502-2afc-80ff-be33-e846405f2c07" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Store A = ENDED</code></pre><p id="3e418502-2afc-808c-90ba-f545a9ebdd6c" class="" dir="auto">và assignment mới:</p><pre id="3e418502-2afc-804c-8c95-f9bc0b9d110b" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Store B = ACTIVE</code></pre><p id="3e418502-2afc-8035-9eab-db357e879afe" class="" dir="auto">Điều này làm <code>Membership History</code> rất đẹp.</p><hr id="3e418502-2afc-80da-bd82-e32c1dfdb29a" dir="auto"/><h3 id="3e418502-2afc-8065-9dd2-f356ec892b88" class="" dir="auto"><code>Store Assignment</code></h3><p id="3e418502-2afc-801b-a0c0-c0bbc6d35558" class="" dir="auto">Bạn đang để:</p><blockquote id="3e418502-2afc-80ff-b321-e7dec6efdd5b" class="" dir="auto">Chỉ hiển thị đối với Chủ Cửa Hàng.</blockquote><p id="3e418502-2afc-80c5-adc9-dd4c97478d70" class="" dir="auto">Tôi đồng ý <strong>Owner mới có quyền quyết định cuối cùng</strong>, nhưng Store Manager nên được phép <strong>request</strong> nếu cần.</p><p id="3e418502-2afc-80e4-9763-e5fc483d5606" class="" dir="auto">Ví dụ:</p><pre id="3e418502-2afc-80be-844f-dbe6df9f20a5" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Store Manager
+→ Request Transfer Staff
+
+Owner
+→ Approve / Reject
+
+Approved
+→ End old assignment
+→ Create new assignment</code></pre><p id="3e418502-2afc-805d-b72c-c8e8fc31b590" class="" dir="auto">Không nên để Manager tự:</p><pre id="3e418502-2afc-804d-bb6a-db990048e5e8" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Staff A từ Store A
+→ Store B</code></pre><p id="3e418502-2afc-8042-804c-eae7a260724d" class="" dir="auto">vì Store B có thể thuộc manager khác.</p><hr id="3e418502-2afc-800d-9f08-f60f91c548a6" dir="auto"/><h3 id="3e418502-2afc-80b9-b7f4-d3adf8619eaf" class="" dir="auto"><code>Warning</code> nên đổi tên</h3><p id="3e418502-2afc-804c-af00-dc3c2f6e164c" class="" dir="auto">Tôi sẽ không gọi domain này là:</p><pre id="3e418502-2afc-8009-8a38-fedf8b5bc381" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Warning</code></pre><p id="3e418502-2afc-80fd-bc42-cfbe46fb65f7" class="" dir="auto">mà dùng:</p><pre id="3e418502-2afc-8007-afe9-d786495f5cb8" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Disciplinary Action</code></pre><p id="3e418502-2afc-804b-92f6-edfbee7ce2b5" class="" dir="auto">hoặc:</p><pre id="3e418502-2afc-8072-94aa-eef1c7275a10" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Staff Incident / Discipline</code></pre><p id="3e418502-2afc-808f-9587-ede656e64615" class="" dir="auto">Vì sau này không chỉ có cảnh cáo.</p><p id="3e418502-2afc-808e-bc5b-fc8113500923" class="" dir="auto">Có thể có:</p><pre id="3e418502-2afc-8043-a67e-ceb37c66bb3f" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">WARNING
+WRITTEN_WARNING
+SUSPENSION
+TERMINATION_RECOMMENDATION</code></pre><p id="3e418502-2afc-801a-8c70-f57922cf10e0" class="" dir="auto">Luồng của bạn:</p><pre id="3e418502-2afc-8030-9111-f1c85d3e148b" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Manager
+→ tạo disciplinary proposal
+→ lý do + bằng chứng
+→ Owner review
+→ Approve / Reject</code></pre><p id="3e418502-2afc-807a-aade-f625a3878f3d" class="" dir="auto">là hợp lý.</p><p id="3e418502-2afc-800b-ac94-e2e37b90c614" class="" dir="auto">Nhưng tôi sẽ không implement rule kiểu:</p><blockquote id="3e418502-2afc-8040-b42e-df186c57ca01" class="" dir="auto">“nhân viên cấp cao được warning cấp thấp”</blockquote><p id="3e418502-2afc-8014-a5ff-eda889295a54" class="" dir="auto">theo role hierarchy cứng.</p><p id="3e418502-2afc-80f5-a5d1-f3699a18584f" class="" dir="auto">Nên là permission:</p><pre id="3e418502-2afc-80eb-af4d-c017a198725f" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">STAFF_DISCIPLINE_CREATE
+STAFF_DISCIPLINE_APPROVE</code></pre><p id="3e418502-2afc-80ae-8963-c4e3dd2f6d10" class="" dir="auto">Ví dụ Store Manager có:</p><pre id="3e418502-2afc-807a-a52e-cf479c7a8fe5" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">STAFF_DISCIPLINE_CREATE</code></pre><p id="3e418502-2afc-8040-bc17-fd24da5a4f52" class="" dir="auto">Owner:</p><pre id="3e418502-2afc-809e-8855-fafe3f4ba7e6" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">STAFF_DISCIPLINE_CREATE
+STAFF_DISCIPLINE_APPROVE</code></pre><p id="3e418502-2afc-8012-b03a-ec70cdef4023" class="" dir="auto">Như vậy sau này custom role vẫn hoạt động.</p><hr id="3e418502-2afc-80ca-b07d-e7b3838ca473" dir="auto"/><h3 id="3e418502-2afc-80d6-ae62-d664d333049b" class="" dir="auto"><code>UpRole</code> nên đổi thành <code>Promotion Request</code></h3><p id="3e418502-2afc-80bf-88d5-c69c73d6c18d" class="" dir="auto">Nghiệp vụ của bạn rất ổn:</p><pre id="3e418502-2afc-80d4-a6cf-c7d95e29551f" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Manager
+→ Promotion Request
+→ Staff
+→ Proposed Role
+→ Reason
+→ Achievement
+→ Owner Review</code></pre><p id="3e418502-2afc-80e1-a69e-e42141a267dc" class="" dir="auto">Owner cũng có thể:</p><pre id="3e418502-2afc-801c-9947-e8a62c8ebefe" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Owner
+→ Direct Promotion</code></pre><p id="3e418502-2afc-80b2-942b-d462d84e8a6b" class="" dir="auto">Tuy nhiên nhớ một nguyên tắc rất quan trọng:</p><pre id="3e418502-2afc-80e2-822e-f94c2dfd31b3" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Promotion
+≠
+Keycloak Role Change</code></pre><p id="3e418502-2afc-80b9-8d2f-cf3c71bf7dd9" class="" dir="auto">Ví dụ Staff:</p><pre id="3e418502-2afc-8038-9468-dc3ba84a3267" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Keycloak:
+STAFF</code></pre><p id="3e418502-2afc-80d1-a140-e291ca1d4b68" class="" dir="auto">ban đầu business role:</p><pre id="3e418502-2afc-802f-925d-f198e8178639" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">CASHIER</code></pre><p id="3e418502-2afc-8001-8e2b-e98d432410ac" class="" dir="auto">được thăng:</p><pre id="3e418502-2afc-80c0-bdee-d3d356c3ba7d" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">STORE_MANAGER</code></pre><p id="3e418502-2afc-80af-9969-cf63b9194c96" class="" dir="auto">Keycloak vẫn:</p><pre id="3e418502-2afc-8057-8053-c055fab0e242" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">STAFF</code></pre><p id="3e418502-2afc-8072-b4af-dd0a3f9bec70" class="" dir="auto">chỉ Merchant DB thay:</p><pre id="3e418502-2afc-80db-a042-f4894e992c7f" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">CASHIER
+→ STORE_MANAGER</code></pre><p id="3e418502-2afc-80c9-a9e8-e1237a32c476" class="" dir="auto">và permission thay theo BusinessRole.</p><p id="3e418502-2afc-80d9-b752-f9266c686af5" class="" dir="auto">Chỉ khi:</p><pre id="3e418502-2afc-804c-b47b-c8913b577eb1" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">STAFF → MERCHANT/OWNER</code></pre><p id="3e418502-2afc-80dd-834f-fa95d2fbf567" class="" dir="auto">mới là vấn đề identity/coarse role khác, và trường hợp này nên là workflow đặc biệt.</p><hr id="3e418502-2afc-8023-8c0d-d3407518c5eb" dir="auto"/><h3 id="3e418502-2afc-8071-b4dc-e158ff089bc7" class="" dir="auto">Những workflow nào nên giao cho Camunda?</h3><p id="3e418502-2afc-802d-857b-cd6364894626" class="" dir="auto">Đây chính là nơi Camunda của hệ thống bạn bắt đầu có giá trị.</p><p id="3e418502-2afc-8038-8cc5-daa8267e0822" class="" dir="auto">Tôi sẽ dùng Camunda cho:</p><pre id="3e418502-2afc-807a-bde0-cd3c38f98b06" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Staffing Request
+Promotion Request
+Staff Transfer Request
+Disciplinary Action</code></pre><p id="3e418502-2afc-80d4-8186-cfba87f0b02f" class="" dir="auto">vì chúng đều có:</p><pre id="3e418502-2afc-8038-a03d-f3de57b84a4d" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">REQUEST
+→ REVIEW
+→ APPROVE / REJECT
+→ EXECUTE
+→ COMPLETED</code></pre><p id="3e418502-2afc-8072-b17c-cb6041df0a5f" class="" dir="auto">Còn:</p><pre id="3e418502-2afc-800a-8e9f-f83c34ec6ba4" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">Get Staff
+Update Phone
+Get Membership
+Get Store Staff</code></pre><p id="3e418502-2afc-8031-9113-cf863e9fea33" class="" dir="auto">chỉ là CRUD/API bình thường, <strong>không cần Camunda</strong>.</p><hr id="3e418502-2afc-80c5-b29f-c9959c14d79c" dir="auto"/><h3 id="3e418502-2afc-80c6-be33-d3574888ca1f" class="" dir="auto">Tôi sẽ chốt feature tree cuối cùng như này</h3><pre id="3e418502-2afc-805b-97f1-cc7480a0b25d" class="code code-wrap"><code style="white-space:pre-wrap;word-break:break-all">STAFF MANAGEMENT
+
+Staff Directory
+├── All Merchant Staff        // Owner
+├── Store Staff               // Manager
+└── Staff Detail
+
+Membership
+├── ACTIVE
+├── SUSPENDED
+├── TERMINATED
+└── Membership History
+
+Staffing
+├── Staffing Request
+├── NEW_HIRE
+├── INTERNAL_TRANSFER
+├── Approve
+└── Reject
+
+Staff Onboarding
+├── Create Staff
+├── Assign Business Role
+└── Assign Store
+
+Store Assignment
+├── Assign
+├── Transfer Request
+├── Transfer Approval
+└── Assignment History
+
+Discipline
+├── Create Incident/Warning
+├── Review
+├── Approve/Reject
+└── Discipline History
+
+Promotion
+├── Promotion Request
+├── Direct Promotion by Owner
+├── Approve/Reject
+└── Role History</code></pre><p id="3e418502-2afc-8004-a793-c0e43944f733" class="" dir="auto">Nhìn tổng thể thì ý tưởng ban đầu của bạn <strong>không cần thay đổi nhiều về nghiệp vụ</strong>. Tôi chủ yếu sửa cách phân ranh giới: <strong>“request” là workflow, “membership” là quan hệ Staff–Merchant, “store assignment” là nơi làm việc, “business role” là chức vụ/quyền, còn discipline là lịch sử xử lý vi phạm</strong>. Tách được 5 khái niệm này thì database và code Staff Management sau này sẽ rất sạch.</p></div></article><span class="sans" style="font-size:14px;padding-top:2em"></span></body></html>

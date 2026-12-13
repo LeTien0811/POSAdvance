@@ -1,0 +1,29 @@
+<card-component>
+  <div class="box-full-v justify-between">
+    <span class="box-full-v w-auto! gap-2 title-h3 items-center">
+      <ng-icon name="matCreditCardOutline" class="text-2xl" /> My Cards</span
+    >
+
+    <span>More Option </span>
+  </div>
+  <div class="box-full-v justify-around">
+    <component-normal-button
+      type="primary"
+      label="Virtural"
+      ngIconName=""
+      (onClick)="handleSend($event)"
+    />
+
+    <component-normal-button type="primary" label="Physical" ngIconName="" />
+  </div>
+  <div class="box-full-h items-center">
+    <bank-card-component
+      [cardNumber]="'4111 1111 1111 1111'"
+      [cardHolder]="'Nguyen Van A'"
+      [bankName]="'Fintech Bank'"
+      [accentColor]="'#0F172A'"
+      [showFullNumber]="false"
+    >
+    </bank-card-component>
+  </div>
+</card-component>

@@ -1,0 +1,190 @@
+@if (!authorization.context.currentStoreId()) { <section class="p-6"><h1 class="title-h2">Tài khoản ngân hàng</h1><p class="mt-3">Chọn cửa hàng trên thanh điều hướng để xem tài khoản nhận tiền của cửa hàng đó.</p></section> } @else {
+<div class="flex flex-col h-full bg-greyScale-50 p-4 lg:p-6 min-w-0">
+  <header class="mb-6 shrink-0 flex justify-between items-center">
+    <div>
+      <h1 class="title-h2 text-greyScale-900">Tài khoản ngân hàng & PayPOS</h1>
+      <p class="body-small text-greyScale-500 mt-1">
+        Quản lý tài khoản nhận tiền và cấp quyền cho thiết bị POS
+      </p>
+    </div>
+  </header>
+
+  <div class="flex-1 overflow-y-auto min-h-0">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <!-- Cột Trái: Bank Account Card -->
+      <div class="lg:col-span-1 flex flex-col gap-6">
+        <h3 class="title-h3 text-greyScale-900">Tài khoản nhận tiền</h3>
+
+        @if (isBankLoading()) {
+          <p-skeleton width="100%" height="220px" borderRadius="1rem"></p-skeleton>
+        } @else {
+          @if (bankAccount()?.payosStatus == 'UNLINKED') {
+            <!-- Empty State -->
+            <div
+              class="bg-white border-2 border-dashed border-greyScale-300 rounded-2xl h-[220px] flex flex-col items-center justify-center p-6 text-center shadow-sm"
+            >
+              <div
+                class="w-16 h-16 bg-greyScale-100 rounded-full flex items-center justify-center mb-4 text-greyScale-400"
+              >
+                <i class="pi pi-credit-card text-2xl"></i>
+              </div>
+              <p class="font-bold text-greyScale-900 mb-2">Chưa có tài khoản</p>
+              <p class="text-sm text-greyScale-500 mb-4">
+                Vui lòng thêm tài khoản để nhận thanh toán PayOS.
+              </p>
+              <button *hasPermission="permissions.FINANCE.PAYMENT_CONFIGURATION"
+                class="btn-sm bg-primary-100 text-white hover:bg-primary-200"
+                (click)="openBankModal()"
+              >
+                <i class="pi pi-plus mr-2"></i> Thêm tài khoản
+              </button>
+            </div>
+          } @else {
+            <!-- Thẻ ATM -->
+            <div
+              class="relative bg-gradient-to-br from-slate-800 to-slate-900 rounded-2xl h-[220px] p-6 shadow-xl text-white overflow-hidden flex flex-col justify-between"
+            >
+              <!-- Decorative elements -->
+              <div
+                class="absolute -right-10 -top-10 w-40 h-40 bg-white opacity-5 rounded-full blur-2xl"
+              ></div>
+              <div
+                class="absolute -left-10 -bottom-10 w-32 h-32 bg-primary-100 opacity-10 rounded-full blur-2xl"
+              ></div>
+
+              <div class="flex justify-between items-start relative z-10">
+                <div>
+                  <p class="text-slate-400 font-medium text-sm mb-1 uppercase tracking-wider">
+                    {{ bankAccount()?.bankCode }}
+                  </p>
+                  <p class="text-2xl font-bold tracking-[0.2em] font-mono mt-2 drop-shadow-md">
+                    {{ bankAccount()?.bankAccountNumber || '' | slice: 0 : 4 }} **** ****
+                    {{ bankAccount()?.bankAccountNumber || '' | slice: -4 }}
+                  </p>
+                </div>
+                <i class="pi pi-credit-card text-3xl opacity-70"></i>
+              </div>
+
+              <div class="flex justify-between items-end relative z-10 mt-auto">
+                <div>
+                  <p class="text-[10px] text-slate-400 uppercase tracking-widest mb-1">
+                    Tên chủ tài khoản
+                  </p>
+                  <p class="font-bold text-lg truncate max-w-[200px] tracking-wide uppercase">
+                    CHỦ TÀI KHOẢN PAYOS
+                  </p>
+                </div>
+
+                @if (bankAccount()?.payosStatus === 'VERIFIED') {
+                  <span
+                    class="bg-alertSuccess-0 text-alertSuccess-200 border border-alertSuccess-200 text-[10px] font-bold px-2 py-1 rounded flex items-center gap-1 shadow-sm"
+                  >
+                    <i class="pi pi-check-circle"></i> ĐÃ XÁC THỰC
+                  </span>
+                } @else {
+                  <span
+                    class="bg-alertWarning-0 text-alertWarning-200 border border-alertWarning-200 text-[10px] font-bold px-2 py-1 rounded flex items-center gap-1 shadow-sm animate-pulse"
+                  >
+                    <i class="pi pi-spin pi-spinner"></i> ĐANG CHỜ KÍCH HOẠT
+                  </span>
+                }
+              </div>
+            </div>
+          }
+        }
+      </div>
+
+      <!-- Cột Phải: POS Keys -->
+      <div *hasPermission="actions.UNIMPLEMENTED" class="lg:col-span-2 flex flex-col gap-6">
+        <div class="flex justify-between items-center">
+          <h3 class="title-h3 text-greyScale-900">Danh sách thiết bị / Nhân viên POS</h3>
+        </div>
+
+        <div
+          class="bg-white rounded-xl border border-greyScale-200 shadow-sm flex-1 overflow-hidden flex flex-col min-h-0"
+        >
+          <div class="flex-1 min-h-0 relative flex flex-col">
+            <p-table
+              [value]="posKeys()"
+              [loading]="isPosLoading()"
+              [scrollable]="true"
+              scrollHeight="flex"
+              responsiveLayout="scroll"
+              [rowHover]="true"
+              styleClass="p-datatable-sm w-full bg-white text-greyScale-800 finpos-table-fill"
+            >
+            <ng-template pTemplate="header">
+              <tr>
+                <th class="bg-greyScale-50 text-greyScale-900 font-bold py-3">
+                  Tên thiết bị / Thu ngân
+                </th>
+                <th class="bg-greyScale-50 text-greyScale-900 font-bold py-3">Ngày cấp</th>
+                <th class="bg-greyScale-50 text-greyScale-900 font-bold py-3 text-center">
+                  Trạng thái
+                </th>
+                <th class="bg-greyScale-50 text-greyScale-900 font-bold py-3 text-right">
+                  Thao tác
+                </th>
+              </tr>
+            </ng-template>
+            <ng-template pTemplate="body" let-key>
+              <tr class="hover:bg-greyScale-50 transition-colors">
+                <td class="py-3 border-b border-greyScale-100">
+                  <p class="font-bold text-greyScale-900">{{ key.posName }}</p>
+                  <p class="text-sm text-greyScale-500">{{ key.staffName }}</p>
+                </td>
+                <td class="py-3 text-greyScale-600 border-b border-greyScale-100">
+                  {{ key.createdAt | date: 'dd/MM/yyyy' }}
+                </td>
+                <td class="py-3 text-center border-b border-greyScale-100">
+                  <span
+                    class="inline-block px-2 py-1 text-xs font-bold rounded"
+                    [ngClass]="{
+                      'bg-alertSuccess-25 text-alertSuccess-200': key.status === 'ACTIVE',
+                      'bg-alertError-25 text-alertError-100': key.status === 'LOCKED',
+                    }"
+                  >
+                    {{ key.status }}
+                  </span>
+                </td>
+                <td class="py-3 text-right border-b border-greyScale-100">
+                  <button *hasPermission="permissions.FINANCE.PAYMENT_CONFIGURATION"
+                    [hidden]="key.status !== 'ACTIVE'"
+                    class="btn-base h-8 px-3 bg-alertError-0 text-alertError-100 hover:bg-alertError-25 text-xs font-bold whitespace-nowrap active:scale-95 transition-transform"
+                    (click)="lockPosKey(key.id)"
+                  >
+                    <i class="pi pi-lock mr-1"></i> Khóa khẩn cấp
+                  </button>
+                  <button
+                    *ngIf="key.status === 'LOCKED'"
+                    class="btn-base h-8 px-3 bg-greyScale-100 text-greyScale-400 cursor-not-allowed text-xs font-bold whitespace-nowrap"
+                    disabled
+                  >
+                    Đã khóa
+                  </button>
+                </td>
+              </tr>
+            </ng-template>
+            <ng-template pTemplate="emptymessage">
+              <tr>
+                <td colspan="4" class="text-center py-8 text-greyScale-500">
+                  Chưa có thiết bị POS nào được cấu hình.
+                </td>
+              </tr>
+            </ng-template>
+          </p-table>
+        </div>
+      </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<app-bank-account-modal
+  [isOpen]="isBankModalOpen()"
+  [isLoading]="isSavingBank()"
+  (close)="closeBankModal()"
+  (save)="onSaveBankAccount($event)"
+></app-bank-account-modal>
+
+}

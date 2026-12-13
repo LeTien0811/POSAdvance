@@ -1,0 +1,23 @@
+<div class="p-4 md:p-6 space-y-4">
+  <h1 class="title-h2">Đối soát thanh toán</h1>
+  <p>Payment SUCCESS chỉ xác nhận thanh toán. Chưa có sao kê xác thực để kết luận tiền đã quyết toán tại ngân hàng.</p>
+  @if (!auth.can(p.FINANCE.PAYMENT_RECONCILIATION)) { <p role="alert">Bạn chưa có quyền đối soát.</p> }
+  @if (error()) { <p role="alert">{{ error() }} <button type="button" (click)="reload()">Thử lại</button></p> }
+  @if (notice()) { <p role="status">{{ notice() }}</p> }
+  <form class="flex gap-3 flex-wrap items-end" (ngSubmit)="filter()">
+    <label>Từ ngày <input type="date" name="from" [(ngModel)]="fromDate" /></label>
+    <label>Đến ngày <input type="date" name="to" [(ngModel)]="toDate" /></label>
+    <label>Phương thức <select name="method" [(ngModel)]="method"><option value="">Tất cả</option><option>CASH</option><option>MANUAL_TRANSFER</option><option>PAYOS_QR</option></select></label>
+    <label>Payment <select name="status" [(ngModel)]="status"><option value="">Tất cả</option><option>SUCCESS</option><option>PENDING</option><option>UNKNOWN</option><option>FAILED</option></select></label>
+    <label>Tìm giao dịch <input name="search" [(ngModel)]="search" /></label>
+    <button class="btn-md border border-greyScale-600" [disabled]="loading()">Lọc</button>
+  </form>
+  <p>Phạm vi: cửa hàng đang chọn trong workspace; tổng {{ total() }} giao dịch.</p>
+  @if (auth.can('FINANCE_EXPORT')) { <button class="btn-md border border-greyScale-600" [disabled]="exporting() || loading()" (click)="export()">Tải CSV trang hiện tại</button> }
+  <p-table [value]="rows()" [lazy]="true" (onLazyLoad)="lazy($event)" [paginator]="true" [first]="page * size" [rows]="size" [rowsPerPageOptions]="[10,25,50]" [totalRecords]="total()" [loading]="loading()" [rowHover]="true" [scrollable]="true">
+    <ng-template pTemplate="header"><tr><th>Giao dịch</th><th>Đơn hàng</th><th>Tiền ghi nhận</th><th>Payment</th><th>Order/Payment</th><th>Ngân hàng</th><th>Chi tiết</th></tr></ng-template>
+    <ng-template pTemplate="body" let-row><tr><td>{{ row.paymentId }}</td><td>@if (row.orderId && auth.can(p.ORDER.DIRECTORY)) { <a [routerLink]="['/dashboard/orders/detail',row.orderId]">{{ row.orderCode ?? row.orderId }}</a> } @else { {{ row.orderCode ?? 'Thiếu evidence Order' }} }</td><td>{{ row.amount ?? 'Thiếu' }}</td><td>{{ row.paymentMethod }} / {{ row.paymentStatus }}</td><td>{{ row.matchStatus }}</td><td>{{ row.bankSettlementStatus }}</td><td><button (click)="selected.set(row)">Xem</button></td></tr></ng-template>
+    <ng-template pTemplate="emptymessage"><tr><td colspan="7">Không có giao dịch trong phạm vi và bộ lọc này.</td></tr></ng-template>
+  </p-table>
+  @if (selected(); as row) { <section class="p-4 border border-greyScale-200 bg-white" aria-label="Chi tiết đối soát"><h2 class="title-h3">Chi tiết {{ row.paymentId }}</h2><p>Store: {{ row.storeId }} · {{ row.occurredAt | date:'dd/MM/yyyy HH:mm' }}</p><p>Tiền Order: {{ row.orderAmount ?? 'Thiếu evidence' }} · Chênh lệch: {{ row.difference ?? 'Chưa xác định' }}</p><p>{{ row.evidenceNote }}</p><button (click)="selected.set(null)">Đóng</button></section> }
+</div>

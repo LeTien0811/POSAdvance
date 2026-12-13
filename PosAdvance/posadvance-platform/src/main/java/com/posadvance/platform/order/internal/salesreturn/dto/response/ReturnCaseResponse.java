@@ -1,0 +1,45 @@
+package com.posadvance.platform.order.internal.salesreturn.dto.response;
+
+import lombok.*;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class ReturnCaseResponse {
+
+    private UUID id;
+    private String returnNo;
+    private UUID orderId;
+    private String merchantId;
+    private String storeId;
+    private String returnStatus;
+    private String refundStatus;
+    private boolean refundRequested;
+    private BigDecimal requestedAmount;
+    private BigDecimal approvedRefundAmount;
+    private BigDecimal actualRefundedAmount;
+    private String requestedBy;
+    private String approvedBy;
+    private String approvalNotes;
+    private LocalDateTime rejectedAt;
+    private String disbursedBy;
+    private LocalDateTime disbursedAt;
+    private UUID refundTransactionId;
+    private UUID refundShiftId;
+    private String disbursementBlockReason;
+    private String rejectedBy;
+    private String rejectionReason;
+    private String reason;
+    private LocalDateTime requestedAt;
+    private LocalDateTime approvedAt;
+    private LocalDateTime completedAt;
+    private List<ReturnCaseItemResponse> items;
+    private List<ReturnEvidenceResponse> evidences;
+}

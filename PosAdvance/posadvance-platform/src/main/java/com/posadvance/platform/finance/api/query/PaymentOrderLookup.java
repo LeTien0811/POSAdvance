@@ -1,0 +1,16 @@
+package com.posadvance.platform.finance.api.query;
+
+import java.util.*;
+
+/** Consumer-owned synchronous read port, fulfilled by the Order module.
+ * Management callers supply backend-authorized Store scope; webhook callers use
+ * the Store bound to the verified persisted Payment, never request-selected scope. */
+public interface PaymentOrderLookup {
+    /** Mandatory caller transaction. Acquire authoritative Order FOR UPDATE BEFORE
+     * any Payment row write/lock or provider initialization. Never call OrderService.
+     * Missing/mismatched target is fail-closed; terminal rows remain visible for late-success audit. */
+    Optional<PaymentOrderSnapshot> lockForPayment(String orderId, String paymentStoreId);
+    Optional<PaymentOrderSnapshot> findForPayment(String orderId,String paymentStoreId);
+    Map<String,PaymentOrderSnapshot> findForStores(Collection<String> orderIds,Collection<String> scopedStoreIds);
+    List<PaymentOrderSnapshot> findRecentPaidForStores(Collection<String> scopedStoreIds,int limit);
+}

@@ -1,0 +1,28 @@
+export interface BackendPage<T> { content: T[]; totalElements: number; totalPages: number; number: number; }
+export interface SystemPermission { permissionId: string; code: string; resource: string; action: string; description: string; status: string; permissionScope?: 'STORE' | 'MERCHANT' | 'BUSINESS'; delegable?: boolean; }
+export interface BusinessRoleDefinition { roleId: string; merchantId: string | null; code: string; name: string; description: string; roleScope: 'SYSTEM' | 'BUSINESS' | 'MERCHANT' | 'STORE'; status: string; createdBy: string | null; createdAt: string; version: number; assignedStaffCount: number; assignmentCountAvailable?: boolean; editable: boolean; statusEditable: boolean; assignable: boolean; permissions: SystemPermission[]; }
+export interface RoleCommand { code?: string; name: string; description: string; roleScope?: 'MERCHANT' | 'STORE'; permissionCodes: {permissionId: string}[]; version?: number; }
+export interface AssignableRole { roleId: string; code: string; name: string; roleScope: string; version: number; permissions: Pick<SystemPermission, 'permissionId' | 'code' | 'resource' | 'action' | 'description'>[]; }
+export interface StaffAccess { membershipId: string; merchantId: string; status: string; version: number; roles: AssignableRole[]; effectivePermissions: string[]; storeIds: string[]; }
+export interface MerchantAssignmentFacts {
+  merchantMembershipAssignmentId: string;
+  merchantMembershipId: string;
+  merchantId: string;
+  assignmentVersion: number;
+  workingScope: string;
+  workingStatus: string;
+}
+export interface ApprovalPending { code: 'APPROVAL_PENDING'; requestId: string; status: string; }
+
+export interface RoleAudit { auditId: string; actorMembershipId: string | null; actorIdentityId: string | null; actorKind: string; targetMembershipId: string | null; roleId: string | null; permissionId: string | null; action: string; beforeState: string; afterState: string; reason: string | null; createdAt: string; correlationId: string; }
+export interface StaffInvitation { merchantName: string; invitationId: string; merchantId: string; email: string; firstName: string; lastName: string; phone: string; roleVersions: Record<string, number>; storeIds: string[]; status: string; expiresAt: string; invitedBy: string; acceptedMembershipId: string | null; deliveryStatus: string; deliveryAttempts: number; deliveryErrorCode: string | null; createdAt: string; version: number; responseSupported?: boolean; }
+export interface InviteStaffCommand { firstName: string; lastName: string; email: string; phone: string; roleIds: string[]; storeIds: string[]; membershipScope: 'MERCHANT' | 'STORE'; }
+export function permissionPreview(roles: AssignableRole[], selectedIds: readonly string[]): string[] {
+  const selected = new Set(selectedIds);
+  return [...new Set(roles.filter(role => selected.has(role.roleId)).flatMap(role => role.permissions.map(p => p.code)))].sort();
+}
+export function permissionGroups(permissions: SystemPermission[]): {resource: string; permissions: SystemPermission[]}[] {
+  const groups = new Map<string, SystemPermission[]>();
+  permissions.forEach(p => groups.set(p.resource, [...(groups.get(p.resource) ?? []), p]));
+  return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([resource, permissions]) => ({resource, permissions}));
+}

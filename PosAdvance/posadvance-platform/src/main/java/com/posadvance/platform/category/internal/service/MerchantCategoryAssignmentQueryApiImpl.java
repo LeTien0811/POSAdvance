@@ -1,0 +1,90 @@
+package com.posadvance.platform.category.internal.service;
+
+import com.posadvance.platform.category.api.MerchantCategoryAssignmentQueryApi;
+import com.posadvance.platform.category.api.dto.MerchantCategoryDto;
+import com.posadvance.platform.category.internal.entity.MerchantCategoryAssignment;
+import com.posadvance.platform.category.internal.repository.MerchantCategoryRepository;
+import com.posadvance.platform.common.context.CurrentActorContext;
+import com.posadvance.platform.common.context.CurrentActorContextProvider;
+import com.posadvance.platform.common.exception.BusinessException;
+import org.springframework.http.HttpStatus;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class MerchantCategoryAssignmentQueryApiImpl implements MerchantCategoryAssignmentQueryApi {
+
+    private final MerchantCategoryRepository repository;
+    private final CurrentActorContextProvider catProvider;
+
+    @Override
+    public List<MerchantCategoryDto> getByCategoryIds(List<String> categoryIds) {
+        if (categoryIds == null || categoryIds.isEmpty()) {
+            return List.of();
+        }
+        return repository.findByCategoryIdIn(categoryIds).stream()
+                .map(this::toDto)
+                .toList();
+    }
+
+    @Override
+    public List<MerchantCategoryDto> getByCategoryId(String categoryId) {
+        if (categoryId == null || categoryId.isBlank()) {
+            return List.of();
+        }
+        return repository.findByCategoryId(categoryId).stream()
+                .map(this::toDto)
+                .toList();
+    }
+
+    @Override
+    public List<MerchantCategoryDto> getByMerchant(String merchantId) {
+        if (merchantId == null || merchantId.isBlank()) {
+            return List.of();
+        }
+        // Controller-facing read: merchantId must be the actor's own merchant,
+        // never a client-declared tenant. Internal batch reads above remain
+        // caller-responsibility (see report).
+        CurrentActorContext actor = catProvider.current();
+        if (actor == null || actor.merchantId() == null
+                || !actor.merchantId().equals(merchantId.trim())) {
+            throw new BusinessException("CATEGORY_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+        }
+        return repository.findByMerchantId(merchantId).stream()
+                .map(this::toDto)
+                .toList();
+    }
+
+    @Override
+    public List<MerchantCategoryDto> getByMerchantIds(List<String> merchantIds) {
+        if (merchantIds == null || merchantIds.isEmpty()) {
+            return List.of();
+        }
+        return repository.findByMerchantIdIn(merchantIds).stream()
+                .map(this::toDto)
+                .toList();
+    }
+
+    private MerchantCategoryDto toDto(MerchantCategoryAssignment entity) {
+        return new MerchantCategoryDto(
+                entity.getMerchantCategoryAssignmentId(),
+                entity.getCategoryId(),
+                entity.getMerchantId(),
+                entity.getCreatedById(),
+                entity.getUpdatedById(),
+                toInstant(entity.getCreatedAt()),
+                toInstant(entity.getUpdatedAt()));
+    }
+
+    private Instant toInstant(LocalDateTime dateTime) {
+        return dateTime == null ? null : dateTime.atZone(ZoneId.systemDefault()).toInstant();
+    }
+}

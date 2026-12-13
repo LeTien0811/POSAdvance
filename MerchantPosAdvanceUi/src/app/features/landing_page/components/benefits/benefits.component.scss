@@ -1,0 +1,31 @@
+@use '../../../../../styles/variables' as *;
+@use '../../../../../styles/mixins' as *;
+
+.benefit-card {
+  background-color: var(--color-greyScale-0, #ffffff);
+  border: 1px solid var(--color-greyScale-100, #e3e7e2);
+  border-radius: var(--radius-card, 12px);
+  padding: 1.75rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+  box-shadow: 0 1px 2px rgba(36, 42, 38, 0.04);
+
+  &:hover {
+    border-color: var(--color-primary-200, #6b937d);
+    box-shadow: 0 4px 12px rgba(36, 42, 38, 0.06);
+  }
+}
+
+.feature-icon-wrapper {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-btn, 8px);
+  background-color: var(--color-primary-50, #eaf1ec);
+  color: var(--color-primary-300, #456a56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  border: 1px solid rgba(69, 106, 86, 0.12);
+}

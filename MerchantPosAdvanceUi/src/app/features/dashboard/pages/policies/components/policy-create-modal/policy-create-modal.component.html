@@ -1,0 +1,249 @@
+<p-dialog
+  [visible]="visible"
+  (visibleChange)="close()"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [style]="{ width: '720px', maxWidth: '94vw' }"
+  header="Tạo chính sách vận hành mới"
+  styleClass="policy-create-dialog"
+>
+  @if (errorMessage()) {
+    <div class="p-3 mb-4 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs flex items-center justify-between" role="alert">
+      <span>{{ errorMessage() }}</span>
+      <button type="button" class="text-red-700 hover:text-red-900 font-bold ml-2" (click)="errorMessage.set(null)" aria-label="Đóng thông báo">✕</button>
+    </div>
+  }
+
+  <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4">
+    <!-- Rule Type Selection -->
+    <div>
+      <label class="block text-xs font-semibold text-greyScale-700 mb-1" for="ruleTypeSelect">
+        Loại quy tắc vận hành <span class="text-red-600">*</span>
+      </label>
+      @if (isLoadingRules()) {
+        <p-skeleton width="100%" height="2.5rem" />
+      } @else {
+        <select
+          id="ruleTypeSelect"
+          formControlName="ruleTypeCode"
+          (change)="onRuleTypeChange($any($event.target).value)"
+          class="w-full px-3 py-2 text-xs rounded-lg border border-greyScale-200 focus:outline-none focus:border-primary-300 focus:ring-1 focus:ring-primary-300 bg-white"
+        >
+          <option value="">Chọn loại quy tắc...</option>
+          @for (rule of ruleTypes(); track rule.ruleTypeCode) {
+            <option [value]="rule.ruleTypeCode">
+              {{ rule.ruleTypeCode }}: {{ rule.description }} (Lĩnh vực: {{ rule.domain }})
+            </option>
+          }
+        </select>
+      }
+      @if (form.get('ruleTypeCode')?.touched && form.get('ruleTypeCode')?.invalid) {
+        <p class="text-[11px] text-red-600 mt-1">Vui lòng chọn loại quy tắc vận hành.</p>
+      }
+    </div>
+
+    <!-- Policy Code & Kind -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div>
+        <label class="block text-xs font-semibold text-greyScale-700 mb-1" for="policyCodeInput">
+          Mã chính sách <span class="text-red-600">*</span>
+        </label>
+        <input
+          id="policyCodeInput"
+          type="text"
+          formControlName="policyCode"
+          placeholder="VD: RETURN_WINDOW_DEFAULT"
+          class="w-full px-3 py-2 text-xs uppercase font-mono rounded-lg border border-greyScale-200 focus:outline-none focus:border-primary-300 focus:ring-1 focus:ring-primary-300"
+        />
+        @if (form.get('policyCode')?.touched && form.get('policyCode')?.invalid) {
+          <p class="text-[11px] text-red-600 mt-1">Mã chỉ gồm chữ in hoa, số, dấu gạch dưới.</p>
+        }
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-greyScale-700 mb-1" for="policyKindSelect">
+          Phân loại (Policy Kind) <span class="text-red-600">*</span>
+        </label>
+        <select
+          id="policyKindSelect"
+          formControlName="policyKind"
+          class="w-full px-3 py-2 text-xs rounded-lg border border-greyScale-200 focus:outline-none focus:border-primary-300 focus:ring-1 focus:ring-primary-300 bg-white"
+        >
+          <option value="BASE">BASE (Cơ sở)</option>
+          <option value="OVERRIDE">OVERRIDE (Ghi đè)</option>
+          <option value="EXTEND">EXTEND (Mở rộng)</option>
+          <option value="EXCEPTION">EXCEPTION (Ngoại lệ)</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Description -->
+    <div>
+      <label class="block text-xs font-semibold text-greyScale-700 mb-1" for="policyDescInput">
+        Mô tả mục đích chính sách <span class="text-red-600">*</span>
+      </label>
+      <textarea
+        id="policyDescInput"
+        formControlName="description"
+        rows="2"
+        placeholder="Giải thích ngắn gọn phạm vi và điều kiện áp dụng quy tắc này..."
+        class="w-full px-3 py-2 text-xs rounded-lg border border-greyScale-200 focus:outline-none focus:border-primary-300 focus:ring-1 focus:ring-primary-300"
+      ></textarea>
+      @if (form.get('description')?.touched && form.get('description')?.invalid) {
+        <p class="text-[11px] text-red-600 mt-1">Vui lòng nhập mô tả chính sách.</p>
+      }
+    </div>
+
+    <!-- Effective Dates & Source Reference -->
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div>
+        <label class="block text-xs font-semibold text-greyScale-700 mb-1" for="effectiveFromInput">
+          Hiệu lực từ ngày
+        </label>
+        <input
+          id="effectiveFromInput"
+          type="datetime-local"
+          formControlName="effectiveFrom"
+          class="w-full px-3 py-1.5 text-xs rounded-lg border border-greyScale-200 focus:outline-none focus:border-primary-300"
+        />
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-greyScale-700 mb-1" for="effectiveToInput">
+          Hiệu lực đến ngày
+        </label>
+        <input
+          id="effectiveToInput"
+          type="datetime-local"
+          formControlName="effectiveTo"
+          class="w-full px-3 py-1.5 text-xs rounded-lg border border-greyScale-200 focus:outline-none focus:border-primary-300"
+        />
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-greyScale-700 mb-1" for="sourceRefInput">
+          Căn cứ pháp lý / Quyết định
+        </label>
+        <input
+          id="sourceRefInput"
+          type="text"
+          formControlName="sourceReference"
+          placeholder="VD: QD-2026/FINPOS"
+          class="w-full px-3 py-1.5 text-xs rounded-lg border border-greyScale-200 focus:outline-none focus:border-primary-300"
+        />
+      </div>
+    </div>
+
+    <!-- Typed Parameters Editor -->
+    @if (isLoadingSchema()) {
+      <div class="pt-2 space-y-2">
+        <p-skeleton width="40%" height="1rem" />
+        <p-skeleton width="100%" height="3rem" />
+      </div>
+    } @else if (selectedSchema(); as schema) {
+      <div class="pt-3 border-t border-greyScale-100">
+        <h4 class="text-xs font-bold text-greyScale-900 mb-2">
+          Cấu hình tham số quy tắc (Parameter Schema v{{ schema.schemaVersion }})
+        </h4>
+
+        @if (schema.parameters.length === 0) {
+          <p class="text-xs text-greyScale-500 italic">Quy tắc này không yêu cầu tham số bổ sung.</p>
+        } @else {
+          <div class="space-y-3">
+            @for (param of schema.parameters; track param.key) {
+              <div class="p-3 rounded-lg bg-greyScale-25 border border-greyScale-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-mono font-semibold text-greyScale-800">{{ param.key }}</span>
+                    @if (param.required) {
+                      <span class="text-[10px] px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 font-medium border border-amber-200">Bắt buộc</span>
+                    }
+                    <span class="text-[10px] text-greyScale-500 font-mono">({{ param.type }}{{ param.unit ? ' - ' + param.unit : '' }})</span>
+                  </div>
+                  @if (param.description) {
+                    <p class="text-[11px] text-greyScale-600 mt-0.5">{{ param.description }}</p>
+                  }
+                  @if (param.minimum !== null && param.minimum !== undefined || param.maximum !== null && param.maximum !== undefined) {
+                    <p class="text-[10px] text-greyScale-400 font-mono">
+                      Phạm vi hợp lệ: [{{ param.minimum ?? '-∞' }} đến {{ param.maximum ?? '+∞' }}]
+                    </p>
+                  }
+                </div>
+
+                <!-- Input according to type -->
+                <div class="w-full sm:w-48 shrink-0">
+                  @switch (param.type) {
+                    @case ('DECIMAL') {
+                      <input
+                        type="number"
+                        [min]="param.minimum ?? null"
+                        [max]="param.maximum ?? null"
+                        [value]="parameterValues()[param.key]?.valueDecimal ?? ''"
+                        (input)="updateParamDecimal(param.key, $any($event.target).value)"
+                        class="w-full px-2.5 py-1.5 text-xs text-right font-mono rounded border border-greyScale-200 focus:outline-none focus:border-primary-300"
+                        [placeholder]="param.unit || '0'"
+                      />
+                    }
+                    @case ('BOOLEAN') {
+                      <label class="inline-flex items-center gap-2 cursor-pointer text-xs">
+                        <input
+                          type="checkbox"
+                          [checked]="parameterValues()[param.key]?.valueBoolean ?? false"
+                          (change)="updateParamBoolean(param.key, $any($event.target).checked)"
+                          class="rounded border-greyScale-300 text-primary-300 focus:ring-primary-300"
+                        />
+                        <span class="font-medium text-greyScale-800">
+                          {{ parameterValues()[param.key]?.valueBoolean ? 'Bật (True)' : 'Tắt (False)' }}
+                        </span>
+                      </label>
+                    }
+                    @case ('ENUM') {
+                      <select
+                        [value]="parameterValues()[param.key]?.valueText ?? ''"
+                        (change)="updateParamText(param.key, $any($event.target).value)"
+                        class="w-full px-2.5 py-1.5 text-xs rounded border border-greyScale-200 bg-white focus:outline-none focus:border-primary-300"
+                      >
+                        <option value="">Chọn giá trị...</option>
+                        @for (val of param.allowedValues; track val) {
+                          <option [value]="val">{{ val }}</option>
+                        }
+                      </select>
+                    }
+                    @default {
+                      <input
+                        type="text"
+                        [value]="parameterValues()[param.key]?.valueText ?? ''"
+                        (input)="updateParamText(param.key, $any($event.target).value)"
+                        class="w-full px-2.5 py-1.5 text-xs rounded border border-greyScale-200 focus:outline-none focus:border-primary-300"
+                        placeholder="Giá trị văn bản"
+                      />
+                    }
+                  }
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </div>
+    }
+
+    <!-- Dialog Footer Actions -->
+    <div class="flex items-center justify-end gap-2 pt-4 border-t border-greyScale-100">
+      <button
+        type="button"
+        (click)="close()"
+        class="px-4 py-2 text-xs font-semibold text-greyScale-700 bg-greyScale-50 hover:bg-greyScale-100 rounded-lg transition min-h-[44px]"
+      >
+        Hủy bỏ
+      </button>
+      <button
+        type="submit"
+        [disabled]="isSubmitting() || form.invalid"
+        class="px-4 py-2 text-xs font-semibold text-white bg-primary-300 hover:bg-primary-400 disabled:opacity-50 rounded-lg shadow-2xs transition min-h-[44px]"
+      >
+        {{ isSubmitting() ? 'Đang khởi tạo...' : 'Tạo chính sách (Bản nháp)' }}
+      </button>
+    </div>
+  </form>
+</p-dialog>

@@ -1,0 +1,133 @@
+package com.posadvance.platform.authorization.internal.repository.permission;
+
+import com.posadvance.platform.authorization.internal.entity.Permissions;
+import com.posadvance.platform.authorization.internal.entity.RolePermissionsAssignment;
+import com.posadvance.platform.authorization.internal.enums.RoleStatus;
+import com.posadvance.platform.authorization.api.permission.PermissionScope;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.repository.query.Param;
+
+/** Caller kiểm tra quyền; keyword tìm kiếm cần chuẩn hóa chữ thường và thêm ký tự %. */
+public interface PermissionRepository extends JpaRepository<Permissions, String> {
+    @Query("select link from RolePermissionsAssignment link where link.roleId = :roleId order by link.permissionId")
+    List<RolePermissionsAssignment> findLinksForRole(@Param("roleId") String roleId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select permission from Permissions permission where permission.permissionId = :id")
+    Optional<Permissions> lockById(@Param("id") String id);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select permission from Permissions permission where permission.code = :code")
+    Optional<Permissions> lockByCode(@Param("code") String code);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select link from RolePermissionsAssignment link
+            where link.roleId = :roleId and link.permissionId = :permissionId
+            """)
+    Optional<RolePermissionsAssignment> lockRolePermission(@Param("roleId") String roleId,
+            @Param("permissionId") String permissionId);
+
+    @Query("""
+            select permission from RolePermissionsAssignment link
+            join link.businessRole role
+            join link.permission permission
+            where role.roleId = :roleId and role.status = 'ACTIVE' and role.roleScope in :roleScopes
+              and ((role.initialRole = true and role.ownerScope = 'SYSTEM' and role.ownerId is null)
+                or (role.initialRole = false and :groupId is null
+                    and role.ownerScope = 'MERCHANT' and role.ownerId = :merchantId)
+                or (role.initialRole = false and :groupId is not null
+                    and role.ownerScope = 'GROUP' and role.ownerId = :groupId))
+              and link.active = true and permission.status = :status and permission.permissionScope in :scopes
+              and (role.roleScope = 'BUSINESS'
+                or (role.roleScope = 'GROUP' and permission.permissionScope in (:groupScope, :merchantScope, :storeScope))
+                or (role.roleScope = 'MERCHANT' and permission.permissionScope in (:merchantScope, :storeScope))
+                or (role.roleScope = 'STORE' and permission.permissionScope = :storeScope))
+            order by permission.code
+            """)
+    List<Permissions> findOwnRolePermissions(@Param("roleId") String roleId, @Param("merchantId") String merchantId,
+            @Param("groupId") String groupId,
+            @Param("roleScopes") Collection<String> roleScopes, @Param("scopes") Collection<PermissionScope> scopes,
+            @Param("status") RoleStatus status, @Param("groupScope") PermissionScope groupScope,
+            @Param("merchantScope") PermissionScope merchantScope,
+            @Param("storeScope") PermissionScope storeScope);
+
+    @Query("""
+            select permission from RolePermissionsAssignment link
+            join link.businessRole role join link.permission permission
+            where role.roleId = :roleId and role.status = 'ACTIVE' and role.roleScope in :roleScopes
+              and ((role.initialRole = true and role.ownerScope = 'SYSTEM' and role.ownerId is null)
+                or (role.initialRole = false and role.ownerScope = 'GROUP' and role.ownerId = :groupId))
+              and link.active = true and permission.status = :status and permission.permissionScope in :scopes
+              and ((role.roleScope = 'GROUP' and permission.permissionScope in :scopes)
+                or (role.roleScope = 'MERCHANT' and permission.permissionScope in (:merchantScope, :storeScope))
+                or (role.roleScope = 'STORE' and permission.permissionScope = :storeScope))
+            order by permission.code
+            """)
+    List<Permissions> findOwnGroupRolePermissions(@Param("roleId") String roleId, @Param("groupId") String groupId,
+            @Param("roleScopes") Collection<String> roleScopes, @Param("scopes") Collection<PermissionScope> scopes,
+            @Param("status") RoleStatus status, @Param("merchantScope") PermissionScope merchantScope,
+            @Param("storeScope") PermissionScope storeScope);
+
+    @Query("""
+            select link from RolePermissionsAssignment link
+            join fetch link.permission permission
+            where link.roleId in :roleIds and link.active = true
+              and permission.status = :status and permission.permissionScope in :scopes
+            order by permission.code
+            """)
+    List<RolePermissionsAssignment> findActiveLinksForRoles(@Param("roleIds") Collection<String> roleIds,
+            @Param("status") RoleStatus status, @Param("scopes") Collection<PermissionScope> scopes);
+
+    Optional<Permissions> findByCode(String code);
+
+    List<Permissions> findByPermissionIdIn(Collection<String> permissionIds);
+
+    /** Chỉ dùng sau khi đã xác minh liên kết Member–Role và phạm vi tài nguyên. */
+    @Query("""
+            select count(permission) > 0 from RolePermissionsAssignment link
+            join link.permission permission
+            where link.roleId = :roleId and link.active = true
+              and permission.code = :code and permission.status = :status
+              and permission.permissionScope in :scopes
+            """)
+    boolean hasActivePermission(@Param("roleId") String roleId, @Param("code") String code,
+            @Param("status") RoleStatus status, @Param("scopes") Collection<PermissionScope> scopes);
+
+    @Query("""
+            select permission from Permissions permission
+            where :keyword is null
+               or lower(permission.code) like :keyword
+               or lower(permission.resource) like :keyword
+               or lower(permission.action) like :keyword
+               or lower(permission.description) like :keyword
+            """)
+    Page<Permissions> search(@Param("keyword") String keyword, Pageable pageable);
+
+    @Query("""
+            select permission from Permissions permission
+            where permission.status = :status and permission.permissionScope in :scopes
+              and (:keyword is null or locate(:keyword, lower(permission.code)) > 0
+                   or locate(:keyword, lower(permission.resource)) > 0
+                   or locate(:keyword, lower(permission.action)) > 0
+                   or locate(:keyword, lower(permission.description)) > 0)
+            """)
+    Page<Permissions> searchActiveByScopes(@Param("keyword") String keyword,
+            @Param("scopes") Collection<PermissionScope> scopes, @Param("status") RoleStatus status,
+            Pageable pageable);
+
+    @Query("""
+            select permission from RolePermissionsAssignment link
+            join link.permission permission
+            where link.roleId = :roleId and link.active = true and permission.status = :status
+            order by permission.code
+            """)
+    List<Permissions> findActiveForRole(@Param("roleId") String roleId, @Param("status") RoleStatus status);
+}

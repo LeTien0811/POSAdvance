@@ -1,0 +1,16 @@
+<!-- Vùng chứa danh sách -->
+<div [ngClass]="containerClass">
+  <!-- Duyệt qua các item và chèn template của item vào -->
+  <ng-container *ngFor="let item of items; let i = index">
+    <ng-container 
+      *ngTemplateOutlet="itemTemplate; context: { $implicit: item, index: i }">
+    </ng-container>
+  </ng-container>
+  
+  <!-- Hiển thị khi danh sách rỗng -->
+  <ng-container *ngIf="items.length === 0">
+    <div class="col-span-full flex flex-col items-center justify-center p-8 text-gray-500">
+      <p>Không có dữ liệu.</p>
+    </div>
+  </ng-container>
+</div>

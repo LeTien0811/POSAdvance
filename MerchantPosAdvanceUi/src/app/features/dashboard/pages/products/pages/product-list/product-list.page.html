@@ -1,0 +1,761 @@
+<div
+  class="product-management-page w-full flex-1 min-h-0 flex flex-col gap-3 p-4 sm:p-6 lg:p-8 bg-greyScale-0"
+>
+  <p-toast position="top-right"></p-toast>
+
+  @if (queryService.errorMessage()) { <div role="alert" class="p-4 text-alertError-200">{{ queryService.errorMessage() }} <button class="btn-md" (click)="loadData()">Thử lại</button></div> }
+  <!-- 1. Header -->
+  <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0">
+    <div>
+      <h1 class="text-2xl font-bold text-greyScale-900 tracking-tight">Quản lý Sản phẩm</h1>
+      <p class="text-sm text-greyScale-600 mt-0.5">
+        Quản lý danh mục hàng hóa kinh doanh, giá bán hiệu lực và tồn kho đa chi nhánh.
+      </p>
+    </div>
+
+    <div class="flex items-center gap-3 shrink-0">
+      <!-- Tiếp nhận sản phẩm từ Merchant CTA -->
+      <button *hasPermission="permissions.PRODUCT.MANAGEMENT"
+        type="button"
+        (click)="openAdoptModal()"
+        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-secondary-0 border border-secondary-200 text-secondary-300 hover:bg-secondary-50 font-medium text-sm transition cursor-pointer shadow-xs"
+        aria-label="Tiếp nhận sản phẩm vào cửa hàng"
+        title="Tiếp nhận sản phẩm từ Merchant/Hệ thống vào chi nhánh"
+      >
+        <i class="pi pi-clone text-sm"></i>
+        <span>Tiếp nhận sản phẩm</span>
+      </button>
+
+      <!-- Dùng mẫu hệ thống CTA -->
+      <button *hasPermission="{allOf: [permissions.PRODUCT.MANAGEMENT, permissions.PRODUCT.CATALOG]}"
+        type="button"
+        (click)="openTemplateLibrary()"
+        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-sm transition cursor-pointer shadow-xs"
+        aria-label="Dùng mẫu sản phẩm hệ thống"
+      >
+        <i class="pi pi-sparkles text-sm"></i>
+        <span>Dùng mẫu hệ thống</span>
+      </button>
+
+      <!-- Thêm sản phẩm thủ công CTA -->
+      <button *hasPermission="permissions.PRODUCT.MANAGEMENT"
+        type="button"
+        (click)="openAddModal()"
+        class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white font-medium text-sm transition cursor-pointer shadow-xs"
+        aria-label="Thêm mới sản phẩm"
+      >
+        <i class="pi pi-plus text-sm"></i>
+        <span>Thêm sản phẩm</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 2. Chuyển đổi Chế độ xem (View Selector Tabs) -->
+  <div class="flex items-center justify-between border-b border-greyScale-200 pb-1 shrink-0">
+    <div class="flex items-center gap-2">
+      <button *hasPermission="{ownerOnly: true}"
+        type="button"
+        (click)="onViewChange('MERCHANT')"
+        class="flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-t-lg transition border-b-2 cursor-pointer"
+        [ngClass]="{
+          'border-primary-300 text-primary-400 bg-primary-25/30': activeView() === 'MERCHANT',
+          'border-transparent text-greyScale-600 hover:text-greyScale-900': activeView() !== 'MERCHANT',
+        }"
+      >
+        <i class="pi pi-building text-xs"></i>
+        <span>Toàn chuỗi (Merchant)</span>
+      </button>
+
+      <button
+        type="button"
+        (click)="onViewChange('STORE')"
+        class="flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-t-lg transition border-b-2 cursor-pointer"
+        [ngClass]="{
+          'border-primary-300 text-primary-400 bg-primary-25/30': activeView() === 'STORE',
+          'border-transparent text-greyScale-600 hover:text-greyScale-900': activeView() !== 'STORE',
+        }"
+      >
+        <i class="pi pi-shop text-xs"></i>
+        <span>Theo Cửa hàng (Store)</span>
+      </button>
+
+      <button *hasPermission="{ownerOnly: true}"
+        type="button"
+        (click)="onViewChange('MATRIX')"
+        class="flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-t-lg transition border-b-2 cursor-pointer"
+        [ngClass]="{
+          'border-primary-300 text-primary-400 bg-primary-25/30': activeView() === 'MATRIX',
+          'border-transparent text-greyScale-600 hover:text-greyScale-900': activeView() !== 'MATRIX',
+        }"
+      >
+        <i class="pi pi-th-large text-xs"></i>
+        <span>So sánh Ma trận đa chi nhánh</span>
+      </button>
+    </div>
+
+    <!-- Ngữ cảnh Store hiện tại (chỉ hiện khi View = STORE) -->
+    @if (activeView() === 'STORE') {
+      <div class="flex items-center gap-2">
+        <label for="select-store-context" class="text-xs font-semibold text-greyScale-600">
+          Cửa hàng:
+        </label>
+        <select
+          id="select-store-context"
+          [ngModel]="storeContextService.currentStoreId()"
+          (ngModelChange)="onStoreChange($event)"
+          class="text-xs px-2.5 py-1.5 bg-white border border-primary-200 rounded-lg text-primary-400 font-medium focus:outline-none focus:ring-1 focus:ring-primary-100 cursor-pointer shadow-xs"
+        >
+          @for (s of storeContextService.stores(); track s.storeId || s.id) {
+            <option [value]="s.storeId || s.id">{{ s.storeName || s.name }}</option>
+          }
+        </select>
+
+        <!-- Toggle chỉ hiện sản phẩm sẵn sàng bán (Sellable Only) -->
+        <button
+          type="button"
+          (click)="onSellableOnlyToggle()"
+          class="ml-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer"
+          [ngClass]="{
+            'bg-emerald-50 text-emerald-700 border-emerald-300 font-semibold shadow-xs': sellableOnlyFilter(),
+            'bg-white text-greyScale-600 border-greyScale-200 hover:bg-greyScale-50': !sellableOnlyFilter(),
+          }"
+        >
+          <i [class]="sellableOnlyFilter() ? 'pi pi-check-circle text-emerald-600' : 'pi pi-circle text-greyScale-400'"></i>
+          <span>Chỉ hiện SP bán được</span>
+        </button>
+      </div>
+    }
+  </div>
+
+  <!-- 3. Thanh tìm kiếm & Bộ lọc linh hoạt -->
+  <div
+    class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-white p-3 rounded-lg border border-greyScale-100 shadow-xs shrink-0"
+  >
+    <!-- Tìm kiếm từ khóa -->
+    <div class="w-full lg:max-w-md">
+      <app-search-bar
+        (search)="onSearch($event)"
+        placeholder="Tìm theo tên sản phẩm, mã SKU, Barcode..."
+      ></app-search-bar>
+    </div>
+
+    <!-- Bộ lọc linh hoạt -->
+    <div class="flex flex-wrap items-center gap-2.5">
+      <!-- Lọc Phạm vi (Chỉ hiện khi View = MERCHANT) -->
+      @if (activeView() === 'MERCHANT') {
+        <div class="flex items-center gap-1.5">
+          <label for="filter-scope" class="text-xs font-semibold text-greyScale-600 shrink-0">
+            Phạm vi:
+          </label>
+          <select
+            id="filter-scope"
+            [ngModel]="selectedScopeFilter()"
+            (ngModelChange)="onScopeFilterChange($event)"
+            class="text-xs px-2.5 py-1.5 bg-white border border-greyScale-200 rounded-lg text-greyScale-800 focus:outline-none focus:ring-1 focus:ring-primary-100 cursor-pointer"
+          >
+            <option value="ALL">Tất cả phạm vi</option>
+            <option value="MERCHANT_WIDE">Toàn chuỗi</option>
+            <option value="STORE_SPECIFIC">Riêng cửa hàng</option>
+          </select>
+        </div>
+      }
+
+      <!-- Lọc Danh mục -->
+      <div class="flex items-center gap-1.5">
+        <label for="filter-category" class="text-xs font-semibold text-greyScale-600 shrink-0">
+          Danh mục:
+        </label>
+        <select
+          id="filter-category"
+          [ngModel]="selectedCategoryFilter()"
+          (ngModelChange)="onCategoryFilterChange($event)"
+          class="text-xs px-2.5 py-1.5 bg-white border border-greyScale-200 rounded-lg text-greyScale-800 focus:outline-none focus:ring-1 focus:ring-primary-100 cursor-pointer"
+        >
+          <option value="ALL">Tất cả danh mục</option>
+          @for (cat of categoryService.categories(); track cat.id) {
+            <option [value]="cat.id">{{ cat.name }}</option>
+          }
+        </select>
+      </div>
+
+      <!-- Lọc Trạng thái -->
+      <div
+        class="flex items-center gap-1 bg-greyScale-100 p-0.5 rounded-lg border border-greyScale-200"
+      >
+        <button
+          type="button"
+          (click)="onStatusFilterChange('ALL')"
+          class="px-2.5 py-1 text-xs rounded-md transition font-medium cursor-pointer"
+          [ngClass]="{
+            'bg-white text-greyScale-900 shadow-xs font-semibold': selectedStatusFilter() === 'ALL',
+            'text-greyScale-600 hover:text-greyScale-900': selectedStatusFilter() !== 'ALL',
+          }"
+        >
+          Tất cả
+        </button>
+        <button
+          type="button"
+          (click)="onStatusFilterChange('ACTIVE')"
+          class="px-2.5 py-1 text-xs rounded-md transition font-medium cursor-pointer"
+          [ngClass]="{
+            'bg-white text-emerald-700 shadow-xs font-semibold': selectedStatusFilter() === 'ACTIVE',
+            'text-greyScale-600 hover:text-greyScale-900': selectedStatusFilter() !== 'ACTIVE',
+          }"
+        >
+          Đang kinh doanh
+        </button>
+        <button
+          type="button"
+          (click)="onStatusFilterChange('INACTIVE')"
+          class="px-2.5 py-1 text-xs rounded-md transition font-medium cursor-pointer"
+          [ngClass]="{
+            'bg-white text-greyScale-800 shadow-xs font-semibold': selectedStatusFilter() === 'INACTIVE',
+            'text-greyScale-600 hover:text-greyScale-900': selectedStatusFilter() !== 'INACTIVE',
+          }"
+        >
+          Tạm ngưng
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. BẢNG DỮ LIỆU: BẢNG MERCHANT VIEW -->
+  @if (activeView() === 'MERCHANT') {
+    <div class="flex-1 min-h-0 relative flex flex-col">
+      <p-table
+        [value]="merchantProducts()"
+        [lazy]="true"
+        (onLazyLoad)="onPageChange($event)"
+        [paginator]="true"
+        [rows]="pageSize()"
+        [totalRecords]="totalCount()"
+        [rowsPerPageOptions]="[10, 20, 50]"
+        [loading]="isLoading()"
+        [scrollable]="true"
+        scrollHeight="flex"
+        responsiveLayout="scroll"
+        [rowHover]="true"
+        [tableStyle]="{ 'min-width': '62rem' }"
+        styleClass="p-datatable-sm w-full bg-white text-greyScale-800 finpos-table-fill"
+      >
+        <ng-template pTemplate="header">
+          <tr
+            class="bg-greyScale-25 border-b border-greyScale-100 text-xs text-greyScale-600 font-semibold uppercase tracking-wider text-left"
+          >
+            <th class="p-3.5 whitespace-nowrap">Mã SKU</th>
+            <th class="p-3.5 whitespace-nowrap">Tên sản phẩm</th>
+            <th class="p-3.5 whitespace-nowrap">Danh mục</th>
+            <th class="p-3.5 text-center whitespace-nowrap">Phạm vi</th>
+            <th class="p-3.5 text-right whitespace-nowrap">Giá gốc Merchant</th>
+            <th class="p-3.5 text-center whitespace-nowrap">Tổng tồn kho</th>
+            <th class="p-3.5 text-center whitespace-nowrap">Trạng thái</th>
+            <th class="p-3.5 text-right whitespace-nowrap">Thao tác</th>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="body" let-product>
+          <tr class="border-b border-greyScale-100 text-sm text-greyScale-700 hover:bg-greyScale-50">
+            <!-- Mã SKU -->
+            <td class="p-3.5 whitespace-nowrap font-mono text-xs font-semibold text-greyScale-900">
+              {{ product.sku || '-' }}
+            </td>
+
+            <!-- Tên sản phẩm & Barcode -->
+            <td class="p-3.5">
+              <div class="flex flex-col">
+                <span class="font-medium text-greyScale-900">{{ product.name }}</span>
+                @if (product.barcode) {
+                  <span class="text-[11px] text-greyScale-500 font-mono">
+                    Barcode: {{ product.barcode }}
+                  </span>
+                }
+              </div>
+            </td>
+
+            <!-- Danh mục -->
+            <td class="p-3.5 whitespace-nowrap text-xs text-greyScale-600">
+              {{ product.categoryName || 'Mặc định' }}
+            </td>
+
+            <!-- Phạm vi Scope -->
+            <td class="p-3.5 text-center whitespace-nowrap">
+              @if (product.productScope === 'MERCHANT_WIDE') {
+                <span class="px-2 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                  Toàn chuỗi
+                </span>
+              } @else {
+                <span class="px-2 py-0.5 rounded text-xs font-medium bg-purple-50 text-purple-700 border border-purple-200">
+                  Riêng Store
+                </span>
+              }
+            </td>
+
+            <!-- Giá gốc Merchant -->
+            <td class="p-3.5 text-right whitespace-nowrap font-mono">
+              @if (product.priceVisibilityStatus === 'HIDDEN_NO_PERMISSION') {
+                <span class="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-greyScale-100 text-greyScale-600 border border-greyScale-200">
+                  <i class="pi pi-lock text-xs"></i> Bị ẩn
+                </span>
+              } @else if (product.priceVisibilityStatus === 'CONFIGURED' || (product.priceConfigured && product.merchantBasePrice != null)) {
+                <span class="font-semibold text-greyScale-900">
+                  {{ product.merchantBasePrice | number:'1.0-0' }} {{ product.currencyCode || 'đ' }}
+                </span>
+              } @else {
+                <span class="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                  <i class="pi pi-exclamation-circle text-xs"></i> Chưa có giá
+                </span>
+              }
+            </td>
+
+            <!-- Tổng tồn kho toàn chuỗi -->
+            <td class="p-3.5 text-center whitespace-nowrap font-mono text-xs">
+              @if (product.stockStatus === 'IN_STOCK') {
+                <span class="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                  <i class="pi pi-box text-xs"></i> {{ product.totalStockQuantity | number:'1.0-2' }} {{ product.unitCode }}
+                </span>
+              } @else if (product.stockStatus === 'OUT_OF_STOCK') {
+                <span class="px-2 py-0.5 rounded text-xs bg-red-50 text-red-700 border border-red-200">
+                  Hết hàng
+                </span>
+              } @else if (product.stockStatus === 'NEGATIVE_STOCK') {
+                <span class="px-2 py-0.5 rounded text-xs bg-red-100 text-red-800 font-bold">
+                  Âm kho ({{ product.totalStockQuantity }})
+                </span>
+              } @else if (product.stockStatus === 'UNTRACKED') {
+                <span class="text-greyScale-400">Không theo dõi</span>
+              } @else if (product.stockStatus === 'NOT_INITIALIZED') {
+                <span class="text-amber-600 text-xs">Chưa khởi tạo</span>
+              } @else {
+                <span class="text-greyScale-400 text-xs">Ẩn</span>
+              }
+            </td>
+
+            <!-- Trạng thái -->
+            <td class="p-3.5 text-center whitespace-nowrap">
+              @if (product.status === 'ACTIVE') {
+                <span
+                  class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200"
+                >
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+                  Đang kinh doanh
+                </span>
+              } @else {
+                <span
+                  class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200"
+                >
+                  <span class="w-1.5 h-1.5 rounded-full bg-amber-600"></span>
+                  Tạm ngưng
+                </span>
+              }
+            </td>
+
+            <!-- Thao tác -->
+            <td class="p-3.5 text-right whitespace-nowrap">
+              <div class="inline-flex items-center justify-end gap-1.5">
+                <button *hasPermission="permissions.PRODUCT.MANAGEMENT"
+                  type="button"
+                  (click)="openEditModal(product)"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md bg-primary-0 text-primary-200 hover:bg-primary-25 active:scale-95 transition cursor-pointer border border-primary-50"
+                  aria-label="Chỉnh sửa sản phẩm"
+                >
+                  <i class="pi pi-pencil text-xs"></i>
+                  <span>Sửa</span>
+                </button>
+                <button *hasPermission="permissions.PRODUCT.MANAGEMENT"
+                  type="button"
+                  (click)="openDeleteModal(product)"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md bg-alertError-0 text-alertError-100 hover:bg-alertError-25 active:scale-95 transition cursor-pointer border border-alertError-50"
+                  aria-label="Xóa sản phẩm"
+                >
+                  <i class="pi pi-trash text-xs"></i>
+                </button>
+              </div>
+            </td>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="emptymessage">
+          <tr>
+            <td colspan="8" class="text-center py-10 text-greyScale-500">
+              <i class="pi pi-inbox text-3xl mb-2 text-greyScale-300 block"></i>
+              Không tìm thấy sản phẩm nào trong chuỗi Merchant.
+            </td>
+          </tr>
+        </ng-template>
+      </p-table>
+    </div>
+  }
+
+  <!-- 5. BẢNG DỮ LIỆU: BẢNG STORE EFFECTIVE VIEW -->
+  @if (activeView() === 'STORE') {
+    <div class="flex-1 min-h-0 relative flex flex-col">
+      <p-table
+        [value]="storeProducts()"
+        [lazy]="true"
+        (onLazyLoad)="onPageChange($event)"
+        [paginator]="true"
+        [rows]="pageSize()"
+        [totalRecords]="totalCount()"
+        [rowsPerPageOptions]="[10, 20, 50]"
+        [loading]="isLoading()"
+        [scrollable]="true"
+        scrollHeight="flex"
+        responsiveLayout="scroll"
+        [rowHover]="true"
+        [tableStyle]="{ 'min-width': '72rem' }"
+        styleClass="p-datatable-sm w-full bg-white text-greyScale-800 finpos-table-fill"
+      >
+        <ng-template pTemplate="header">
+          <tr
+            class="bg-greyScale-25 border-b border-greyScale-100 text-xs text-greyScale-600 font-semibold uppercase tracking-wider text-left"
+          >
+            <th class="p-3.5 whitespace-nowrap">Mã SKU</th>
+            <th class="p-3.5 whitespace-nowrap">Tên sản phẩm</th>
+            <th class="p-3.5 whitespace-nowrap">Danh mục</th>
+            <th class="p-3.5 text-center whitespace-nowrap">Cấu hình Store</th>
+            <th class="p-3.5 text-right whitespace-nowrap">Giá bán hiệu lực</th>
+            <th class="p-3.5 text-center whitespace-nowrap">Tồn kho Store</th>
+            <th class="p-3.5 text-center whitespace-nowrap">Khả năng bán</th>
+            <th class="p-3.5 text-right whitespace-nowrap">Thao tác</th>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="body" let-product>
+          <tr
+            class="border-b border-greyScale-100 text-sm hover:bg-greyScale-50"
+            [ngClass]="{ 'opacity-60 bg-greyScale-25': !product.isSellable }"
+          >
+            <!-- Mã SKU -->
+            <td class="p-3.5 whitespace-nowrap font-mono text-xs font-semibold text-greyScale-900">
+              {{ product.sku || '-' }}
+            </td>
+
+            <!-- Tên sản phẩm & Barcode -->
+            <td class="p-3.5">
+              <div class="flex flex-col">
+                <span class="font-medium text-greyScale-900">{{ product.name }}</span>
+                @if (product.barcode) {
+                  <span class="text-[11px] text-greyScale-500 font-mono">
+                    Barcode: {{ product.barcode }}
+                  </span>
+                }
+              </div>
+            </td>
+
+            <!-- Danh mục -->
+            <td class="p-3.5 whitespace-nowrap text-xs text-greyScale-600">
+              {{ product.categoryName || 'Mặc định' }}
+            </td>
+
+            <!-- Cấu hình Store (Bật / Tắt theo StoreProductSetting) -->
+            <td class="p-3.5 text-center whitespace-nowrap">
+              @if (product.storeSettingStatus === 'STORE_SCOPE_MISMATCH') {
+                <span class="px-2 py-0.5 rounded text-xs font-medium bg-purple-50 text-purple-700 border border-purple-200" title="Sản phẩm riêng của Store khác">
+                  Khác Store
+                </span>
+              } @else if (product.storeSettingStatus === 'OVERRIDDEN_DISABLED') {
+                <span class="px-2 py-0.5 rounded text-xs font-medium bg-red-50 text-red-700 border border-red-200" [title]="product.storeSettingReason || 'Tắt tại Store'">
+                  Tắt tại Store
+                </span>
+              } @else if (product.storeSettingStatus === 'OVERRIDDEN_ENABLED') {
+                <span class="px-2 py-0.5 rounded text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  Bật riêng Store
+                </span>
+              } @else {
+                <span class="px-2 py-0.5 rounded text-xs font-medium bg-greyScale-50 text-greyScale-600 border border-greyScale-200">
+                  Mặc định chuỗi
+                </span>
+              }
+            </td>
+
+            <!-- Giá bán hiệu lực (5 tầng fallback) -->
+            <td class="p-3.5 text-right whitespace-nowrap font-mono">
+              @if (product.priceVisibilityStatus === 'HIDDEN_NO_PERMISSION') {
+                <span class="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-greyScale-100 text-greyScale-600 border border-greyScale-200">
+                  <i class="pi pi-lock text-xs"></i> Bị ẩn
+                </span>
+              } @else if (product.priceVisibilityStatus === 'CONFIGURED' || (product.priceConfigured && product.effectiveDisplayPrice != null)) {
+                <div class="flex flex-col items-end">
+                  <span class="font-bold text-primary-300 text-sm">
+                    {{ product.effectiveDisplayPrice | number:'1.0-0' }} {{ product.currencyCode || 'đ' }}
+                  </span>
+                  <span class="text-[10px] text-greyScale-500 font-sans">
+                    Nguồn: {{ product.priceSource }}
+                  </span>
+                </div>
+              } @else {
+                <span class="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                  <i class="pi pi-exclamation-triangle text-xs"></i> Chưa có giá
+                </span>
+              }
+            </td>
+
+            <!-- Tồn kho thực tế Store -->
+            <td class="p-3.5 text-center whitespace-nowrap font-mono text-xs">
+              @if (product.stockStatus === 'IN_STOCK') {
+                <span class="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                  <i class="pi pi-box text-xs"></i> {{ product.onHandQuantity | number:'1.0-2' }} {{ product.unitCode }}
+                </span>
+              } @else if (product.stockStatus === 'OUT_OF_STOCK') {
+                <span class="px-2 py-0.5 rounded text-xs bg-red-50 text-red-700 border border-red-200 font-semibold">
+                  Hết hàng (0)
+                </span>
+              } @else if (product.stockStatus === 'NEGATIVE_STOCK') {
+                <span class="px-2 py-0.5 rounded text-xs bg-red-100 text-red-800 font-bold">
+                  Âm kho ({{ product.onHandQuantity }})
+                </span>
+              } @else if (product.stockStatus === 'UNTRACKED') {
+                <span class="text-greyScale-400">Không theo dõi</span>
+              } @else {
+                <span class="text-amber-600 text-xs">Chưa khởi tạo</span>
+              }
+            </td>
+
+            <!-- Khả năng bán (Sellability) -->
+            <td class="p-3.5 text-center whitespace-nowrap">
+              @if (product.isSellable) {
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <i class="pi pi-check text-[10px]"></i> Sẵn sàng bán
+                </span>
+              } @else {
+                <span
+                  class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 cursor-help"
+                  [title]="product.notSellableReason || 'Không thể bán'"
+                >
+                  <i class="pi pi-ban text-[10px]"></i> Không thể bán
+                </span>
+              }
+            </td>
+
+            <!-- Thao tác -->
+            <td class="p-3.5 text-right whitespace-nowrap">
+              <div class="inline-flex items-center justify-end gap-1.5">
+                <button *hasPermission="permissions.INVENTORY.OVERVIEW"
+                  type="button"
+                  (click)="openLotModal(product.productId, product.name)"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md bg-secondary-0 text-secondary-300 hover:bg-secondary-50 transition cursor-pointer border border-secondary-100"
+                  aria-label="Quản lý Lô & Hạn sử dụng"
+                  title="Quản lý Lô & FEFO/FIFO"
+                >
+                  <i class="pi pi-box text-xs"></i>
+                  <span>Lô hàng</span>
+                </button>
+                <button *hasPermission="permissions.PRODUCT.MANAGEMENT"
+                  type="button"
+                  (click)="openEditModal(product)"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md bg-primary-0 text-primary-200 hover:bg-primary-25 active:scale-95 transition cursor-pointer border border-primary-50"
+                  aria-label="Chỉnh sửa sản phẩm"
+                >
+                  <i class="pi pi-pencil text-xs"></i>
+                  <span>Sửa</span>
+                </button>
+              </div>
+            </td>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="emptymessage">
+          <tr>
+            <td colspan="8" class="text-center py-10 text-greyScale-500">
+              <i class="pi pi-shop text-3xl mb-2 text-greyScale-300 block"></i>
+              Không tìm thấy sản phẩm hiệu lực nào tại Cửa hàng được chọn.
+            </td>
+          </tr>
+        </ng-template>
+      </p-table>
+    </div>
+  }
+
+  <!-- 6. BẢNG DỮ LIỆU: BẢNG MATRIX VIEW -->
+  @if (activeView() === 'MATRIX') {
+    <div class="flex-1 min-h-0 relative flex flex-col">
+      <p-table
+        [value]="matrixProducts()"
+        [lazy]="true"
+        (onLazyLoad)="onPageChange($event)"
+        [paginator]="true"
+        [rows]="pageSize()"
+        [totalRecords]="totalCount()"
+        [rowsPerPageOptions]="[10, 20, 50]"
+        [loading]="isLoading()"
+        [scrollable]="true"
+        scrollHeight="flex"
+        responsiveLayout="scroll"
+        [rowHover]="true"
+        [tableStyle]="{ 'min-width': '75rem' }"
+        styleClass="p-datatable-sm w-full bg-white text-greyScale-800 finpos-table-fill"
+      >
+        <ng-template pTemplate="header">
+          <tr
+            class="bg-greyScale-25 border-b border-greyScale-100 text-xs text-greyScale-600 font-semibold uppercase tracking-wider text-left"
+          >
+            <th class="p-3.5 whitespace-nowrap">Mã SKU</th>
+            <th class="p-3.5 whitespace-nowrap">Tên sản phẩm</th>
+            <th class="p-3.5 text-right whitespace-nowrap">Giá gốc Chuỗi</th>
+            @for (sId of selectedMatrixStoreIds(); track sId) {
+              <th class="p-3.5 text-center whitespace-nowrap border-l border-greyScale-100">
+                Chi nhánh ({{ sId | slice:0:8 }})
+              </th>
+            }
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="body" let-product>
+          <tr class="border-b border-greyScale-100 text-sm hover:bg-greyScale-50">
+            <!-- Mã SKU -->
+            <td class="p-3.5 whitespace-nowrap font-mono text-xs font-semibold text-greyScale-900">
+              {{ product.sku || '-' }}
+            </td>
+
+            <!-- Tên sản phẩm -->
+            <td class="p-3.5">
+              <div class="flex flex-col">
+                <span class="font-medium text-greyScale-900">{{ product.name }}</span>
+                <span class="text-[11px] text-greyScale-500 font-mono">
+                  {{ product.categoryName || 'Mặc định' }}
+                </span>
+              </div>
+            </td>
+
+            <!-- Giá gốc Chuỗi -->
+            <td class="p-3.5 text-right whitespace-nowrap font-mono">
+              @if (product.priceVisibilityStatus === 'HIDDEN_NO_PERMISSION') {
+                <span class="text-xs text-greyScale-500"><i class="pi pi-lock text-xs"></i> Ẩn</span>
+              } @else if (product.priceVisibilityStatus === 'CONFIGURED' || (product.priceConfigured && product.merchantBasePrice != null)) {
+                <span class="font-semibold text-greyScale-900">
+                  {{ product.merchantBasePrice | number:'1.0-0' }} đ
+                </span>
+              } @else {
+                <span class="text-xs text-amber-600">Chưa có giá</span>
+              }
+            </td>
+
+            <!-- Cấu hình và Giá theo từng Store -->
+            @for (sId of selectedMatrixStoreIds(); track sId) {
+              <td class="p-3.5 text-center whitespace-nowrap border-l border-greyScale-100">
+                @if (product.storeConfigurations && product.storeConfigurations[sId]; as sConf) {
+                  <div class="flex flex-col items-center gap-0.5">
+                    @if (sConf.priceVisibilityStatus === 'HIDDEN_NO_PERMISSION') {
+                      <span class="text-[11px] text-greyScale-500"><i class="pi pi-lock text-[10px]"></i> Ẩn</span>
+                    } @else if (sConf.priceVisibilityStatus === 'CONFIGURED' || (sConf.priceConfigured && sConf.effectiveDisplayPrice != null)) {
+                      <span class="font-mono font-semibold text-primary-300 text-xs">
+                        {{ sConf.effectiveDisplayPrice | number:'1.0-0' }} đ
+                      </span>
+                    } @else {
+                      <span class="text-[11px] text-amber-600">Chưa giá</span>
+                    }
+
+                    <div class="flex items-center gap-1 text-[11px]">
+                      @if (sConf.stockStatus === 'IN_STOCK') {
+                        <span class="text-emerald-700 font-medium">Kho: {{ sConf.onHandQuantity }}</span>
+                      } @else if (sConf.stockStatus === 'OUT_OF_STOCK') {
+                        <span class="text-red-600">Hết hàng</span>
+                      } @else {
+                        <span class="text-greyScale-400">-</span>
+                      }
+                    </div>
+
+                    @if (sConf.storeSettingStatus === 'STORE_SCOPE_MISMATCH') {
+                      <span class="text-[10px] text-purple-700 font-semibold bg-purple-50 px-1 rounded">[Khác Store]</span>
+                    } @else if (!sConf.isAvailableAtStore) {
+                      <span class="text-[10px] text-red-600 font-semibold">[Tắt tại Store]</span>
+                    }
+                  </div>
+                } @else {
+                  <span class="text-greyScale-400 text-xs">-</span>
+                }
+              </td>
+            }
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="emptymessage">
+          <tr>
+            <td [attr.colspan]="3 + selectedMatrixStoreIds().length" class="text-center py-10 text-greyScale-500">
+              <i class="pi pi-th-large text-3xl mb-2 text-greyScale-300 block"></i>
+              Không có dữ liệu ma trận so sánh.
+            </td>
+          </tr>
+        </ng-template>
+      </p-table>
+    </div>
+  }
+
+  <!-- Modals -->
+  @if (isEditModalOpen()) {
+    <app-product-edit-modal
+      [isOpen]="isEditModalOpen()"
+      [product]="selectedProductForEdit()"
+      [categories]="categoryService.categories()"
+      [isSubmitting]="isSubmittingEdit()"
+      (save)="onSaveProduct($event)"
+      (cancel)="closeEditModal()"
+      (close)="closeEditModal()"
+    ></app-product-edit-modal>
+  }
+
+  @if (isDeleteModalOpen()) {
+    <app-product-delete-modal
+      [isOpen]="isDeleteModalOpen()"
+      [product]="selectedProductForDelete()"
+      [expectedName]="selectedProductForDelete()?.name || ''"
+      [isLoading]="isDeleting()"
+      (confirm)="onConfirmDelete()"
+      (cancel)="closeDeleteModal()"
+      (close)="closeDeleteModal()"
+    ></app-product-delete-modal>
+  }
+
+  @if (isAddModalOpen()) {
+    <app-product-add-modal
+      [isOpen]="isAddModalOpen()"
+      [categories]="categoryService.categories()"
+      (confirm)="onConfirmAdd($event)"
+      (cancel)="closeAddModal()"
+      (close)="closeAddModal()"
+    ></app-product-add-modal>
+  }
+
+  @if (isOnboardingModalOpen()) {
+    <app-product-onboarding-modal
+      [visible]="isOnboardingModalOpen()"
+      (visibleChange)="isOnboardingModalOpen.set($event)"
+      [isSkipping]="isSkippingOnboarding()"
+      (useTemplate)="onUseTemplateFromOnboarding()"
+      (createManual)="onCreateManualFromOnboarding()"
+      (skip)="onSkipOnboarding()"
+      (close)="isOnboardingModalOpen.set(false)"
+    ></app-product-onboarding-modal>
+  }
+
+  @if (isTemplateLibraryModalOpen()) {
+    <app-template-library-modal
+      [visible]="isTemplateLibraryModalOpen()"
+      (visibleChange)="isTemplateLibraryModalOpen.set($event)"
+      (close)="isTemplateLibraryModalOpen.set(false)"
+      (adopted)="onTemplatesAdopted($event)"
+      (templatesAdopted)="onTemplatesAdopted($event)"
+      (createManual)="onCreateManualFromOnboarding()"
+    ></app-template-library-modal>
+  }
+
+  <!-- Modal Quản lý Lô & FEFO/FIFO -->
+  @if (isLotModalOpen()) {
+    <app-lot-management-modal
+      [isOpen]="isLotModalOpen()"
+      [productId]="selectedProductForLot()?.id || null"
+      [productName]="selectedProductForLot()?.name || 'Sản phẩm'"
+      (close)="closeLotModal()"
+    ></app-lot-management-modal>
+  }
+
+  <!-- Modal Tiếp nhận sản phẩm (Product Adoption Wizard) -->
+  @if (isAdoptModalOpen()) {
+    <app-product-adopt-modal
+      [isOpen]="isAdoptModalOpen()"
+      [initialSourceProductId]="selectedProductIdForAdopt()"
+      (close)="closeAdoptModal()"
+      (adoptionComplete)="onProductAdopted()"
+    ></app-product-adopt-modal>
+  }
+</div>

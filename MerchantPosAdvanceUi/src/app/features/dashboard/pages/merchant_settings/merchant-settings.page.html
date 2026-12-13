@@ -1,0 +1,185 @@
+<div class="flex flex-col h-full bg-greyScale-50 p-4 lg:p-6 min-w-0">
+  <header class="flex justify-between items-center mb-6 shrink-0">
+    <div>
+      <h1 class="title-h2 text-greyScale-900">Cài đặt doanh nghiệp</h1>
+      <p class="body-small text-greyScale-500 mt-1">Cấu hình hồ sơ pháp lý, bảo mật và hạn mức</p>
+    </div>
+
+    <button
+      class="btn-md bg-primary-200 hover:bg-primary-300 text-white transition-colors"
+      (click)="onSave()"
+      [disabled]="isLoading() || isSaving()"
+    >
+      @if (isSaving()) {
+        <i class="pi pi-spin pi-spinner mr-2"></i> Đang lưu...
+      } @else {
+        <i class="pi pi-save mr-2"></i> Lưu cài đặt
+      }
+    </button>
+  </header>
+
+  <div
+    class="flex-1 overflow-y-auto min-h-0 bg-white rounded-xl border border-greyScale-200 shadow-sm"
+  >
+    @if (isLoading()) {
+      <div class="p-6 flex flex-col gap-6">
+        <p-skeleton width="100%" height="3rem"></p-skeleton>
+        <p-skeleton width="100%" height="15rem"></p-skeleton>
+      </div>
+    } @else {
+      <form [formGroup]="settingsForm" class="h-full flex flex-col">
+        <p-tabs value="0" styleClass="flex-1 flex flex-col min-h-0">
+          <p-tablist>
+            <p-tab value="0">Hồ sơ pháp lý</p-tab>
+            <p-tab value="1">Bảo mật & Hạn mức</p-tab>
+          </p-tablist>
+          <p-tabpanels>
+            <!-- Tab 1: Hồ sơ pháp lý -->
+            <p-tabpanel value="0">
+              <div class="p-4 flex flex-col gap-6 max-w-2xl">
+                <div class="flex flex-col gap-2">
+                  <label class="font-bold text-sm text-greyScale-900"
+                    >Mã số thuế (MST) <span class="text-alertError-200">*</span></label
+                  >
+                  <div class="flex gap-2">
+                    <input
+                      type="text"
+                      formControlName="taxCode"
+                      class="flex-1 px-3 py-2 border rounded-lg focus:outline-none transition-colors"
+                      [ngClass]="
+                        settingsForm.get('taxCode')?.invalid && settingsForm.get('taxCode')?.touched
+                          ? 'border-alertError-200 focus:border-alertError-200 bg-alertError-10'
+                          : 'border-greyScale-200 focus:border-primary-200'
+                      "
+                    />
+                    <button
+                      type="button"
+                      class="btn-md bg-greyScale-800 hover:bg-greyScale-900 text-white transition-colors shrink-0"
+                      (click)="verifyTaxCode()"
+                      [disabled]="isVerifyingTax()"
+                    >
+                      @if (isVerifyingTax()) {
+                        <i class="pi pi-spin pi-spinner mr-2"></i> Đang tra cứu...
+                      } @else {
+                        <i class="pi pi-search mr-2"></i> Xác thực MST
+                      }
+                    </button>
+                  </div>
+                  @if (
+                    settingsForm.get('taxCode')?.invalid && settingsForm.get('taxCode')?.touched
+                  ) {
+                    <small class="text-alertError-200">
+                      <i class="pi pi-exclamation-circle mr-1"></i> Mã số thuế không được trống và
+                      chỉ chứa chữ số
+                    </small>
+                  }
+                </div>
+
+                <div class="flex flex-col gap-2">
+                  <label class="font-bold text-sm text-greyScale-900"
+                    >Tên doanh nghiệp hợp pháp <span class="text-alertError-200">*</span></label
+                  >
+                  <input
+                    type="text"
+                    formControlName="legalName"
+                    class="w-full px-3 py-2 border rounded-lg focus:outline-none transition-colors"
+                    [ngClass]="
+                      settingsForm.get('legalName')?.invalid &&
+                      settingsForm.get('legalName')?.touched
+                        ? 'border-alertError-200 focus:border-alertError-200 bg-alertError-10'
+                        : 'border-greyScale-200 focus:border-primary-200'
+                    "
+                  />
+                  @if (
+                    settingsForm.get('legalName')?.invalid && settingsForm.get('legalName')?.touched
+                  ) {
+                    <small class="text-alertError-200">
+                      <i class="pi pi-exclamation-circle mr-1"></i> Tên doanh nghiệp bắt buộc nhập
+                    </small>
+                  }
+                </div>
+              </div>
+            </p-tabpanel>
+
+            <!-- Tab 2: Cấu hình bảo mật & Hạn mức -->
+            <p-tabpanel value="1">
+              <div class="p-4 flex flex-col gap-8 max-w-2xl">
+                <section class="flex flex-col gap-4">
+                  <h3 class="title-h3 text-greyScale-900 border-b border-greyScale-200 pb-2">
+                    Bảo mật thiết bị
+                  </h3>
+
+                  <div class="flex flex-col gap-2">
+                    <label class="font-bold text-sm text-greyScale-900"
+                      >Ngưỡng khóa tài khoản tự động (Auto-Lock Threshold)</label
+                    >
+                    <p class="text-xs text-greyScale-500 mb-1">
+                      Thiết bị POS không phát sinh giao dịch sau số giờ dưới đây sẽ tự động bị khóa
+                      (Yêu cầu Staff Key để mở lại).
+                    </p>
+                    <div class="flex items-center gap-3">
+                      <input
+                        type="number"
+                        formControlName="autoLockThreshold"
+                        class="w-32 px-3 py-2 border rounded-lg focus:outline-none transition-colors text-right font-mono"
+                        [ngClass]="
+                          settingsForm.get('autoLockThreshold')?.invalid &&
+                          settingsForm.get('autoLockThreshold')?.touched
+                            ? 'border-alertError-200 focus:border-alertError-200 bg-alertError-10'
+                            : 'border-greyScale-200 focus:border-primary-200'
+                        "
+                      />
+                      <span class="font-bold text-greyScale-700">Giờ</span>
+                    </div>
+                    @if (
+                      settingsForm.get('autoLockThreshold')?.invalid &&
+                      settingsForm.get('autoLockThreshold')?.touched
+                    ) {
+                      <small class="text-alertError-200">
+                        <i class="pi pi-exclamation-circle mr-1"></i> Phải từ 1 đến 720 giờ
+                      </small>
+                    }
+                  </div>
+                </section>
+
+                <section class="flex flex-col gap-4">
+                  <h3 class="title-h3 text-greyScale-900 border-b border-greyScale-200 pb-2">
+                    Hạn mức giao dịch
+                  </h3>
+
+                  <div class="flex flex-col gap-2">
+                    <label class="font-bold text-sm text-greyScale-900"
+                      >Giới hạn số tiền 1 giao dịch (VNĐ)</label
+                    >
+                    <p class="text-xs text-greyScale-500 mb-1">
+                      Cảnh báo nếu đơn hàng vượt quá mức tiền này.
+                    </p>
+                    <input
+                      type="number"
+                      formControlName="transactionLimit"
+                      class="w-full px-3 py-2 border rounded-lg focus:outline-none transition-colors font-mono"
+                      [ngClass]="
+                        settingsForm.get('transactionLimit')?.invalid &&
+                        settingsForm.get('transactionLimit')?.touched
+                          ? 'border-alertError-200 focus:border-alertError-200 bg-alertError-10'
+                          : 'border-greyScale-200 focus:border-primary-200'
+                      "
+                    />
+                    @if (
+                      settingsForm.get('transactionLimit')?.invalid &&
+                      settingsForm.get('transactionLimit')?.touched
+                    ) {
+                      <small class="text-alertError-200">
+                        <i class="pi pi-exclamation-circle mr-1"></i> Hạn mức tối thiểu 100,000 VNĐ
+                      </small>
+                    }
+                  </div>
+                </section>
+              </div>
+            </p-tabpanel>
+          </p-tabpanels>
+        </p-tabs>
+      </form>
+    }
+  </div>
+</div>

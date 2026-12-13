@@ -1,0 +1,92 @@
+package com.posadvance.platform.order.internal.salesreturn.service;
+
+import com.posadvance.platform.finance.api.FinancePermissions;
+
+import com.posadvance.platform.order.internal.salesreturn.dto.request.*;
+import com.posadvance.platform.order.internal.salesreturn.dto.response.ReturnCaseResponse;
+import com.posadvance.platform.order.internal.salesreturn.entity.ReturnCase;
+import com.posadvance.platform.order.internal.salesreturn.enums.RefundStatus;
+import com.posadvance.platform.order.internal.salesreturn.repository.ReturnCaseRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class RefundExecutionService {
+    private final ReturnCaseRepository cases;
+    private final ReturnAccessPolicy access;
+    private final SalesReturnService returns;
+    private final com.posadvance.platform.finance.api.CashRefundApi cashRefunds;
+    private final com.posadvance.platform.order.internal.repository.OrderRepository orders;
+
+    private ReturnCase locked(UUID id, String permission) {
+        access.actor();
+        ReturnCase c = cases.findByIdWithLock(id).orElseThrow(ReturnAccessPolicy::denied);
+        access.require(c.getMerchantId(), c.getStoreId(), id.toString(), permission);
+        return c;
+    }
+    @Transactional
+    public ReturnCaseResponse approveRefund(UUID id, ApproveRefundRequest request) {
+        ReturnCase c = locked(id, FinancePermissions.REFUND_APPROVAL);
+        if (!c.isRefundRequested()) throw SalesReturnService.bad("REFUND_NOT_REQUESTED");
+        if (c.getRefundStatus() != RefundStatus.PENDING_APPROVAL || ReturnWorkflow.frozen(c)) throw SalesReturnService.conflict("REFUND_DECISION_ALREADY_RECORDED");
+        BigDecimal amount = request == null || request.getApprovedRefundAmount() == null ? c.getRequestedAmount() : request.getApprovedRefundAmount();
+        if (amount.signum() < 0 || amount.scale()>4 || amount.precision()>19 || amount.precision()-(long)amount.scale()>15 || amount.compareTo(c.getRequestedAmount()) > 0) throw SalesReturnService.bad("REFUND_AMOUNT_EXCEEDS_REQUEST");
+        c.setApprovalNotes(request == null ? null : request.getNotes());
+        c.setApprovedRefundAmount(amount);
+        c.setApprovedBy(access.actor().membershipId()); c.setApprovedAt(LocalDateTime.now());
+        c.setRefundStatus(RefundStatus.APPROVED);
+        ReturnWorkflow.refresh(c);
+        return returns.mapToResponse(cases.save(c));
+    }
+    @Transactional
+    public ReturnCaseResponse rejectRefund(UUID id, RejectRefundRequest request) {
+        ReturnCase c = locked(id, FinancePermissions.REFUND_APPROVAL);
+        if (!c.isRefundRequested() || request == null || request.getRejectionReason() == null || request.getRejectionReason().isBlank()) throw SalesReturnService.bad("REFUND_REJECTION_REASON_REQUIRED");
+        if (c.getRefundStatus() != RefundStatus.PENDING_APPROVAL || ReturnWorkflow.frozen(c)) throw SalesReturnService.conflict("REFUND_DECISION_ALREADY_RECORDED");
+        c.setRejectedBy(access.actor().membershipId()); c.setRejectedAt(LocalDateTime.now()); c.setRejectionReason(request.getRejectionReason());
+        c.setRefundStatus(RefundStatus.REJECTED);
+        // Rejection of money does not discard received goods or release return quantity eligibility.
+        ReturnWorkflow.refresh(c);
+        return returns.mapToResponse(cases.save(c));
+    }
+    @Transactional
+    public ReturnCaseResponse disburseCashRefund(UUID id, DisburseRefundRequest request) {
+        access.actor();
+        // Read target only to determine lock order, authorize before acquiring any target lock.
+        var target=cases.findDisbursementScope(id).orElseThrow(ReturnAccessPolicy::denied);
+        access.require(target.getMerchantId(),target.getStoreId(),id.toString(),FinancePermissions.REFUND_DISBURSEMENT);
+        var order=orders.findByIdWithLock(target.getOrderId()).orElseThrow(ReturnAccessPolicy::denied);
+        ReturnCase c = locked(id, FinancePermissions.REFUND_DISBURSEMENT);
+        if(!order.getId().equals(c.getOrderId()) || !java.util.Objects.equals(order.getMerchantId(),c.getMerchantId()) || !java.util.Objects.equals(order.getStoreId(),c.getStoreId())) throw ReturnAccessPolicy.denied();
+        if (!java.util.Set.of(RefundStatus.APPROVED,RefundStatus.PENDING_DISBURSEMENT,RefundStatus.REFUNDED).contains(c.getRefundStatus())) throw SalesReturnService.conflict("REFUND_REQUIRES_APPROVAL");
+        if (request != null && request.getPaymentMethod() != null && !"CASH".equals(request.getPaymentMethod())) throw SalesReturnService.bad("ONLY_CASH_REFUND_SUPPORTED");
+        // ReturnCase ID is the stable payout idempotency key; partial installments are not supported.
+        var amount=c.getApprovedRefundAmount();
+        if(amount==null || amount.signum()<=0 || request!=null && request.getAmount()!=null && amount.compareTo(request.getAmount())!=0) throw SalesReturnService.bad("ONE_FULL_APPROVED_REFUND_REQUIRED");
+        var result=cashRefunds.disburse(new com.posadvance.platform.finance.api.CashRefundApi.Command(id,c.getOrderId().toString(),c.getMerchantId(),c.getStoreId(),amount));
+        if(result==null) throw SalesReturnService.conflict("REFUND_FINANCE_EVIDENCE_MISSING");
+        if("INSUFFICIENT_FUNDS".equals(result.outcome())) {
+            if(c.getRefundStatus()==RefundStatus.REFUNDED) throw SalesReturnService.conflict("REFUND_REPLAY_EVIDENCE_MISSING");
+            c.setRefundStatus(RefundStatus.PENDING_DISBURSEMENT);
+            c.setDisbursementBlockReason("INSUFFICIENT_EVIDENCED_CASH");
+            return returns.mapToResponse(cases.save(c));
+        }
+        if(!"DISBURSED".equals(result.outcome()) || result.refundTransactionId()==null || result.shiftId()==null || result.confirmedAt()==null || result.performedByMembershipId()==null || result.amount()==null || result.amount().compareTo(amount)!=0) throw SalesReturnService.conflict("REFUND_FINANCE_EVIDENCE_MISSING");
+        if(c.getRefundStatus()==RefundStatus.REFUNDED) {
+            if(!result.refundTransactionId().equals(c.getRefundTransactionId()) || !result.shiftId().equals(c.getRefundShiftId()) || c.getActualRefundedAmount().compareTo(amount)!=0) throw SalesReturnService.conflict("REFUND_REPLAY_CONFLICT");
+            return returns.mapToResponse(c);
+        }
+        c.setActualRefundedAmount(result.amount());
+        c.setRefundTransactionId(result.refundTransactionId()); c.setRefundShiftId(result.shiftId());
+        c.setDisbursedBy(result.performedByMembershipId());
+        c.setDisbursedAt(LocalDateTime.ofInstant(result.confirmedAt(),java.time.ZoneOffset.UTC));
+        c.setDisbursementBlockReason(null); c.setRefundStatus(RefundStatus.REFUNDED);
+        ReturnWorkflow.refresh(c);
+        return returns.mapToResponse(cases.save(c));
+    }
+}

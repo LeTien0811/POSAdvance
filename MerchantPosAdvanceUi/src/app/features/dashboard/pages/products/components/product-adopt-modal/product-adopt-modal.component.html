@@ -1,0 +1,348 @@
+<p-dialog
+  [visible]="isOpen()"
+  (visibleChange)="onCancel()"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [closable]="true"
+  styleClass="max-w-2xl w-full mx-4 rounded-xl shadow-lg border border-[var(--color-greyScale-100)] bg-white overflow-hidden"
+  header="Quy trình Tiếp nhận Sản phẩm vào Cửa hàng (Product Adoption Wizard)"
+>
+  <div class="space-y-4 pt-2">
+    <!-- Stepper Header -->
+    <div class="flex items-center justify-between text-xs text-[var(--color-greyScale-500)] pb-2 border-b border-[var(--color-greyScale-100)] font-medium">
+      <span>Bước {{ currentStep() }} / 4:</span>
+      <span class="text-[var(--color-primary-300)] font-semibold">
+        @switch (currentStep()) {
+          @case (1) { Chọn sản phẩm & cửa hàng }
+          @case (2) { Giá bán & cô lập tồn kho }
+          @case (3) { Chế độ quản lý & theo dõi lô }
+          @case (4) { Xác nhận tiếp nhận }
+        }
+      </span>
+    </div>
+
+    <!-- Error Banner -->
+    @if (errorMessage()) {
+      <div class="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-center justify-between">
+        <span>{{ errorMessage() }}</span>
+        <button
+          type="button"
+          (click)="errorMessage.set(null)"
+          class="text-red-500 font-bold ml-2"
+          aria-label="Đóng lỗi"
+        >
+          ✕
+        </button>
+      </div>
+    }
+
+    <!-- STEP 1: Select Source & Target Store -->
+    @if (currentStep() === 1) {
+      <div class="space-y-4 py-2">
+        <div class="space-y-1.5">
+          <label class="block text-xs font-semibold text-[var(--color-greyScale-800)]">
+            Mã hoặc ID Sản phẩm nguồn từ Merchant / Hệ thống <span class="text-red-500">*</span>
+          </label>
+          <div class="flex gap-2">
+            <input
+              type="text"
+              [(ngModel)]="sourceProductId"
+              (blur)="loadPreview()"
+              placeholder="VD: prod-uuid-001 hoặc SKU..."
+              class="flex-1 px-3 py-2 text-sm border border-[var(--color-greyScale-200)] rounded-lg focus:outline-none focus:ring-1 focus:ring-[var(--color-primary-300)] font-mono"
+            />
+            <button
+              type="button"
+              (click)="loadPreview()"
+              [disabled]="isLoading() || !sourceProductId().trim()"
+              class="px-4 py-2 bg-[var(--color-greyScale-100)] hover:bg-[var(--color-greyScale-200)] text-[var(--color-greyScale-800)] text-xs font-medium rounded-lg transition disabled:opacity-50"
+            >
+              Kiểm tra
+            </button>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="block text-xs font-semibold text-[var(--color-greyScale-800)]">
+            Cửa hàng tiếp nhận <span class="text-red-500">*</span>
+          </label>
+          <select
+            [(ngModel)]="targetStoreId"
+            (change)="loadPreview()"
+            class="w-full px-3 py-2 text-sm border border-[var(--color-greyScale-200)] rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[var(--color-primary-300)]"
+          >
+            @for (s of stores(); track (s.storeId || s.id)) {
+              <option [value]="s.storeId || s.id">
+                {{ s.storeName || s.name }} ({{ s.storeId || s.id }})
+              </option>
+            }
+          </select>
+        </div>
+
+        @if (preview(); as p) {
+          <div class="p-3 bg-[var(--color-greyScale-25)] rounded-lg border border-[var(--color-greyScale-100)] text-xs space-y-1.5">
+            <div class="flex justify-between">
+              <span class="text-[var(--color-greyScale-500)]">Tên sản phẩm:</span>
+              <strong class="text-[var(--color-greyScale-800)]">{{ p.productName }}</strong>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-[var(--color-greyScale-500)]">Mã SKU:</span>
+              <span class="font-mono">{{ p.sku }}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-[var(--color-greyScale-500)]">Giá chuẩn Merchant:</span>
+              <span class="font-bold text-[var(--color-primary-300)] tabular-nums">
+                {{ p.merchantBasePrice ? (p.merchantBasePrice | number) + ' đ' : 'Chưa thiết lập' }}
+              </span>
+            </div>
+          </div>
+        }
+      </div>
+    }
+
+    <!-- STEP 2: Local Pricing & Stock Isolation -->
+    @if (currentStep() === 2) {
+      <div class="space-y-4">
+        <!-- Stock Isolation Invariant Alert -->
+        <div class="p-3 bg-[var(--color-secondary-0)] border border-[var(--color-secondary-100)] rounded-lg text-xs text-[var(--color-secondary-300)] flex items-start gap-2">
+          <i class="pi pi-info-circle text-sm shrink-0 mt-0.5"></i>
+          <div>
+            <strong>Quy tắc cô lập kho (Stock Isolation):</strong> Tồn kho giữa các cửa hàng được phân tách độc lập tuyệt đối. Việc tiếp nhận sản phẩm không tự động chia sẻ số dư từ kho khác mà cần phiếu nhập kho riêng.
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="block text-xs font-semibold text-[var(--color-greyScale-800)]">
+            Giá bán tại cửa hàng (Local Base Price) <span class="text-red-500">*</span>
+          </label>
+          <div class="flex items-center gap-2">
+            <input
+              type="number"
+              min="1"
+              [(ngModel)]="localBasePrice"
+              class="w-full px-3 py-2 text-sm border border-[var(--color-greyScale-200)] rounded-lg focus:outline-none focus:ring-1 focus:ring-[var(--color-primary-300)] font-mono font-bold tabular-nums"
+            />
+            <span class="text-xs font-medium text-[var(--color-greyScale-600)]">VND</span>
+          </div>
+          <p class="text-[11px] text-[var(--color-greyScale-400)]">
+            Sản phẩm chỉ có thể mở bán tại quầy POS khi đã được cấu hình giá bán cục bộ hợp lệ.
+          </p>
+        </div>
+
+        <div class="p-3 bg-[var(--color-greyScale-25)] rounded-lg border border-[var(--color-greyScale-100)] flex items-center justify-between">
+          <div>
+            <div class="text-xs font-semibold text-[var(--color-greyScale-800)]">
+              Mở bán ngay tại POS (Sellable Status)
+            </div>
+            <div class="text-[11px] text-[var(--color-greyScale-500)]">
+              Cho phép hiển thị sản phẩm trên màn hình thu ngân ngay sau khi tiếp nhận.
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            [(ngModel)]="isSellableImmediately"
+            class="h-4 w-4 rounded text-[var(--color-primary-300)] focus:ring-[var(--color-primary-300)]"
+          />
+        </div>
+      </div>
+    }
+
+    <!-- STEP 3: Tracking Mode & Lot Management -->
+    @if (currentStep() === 3) {
+      <div class="space-y-4">
+        <label class="block text-xs font-semibold text-[var(--color-greyScale-800)]">
+          Chọn chế độ quản lý tồn kho tại chi nhánh:
+        </label>
+
+        <div class="space-y-2.5 text-xs">
+          <label
+            class="p-3 border rounded-lg flex items-start gap-2.5 cursor-pointer hover:bg-[var(--color-greyScale-50)] transition"
+            [class.border-[var(--color-primary-300)]]="trackingMode() === 'QUANTITY_TRACKED'"
+            [class.bg-[var(--color-primary-0)]]="trackingMode() === 'QUANTITY_TRACKED'"
+          >
+            <input
+              type="radio"
+              name="trackMode"
+              value="QUANTITY_TRACKED"
+              [ngModel]="trackingMode()"
+              (ngModelChange)="trackingMode.set($event)"
+              class="mt-0.5"
+            />
+            <div>
+              <div class="font-semibold text-[var(--color-greyScale-800)]">Theo dõi theo số lượng (Quantity Tracked)</div>
+              <div class="text-[var(--color-greyScale-500)]">
+                Quản lý số lượng tồn kho tổng thể, tự động trừ kho khi bán đơn lẻ.
+              </div>
+            </div>
+          </label>
+
+          <label
+            class="p-3 border rounded-lg flex items-start gap-2.5 cursor-pointer hover:bg-[var(--color-greyScale-50)] transition"
+            [class.border-[var(--color-primary-300)]]="trackingMode() === 'LOT_TRACKED'"
+            [class.bg-[var(--color-primary-0)]]="trackingMode() === 'LOT_TRACKED'"
+          >
+            <input
+              type="radio"
+              name="trackMode"
+              value="LOT_TRACKED"
+              [ngModel]="trackingMode()"
+              (ngModelChange)="trackingMode.set($event)"
+              class="mt-0.5"
+            />
+            <div>
+              <div class="font-semibold text-[var(--color-greyScale-800)]">
+                Theo dõi theo Lô & Hạn sử dụng (Lot Tracked - FEFO/FIFO)
+              </div>
+              <div class="text-[var(--color-greyScale-500)]">
+                Bắt buộc nhập số lô, ngày sản xuất và hạn dùng khi nhập kho. Tự động xuất kho theo chính sách FEFO/FIFO.
+              </div>
+            </div>
+          </label>
+
+          <label
+            class="p-3 border rounded-lg flex items-start gap-2.5 cursor-pointer hover:bg-[var(--color-greyScale-50)] transition"
+            [class.border-[var(--color-primary-300)]]="trackingMode() === 'UNTRACKED'"
+            [class.bg-[var(--color-primary-0)]]="trackingMode() === 'UNTRACKED'"
+          >
+            <input
+              type="radio"
+              name="trackMode"
+              value="UNTRACKED"
+              [ngModel]="trackingMode()"
+              (ngModelChange)="trackingMode.set($event)"
+              class="mt-0.5"
+            />
+            <div>
+              <div class="font-semibold text-[var(--color-greyScale-800)]">Không quản lý kho (Untracked)</div>
+              <div class="text-[var(--color-greyScale-500)]">
+                Dịch vụ hoặc hàng hóa không giới hạn số lượng bán.
+              </div>
+            </div>
+          </label>
+        </div>
+
+        <div class="space-y-1.5 pt-2">
+          <label class="block text-xs font-semibold text-[var(--color-greyScale-800)]">
+            Ngưỡng cảnh báo sắp hết hàng (Low stock threshold):
+          </label>
+          <input
+            type="number"
+            min="0"
+            [(ngModel)]="lowStockThreshold"
+            class="w-32 px-3 py-1.5 text-xs border border-[var(--color-greyScale-200)] rounded-lg tabular-nums focus:outline-none focus:ring-1 focus:ring-[var(--color-primary-300)]"
+          />
+        </div>
+      </div>
+    }
+
+    <!-- STEP 4: Summary & Confirm -->
+    @if (currentStep() === 4) {
+      <div class="space-y-4">
+        <h4 class="text-xs font-semibold text-[var(--color-greyScale-800)] uppercase">
+          Xác nhận tiếp nhận sản phẩm vào chi nhánh
+        </h4>
+
+        <!-- Backend SSOT Integrity Notice -->
+        <div class="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 flex items-start gap-2">
+          <i class="pi pi-exclamation-triangle text-sm shrink-0 mt-0.5 text-amber-600"></i>
+          <div>
+            <strong>Trạng thái Hợp đồng API (Backend SSOT):</strong> Endpoint tiếp nhận sản phẩm (Product Adoption API) hiện chưa được Backend hỗ trợ trong phiên bản hiện tại (Đang ở trạng thái PROPOSED / BLOCKED). Nút tiếp nhận được giữ ở trạng thái vô hiệu hóa (disabled) để đảm bảo tính trung thực của hợp đồng.
+          </div>
+        </div>
+
+        <div class="p-4 bg-[var(--color-greyScale-25)] rounded-lg border border-[var(--color-greyScale-100)] space-y-2 text-xs">
+          <div class="flex justify-between">
+            <span class="text-[var(--color-greyScale-500)]">Sản phẩm:</span>
+            <span class="font-semibold text-[var(--color-greyScale-800)]">{{ preview()?.productName }}</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-[var(--color-greyScale-500)]">SKU:</span>
+            <span class="font-mono">{{ preview()?.sku }}</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-[var(--color-greyScale-500)]">Giá bán tại cửa hàng:</span>
+            <span class="font-bold text-[var(--color-primary-300)] tabular-nums">{{ localBasePrice() | number }} VND</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-[var(--color-greyScale-500)]">Tồn kho ban đầu:</span>
+            <span class="font-semibold text-[var(--color-greyScale-700)]">0 (Bảo vệ tính toàn vẹn tồn kho)</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-[var(--color-greyScale-500)]">Chế độ quản lý:</span>
+            <span class="font-medium">{{ trackingMode() }}</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-[var(--color-greyScale-500)]">Trạng thái bán ngay:</span>
+            <span class="font-semibold text-emerald-700">{{ isSellableImmediately() ? 'Khả dụng bán' : 'Chưa bán' }}</span>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- Footer Actions -->
+    <div class="flex justify-between items-center pt-3 border-t border-[var(--color-greyScale-100)]">
+      <button
+        type="button"
+        (click)="onCancel()"
+        class="px-4 py-2 text-xs font-medium text-[var(--color-greyScale-600)] hover:bg-[var(--color-greyScale-100)] rounded-lg transition"
+      >
+        Hủy bỏ
+      </button>
+
+      <div class="flex gap-2">
+        @if (currentStep() > 1) {
+          <button
+            type="button"
+            (click)="currentStep.set(currentStep() - 1)"
+            class="px-4 py-2 text-xs font-medium text-[var(--color-greyScale-700)] bg-[var(--color-greyScale-100)] hover:bg-[var(--color-greyScale-200)] rounded-lg transition"
+          >
+            Quay lại
+          </button>
+        }
+
+        @if (currentStep() === 1) {
+          <button
+            type="button"
+            (click)="goToStep2()"
+            class="px-4 py-2 text-xs font-medium text-white bg-[var(--color-primary-300)] hover:bg-[var(--color-primary-400)] rounded-lg transition font-semibold"
+          >
+            Tiếp tục
+          </button>
+        } @else if (currentStep() === 2) {
+          <button
+            type="button"
+            (click)="goToStep3()"
+            class="px-4 py-2 text-xs font-medium text-white bg-[var(--color-primary-300)] hover:bg-[var(--color-primary-400)] rounded-lg transition font-semibold"
+          >
+            Tiếp tục
+          </button>
+        } @else if (currentStep() === 3) {
+          <button
+            type="button"
+            (click)="goToStep4()"
+            class="px-4 py-2 text-xs font-medium text-white bg-[var(--color-primary-300)] hover:bg-[var(--color-primary-400)] rounded-lg transition font-semibold"
+          >
+            Xem xác nhận
+          </button>
+        } @else if (currentStep() === 4) {
+          <button
+            type="button"
+            (click)="submitAdoption()"
+            [disabled]="!isBackendAdoptImplemented() || isSubmitting()"
+            [title]="!isBackendAdoptImplemented() ? 'Chờ Backend triển khai API (BLOCKED)' : ''"
+            class="px-4 py-2 text-xs font-medium text-white bg-[var(--color-primary-300)] hover:bg-[var(--color-primary-400)] rounded-lg transition font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            @if (isSubmitting()) {
+              Đang tiếp nhận...
+            } @else if (!isBackendAdoptImplemented()) {
+              Chờ API Backend (BLOCKED)
+            } @else {
+              Xác nhận tiếp nhận
+            }
+          </button>
+        }
+      </div>
+    </div>
+  </div>
+</p-dialog>

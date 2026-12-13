@@ -1,0 +1,417 @@
+<div class="store-management-page w-full flex-1 min-h-0 flex flex-col gap-4 p-4 sm:p-6 lg:p-8">
+  <!-- 1. Header: Tiêu đề ngắn gọn, phân cấp tự nhiên, không dùng badge/pill trang trí -->
+  <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0">
+    <div>
+      <h1 class="text-2xl font-bold text-greyScale-900 tracking-tight">
+        Quản lý Điểm bán & Cửa hàng
+      </h1>
+      <p class="text-sm text-greyScale-600 mt-0.5">
+        Theo dõi thông tin điểm bán, trạng thái hoạt động và phân bổ nhân sự từng cơ sở.
+      </p>
+    </div>
+
+    <div class="flex items-center gap-3 shrink-0">
+      <button *hasPermission="actions.STORE_CREATE"
+        type="button"
+        (click)="openCreateModal()"
+        class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white font-medium text-sm transition cursor-pointer shadow-xs"
+        aria-label="Tạo mới điểm bán"
+      >
+        <ng-icon name="heroPlusCircleMini" class="text-base" />
+        <span>Thêm cửa hàng</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 2. Data-First Container: Hàng tóm tắt số liệu gọn + Bảng dữ liệu chính -->
+  <div class="rounded-xl bg-white border border-greyScale-100 overflow-hidden flex flex-col shadow-xs flex-1 min-h-0">
+    <!-- Toolbar: Tìm kiếm, Bộ lọc trạng thái & Tóm tắt số lượng -->
+    <div class="p-3.5 sm:p-4 border-b border-greyScale-100 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-white shrink-0">
+      <!-- Search Box with SearchBarComponent -->
+      <div class="w-full sm:w-72">
+        <app-search-bar
+          (search)="onSearch($event)"
+          placeholder="Tìm tên, mã CH, địa chỉ..."
+        ></app-search-bar>
+      </div>
+
+      <!-- Controls: Status Filter Tabs & Inline Metrics Strip -->
+      <div class="flex flex-wrap items-center justify-between lg:justify-end gap-3">
+        <!-- Status Filter Segmented Control -->
+        <div class="inline-flex items-center p-0.5 bg-greyScale-50 rounded-lg border border-greyScale-100">
+          <button
+            type="button"
+            (click)="onFilterChange('ALL')"
+            class="px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer"
+            [ngClass]="selectedFilter() === 'ALL' ? 'bg-white text-greyScale-900 shadow-2xs font-semibold' : 'text-greyScale-600 hover:text-greyScale-900'"
+          >
+            Tất cả
+          </button>
+          <button
+            type="button"
+            (click)="onFilterChange('ACTIVE')"
+            class="px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer"
+            [ngClass]="selectedFilter() === 'ACTIVE' ? 'bg-white text-secondary-300 shadow-2xs font-semibold' : 'text-greyScale-600 hover:text-greyScale-900'"
+          >
+            Hoạt động
+          </button>
+          <button
+            type="button"
+            (click)="onFilterChange('INACTIVE')"
+            class="px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer"
+            [ngClass]="selectedFilter() === 'INACTIVE' ? 'bg-white text-amber-700 shadow-2xs font-semibold' : 'text-greyScale-600 hover:text-greyScale-900'"
+          >
+            Tạm ngưng
+          </button>
+        </div>
+
+        <!-- Inline Metrics Summary: Tiết chế, không dùng card cồng kềnh -->
+        <div class="hidden sm:inline-flex items-center gap-3 text-xs text-greyScale-500 pl-2 border-l border-greyScale-100">
+          <span>Tổng: <strong class="font-mono text-greyScale-900">{{ totalRecords() }}</strong></span>
+          <span>·</span>
+          <span class="text-secondary-300">Hoạt động: <strong class="font-mono">{{ activeCount() }}</strong></span>
+          <span>·</span>
+          <span class="text-amber-700">Tạm ngưng: <strong class="font-mono">{{ inactiveCount() }}</strong></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Error Banner (Inline state, không nuốt lỗi, có nút thử lại) -->
+    @if (errorMessage()) {
+      <div class="p-4 m-4 rounded-lg bg-red-50 border border-red-200 text-red-800 flex items-center justify-between gap-3 shrink-0" role="alert">
+        <div class="flex items-center gap-2">
+          <i class="pi pi-exclamation-circle text-red-600 text-base"></i>
+          <span class="text-sm font-medium">{{ errorMessage() }}</span>
+        </div>
+        <button
+          type="button"
+          (click)="loadData()"
+          class="px-3 py-1.5 rounded-md bg-white border border-red-300 hover:bg-red-50 text-xs font-semibold text-red-700 transition cursor-pointer"
+        >
+          Thử lại
+        </button>
+      </div>
+    }
+
+    <!-- 3. PrimeNG p-table với Backend Lazy Loading & Pagination -->
+    <div class="flex-1 min-h-0 relative flex flex-col">
+      <p-table
+        [value]="stores()"
+        [lazy]="true"
+        (onLazyLoad)="onLazyLoad($event)"
+        [paginator]="true"
+        [rows]="pageSize()"
+        [totalRecords]="totalRecords()"
+        [rowsPerPageOptions]="[10, 20, 50]"
+        [loading]="isLoading()"
+        [rowHover]="true"
+        [scrollable]="true"
+        scrollHeight="flex"
+        responsiveLayout="scroll"
+        [tableStyle]="{ 'min-width': '62rem' }"
+        styleClass="p-datatable-sm w-full bg-white text-greyScale-800 finpos-table-fill"
+      >
+        <ng-template pTemplate="header">
+          <tr class="bg-greyScale-25 border-b border-greyScale-100 text-xs text-greyScale-600 font-semibold uppercase tracking-wider">
+            <th pSortableColumn="code" class="p-3.5 text-left whitespace-nowrap">
+              Mã CH <p-sortIcon field="code" />
+            </th>
+            <th pSortableColumn="name" class="p-3.5 text-left whitespace-nowrap">
+              Tên & Loại hình <p-sortIcon field="name" />
+            </th>
+            <th class="p-3.5 text-left whitespace-nowrap">
+              Địa chỉ & Liên hệ
+            </th>
+            <th class="p-3.5 text-left whitespace-nowrap">
+              Quản lý
+            </th>
+            <th class="p-3.5 text-center whitespace-nowrap">
+              Nhân sự
+            </th>
+            <th pSortableColumn="status" class="p-3.5 text-center whitespace-nowrap">
+              Trạng thái <p-sortIcon field="status" />
+            </th>
+            <th class="p-3.5 text-right whitespace-nowrap">
+              Thao tác
+            </th>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="body" let-store>
+          <tr class="border-b border-greyScale-100 hover:bg-greyScale-25 transition-colors text-sm">
+            <!-- Mã cửa hàng -->
+            <td class="p-3.5 font-mono text-xs font-semibold text-primary-300 whitespace-nowrap">
+              {{ store.code || store.storeId }}
+            </td>
+
+            <!-- Tên & Phân loại -->
+            <td class="p-3.5 whitespace-nowrap">
+              <div class="font-medium text-greyScale-900">{{ store.name || store.storeName }}</div>
+              <div class="text-xs text-greyScale-500 mt-0.5">{{ store.storeType }}</div>
+            </td>
+
+            <!-- Địa chỉ & Điện thoại -->
+            <td class="p-3.5">
+              <div class="text-greyScale-700 max-w-xs truncate" [title]="store.address || store.storeAddress">
+                {{ store.address || store.storeAddress }}
+              </div>
+              <div class="text-xs text-greyScale-500 mt-0.5 font-mono">
+                {{ store.phone || store.storePhone }}
+              </div>
+            </td>
+
+            <!-- Quản lý cơ sở -->
+            <td class="p-3.5 text-greyScale-700 whitespace-nowrap">
+              {{ store.managerName || 'Chưa phân công' }}
+            </td>
+
+            <!-- Nhân sự -->
+            <td class="p-3.5 text-center whitespace-nowrap font-mono text-xs text-greyScale-600">
+              {{ store.activeStaff || 0 }}/{{ store.totalStaff || 0 }} NV
+            </td>
+
+            <!-- Trạng thái -->
+            <td class="p-3.5 text-center whitespace-nowrap">
+              @if (store.status === 'ACTIVE') {
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+                  Hoạt động
+                </span>
+              } @else {
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
+                  <span class="w-1.5 h-1.5 rounded-full bg-amber-600"></span>
+                  Tạm ngưng
+                </span>
+              }
+            </td>
+
+            <!-- Thao tác -->
+            <td class="p-3.5 text-right whitespace-nowrap">
+              <div class="inline-flex items-center justify-end gap-1.5">
+                <button *hasPermission="actions.STORE_UPDATE"
+                  type="button"
+                  (click)="openEditModal(store)"
+                  class="px-2.5 py-1 rounded text-xs font-medium text-primary-300 hover:bg-primary-0 transition cursor-pointer"
+                  title="Chỉnh sửa thông tin điểm bán"
+                >
+                  Chỉnh sửa
+                </button>
+                <button *hasPermission="actions.STORE_UPDATE"
+                  type="button"
+                  (click)="toggleStatus(store)"
+                  class="px-2.5 py-1 rounded text-xs font-medium transition cursor-pointer"
+                  [ngClass]="store.status === 'ACTIVE' ? 'text-amber-700 hover:bg-amber-50' : 'text-emerald-700 hover:bg-emerald-50'"
+                  [title]="store.status === 'ACTIVE' ? 'Tạm ngưng điểm bán này' : 'Kích hoạt lại điểm bán này'"
+                >
+                  {{ store.status === 'ACTIVE' ? 'Tạm ngưng' : 'Kích hoạt' }}
+                </button>
+              </div>
+            </td>
+          </tr>
+        </ng-template>
+
+        <!-- Empty State -->
+        <ng-template pTemplate="empty">
+          <tr>
+            <td colspan="7" class="p-8 text-center text-greyScale-500">
+              <div class="flex flex-col items-center justify-center gap-2">
+                <i class="pi pi-inbox text-2xl text-greyScale-400"></i>
+                <p class="font-medium text-greyScale-700 text-sm">Chưa có điểm bán nào phù hợp với bộ lọc.</p>
+                <p class="text-xs text-greyScale-500">Hãy thử thay đổi từ khóa tìm kiếm hoặc tạo cửa hàng mới.</p>
+              </div>
+            </td>
+          </tr>
+        </ng-template>
+
+        <!-- Loading Skeleton Body -->
+        <ng-template pTemplate="loadingbody">
+          @for (item of [1, 2, 3, 4, 5]; track item) {
+            <tr class="border-b border-greyScale-100">
+              <td class="p-3.5"><p-skeleton width="60%" height="1.25rem" /></td>
+              <td class="p-3.5"><p-skeleton width="80%" height="1.25rem" /></td>
+              <td class="p-3.5"><p-skeleton width="90%" height="1.25rem" /></td>
+              <td class="p-3.5"><p-skeleton width="50%" height="1.25rem" /></td>
+              <td class="p-3.5 text-center"><p-skeleton width="40%" height="1.25rem" /></td>
+              <td class="p-3.5 text-center"><p-skeleton width="60%" height="1.25rem" /></td>
+              <td class="p-3.5 text-right"><p-skeleton width="50%" height="1.25rem" /></td>
+            </tr>
+          }
+        </ng-template>
+      </p-table>
+    </div>
+  </div>
+
+  <!-- Modal: Tạo / Chỉnh sửa Điểm Bán -->
+  <p-dialog
+    [(visible)]="showCreateModal"
+    [modal]="true"
+    [draggable]="false"
+    [resizable]="false"
+    [header]="editingStore() ? 'Chỉnh sửa Điểm bán & Cửa hàng' : 'Tạo mới Điểm bán & Cửa hàng'"
+    [style]="{ width: '100%', maxWidth: '34rem' }"
+    styleClass="p-dialog-clean"
+  >
+    <form [formGroup]="createStoreForm" (ngSubmit)="submitCreateStore()" class="space-y-4 pt-2">
+      <!-- Tên cửa hàng -->
+      <div>
+        <label class="block text-xs font-medium text-greyScale-700 mb-1">
+          Tên cửa hàng / Chi nhánh <span class="text-red-500">*</span>
+        </label>
+        <input
+          type="text"
+          formControlName="name"
+          placeholder="Ví dụ: FINPOS Flagship Quận 1"
+          class="w-full px-3 py-2 text-sm rounded-lg border border-greyScale-200 focus:outline-none focus:border-primary-300"
+        />
+        @if (createStoreForm.get('name')?.invalid && createStoreForm.get('name')?.touched) {
+          <p class="text-xs text-red-500 mt-1">Tên cửa hàng tối thiểu 3 ký tự.</p>
+        }
+      </div>
+
+      <!-- Mã cửa hàng & Phân loại -->
+      <div class="grid grid-cols-2 gap-3">
+        @if (!editingStore()) {
+        <div>
+          <label class="block text-xs font-medium text-greyScale-700 mb-1">
+            Mã định danh <span class="text-red-500">*</span>
+          </label>
+          <input
+            type="text"
+            formControlName="code"
+            placeholder="CH-001"
+            class="w-full px-3 py-2 text-sm font-mono uppercase rounded-lg border border-greyScale-200 focus:outline-none focus:border-primary-300"
+          />
+          @if (createStoreForm.get('code')?.invalid && createStoreForm.get('code')?.touched) {
+            <p class="text-xs text-red-500 mt-1">Mã không chứa khoảng trắng.</p>
+          }
+        </div>
+        }
+        <div>
+          <label class="block text-xs font-medium text-greyScale-700 mb-1">
+            Loại hình <span class="text-red-500">*</span>
+          </label>
+          <select
+            formControlName="storeType"
+            class="w-full px-3 py-2 text-sm rounded-lg border border-greyScale-200 focus:outline-none focus:border-primary-300 bg-white"
+          >
+            @if (createStoreForm.get('storeType')?.value && !['Cửa hàng Bán lẻ & F&B', 'Kho tổng & Phân phối', 'Điểm bán lưu động'].includes(createStoreForm.get('storeType')?.value)) {
+              <option [value]="createStoreForm.get('storeType')?.value">{{ createStoreForm.get('storeType')?.value }}</option>
+            }
+            <option value="Cửa hàng Bán lẻ & F&B">Bán lẻ & F&B</option>
+            <option value="Kho tổng & Phân phối">Kho tổng</option>
+            <option value="Điểm bán lưu động">Điểm lưu động</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Địa chỉ -->
+      <div>
+        <label class="block text-xs font-medium text-greyScale-700 mb-1">
+          Địa chỉ chi tiết <span class="text-red-500">*</span>
+        </label>
+        <input
+          type="text"
+          formControlName="address"
+          placeholder="Số nhà, đường, phường/xã, quận/huyện..."
+          class="w-full px-3 py-2 text-sm rounded-lg border border-greyScale-200 focus:outline-none focus:border-primary-300"
+        />
+        @if (createStoreForm.get('address')?.invalid && createStoreForm.get('address')?.touched) {
+          <p class="text-xs text-red-500 mt-1">Vui lòng nhập địa chỉ đầy đủ.</p>
+        }
+      </div>
+
+      <!-- Hotline -->
+      <div>
+        <div>
+          <label class="block text-xs font-medium text-greyScale-700 mb-1">
+            Hotline liên hệ <span class="text-red-500">*</span>
+          </label>
+          <input
+            type="text"
+            formControlName="phone"
+            placeholder="0901234567"
+            class="w-full px-3 py-2 text-sm font-mono rounded-lg border border-greyScale-200 focus:outline-none focus:border-primary-300"
+          />
+          @if (createStoreForm.get('phone')?.invalid && createStoreForm.get('phone')?.touched) {
+            <p class="text-xs text-red-500 mt-1">Số điện thoại phải gồm đúng 10 chữ số.</p>
+          }
+        </div>
+      </div>
+
+      <!-- Múi giờ & Tiêu đề hóa đơn -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label for="store-timezone" class="block text-xs font-medium text-greyScale-700 mb-1">
+            Múi giờ
+          </label>
+          <select
+            id="store-timezone"
+            formControlName="timeZoneId"
+            class="w-full px-3 py-2 text-sm rounded-lg border border-greyScale-200 focus:outline-none focus:border-primary-300 bg-white"
+          >
+            @if (!createStoreForm.get('timeZoneId')?.value) {
+              <option value="">Chưa cấu hình</option>
+            }
+            @if (createStoreForm.get('timeZoneId')?.value && !['Asia/Ho_Chi_Minh', 'Asia/Bangkok', 'Asia/Singapore'].includes(createStoreForm.get('timeZoneId')?.value)) {
+              <option [value]="createStoreForm.get('timeZoneId')?.value">{{ createStoreForm.get('timeZoneId')?.value }}</option>
+            }
+            <option value="Asia/Ho_Chi_Minh">Asia/Ho_Chi_Minh (GMT+7)</option>
+            <option value="Asia/Bangkok">Asia/Bangkok (GMT+7)</option>
+            <option value="Asia/Singapore">Asia/Singapore (GMT+8)</option>
+          </select>
+        </div>
+        <div>
+          <label for="store-receipt-header" class="block text-xs font-medium text-greyScale-700 mb-1">
+            Tiêu đề hóa đơn
+          </label>
+          <input
+            id="store-receipt-header"
+            type="text"
+            formControlName="receiptHeader"
+            placeholder="Ví dụ: Cảm ơn quý khách!"
+            class="w-full px-3 py-2 text-sm rounded-lg border border-greyScale-200 focus:outline-none focus:border-primary-300"
+          />
+        </div>
+      </div>
+
+      <!-- Chân trang hóa đơn -->
+      <div>
+        <label for="store-receipt-footer" class="block text-xs font-medium text-greyScale-700 mb-1">
+          Chân trang hóa đơn
+        </label>
+        <input
+          id="store-receipt-footer"
+          type="text"
+          formControlName="receiptFooter"
+          placeholder="Ví dụ: Hẹn gặp lại quý khách"
+          class="w-full px-3 py-2 text-sm rounded-lg border border-greyScale-200 focus:outline-none focus:border-primary-300"
+        />
+      </div>
+
+      @if (formError()) {
+        <p role="alert" class="text-sm text-red-500">{{ formError() }}</p>
+      }
+      <!-- Actions -->
+      <div class="flex items-center justify-end gap-2 pt-3 border-t border-greyScale-100">
+        <button
+          type="button"
+          (click)="closeCreateModal()"
+          class="px-4 py-2 text-xs font-medium text-greyScale-700 hover:bg-greyScale-100 rounded-lg transition cursor-pointer"
+        >
+          Hủy bỏ
+        </button>
+        <button
+          type="submit"
+          [disabled]="isSubmitting()"
+          class="px-4 py-2 text-xs font-medium text-white bg-primary-300 hover:bg-primary-400 rounded-lg transition cursor-pointer disabled:opacity-50"
+        >
+          @if (isSubmitting()) {
+            Đang lưu...
+          } @else {
+            {{ editingStore() ? 'Lưu thay đổi' : 'Tạo cửa hàng' }}
+          }
+        </button>
+      </div>
+    </form>
+  </p-dialog>
+</div>

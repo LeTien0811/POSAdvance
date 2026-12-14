@@ -1,11 +1,16 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, beforeEach, vi } from 'vitest';
+import { STAFF_INVITE_POLICY, STAFF_INVITE_REVOKE_POLICY } from './permissions';
 import { AuthorizationFacade } from './authorization.facade';
 import { WorkspaceViews } from './authorization.model';
 import { ApiService } from '../services/systems/api.service';
 import { AuthService } from '../services/merchants/auth.service';
+import { AuthorizationInvalidationService } from './authorization-invalidation.service';
 import { StoreContextService } from '../services/merchants/store-context.service';
 
 const makeViews = (overrides: Partial<WorkspaceViews> = {}): WorkspaceViews => ({
@@ -103,11 +108,64 @@ describe('AuthorizationFacade canonical /api/v1/authorization/views contract (GR
     expect(resolvedMerchant).toBe('merchant-1');
   });
 
+  it('keeps the current authorization snapshot on business 403 without requesting views again', () => {
+    facade.ensureLoaded().subscribe();
+    const requests = api.get.mock.calls.length;
+    const snapshot = facade.membershipId();
+    TestBed.inject(AuthorizationInvalidationService).denied.next(403);
+    expect(api.get).toHaveBeenCalledTimes(requests);
+    expect(facade.membershipId()).toBe(snapshot);
+    expect(facade.ready()).toBe(true);
+  });
+
+  it('uses canonical STAFF and ROLES actions for create and revoke independently', () => {
+    const staff = { id: 'STAFF', actions: ['MEMBERSHIP_INVITATION'] };
+    api.get.mockReturnValue(of(makeViews({ membershipScope: 'GROUP', views: [staff] })));
+    facade.ensureLoaded().subscribe();
+    expect(facade.canAccess(STAFF_INVITE_REVOKE_POLICY)).toBe(true);
+    expect(facade.canAccess(STAFF_INVITE_POLICY)).toBe(false);
+
+    api.get.mockReturnValue(of(makeViews({ membershipScope: 'GROUP', views: [staff, { id: 'ROLES', actions: ['ROLE_ASSIGNMENT'] }] })));
+    facade.refresh().subscribe();
+    expect(facade.canAccess(STAFF_INVITE_POLICY)).toBe(true);
+  });
+
   it('fails closed and sets errorMessage on 403/500 without leaking stale context', () => {
     context.setCurrentStore('store-1');
     api.get.mockReturnValue(throwError(() => ({ status: 403 })));
     facade.refresh().subscribe();
     expect(facade.ready()).toBe(false);
     expect(facade.errorMessage()).toContain('Không thể xác minh quyền truy cập');
+  });
+});
+
+describe('Staff invitation HTTP 403', () => {
+  it('keeps authorization ready and makes no automatic follow-up requests', () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
+        { provide: AuthService, useValue: {
+          sessionIdentity: signal('owner@example.test'),
+          activeMerchantId: signal('merchant-1'),
+          workspace: { invalidateRequests: vi.fn() },
+        } },
+      ],
+    });
+    const facade = TestBed.inject(AuthorizationFacade);
+    const http = TestBed.inject(HttpTestingController);
+    const api = TestBed.inject(ApiService);
+    facade.ensureLoaded().subscribe();
+    http.expectOne(request => request.url.endsWith('/api/v1/authorization/views')).flush(makeViews());
+    TestBed.tick();
+
+    const onError = vi.fn();
+    api.get('/api/v1/staff-invitations', { page: 0, size: 20 }).subscribe({ error: onError });
+    http.expectOne(request => request.url.endsWith('/api/v1/staff-invitations'))
+      .flush({ message: 'Forbidden' }, { status: 403, statusText: 'Forbidden' });
+    TestBed.tick();
+
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ status: 403 }));
+    expect(facade.ready()).toBe(true);
+    http.verify();
   });
 });

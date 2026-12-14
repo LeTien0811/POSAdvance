@@ -3,6 +3,7 @@ package com.posadvance.platform.authorization.internal.controller;
 import com.posadvance.platform.authorization.api.AuthorizationApi;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
+import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
 import java.util.ArrayList;
@@ -31,7 +32,16 @@ public class WorkspaceViewController {
     public record StoreChoice(String storeId, String storeName) {}
     public record WorkspaceViews(String merchantId, String storeId, String groupId, String membershipId,
             String membershipType, String membershipScope, boolean merchantViewAllowed, boolean businessViewAllowed,
-            boolean owner, List<StoreChoice> stores, List<View> views) {}
+            boolean owner, List<StoreChoice> stores, List<View> views, MembershipDomain membershipDomain) {
+
+        /** Giữ tương thích cho các caller/test cũ chưa truyền membershipDomain. */
+        public WorkspaceViews(String merchantId, String storeId, String groupId, String membershipId,
+                String membershipType, String membershipScope, boolean merchantViewAllowed, boolean businessViewAllowed,
+                boolean owner, List<StoreChoice> stores, List<View> views) {
+            this(merchantId, storeId, groupId, membershipId, membershipType, membershipScope,
+                    merchantViewAllowed, businessViewAllowed, owner, stores, views, null);
+        }
+    }
 
     @GetMapping
     @Transactional(readOnly = true)
@@ -49,7 +59,7 @@ public class WorkspaceViewController {
                     .map(view -> new View(view.id(), view.actions()))
                     .toList();
             return new WorkspaceViews(null, null, null, actor.membershipId(), actor.membershipType(),
-                    "SYSTEM", false, false, false, List.of(), systemViews);
+                    "SYSTEM", false, false, false, List.of(), systemViews, actor.membershipDomain());
         }
         String selectedStore = storeId == null ? actor.storeId() : storeId;
         if (selectedStore != null) {
@@ -159,7 +169,8 @@ public class WorkspaceViewController {
                 ? "MERCHANT" : actor.membershipScope();
         return new WorkspaceViews(actor.merchantId(), selectedStore, actor.groupId(), actor.membershipId(),
                 actor.membershipType(), presentationScope, "MERCHANT".equals(presentationScope),
-                "BUSINESS".equals(presentationScope), actor.assignmentOwner(), List.copyOf(choices), List.copyOf(views));
+                "BUSINESS".equals(presentationScope), actor.assignmentOwner(), List.copyOf(choices), List.copyOf(views),
+                actor.membershipDomain());
     }
 
     private boolean allows(CurrentActorContext actor, String permission, String type, String id, String storeId) {

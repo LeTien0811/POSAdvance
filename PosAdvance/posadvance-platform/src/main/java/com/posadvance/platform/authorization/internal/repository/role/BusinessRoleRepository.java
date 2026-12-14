@@ -62,6 +62,17 @@ public interface BusinessRoleRepository extends JpaRepository<BusinessRoles, Str
 
     @Query("""
             select role from BusinessRoles role
+            where role.status = 'ACTIVE' and role.roleScope in :scopes
+              and ((role.initialRole = true and role.ownerScope = 'SYSTEM' and role.ownerId is null)
+                or (role.initialRole = false and :groupId is null and role.ownerScope = 'MERCHANT' and role.ownerId = :merchantId)
+                or (role.initialRole = false and :groupId is not null and role.ownerScope = 'GROUP' and role.ownerId = :groupId))
+            order by role.name, role.roleId
+            """)
+    java.util.List<BusinessRoles> findInvitationCandidates(@Param("merchantId") String merchantId,
+            @Param("groupId") String groupId, @Param("scopes") Collection<String> scopes);
+
+    @Query("""
+            select role from BusinessRoles role
             where :merchantId is not null and role.status = 'ACTIVE'
               and role.roleScope in ('MERCHANT', 'STORE')
               and (:storeOnly = false or role.roleScope = 'STORE')

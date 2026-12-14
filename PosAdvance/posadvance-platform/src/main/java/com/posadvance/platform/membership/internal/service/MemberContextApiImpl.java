@@ -336,7 +336,15 @@ public class MemberContextApiImpl implements MemberContextApi {
             storeId = place;
             groupId = null;
         } else throw denied();
-        if (selector != null && selector != domain && domain != MembershipDomain.GROUP) throw denied();
+        // Fail-closed: chỉ cho phép selector khớp đúng MembershipDomain; ngoại lệ duy nhất là GROUP thao tác trong nhánh Merchant đã chỉ định.
+        if (selector != null && selector != domain) {
+            boolean groupOperatingInMerchant = domain == MembershipDomain.GROUP
+                    && selector == MembershipDomain.MERCHANT
+                    && merchantId != null;
+            if (!groupOperatingInMerchant) {
+                throw denied();
+            }
+        }
 
         MerchantStoreAssignmentApi.Binding binding = null;
         if (storeId != null) {

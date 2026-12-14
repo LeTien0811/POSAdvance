@@ -45,6 +45,12 @@ export class StoreContextService {
     merchantViewAllowed: boolean,
     businessViewAllowed: boolean,
   ): ScopeMode {
+    if (membersScope === 'GROUP') {
+      if (!this.merchantId()) return 'UNRESOLVED';
+      if (this.active()) return 'STORE';
+      return merchantViewAllowed ? 'MERCHANT' : 'UNRESOLVED';
+    }
+
     if (membersScope === null || !['BUSINESS', 'MERCHANT', 'STORE'].includes(membersScope)) {
       return 'UNRESOLVED';
     }
@@ -109,7 +115,13 @@ export class StoreContextService {
     const id = typeof store === 'string' ? store : store.storeId;
     const found = this.stores().find((s) => s.storeId === id);
     if (!found) return false;
-    if (this.currentStoreId() !== id) this.auth.workspace.invalidateRequests();
+    if (this.currentStoreId() !== id) {
+      if (this.auth.workspace?.selectStore) {
+        this.auth.workspace.selectStore(id);
+      } else {
+        this.auth.workspace.invalidateRequests();
+      }
+    }
     this.scopeMode.set('STORE');
     this.active.set(found);
     this.save(id);
@@ -117,7 +129,13 @@ export class StoreContextService {
   }
   selectMerchantScope(): boolean {
     if (!this.merchantViewAllowed()) return false;
-    if (this.currentStoreId()) this.auth.workspace.invalidateRequests();
+    if (this.currentStoreId()) {
+      if (this.auth.workspace?.selectStore) {
+        this.auth.workspace.selectStore(null);
+      } else {
+        this.auth.workspace.invalidateRequests();
+      }
+    }
     this.active.set(null);
     this.scopeMode.set('MERCHANT');
     this.save('ALL');
@@ -126,7 +144,7 @@ export class StoreContextService {
   clearStoreSelection() {
     return this.selectMerchantScope();
   }
-  
+
   reset(): void {
     this.active.set(null);
     this.choices.set([]);
@@ -134,6 +152,7 @@ export class StoreContextService {
     this.merchantViewAllowed.set(false);
     this.businessViewAllowed.set(false);
     this.scopeMode.set('UNRESOLVED');
+    this.auth.workspace?.syncResolvedStore?.(null);
   }
   // Kept for existing read-only consumers; authoritative loading belongs to AuthorizationFacade.
   loadStores(): Observable<StoreResponse[]> {
@@ -143,7 +162,8 @@ export class StoreContextService {
     this.errorMessage.set('Dùng nút tải lại quyền để cập nhật cửa hàng.');
   }
   private storageKey() {
-    return `${STORE_STORAGE_KEY}:${this.auth.sessionIdentity()}`;
+    const contextKey = this.auth.workspaceContextKey?.() || this.auth.sessionIdentity();
+    return `${STORE_STORAGE_KEY}:${contextKey}`;
   }
   private save(value: string) {
     try {

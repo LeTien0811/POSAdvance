@@ -311,9 +311,14 @@ public class InvitationLifecycleService {
 
     private CurrentActorContext manager(String merchantId, String storeId) {
         CurrentActorContext actor = contexts.refreshCurrentContext(actors.current());
-        if (!Objects.equals(merchantId, actor.merchantId())
-                || (storeId == null && !List.of("MERCHANT", "BUSINESS").contains(actor.membershipScope()))
+        if (actor == null || merchantId == null || !merchantId.equals(actor.merchantId())
+                || (storeId == null && !List.of("GROUP", "MERCHANT", "BUSINESS").contains(actor.membershipScope()))
                 || ("STORE".equals(actor.membershipScope()) && !Objects.equals(storeId, actor.storeId()))) throw invalid();
+        if ("GROUP".equals(actor.membershipScope())) {
+            branches.findActiveMerchantBranch(merchantId)
+                    .filter(branch -> actor.groupId() != null && actor.groupId().equals(branch.groupId()))
+                    .orElseThrow(this::invalid);
+        }
         return actor;
     }
 
@@ -328,6 +333,7 @@ public class InvitationLifecycleService {
         List<String> targetStores = observed.getStoreIds() == null ? List.of() : observed.getStoreIds();
         List<String> roleIds = observed.getRoleVersions() == null ? List.of() : new ArrayList<>(observed.getRoleVersions().keySet());
         return fences.withinMany(actor.merchantId(), targetStores, List.of(actor), roleIds, List.of(), () -> {
+            manager(observed.getMerchantId(), null);
             StaffInvitation invitation = lockedStaff(id);
             requirePermission(actor, "MEMBERSHIP_INVITATION");
             if (!actor.merchantId().equals(invitation.getMerchantId()) || !Objects.equals(version, invitation.getVersion()))

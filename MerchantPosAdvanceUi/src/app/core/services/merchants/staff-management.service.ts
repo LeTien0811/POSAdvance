@@ -23,10 +23,7 @@ export interface MemberStoreResponse {
   effectiveTo?: string;
 }
 
-/**
- * Phản hồi thông tin nhân sự / thành viên từ Backend API:
- * GET /api/v1/memberships
- */
+/** Kiểu dữ liệu của fixture danh bạ cũ. */
 export interface MerchantMemberResponse {
   roles?: {roleId: string; code: string; name: string}[];
   membershipId: string;
@@ -40,9 +37,6 @@ export interface MerchantMemberResponse {
   stores: MemberStoreResponse[];
 }
 
-/**
- * Tham số tìm kiếm, phân trang và sắp xếp gửi lên Backend API
- */
 export interface MerchantMemberQueryParams {
   keyword?: string;
   membershipType?: string;
@@ -50,6 +44,29 @@ export interface MerchantMemberQueryParams {
   page?: number;
   size?: number;
   sort?: string;
+}
+
+export interface StaffDirectoryEntry {
+  work: {
+    workingId: string;
+    memberId: string;
+    workingSpaceId: string;
+    scope: 'MERCHANT' | 'STORE';
+    memberType: string;
+    roleId: string;
+    workingStart: string;
+    status: string;
+  };
+  memberStatus: string | null;
+  displayName: string | null;
+}
+
+export interface StaffDirectoryQuery {
+  scope: 'MERCHANT' | 'STORE';
+  spaceId: string;
+  keyword: string;
+  page: number;
+  size: number;
 }
 
 export interface StaffMember {
@@ -143,48 +160,11 @@ export interface PromotionRequest {
 export class StaffManagementService {
   private readonly apiService = inject(ApiService);
 
-  /**
-   * Endpoint danh bạ nhân sự / thành viên merchant theo Backend Spring Boot Controller
-   */
-  private readonly membershipsUrl = '/api/v1/memberships';
-
-  /**
-   * Endpoint cấu hình sẵn cho các nghiệp vụ nội bộ khác
-   */
   private readonly baseUrl = '/api/v1/merchants/staff';
 
-  /**
-   * Lấy danh sách thành viên / nhân viên merchant có phân trang, tìm kiếm và sắp xếp.
-   * Kết nối trực tiếp tới Backend API: GET /api/v1/memberships
-   */
-  getMerchantMemberships(
-    params: MerchantMemberQueryParams = {},
-  ): Observable<PageResult<MerchantMemberResponse>> {
-    const queryParams: Record<string, string | number> = {};
-
-    if (params.keyword && params.keyword.trim()) {
-      queryParams['keyword'] = params.keyword.trim();
-    }
-    if (params.membershipType && params.membershipType !== 'ALL') {
-      queryParams['membershipType'] = params.membershipType;
-    }
-    if (params.status && params.status !== 'ALL') {
-      queryParams['status'] = params.status;
-    }
-    queryParams['page'] = params.page !== undefined ? params.page : 0;
-    queryParams['size'] = params.size !== undefined ? params.size : 10;
-    if (params.sort) {
-      queryParams['sort'] = params.sort;
-    }
-
-    return this.apiService.get<any>(this.membershipsUrl, queryParams).pipe(
-      map((response) =>
-        PrimeTableAdapter.toPageResult<MerchantMemberResponse>(
-          response,
-          Number(queryParams['page']),
-          Number(queryParams['size']),
-        ),
-      ),
+  getDirectory(query: StaffDirectoryQuery): Observable<PageResult<StaffDirectoryEntry>> {
+    return this.apiService.get<unknown>('/api/v1/memberships/working/directory', { ...query }).pipe(
+      map(response => PrimeTableAdapter.toPageResult<StaffDirectoryEntry>(response, query.page, query.size)),
     );
   }
 

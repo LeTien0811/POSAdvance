@@ -2,10 +2,18 @@ import { provideRouter } from '@angular/router';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
 import { presentationAuthorization } from '../../../../../../core/authorization/authorization.test-fixture';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
+import { signal } from '@angular/core';
 import { StaffDirectoryPage } from './staff-directory.page';
 import { StaffManagementService } from '../../../../../../core/services/merchants/staff-management.service';
-import { DEMO_MERCHANT_MEMBERS } from '../../mocks/staff.fixtures';
+const member = {
+  work: { workingId: 'work-1', memberId: 'member-1', workingSpaceId: 'merchant-1',
+    scope: 'MERCHANT' as const, memberType: 'STAFF', roleId: 'role-1', workingStart: '2026-01-01',
+    status: 'WORKING' },
+  memberStatus: 'ACTIVE',
+  displayName: 'Nguyễn Văn An',
+};
+const directory = { items: [member], totalElements: 1, page: 0, size: 10, totalPages: 1 };
 import { provideHttpClient } from '@angular/common/http';
 import { provideIcons } from '@ng-icons/core';
 import { heroPlusCircleMini } from '@ng-icons/heroicons/mini';
@@ -15,17 +23,16 @@ describe('StaffDirectoryPage', () => {
   let fixture: ComponentFixture<StaffDirectoryPage>;
   let mockStaffService: Partial<StaffManagementService>;
 
+  const merchantId = signal<string | null>('merchant-1');
+  const currentStoreId = signal<string | null>(null);
+  const membershipScope = signal('GROUP');
+
   beforeEach(async () => {
+    merchantId.set('merchant-1');
+    currentStoreId.set(null);
+    membershipScope.set('GROUP');
     mockStaffService = {
-      getMerchantMemberships: vi.fn().mockReturnValue(
-        of({
-          items: DEMO_MERCHANT_MEMBERS.slice(0, 5),
-          totalElements: DEMO_MERCHANT_MEMBERS.length,
-          page: 0,
-          size: 5,
-          totalPages: 3,
-        }),
-      ),
+      getDirectory: vi.fn().mockReturnValue(of(directory)),
       getStoreStaffGroups: vi.fn().mockReturnValue(of([])),
       getStaffingRequests: vi.fn().mockReturnValue(of([])),
     };
@@ -33,7 +40,8 @@ describe('StaffDirectoryPage', () => {
     await TestBed.configureTestingModule({
       imports: [StaffDirectoryPage],
       providers: [provideRouter([]),
-        { provide: AuthorizationFacade, useValue: presentationAuthorization },
+        { provide: AuthorizationFacade, useValue: { ...presentationAuthorization, membershipId: signal("actor"), membershipScope,
+          context: { merchantId, currentStoreId, stores: signal([]) } } },
         provideHttpClient(),
         provideIcons({ heroPlusCircleMini }),
         { provide: StaffManagementService, useValue: mockStaffService },
@@ -47,16 +55,16 @@ describe('StaffDirectoryPage', () => {
 
   it('khởi tạo component thành công và tải danh sách nhân viên', () => {
     expect(component).toBeTruthy();
-    expect(mockStaffService.getMerchantMemberships).toHaveBeenCalled();
-    expect(component.members().length).toBe(5);
-    expect(component.totalRecords()).toBe(DEMO_MERCHANT_MEMBERS.length);
+    expect(mockStaffService.getDirectory).toHaveBeenCalled();
+    expect(component.members().length).toBe(1);
+    expect(component.totalRecords()).toBe(1);
   });
 
   it('xử lý tìm kiếm từ khóa onSearch và reset về trang đầu', () => {
     component.onSearch('Trần Thị Mai');
     expect(component.searchKeyword()).toBe('Trần Thị Mai');
     expect(component.page()).toBe(0);
-    expect(mockStaffService.getMerchantMemberships).toHaveBeenCalledWith(
+    expect(mockStaffService.getDirectory).toHaveBeenCalledWith(
       expect.objectContaining({
         keyword: 'Trần Thị Mai',
         page: 0,
@@ -68,49 +76,41 @@ describe('StaffDirectoryPage', () => {
     component.onLazyLoad({
       first: 10,
       rows: 10,
-      sortField: 'joinedAt',
-      sortOrder: -1,
     });
 
     expect(component.page()).toBe(1);
     expect(component.pageSize()).toBe(10);
-    expect(component.sortField()).toBe('joinedAt');
-    expect(component.sortOrder()).toBe('desc');
-    expect(mockStaffService.getMerchantMemberships).toHaveBeenCalledWith(
+    expect(mockStaffService.getDirectory).toHaveBeenCalledWith(
       expect.objectContaining({
         page: 1,
         size: 10,
-        sort: 'joinedAt,desc',
       }),
     );
   });
 
-  it('lọc theo loại hình vai trò onMembershipTypeChange', () => {
-    component.onMembershipTypeChange('STORE_MANAGER');
-    expect(component.selectedMembershipType()).toBe('STORE_MANAGER');
-    expect(component.page()).toBe(0);
-    expect(mockStaffService.getMerchantMemberships).toHaveBeenCalledWith(
-      expect.objectContaining({
-        membershipType: 'STORE_MANAGER',
-        page: 0,
-      }),
+  it('tra cứu Store trên server trước khi phân trang', () => {
+    component.onStoreChange('store-1');
+    expect(mockStaffService.getDirectory).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: 'STORE', spaceId: 'store-1', page: 0 }),
     );
   });
 
-  it('lọc theo trạng thái onStatusChange', () => {
-    component.onStatusChange('ACTIVE');
-    expect(component.selectedStatus()).toBe('ACTIVE');
-    expect(component.page()).toBe(0);
-    expect(mockStaffService.getMerchantMemberships).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: 'ACTIVE',
-        page: 0,
-      }),
+  it('hủy request cũ và xóa dữ liệu khi đổi Merchant', () => {
+    const stale = new Subject<typeof directory>();
+    const next = new Subject<typeof directory>();
+    vi.mocked(mockStaffService.getDirectory!).mockReturnValueOnce(stale).mockReturnValueOnce(next);
+    component.loadMemberships();
+    merchantId.set('merchant-2');
+    fixture.detectChanges();
+    expect(component.members()).toEqual([]);
+    stale.next(directory);
+    expect(component.members()).toEqual([]);
+    expect(mockStaffService.getDirectory).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: 'MERCHANT', spaceId: 'merchant-2' }),
     );
   });
 
   it('mở và đóng modal chi tiết nhân sự', () => {
-    const member = DEMO_MERCHANT_MEMBERS[0];
     component.openMemberDetail(member);
     expect(component.showDetailModal()).toBe(true);
     expect(component.selectedMember()).toBe(member);

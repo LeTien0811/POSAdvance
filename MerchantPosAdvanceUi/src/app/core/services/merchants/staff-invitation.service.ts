@@ -30,20 +30,42 @@ export interface ApprovalDetail {
   proposal: unknown;
 }
 
+export interface InvitationRoleCandidate {
+  roleId: string;
+  name: string;
+  roleScope: 'MERCHANT' | 'STORE';
+  version: number;
+}
+
+export interface InvitationCandidates {
+  timeZoneId: string;
+  roles: InvitationRoleCandidate[];
+}
+
+export interface InvitationTerm {
+  workingStart: string;
+  workingEnd?: string;
+  timeZoneId: string;
+}
+
 @Injectable({providedIn: 'root'})
 export class StaffInvitationService {
   private readonly api = inject(ApiService);
   list(page: number, size: number) { return this.api.get<BackendPage<StaffInvitation>>('/api/v1/staff-invitations', {page, size}); }
-  create(command: InviteStaffCommand) { return this.api.post<StaffInvitation | ApprovalPending>('/api/v1/staff-invitations',
+  roleCandidates(scope: 'MERCHANT' | 'STORE', storeId?: string) {
+    return this.api.get<InvitationCandidates>('/api/v1/staff-invitations/role-candidates', { scope, storeId });
+  }
+
+  create(command: InviteStaffCommand & InvitationTerm, key: string) { return this.api.post<StaffInvitation | ApprovalPending>('/api/v1/staff-invitations',
       {...command, roleIds: [...new Set(command.roleIds)], storeIds: [...new Set(command.storeIds)]},
-      new HttpHeaders().set('Idempotency-Key', crypto.randomUUID())); }
+      new HttpHeaders().set('Idempotency-Key', key)); }
   revoke(invitation: StaffInvitation) { return this.api.post<StaffInvitation>(`/api/v1/staff-invitations/${encodeURIComponent(invitation.invitationId)}/revoke?version=${invitation.version}`, {}); }
   reissue(invitation: StaffInvitation) { return this.api.post<StaffInvitation>(`/api/v1/staff-invitations/${encodeURIComponent(invitation.invitationId)}/reissue?version=${invitation.version}`, {}); }
   listStore(storeId: string, page: number, size: number) {
     return this.api.get<BackendPage<StoreInvitationView>>(this.storeUrl(storeId), { page, size });
   }
 
-  createStore(storeId: string, command: Pick<InviteStaffCommand, 'email' | 'firstName' | 'lastName' | 'roleIds'>, key: string) {
+  createStore(storeId: string, command: Pick<InviteStaffCommand, 'email' | 'firstName' | 'lastName' | 'roleIds'> & InvitationTerm, key: string) {
     return this.api.post<StoreInvitationView | ApprovalPending>(
       this.storeUrl(storeId), command, new HttpHeaders().set('Idempotency-Key', key),
     );

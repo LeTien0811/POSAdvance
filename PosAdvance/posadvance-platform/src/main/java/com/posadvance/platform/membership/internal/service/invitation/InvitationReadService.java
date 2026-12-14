@@ -1,5 +1,6 @@
 package com.posadvance.platform.membership.internal.service.invitation;
 
+import com.posadvance.platform.authorization.api.workspace.WorkspaceAccessApi;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.context.InvitationIdentityProvider;
 import com.posadvance.platform.common.exception.BusinessException;
@@ -32,6 +33,7 @@ public class InvitationReadService {
     private final InvitationTokens tokens;
     private final CurrentActorContextProvider actors;
     private final MerchantQueryApi merchants;
+    private final WorkspaceAccessApi workspaces;
     private final MerchantStoreAssignmentApi bindings;
 
     public record StoreInvitationResponse(String id, String storeId, String merchantId, String status,
@@ -88,9 +90,10 @@ public class InvitationReadService {
     public Page<StaffInvitationResponse> listStaff(Pageable pageable) {
         var actor = actors.current();
         if (actor == null || actor.merchantId() == null
-                || !("MERCHANT".equals(actor.membershipScope()) || "BUSINESS".equals(actor.membershipScope()))) {
+                || !List.of("GROUP", "MERCHANT", "BUSINESS").contains(actor.membershipScope())) {
             throw new BusinessException("INVITATION_SCOPE_DENIED", HttpStatus.FORBIDDEN);
         }
+        workspaces.requireMerchant(actor, actor.merchantId(), true);
         String merchantName = merchants.findById(actor.merchantId())
                 .map(merchant -> merchant.displayName()).orElse("Doanh nghiệp");
         return staffInvitations.findByMerchantId(actor.merchantId(), pageable)

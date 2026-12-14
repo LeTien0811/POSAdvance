@@ -11,15 +11,27 @@ export const AuthInterceptor: HttpInterceptorFn = (req, next) => {
   const cleanUrl = req.url.split('?')[0];
   const isGroupOrSessionUrl =
     cleanUrl === '/api/v1/me' ||
+    cleanUrl === '/api/v1/memberships/workspaces/stores' ||
     req.url.includes('/memberships/me/session') ||
     req.url.includes('/merchants/onboarding') ||
     cleanUrl.startsWith('/api/v1/groups/');
+  // Chỉ đính kèm bộ selector canonical khi request không tự ghi đè X-Merchant-Id (như directoryContext).
   if (
     context.merchantId() &&
     !headers.has('X-Merchant-Id') &&
     !isGroupOrSessionUrl
-  )
+  ) {
     headers = headers.set('X-Merchant-Id', context.merchantId()!);
+    if (context.membershipDomain() && !headers.has('X-Membership-Domain')) {
+      headers = headers.set('X-Membership-Domain', context.membershipDomain()!);
+    }
+    if (context.membershipId() && !headers.has('X-Membership-Id')) {
+      headers = headers.set('X-Membership-Id', context.membershipId()!);
+    }
+    if (context.storeId() && !headers.has('X-Store-Id')) {
+      headers = headers.set('X-Store-Id', context.storeId()!);
+    }
+  }
   const cloned = req.clone({
     withCredentials: true,
     headers,

@@ -6,6 +6,7 @@ import com.posadvance.platform.membership.internal.dto.invitation.InvitationToke
 import com.posadvance.platform.membership.internal.dto.invitation.StaffInvitationResponse;
 import com.posadvance.platform.membership.internal.dto.invitation.CreateStaffInvitationRequest;
 import com.posadvance.platform.membership.internal.service.invitation.InvitationReadService;
+import com.posadvance.platform.membership.internal.service.invitation.InvitationDraftService;
 import com.posadvance.platform.membership.internal.service.invitation.InvitationIssueService;
 import com.posadvance.platform.membership.internal.service.invitation.InvitationLifecycleService;
 import jakarta.validation.Valid;
@@ -35,6 +36,13 @@ public class StaffInvitationController {
     @RequirePermission(action = "MEMBERSHIP_INVITATION", resourceType = "MEMBERSHIP")
     public StaffInvitationResponse create(@Valid @RequestBody CreateStaffInvitationRequest request) {
         return issue.createStaff(request);
+    }
+
+    @GetMapping("/role-candidates")
+    @RequirePermission(action = "MEMBERSHIP_INVITATION", resourceType = "MEMBERSHIP", storeIdParam = "storeId")
+    public InvitationDraftService.Candidates roleCandidates(@RequestParam String scope,
+            @RequestParam(required = false) String storeId) {
+        return drafts.candidates(scope, storeId);
     }
 
     @GetMapping

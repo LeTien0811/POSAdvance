@@ -1,4 +1,5 @@
 import { ScopeMode } from '../../shared/interfaces/scope-mode.interface';
+import { MembershipDomain } from '../services/merchants/workspace-request-context.service';
 
 export interface AuthorizationPolicy {
   view?: string;
@@ -24,6 +25,7 @@ export interface WorkspaceViews {
   storeId: string | null;
   membershipId: string;
   membershipType: string;
+  membershipDomain?: MembershipDomain | null;
   membershipScope: string;
   owner: boolean;
   merchantViewAllowed: boolean;
@@ -37,6 +39,7 @@ export interface WorkspaceAuthorization {
   viewActions?: Readonly<Record<string, readonly string[]>>;
   groupId?: string | null;
   membershipType: string;
+  membershipDomain?: MembershipDomain | null;
   merchantId: string;
   membershipId: string;
   storeId: string | null;

@@ -1,4 +1,7 @@
-import { WorkspaceRequestContext } from './workspace-request-context.service';
+import {
+  MembershipDomain,
+  WorkspaceRequestContext,
+} from './workspace-request-context.service';
 import { Injectable, signal, computed, inject } from '@angular/core';
 import { ApiService } from '../systems/api.service';
 import { Observable, of, throwError } from 'rxjs';
@@ -15,6 +18,15 @@ export interface MerchantWorkspace {
   displayName: string;
   membershipId: string;
   membershipType: string;
+  membershipDomain?: MembershipDomain | null;
+  storeId?: string | null;
+}
+
+export interface WorkspaceSelector {
+  merchantId: string;
+  membershipId?: string | null;
+  membershipDomain?: MembershipDomain | null;
+  storeId?: string | null;
 }
 
 export interface Stores {
@@ -53,12 +65,21 @@ export class AuthService {
   readonly groupWorkspace = signal<{ id: string; name: string } | null>(null);
   readonly groupInfo = signal<{ id: string; name: string } | null>(null);
   readonly activeMerchantId = this.workspace.merchantId.asReadonly();
-  readonly activeWorkspace = computed(
-    () =>
-      this.merchantChoices().find(
-        (workspace) => workspace.merchantId === this.activeMerchantId(),
-      ) ?? null,
-  );
+  readonly activeMembershipDomain = this.workspace.membershipDomain.asReadonly();
+  readonly activeMembershipId = this.workspace.membershipId.asReadonly();
+  readonly activeWorkspace = computed(() => {
+    const merchantId = this.activeMerchantId();
+    if (!merchantId) return null;
+    const domain = this.workspace.membershipDomain();
+    const membershipId = this.workspace.membershipId();
+    const matches = this.merchantChoices().filter(
+      (workspace) =>
+        workspace.merchantId === merchantId &&
+        (!membershipId || workspace.membershipId === membershipId) &&
+        (!domain || (workspace.membershipDomain ?? null) === domain),
+    );
+    return matches.length === 1 ? matches[0] : null;
+  });
 
   readonly isBusiness = computed(
     () =>
@@ -87,6 +108,15 @@ export class AuthService {
       ? `${this.userProfile()!.email}:${this.activeMerchantId()}`
       : '',
   );
+  /** Khóa ngữ cảnh phân biệt rõ Merchant, MembershipDomain và MembershipId để cô lập cache/store. */
+  public readonly workspaceContextKey = computed(() => {
+    const email = this.userProfile()?.email;
+    const merchantId = this.activeMerchantId();
+    if (!email || !merchantId) return '';
+    const domain = this.workspace.membershipDomain() ?? this.activeWorkspace()?.membershipDomain ?? '';
+    const membershipId = this.workspace.membershipId() ?? this.activeWorkspace()?.membershipId ?? '';
+    return `${email}:${merchantId}:${domain}:${membershipId}`;
+  });
   public readonly userName = computed(() => this.userProfile()?.username);
   public readonly userNameFirstChar = computed(() => this.userProfile()?.username?.charAt(0) ?? '');
 
@@ -114,6 +144,67 @@ export class AuthService {
   }
 
   private static readonly GROUP_SPACE_SENTINEL = '__GROUP__';
+  private static readonly WORKSPACE_KEY_PREFIX = 'ws:';
+
+  private serializeWorkspace(choice: MerchantWorkspace): string {
+    return `${AuthService.WORKSPACE_KEY_PREFIX}${choice.merchantId}|${choice.membershipDomain ?? ''}|${choice.membershipId}|${choice.storeId ?? ''}`;
+  }
+
+  private findUniqueWorkspace(
+    choices: MerchantWorkspace[],
+    selector: WorkspaceSelector | null | undefined,
+  ): MerchantWorkspace | null {
+    if (!selector?.merchantId) return null;
+    const matches = choices.filter(
+      (choice) =>
+        choice.merchantId === selector.merchantId &&
+        (!selector.membershipId || choice.membershipId === selector.membershipId) &&
+        (!selector.membershipDomain ||
+          (choice.membershipDomain ?? null) === selector.membershipDomain) &&
+        (selector.storeId === undefined ||
+          selector.storeId === null ||
+          (choice.storeId ?? null) === selector.storeId),
+    );
+    return matches.length === 1 ? matches[0] : null;
+  }
+
+  private resolveSavedWorkspace(
+    choices: MerchantWorkspace[],
+    saved: string | null,
+    assignmentMode: boolean,
+  ): MerchantWorkspace | null {
+    if (!saved || saved === AuthService.GROUP_SPACE_SENTINEL) return null;
+    if (saved === 'BUSINESS') {
+      const merchantId = this.savedBusinessWorkspace(choices, assignmentMode);
+      return merchantId ? this.findUniqueWorkspace(choices, { merchantId }) : null;
+    }
+    if (saved.startsWith(AuthService.WORKSPACE_KEY_PREFIX)) {
+      const [merchantId, rawDomain, membershipId, rawStoreId] = saved
+        .slice(AuthService.WORKSPACE_KEY_PREFIX.length)
+        .split('|');
+      if (!merchantId) return null;
+      return this.findUniqueWorkspace(choices, {
+        merchantId,
+        membershipDomain: (rawDomain || null) as MembershipDomain | null,
+        membershipId: membershipId || null,
+        storeId: rawStoreId || null,
+      });
+    }
+    return this.findUniqueWorkspace(choices, { merchantId: saved });
+  }
+
+  private applyWorkspaceSelection(choice: MerchantWorkspace | null): void {
+    if (!choice) {
+      this.workspace.selectWorkspace(null);
+      return;
+    }
+    this.workspace.selectWorkspace({
+      merchantId: choice.merchantId,
+      membershipId: choice.membershipId,
+      membershipDomain: choice.membershipDomain ?? null,
+      storeId: choice.storeId ?? null,
+    });
+  }
 
   public verifySession(options?: { silent?: boolean }): Observable<boolean> {
     const silent = options?.silent === true;
@@ -152,30 +243,35 @@ export class AuthService {
             return true;
           }
 
-          this.merchantChoices.set(res.workspaces ?? []);
+          this.merchantChoices.set(choices);
           const isGroupReady = res.sessionStatus === 'GROUP_WORKSPACE_READY';
           const saved = this.readWorkspace(res.merchantData?.email);
           const explicitlyGroup = saved === AuthService.GROUP_SPACE_SENTINEL;
 
-          const savedMerchantId = explicitlyGroup
+          const currentSelection = this.workspace.merchantId()
+            ? this.findUniqueWorkspace(choices, {
+                merchantId: this.workspace.merchantId()!,
+                membershipId: this.workspace.membershipId(),
+                membershipDomain: this.workspace.membershipDomain(),
+              })
+            : null;
+          const savedSelection = explicitlyGroup
             ? null
-            : saved === 'BUSINESS'
-              ? this.savedBusinessWorkspace(choices, res.assignmentAuthority === true)
-              : saved;
+            : this.resolveSavedWorkspace(choices, saved, res.assignmentAuthority === true);
+          const activeFromServer =
+            !explicitlyGroup && res.activeMerchantId
+              ? this.findUniqueWorkspace(choices, { merchantId: res.activeMerchantId })
+              : null;
 
-          const selected = explicitlyGroup ? null : (this.workspace.merchantId() ?? savedMerchantId);
-
-          const validSelected = explicitlyGroup
+          // Chỉ tự chọn khi xác định duy nhất một Workspace hợp lệ; nếu mơ hồ nhiều domain/membership thì giữ null để yêu cầu chọn rõ ràng.
+          const resolvedChoice = explicitlyGroup
             ? null
-            : choices.some((workspace) => workspace.merchantId === selected)
-              ? selected
-              : choices.some((workspace) => workspace.merchantId === res.activeMerchantId)
-                ? res.activeMerchantId!
-                : !isGroupReady && choices.length === 1
-                  ? choices[0].merchantId
-                  : null;
+            : (currentSelection ??
+              savedSelection ??
+              activeFromServer ??
+              (!isGroupReady && choices.length === 1 ? choices[0] : null));
 
-          this.workspace.selectMerchant(validSelected);
+          this.applyWorkspaceSelection(resolvedChoice);
           this.userProfile.set(res.merchantData ?? null);
           if (!res.hasMerchant) {
             this.authState.set(AuthState.UNAUTHENTICATED);
@@ -193,7 +289,7 @@ export class AuthService {
           this.sessionStatus.set(undefined);
           this.sessionMessage.set('');
           this.pendingInvitations.set([]);
-          this.workspace.selectMerchant(null);
+          this.workspace.selectWorkspace(null);
           this.userProfile.set(null);
           this.authState.set(AuthState.UNAUTHENTICATED);
           return silent ? of(false) : throwError(() => error);
@@ -215,17 +311,22 @@ export class AuthService {
     return request$;
   }
 
-  public selectMerchant(merchantId: string): boolean {
-    if (!this.merchantChoices().some((m) => m.merchantId === merchantId)) return false;
-    this.workspace.selectMerchant(merchantId);
-    this.saveWorkspace(merchantId);
+  public selectWorkspace(selector: WorkspaceSelector): boolean {
+    const target = this.findUniqueWorkspace(this.merchantChoices(), selector);
+    if (!target) return false;
+    this.applyWorkspaceSelection(target);
+    this.saveWorkspace(this.serializeWorkspace(target));
     return true;
+  }
+
+  public selectMerchant(merchantId: string): boolean {
+    return this.selectWorkspace({ merchantId });
   }
 
   /** Quay lại không gian Hệ thống kinh doanh (Group Workspace) và xóa X-Merchant-Id hiện hành. */
   public enterGroupSpace(): void {
     this.workspace.invalidateRequests();
-    this.workspace.selectMerchant(null);
+    this.workspace.selectWorkspace(null);
     this.saveWorkspace(AuthService.GROUP_SPACE_SENTINEL);
   }
 
@@ -274,7 +375,7 @@ export class AuthService {
     this.sessionMessage.set('');
     this.pendingInvitations.set([]);
     this.merchantChoices.set([]);
-    this.workspace.selectMerchant(null);
+    this.workspace.selectWorkspace(null);
 
     const csrfCookieMatch = document.cookie.match(new RegExp('(^| )XSRF-TOKEN=([^;]+)'));
     const csrfToken = csrfCookieMatch ? decodeURIComponent(csrfCookieMatch[2]) : '';

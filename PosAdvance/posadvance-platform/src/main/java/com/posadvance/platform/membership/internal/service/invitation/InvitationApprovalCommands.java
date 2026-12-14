@@ -101,11 +101,30 @@ class InvitationApprovalCommands implements ApprovalCommandHandler {
         }
     }
 
-    @Override
-    public Prepared prepare(String type, String payload, CurrentActorContext actor) {
+    InvitationDraftService.Candidates candidates(CurrentActorContext actor, String scope, String storeId) {
+        requireInvitationPermissions(actor);
+        if (!("STORE".equals(scope) || "MERCHANT".equals(scope))) throw invalid();
+        if ("STORE".equals(scope) && storeId == null) throw invalid();
+        if ("STORE".equals(actor.membershipScope()) && !"STORE".equals(scope)) throw denied();
+        if (storeId != null) checkStore(actor, storeId, new TreeMap<>());
+        String zone = "STORE".equals(scope)
+                ? stores.findStoreTimeZone(storeId).orElseThrow(this::denied)
+                : merchants.findMerchantTimeZone(actor.merchantId()).orElseThrow(this::denied);
+        // Role Store trong lời mời Merchant vẫn cần một Store đích đã được kiểm tra.
+        var candidates = roles.invitationCandidates(actor, scope).stream()
+                .filter(role -> storeId != null || !"STORE".equals(role.roleScope())).toList();
+        return new InvitationDraftService.Candidates(zone, candidates);
+    }
+
+    private void requireInvitationPermissions(CurrentActorContext actor) {
         if (actor == null || actor.merchantId() == null || !permissions.allowed(actor, "MEMBERSHIP_INVITATION")
                 || !permissions.allowed(actor, "ROLE_ASSIGNMENT"))
             throw denied();
+    }
+
+    @Override
+    public Prepared prepare(String type, String payload, CurrentActorContext actor) {
+        requireInvitationPermissions(actor);
         Set<String> roleIds;
         String targetScope;
         String recipientEmail;

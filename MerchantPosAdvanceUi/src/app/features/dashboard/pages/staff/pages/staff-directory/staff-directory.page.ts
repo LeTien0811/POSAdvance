@@ -1,5 +1,4 @@
 import { RouterModule } from '@angular/router';
-import { StaffAccessDialogComponent } from '../../components/staff-access-dialog/staff-access-dialog.component';
 import { STAFF_INVITE_POLICY } from '../../../../../../core/authorization/permissions';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
 import { PERMISSIONS, ACTION_POLICIES } from '../../../../../../core/authorization/permissions';
@@ -10,6 +9,8 @@ import {
   OnInit,
   OnDestroy,
   computed,
+  effect,
+  untracked,
   inject,
   signal,
 } from '@angular/core';
@@ -26,8 +27,7 @@ import { NgIcon } from '@ng-icons/core';
 import { SearchBarComponent } from '../../../../../../shared/components/search-bar/search-bar.component';
 import {
   StaffManagementService,
-  MerchantMemberResponse,
-  MemberStoreResponse,
+  StaffDirectoryEntry,
   StoreStaffGroup,
   StaffingRequest,
   DisciplinaryAction,
@@ -38,7 +38,7 @@ import {
 @Component({
   selector: 'app-staff-directory-page',
   standalone: true,
-  imports: [StaffAccessDialogComponent, RouterModule, HasPermissionDirective,
+  imports: [RouterModule, HasPermissionDirective,
     CommonModule,
     FormsModule,
     ReactiveFormsModule,
@@ -64,8 +64,6 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
 
   get invitePolicy() { return STAFF_INVITE_POLICY; }
 
-  readonly accessTarget = signal<MerchantMemberResponse | null>(null);
-
   private readonly staffService = inject(StaffManagementService);
 
   private readonly fb = inject(FormBuilder);
@@ -78,17 +76,13 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
 
   // Search & Filter State
   readonly searchKeyword = signal<string>('');
-  readonly selectedMembershipType = signal<string>('ALL');
-  readonly selectedStatus = signal<string>('ALL');
   readonly selectedStoreFilter = signal<string>('ALL');
 
-  // Server-side Pagination & Sort State (theo Backend Spring Pageable)
-  readonly members = signal<MerchantMemberResponse[]>([]);
+  // Phân trang theo Spring Pageable.
+  readonly members = signal<StaffDirectoryEntry[]>([]);
   readonly totalRecords = signal<number>(0);
   readonly page = signal<number>(0);
   readonly pageSize = signal<number>(10);
-  readonly sortField = signal<string>('joinedAt');
-  readonly sortOrder = signal<'asc' | 'desc'>('asc');
 
   // Sub-tabs & Supporting Data Signals
   readonly staffGroups = signal<StoreStaffGroup[]>([]);
@@ -97,7 +91,7 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
   readonly promotionRequests = signal<PromotionRequest[]>([]);
 
   // Member Detail Modal
-  readonly selectedMember = signal<MerchantMemberResponse | null>(null);
+  readonly selectedMember = signal<StaffDirectoryEntry | null>(null);
   readonly showDetailModal = signal<boolean>(false);
 
   // Modal: Tạo Yêu cầu Nhân sự mới
@@ -109,25 +103,32 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
   readonly totalStaffCount = computed(() => this.totalRecords());
 
   readonly activeStaffCount = computed(
-    () => this.members().filter((m) => m.status === 'ACTIVE').length,
+    () => this.members().filter((m) => m.work.status === 'WORKING').length,
   );
 
   readonly pendingRequestsCount = computed(
     () => this.staffingRequests().filter((r) => r.status === 'PENDING').length,
   );
 
-  // Dynamic Store List derived from current members / fixtures for filtering
-  readonly availableStores = computed(() => {
-    const storesMap = new Map<string, string>();
-    for (const member of this.members()) {
-      if (member.stores && member.stores.length > 0) {
-        for (const store of member.stores) {
-          storesMap.set(store.storeId, store.storeName);
-        }
-      }
-    }
-    return Array.from(storesMap.entries()).map(([id, name]) => ({ id, name }));
-  });
+  readonly availableStores = computed(() => this.authorization.context.stores());
+  readonly storeScope = computed(() => this.authorization.membershipScope() === 'STORE');
+
+  constructor() {
+    effect(() => {
+      const merchantId = this.authorization.context.merchantId();
+      const storeId = this.authorization.context.currentStoreId();
+      const identity = this.authorization.membershipId();
+      untracked(() => {
+        this.loadSubscription?.unsubscribe();
+        this.members.set([]);
+        this.totalRecords.set(0);
+        this.selectedStoreFilter.set('ALL');
+        this.closeMemberDetail();
+        this.page.set(0);
+        if (merchantId && identity && (!this.storeScope() || storeId)) this.loadMemberships();
+      });
+    });
+  }
 
   // Filtered Requests for Tab 2 p-table
   readonly filteredStaffingRequests = computed(() => {
@@ -154,37 +155,35 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
     this.loadSubscription?.unsubscribe();
   }
 
-  /**
-   * Tải danh sách thành viên từ Backend theo tiêu chuẩn phân trang Spring Boot:
-   * GET /api/v1/memberships?keyword=...&membershipType=...&status=...&page=...&size=...&sort=...
-   */
   loadMemberships(): void {
+    this.loadSubscription?.unsubscribe();
+    const storeId = this.storeScope() ? this.authorization.context.currentStoreId()
+      : this.selectedStoreFilter() === 'ALL' ? null : this.selectedStoreFilter();
+    const spaceId = this.storeScope() ? storeId : storeId ?? this.authorization.context.merchantId();
+    if (!spaceId || !this.authorization.membershipId()) {
+      this.isLoading.set(false);
+      return;
+    }
     this.isLoading.set(true);
     this.errorMessage.set(null);
-
-    const sortParam = `${this.sortField()},${this.sortOrder()}`;
-    const params = {
-      keyword: this.searchKeyword() || undefined,
-      membershipType: this.selectedMembershipType() !== 'ALL' ? this.selectedMembershipType() : undefined,
-      status: this.selectedStatus() !== 'ALL' ? this.selectedStatus() : undefined,
+    this.loadSubscription = this.staffService.getDirectory({
+      scope: storeId ? 'STORE' : 'MERCHANT',
+      spaceId,
+      keyword: this.searchKeyword(),
       page: this.page(),
       size: this.pageSize(),
-      sort: sortParam,
-    };
-
-    this.loadSubscription?.unsubscribe();
-
-    this.loadSubscription = this.staffService.getMerchantMemberships(params).subscribe({
-      next: (result) => {
-        let items = result?.items ?? [];
-        if (this.selectedStoreFilter() !== 'ALL') items = items.filter(m => m.stores?.some(s => s.storeId === this.selectedStoreFilter()));
-        this.members.set(items);
-        this.totalRecords.set(result?.totalElements ?? 0);
+    }).subscribe({
+      next: result => {
+        this.members.set(result.items);
+        this.totalRecords.set(result.totalElements);
         this.isLoading.set(false);
       },
-      error: () => {
-        this.members.set([]); this.totalRecords.set(0);
-        this.errorMessage.set('Không thể tải danh sách nhân viên. Vui lòng thử lại.');
+      error: error => {
+        this.members.set([]);
+        this.totalRecords.set(0);
+        this.errorMessage.set(error?.status === 403
+          ? 'Bạn không có quyền xem danh bạ trong phạm vi này.'
+          : 'Không thể tải danh bạ nhân sự. Vui lòng thử lại.');
         this.isLoading.set(false);
       },
     });
@@ -201,12 +200,6 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
     this.page.set(newPage);
     this.pageSize.set(rows);
 
-    if (event.sortField) {
-      const field = typeof event.sortField === 'string' ? event.sortField : 'joinedAt';
-      this.sortField.set(field);
-      this.sortOrder.set(event.sortOrder === -1 ? 'desc' : 'asc');
-    }
-
     this.loadMemberships();
   }
 
@@ -215,24 +208,6 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
    */
   onSearch(query: string): void {
     this.searchKeyword.set(query.trim());
-    this.page.set(0);
-    this.loadMemberships();
-  }
-
-  /**
-   * Thay đổi bộ lọc loại hình thành viên / vai trò
-   */
-  onMembershipTypeChange(type: string): void {
-    this.selectedMembershipType.set(type);
-    this.page.set(0);
-    this.loadMemberships();
-  }
-
-  /**
-   * Thay đổi bộ lọc trạng thái hoạt động
-   */
-  onStatusChange(status: string): void {
-    this.selectedStatus.set(status);
     this.page.set(0);
     this.loadMemberships();
   }
@@ -249,7 +224,7 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
   /**
    * Xem chi tiết nhân viên và các cửa hàng phân công
    */
-  openMemberDetail(member: MerchantMemberResponse): void {
+  openMemberDetail(member: StaffDirectoryEntry): void {
     this.selectedMember.set(member);
     this.showDetailModal.set(true);
   }
@@ -262,17 +237,16 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
   /**
    * Helper lấy họ tên đầy đủ theo văn hóa tiếng Việt (Họ + Tên)
    */
-  getMemberFullName(member: MerchantMemberResponse): string {
-    const parts = [member.lastName, member.firstName].filter(Boolean);
-    return parts.length > 0 ? parts.join(' ') : member.email || 'Nhân sự';
+  getMemberFullName(member: StaffDirectoryEntry): string {
+    return member.displayName || 'Nhân sự';
   }
 
-  /**
-   * Helper lấy chữ cái đầu đại diện avatar
-   */
-  getMemberInitial(member: MerchantMemberResponse): string {
-    const name = member.firstName || member.lastName || member.email || 'U';
-    return name.trim().charAt(0).toUpperCase();
+  storeName(storeId: string): string {
+    return this.availableStores().find(store => store.storeId === storeId)?.storeName ?? storeId;
+  }
+
+  getMemberInitial(member: StaffDirectoryEntry): string {
+    return this.getMemberFullName(member).charAt(0).toUpperCase();
   }
 
   /**

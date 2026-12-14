@@ -113,8 +113,9 @@ public class MemberOnboardingService implements MemberOnboardingApi {
         var merchant = merchants.findById(actor.merchantId()).filter(m -> m.isActive())
                 .orElseThrow(this::invalidWorkspace);
 
+        // Công bố đầy đủ membershipDomain và storeId đã xác minh từ WorkingContext để client không tự suy luận.
         var workspace = new MerchantWorkspaceResponse(merchant.merchantId(), merchant.displayName(),
-                actor.membershipId(), actor.membershipType());
+                actor.membershipId(), actor.membershipType(), actor.membershipDomain(), actor.storeId());
 
         return MerchantSessionResponse.builder().sessionStatus("WORKSPACE_READY").message("Chọn Merchant đang làm việc")
                 .hasMerchant(true).assignmentAuthority(true).merchantData(user).activeMerchantId(merchant.merchantId())
@@ -146,7 +147,7 @@ public class MemberOnboardingService implements MemberOnboardingApi {
                 .flatMap(id -> merchants.findById(id).stream())
                 .filter(merchant -> merchant.isActive())
                 .map(merchant -> new MerchantWorkspaceResponse(merchant.merchantId(), merchant.displayName(),
-                        actor.membershipId(), actor.membershipType())).toList();
+                        actor.membershipId(), actor.membershipType(), actor.membershipDomain(), null)).toList();
         return MerchantSessionResponse.builder().sessionStatus("GROUP_WORKSPACE_READY").message("Group đang làm việc")
                 .hasMerchant(!workspaces.isEmpty()).assignmentAuthority(true).merchantData(user).groupId(group.get().groupId())
                 .groupName(group.get().name()).workspaceScope("GROUP").workspaces(workspaces).invitations(pending).build();

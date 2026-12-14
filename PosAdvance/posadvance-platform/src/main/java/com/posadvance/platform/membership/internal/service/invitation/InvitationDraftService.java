@@ -24,6 +24,14 @@ public class InvitationDraftService {
     private final AuthorizationFenceApi fences;
     private final ScopedPermissionApi permissions;
 
+    public record Candidates(String timeZoneId,
+            List<com.posadvance.platform.authorization.api.role.BusinessRoleQueryApi.InvitationCandidate> roles) {}
+
+    @Transactional(readOnly = true)
+    public Candidates candidates(String scope, String storeId) {
+        return checks.candidates(actors.current(), scope, storeId);
+    }
+
     @Transactional
     public InvitationDraftResponse saveStaff(String id, Long version, CreateStaffInvitationRequest request) {
         var content = InvitationDraftRecords.content(request);

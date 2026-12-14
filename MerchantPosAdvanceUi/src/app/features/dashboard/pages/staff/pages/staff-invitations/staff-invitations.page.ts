@@ -1,26 +1,25 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { AuthService } from '../../../../../../core/services/merchants/auth.service';
 import { TableModule, TableLazyLoadEvent } from 'primeng/table';
 import { DialogModule } from 'primeng/dialog';
 import { MultiSelectModule } from 'primeng/multiselect';
-import { finalize, Subscription } from 'rxjs';
+import { finalize, Observable, Subscription } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
 import { HasPermissionDirective } from '../../../../../../core/authorization/has-permission.directive';
-import { STAFF_INVITE_POLICY, PERMISSIONS } from '../../../../../../core/authorization/permissions';
-import { ApprovalDetail, ApprovalRow, StaffInvitationService, StoreInvitationView } from '../../../../../../core/services/merchants/staff-invitation.service';
-import { RoleManagementService } from '../../../../../../core/services/merchants/role-management.service';
-import { AssignableRole, StaffInvitation, permissionPreview } from '../../../../../../core/models/staff-access.model';
+import { STAFF_INVITE_POLICY, STAFF_INVITE_REVOKE_POLICY, PERMISSIONS } from '../../../../../../core/authorization/permissions';
+import { ApprovalDetail, ApprovalRow, InvitationRoleCandidate, StaffInvitationService, StoreInvitationView } from '../../../../../../core/services/merchants/staff-invitation.service';
+import { ApprovalPending, StaffInvitation } from '../../../../../../core/models/staff-access.model';
 @Component({selector: 'app-staff-invitations',standalone: true,imports: [CommonModule,FormsModule,TableModule,DialogModule,MultiSelectModule,HasPermissionDirective],templateUrl: './staff-invitations.page.html',changeDetection: ChangeDetectionStrategy.OnPush})
 export class StaffInvitationsPage {
   readonly authorization = inject(AuthorizationFacade);
   get invitePolicy() { return STAFF_INVITE_POLICY; }
-  private readonly service = inject(StaffInvitationService); private readonly rolesService = inject(RoleManagementService); private readonly destroy = inject(DestroyRef);
+  get revokePolicy() { return STAFF_INVITE_REVOKE_POLICY; }
+  readonly merchantActions = computed(() => this.authorization.membershipScope() !== 'STORE');
+  private readonly service = inject(StaffInvitationService); private readonly destroy = inject(DestroyRef);
   readonly rows = signal<StaffInvitation[]>([]); readonly total = signal(0); readonly page = signal(0); readonly size = signal(20); readonly loading = signal(false); readonly busy = signal(false); readonly error = signal<string | null>(null); readonly notice = signal<string | null>(null);
-  readonly dialog = signal(false); readonly roles = signal<AssignableRole[]>([]); readonly roleIds = signal<string[]>([]); readonly storeIds = signal<string[]>([]);
-  private readonly auth = inject(AuthService);
+  readonly dialog = signal(false); readonly roles = signal<InvitationRoleCandidate[]>([]); readonly roleIds = signal<string[]>([]); readonly storeIds = signal<string[]>([]);
   readonly inviteTarget = signal<'MERCHANT' | 'STORE'>('MERCHANT');
   readonly activeStore = this.authorization.context.currentStoreId;
   readonly storeRows = signal<StoreInvitationView[]>([]);
@@ -49,46 +48,98 @@ export class StaffInvitationsPage {
   readonly reviewError = signal<string | null>(null);
   readonly reviewLoading = signal(false);
   readonly trackedRequestId = signal<string | null>(null);
+  private listRequest?: Subscription;
   private storeRequest?: Subscription;
   private inboxRequest?: Subscription;
   private detailRequest?: Subscription;
   private approvalsLoaded = false;
-  private lastStore: string | null | undefined = undefined;
-  private storeSubmission: { payload: string; key: string } | null = null;
+  private loadedScope: string | null = null;
+  private candidateRequest?: Subscription;
+  private submission: { payload: string; key: string } | null = null;
   readonly membershipScope = signal<'MERCHANT' | 'STORE'>('MERCHANT');
-  readonly availableRoles = computed(() => {
-    if (this.inviteTarget() === 'STORE' || this.membershipScope() === 'STORE') {
-      return this.roles().filter(role => role.roleScope === 'STORE');
-    }
-    return this.roles();
-  });
-  readonly hasStoreRole = computed(() => this.availableRoles().some(
-    role => role.roleScope === 'STORE' && this.roleIds().includes(role.roleId),
-  ));
+  readonly workingStart = signal('');
+  readonly workingEnd = signal('');
+  readonly timeZoneId = signal('');
+
   changeMembershipScope(scope: 'MERCHANT' | 'STORE') {
     this.membershipScope.set(scope);
-    this.roleIds.set(this.roleIds().filter(id => this.availableRoles().some(role => role.roleId === id)));
+    this.storeIds.set([]);
+    this.loadCandidates();
   }
+
+  changeStores(storeIds: string[]) {
+    this.storeIds.set(storeIds);
+    this.loadCandidates();
+  }
+
+  private loadCandidates() {
+    this.candidateRequest?.unsubscribe();
+    this.roleIds.set([]);
+    this.roles.set([]);
+    this.timeZoneId.set('');
+    this.formError.set(null);
+    const nativeStore = this.inviteTarget() === 'STORE';
+    const scope = nativeStore ? 'STORE' : this.membershipScope();
+    const store = nativeStore ? this.activeStore()
+      : this.storeIds().length === 1 ? this.storeIds()[0] : null;
+    if (scope === 'STORE' && !store) return;
+    this.rolesLoading.set(true);
+    this.candidateRequest = this.service.roleCandidates(scope, store ?? undefined).pipe(
+      finalize(() => this.rolesLoading.set(false)),
+      takeUntilDestroyed(this.destroy),
+    ).subscribe({
+      next: result => {
+        this.roles.set(result.roles);
+        this.timeZoneId.set(result.timeZoneId);
+      },
+      error: () => this.formError.set('Không thể tải vai trò được phép gán trong phạm vi này.'),
+    });
+  }
+
   readonly firstName = signal(''); readonly lastName = signal(''); readonly email = signal(''); readonly phone = signal(''); readonly formError = signal<string | null>(null); readonly rolesLoading = signal(false);
-  readonly preview = computed(() => permissionPreview(this.roles(),this.roleIds()));
-  readonly sensitive = computed(() => this.preview().some(code => new Set<string>([...Object.values(PERMISSIONS.AUTHORIZATION),PERMISSIONS.MEMBERSHIP.MANAGEMENT,PERMISSIONS.FINANCE.PAYMENT_CONFIGURATION]).has(code)));
-  readonly valid = computed(() => this.authorization.canAccess(this.invitePolicy) && !!this.firstName().trim() && !!this.lastName().trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.email().trim()) && this.roleIds().length > 0 && (this.inviteTarget() === 'STORE' || this.storeIds().length > 0 || (this.auth.assignmentAuthority() && this.membershipScope() === 'STORE')) && (this.membershipScope() !== 'STORE' || this.storeIds().length <= 1) && (this.inviteTarget() !== 'MERCHANT' || !this.hasStoreRole() || this.storeIds().length === 1) && this.roleIds().every(id => this.roles().some(role => role.roleId === id)) && this.storeIds().every(id => this.authorization.context.stores().some(store => store.storeId === id)));
+  readonly valid = computed(() => this.authorization.canAccess(this.invitePolicy)
+    && (this.inviteTarget() === 'STORE' ? !!this.activeStore() : this.merchantActions())
+    && !!this.firstName().trim() && !!this.lastName().trim()
+    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.email().trim())
+    && this.roleIds().length === 1 && this.roles().some(role => role.roleId === this.roleIds()[0])
+    && !!this.timeZoneId() && !!this.workingStart()
+    && (!this.workingEnd() || this.workingEnd() > this.workingStart()));
   readonly confirmation = signal<{invitation: StaffInvitation; action: 'revoke' | 'reissue'} | null>(null);
   constructor() {
     effect(() => {
       const store = this.activeStore();
+      const merchant = this.authorization.context.merchantId();
+      const member = this.authorization.membershipId();
       const ready = this.authorization.ready();
       const canReview = this.canReview();
+      const scope = ready && merchant && member ? JSON.stringify([member, merchant, store]) : null;
       untracked(() => {
-        if (this.lastStore !== store) {
-          this.lastStore = store;
+        if (this.loadedScope !== scope) {
+          this.loadedScope = scope;
+          this.listRequest?.unsubscribe();
           this.storeRequest?.unsubscribe();
+          this.inboxRequest?.unsubscribe();
+          this.detailRequest?.unsubscribe();
+          this.candidateRequest?.unsubscribe();
+          this.rows.set([]);
+          this.total.set(0);
+          this.page.set(0);
           this.storeRows.set([]);
+          this.storeTotal.set(0);
+          this.storePage.set(0);
+          this.approvals.set([]);
+          this.approval.set(null);
+          this.trackedRequestId.set(null);
+          this.approvalsLoaded = false;
           this.dialog.set(false);
           this.confirmation.set(null);
-          if (ready && store) this.loadStore();
+          this.error.set(null);
+          if (scope) {
+            this.load();
+            if (store) this.loadStore();
+          }
         }
-        if (!ready) return;
+        if (!scope) return;
         if (canReview && !this.approvalsLoaded) {
           this.approvalsLoaded = true;
           this.loadApprovals(0);
@@ -116,7 +167,8 @@ export class StaffInvitationsPage {
   readonly storeTotal = signal(0);
 
   changeStoreInvitation(invitation: StoreInvitationView, action: 'reissue' | 'revoke') {
-    if (this.busy() || invitation.storeId !== this.activeStore()) return;
+    if (this.busy() || invitation.storeId !== this.activeStore()
+      || !this.authorization.canAccess(action === 'reissue' ? this.invitePolicy : this.revokePolicy)) return;
     const verb = action === 'revoke' ? 'thu hồi' : 'gửi lại';
     if (!window.confirm(`Bạn có muốn ${verb} lời mời này?`)) return;
     this.busy.set(true);
@@ -179,56 +231,76 @@ export class StaffInvitationsPage {
   }
 
   load(event?: TableLazyLoadEvent) {
+    if (!this.loadedScope) return;
+    this.listRequest?.unsubscribe();
     if(event) {this.size.set(event.rows ?? 20); this.page.set(Math.floor((event.first ?? 0)/this.size()));}
     this.loading.set(true); this.error.set(null);
-    this.service.list(this.page(),this.size()).pipe(finalize(() => this.loading.set(false)),takeUntilDestroyed(this.destroy)).subscribe({next: page => {this.rows.set(page.content); this.total.set(page.totalElements);},error: () => {this.rows.set([]); this.error.set('Không thể tải lời mời nhân viên.');}});
+    this.listRequest = this.service.list(this.page(),this.size()).pipe(finalize(() => this.loading.set(false)),takeUntilDestroyed(this.destroy)).subscribe({next: page => {this.rows.set(page.content); this.total.set(page.totalElements);},error: error => {
+      this.rows.set([]);
+      this.total.set(0);
+      switch (error?.status) {
+        case 401: this.error.set('Phiên đăng nhập đã hết hạn.'); break;
+        case 403: this.error.set('Bạn không có quyền xem lời mời nhân viên trong phạm vi này.'); break;
+        case 404: this.error.set('Không tìm thấy danh sách lời mời nhân viên.'); break;
+        default: this.error.set('Không thể tải lời mời nhân viên. Vui lòng thử lại.');
+      }
+    }});
   }
   open(target: 'MERCHANT' | 'STORE' = 'MERCHANT') {
-    if(!this.authorization.canAccess(this.invitePolicy)) return;
-    if (target === 'STORE' && !this.activeStore()) return;
+    if (!this.authorization.canAccess(this.invitePolicy)) return;
+    if (target === 'STORE' ? !this.activeStore() : !this.merchantActions()) return;
     this.inviteTarget.set(target);
-    this.storeSubmission = null;
-    this.dialog.set(true); this.firstName.set(''); this.lastName.set(''); this.email.set(''); this.phone.set(''); this.membershipScope.set('MERCHANT'); this.roleIds.set([]); this.storeIds.set([]); this.roles.set([]); this.formError.set(null); this.rolesLoading.set(true);
-    this.rolesService.assignable().pipe(finalize(() => this.rolesLoading.set(false)),takeUntilDestroyed(this.destroy)).subscribe({next: roles => {
-      if (this.dialog() && this.inviteTarget() === target) {
-        this.roles.set(roles);
-      }
-    },error: () => this.formError.set('Không thể xác minh Role được phép gán. Không thể gửi lời mời.')});
+    this.submission = null;
+    this.firstName.set('');
+    this.lastName.set('');
+    this.email.set('');
+    this.phone.set('');
+    this.workingStart.set('');
+    this.workingEnd.set('');
+    this.membershipScope.set('MERCHANT');
+    this.storeIds.set([]);
+    this.dialog.set(true);
+    this.loadCandidates();
   }
+
   invite() {
-    if(!this.valid() || this.busy() || !this.roleIds().every(id => this.availableRoles().some(role => role.roleId === id))) return;
-    const store = this.activeStore();
-    if (this.inviteTarget() === 'STORE') {
-      if (!store) return;
-      const command = {
-        firstName: this.firstName().trim(), lastName: this.lastName().trim(),
-        email: this.email().trim(), roleIds: this.roleIds(),
-      };
-      const payload = JSON.stringify([store, command]);
-      if (this.storeSubmission?.payload !== payload) this.storeSubmission = { payload, key: crypto.randomUUID() };
-      this.busy.set(true);
-      this.formError.set(null);
-      this.service.createStore(store, command, this.storeSubmission.key)
-        .pipe(finalize(() => this.busy.set(false)), takeUntilDestroyed(this.destroy)).subscribe({
-          next: result => {
-            this.dialog.set(false);
-            if (this.activeStore() !== store) return;
-            if ('code' in result) this.trackedRequestId.set(result.requestId);
-            this.notice.set('code' in result ? `Yêu cầu đang xử lý: ${result.status}.` : 'Đã tạo lời mời Store.');
-            this.loadStore();
-          },
-          error: error => this.formError.set(error?.error?.message ?? 'Không thể gửi lời mời Store.'),
-        });
-      return;
-    }
-    this.busy.set(true); this.formError.set(null);
-    this.service.create({firstName:this.firstName().trim(),lastName:this.lastName().trim(),email:this.email().trim(),phone:this.phone().trim(),roleIds:this.roleIds(),storeIds:this.storeIds(),membershipScope:this.membershipScope()}).pipe(finalize(() => this.busy.set(false)),takeUntilDestroyed(this.destroy)).subscribe({next: result => {this.dialog.set(false); if ('code' in result) this.trackedRequestId.set(result.requestId); this.notice.set('code' in result && result.code === 'APPROVAL_PENDING'
-      ? 'Yêu cầu mời nhân viên đang chờ phê duyệt hoặc thực thi.'
-      : 'Đã tạo lời mời. Nhân viên chỉ nhận quyền sau khi chấp nhận hợp lệ.');this.load();},error: error => this.formError.set(error?.error?.message ?? error?.message ?? 'Không thể tạo lời mời.')});
+    if (!this.valid() || this.busy()) return;
+    const store = this.inviteTarget() === 'STORE' ? this.activeStore() : null;
+    const command = {
+      firstName: this.firstName().trim(),
+      lastName: this.lastName().trim(),
+      email: this.email().trim(),
+      roleIds: this.roleIds(),
+      workingStart: this.workingStart(),
+      workingEnd: this.workingEnd() || undefined,
+      timeZoneId: this.timeZoneId(),
+    };
+    const staffCommand = { ...command, phone: this.phone().trim(),
+      storeIds: this.storeIds(), membershipScope: this.membershipScope() };
+    const payload = JSON.stringify([store, store ? command : staffCommand]);
+    if (this.submission?.payload !== payload) this.submission = { payload, key: crypto.randomUUID() };
+    const workspace = this.loadedScope;
+    this.busy.set(true);
+    this.formError.set(null);
+    const request: Observable<StaffInvitation | StoreInvitationView | ApprovalPending> = store ? this.service.createStore(store, command, this.submission.key)
+      : this.service.create(staffCommand, this.submission.key);
+    request.pipe(finalize(() => this.busy.set(false)), takeUntilDestroyed(this.destroy)).subscribe({
+      next: result => {
+        if (this.loadedScope !== workspace) return;
+        this.dialog.set(false);
+        if ('code' in result) this.trackedRequestId.set(result.requestId);
+        this.notice.set('code' in result ? 'Yêu cầu đang chờ phê duyệt hoặc thực thi.' : 'Đã tạo lời mời.');
+        if (store) this.loadStore();
+        else this.load();
+      },
+      error: error => this.formError.set(error?.error?.message ?? 'Không thể gửi lời mời.'),
+    });
   }
-  confirm(invitation: StaffInvitation, action: 'revoke' | 'reissue') {if(action === 'reissue' && !this.authorization.canAccess(this.invitePolicy)) return; this.confirmation.set({invitation,action});}
+
+  confirm(invitation: StaffInvitation, action: 'revoke' | 'reissue') {if (!this.merchantActions() || !this.authorization.canAccess(action === 'reissue' ? this.invitePolicy : this.revokePolicy)) return; this.confirmation.set({invitation,action});}
   execute() {
-    const target = this.confirmation(); if(!target || this.busy()) return;
+    const target = this.confirmation(); if (!target || this.busy() || !this.merchantActions()
+      || !this.authorization.canAccess(target.action === 'reissue' ? this.invitePolicy : this.revokePolicy)) return;
     this.busy.set(true); const request = target.action === 'revoke' ? this.service.revoke(target.invitation) : this.service.reissue(target.invitation);
     request.pipe(finalize(() => this.busy.set(false)),takeUntilDestroyed(this.destroy)).subscribe({next: () => {this.confirmation.set(null);this.notice.set(target.action === 'revoke'?'Đã thu hồi lời mời.':'Đã xác nhận lại Role/version và xếp hàng email mới. Link cũ không còn hiệu lực.');this.load();},error: error => {this.confirmation.set(null);this.error.set(error?.message ?? 'Không thể xử lý lời mời.');}});
   }

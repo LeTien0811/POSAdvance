@@ -184,7 +184,7 @@ export class ApiService {
       }
       return throwError(() => error);
     }
-    if ((error.status === 401 || error.status === 403) && !action.includes("/authorization/views")) this.invalidation.denied.next(error.status);
+    if (error.status === 401 && !action.includes("/authorization/views")) this.invalidation.denied.next(error.status);
 
     const isPublicPage =
       this.router.url === '/' ||

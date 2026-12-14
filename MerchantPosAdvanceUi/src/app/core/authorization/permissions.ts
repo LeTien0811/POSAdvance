@@ -183,14 +183,18 @@ export const ACTION_POLICIES = {
   UNIMPLEMENTED: { unsupported: true },
 } as const satisfies Record<string, AuthorizationPolicy>;
 
-// Existing invite command assigns roles atomically; keep assignment and delegation requirements.
+// Phát hành và gửi lại cần quyền mời và gán vai trò.
 export const STAFF_INVITE_POLICY = {
   contexts: ['MERCHANT', 'STORE'],
   allOf: [
     PERMISSIONS.MEMBERSHIP.INVITATION,
     PERMISSIONS.AUTHORIZATION.ROLE_ASSIGNMENT,
-    LEGACY_PERMISSION_CONSTRAINTS.DELEGATE,
   ],
+} as const satisfies AuthorizationPolicy;
+
+export const STAFF_INVITE_REVOKE_POLICY = {
+  contexts: ['MERCHANT', 'STORE'],
+  allOf: [PERMISSIONS.MEMBERSHIP.INVITATION],
 } as const satisfies AuthorizationPolicy;
 
 export const STAFF_ASSIGN_POLICY = {

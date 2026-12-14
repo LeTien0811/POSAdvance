@@ -37,12 +37,21 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import com.posadvance.platform.membership.internal.controller.invitation.StaffInvitationController;
+import com.posadvance.platform.membership.internal.controller.invitation.StoreInvitationController;
+import com.posadvance.platform.membership.internal.dto.invitation.CreateStoreInvitationRequest;
+import com.posadvance.platform.membership.internal.service.invitation.InvitationLifecycleService;
+import com.posadvance.platform.membership.api.invitation.InvitationTokens;
+import java.time.LocalDate;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -61,7 +70,6 @@ import static org.mockito.Mockito.when;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @TestPropertySource(properties = {
-        "spring.datasource.url=jdbc:postgresql://127.0.0.1:55432/posadvance_bug_iam_001_test",
         "spring.datasource.username=qa_core_user",
         "spring.datasource.password=qa_core_pass",
         "spring.jpa.hibernate.ddl-auto=validate",
@@ -69,6 +77,9 @@ import static org.mockito.Mockito.when;
         "spring.security.oauth2.resourceserver.jwt.issuer-uri=http://127.0.0.1:18080/realms/posadvance-qa",
         "spring.security.oauth2.resourceserver.jwt.jwk-set-uri=http://127.0.0.1:18080/jwks",
         "spring.kafka.listener.auto-startup=false",
+        "outbox.publisher.enabled=false",
+        "notification.delivery.enabled=false",
+        "staff.invitation.web-url=https://portal.example.test",
         "keycloak.auth-server-url=http://127.0.0.1:18080",
         "keycloak.realm=posadvance-qa",
         "keycloak.client-id=qa",
@@ -79,7 +90,8 @@ import static org.mockito.Mockito.when;
 })
 class SetupWizardAtomicityPgTest {
 
-    private static final String PG_URL = "jdbc:postgresql://127.0.0.1:55432/posadvance_bug_iam_001_test";
+    private static final String PG_PORT = System.getenv("POSADVANCE_SETUP_TEST_PG_PORT");
+    private static final String PG_URL = "jdbc:postgresql://127.0.0.1:" + PG_PORT + "/posadvance_bug_iam_001_test";
     private static final String PG_USER = "qa_core_user";
     private static final String PG_PASS = "qa_core_pass";
     private static final String ISSUER = "http://127.0.0.1:18080/realms/posadvance-qa";
@@ -100,6 +112,18 @@ class SetupWizardAtomicityPgTest {
     private MemberWorkingQueryApi workingQueryApi;
 
     @Autowired
+    private StaffInvitationController staffInvitationController;
+
+    @Autowired
+    private StoreInvitationController storeInvitationController;
+
+    @Autowired
+    private InvitationTokens invitationTokens;
+
+    @Autowired
+    private InvitationLifecycleService invitationLifecycle;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @MockitoBean
@@ -111,15 +135,21 @@ class SetupWizardAtomicityPgTest {
     private final List<String> createdStoreIds = new ArrayList<>();
     private final List<UUID> createdKeys = new ArrayList<>();
 
+    @DynamicPropertySource
+    static void postgresFixture(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", () -> PG_URL);
+    }
+
     @BeforeAll
     static void checkPgAvailable() {
+        Assumptions.assumeTrue(PG_PORT != null && PG_PORT.matches("[0-9]+"), "Cần PostgreSQL dùng riêng cho fixture");
         boolean reachable = false;
         try (Socket s = new Socket()) {
-            s.connect(new InetSocketAddress("127.0.0.1", 55432), 1000);
+            s.connect(new InetSocketAddress("127.0.0.1", Integer.parseInt(PG_PORT)), 1000);
             reachable = true;
         } catch (Exception ignored) {
         }
-        Assumptions.assumeTrue(reachable, "QA Postgres 127.0.0.1:55432 not reachable");
+        Assumptions.assumeTrue(reachable, "Không kết nối được PostgreSQL fixture");
     }
 
     @AfterEach
@@ -175,7 +205,7 @@ class SetupWizardAtomicityPgTest {
                             INSERT INTO authorization_schema.permissions
                                 (permission_id, code, action, description, resource, service_code, permission_scope, status, created_at, updated_at)
                             VALUES (?, ?, 'MANAGE', ?, 'GROUP', 'GROUP', 'GROUP', 'ACTIVE', now(), now())
-                            ON CONFLICT (permission_id) DO NOTHING
+                            ON CONFLICT (code) DO NOTHING
                             """,
                     permId, code, code);
             jdbc.update("""
@@ -183,7 +213,9 @@ class SetupWizardAtomicityPgTest {
                         (role_permission_id, role_id, permission_id, active, created_by, created_at)
                     VALUES (?, 'iam-rbac-04-group-owner', ?, true, 'test-seed', now())
                     ON CONFLICT (role_id, permission_id) DO NOTHING
-                    """, "rpa-" + code.toLowerCase(), permId);
+                    """, "rpa-" + code.toLowerCase(), jdbc.queryForObject(
+                            "SELECT permission_id FROM authorization_schema.permissions WHERE code = ?",
+                            String.class, code));
         }
     }
 
@@ -645,4 +677,184 @@ class SetupWizardAtomicityPgTest {
                 "SELECT count(*) FROM merchants_schema.merchant_store_assignments WHERE merchant_id = ? AND store_id = ? AND status = 'ACTIVE'",
                 setupRes.merchantId(), newStoreId));
     }
+    @Test
+    void groupOwnerInvitationAndDirectoryRespectSelectedBranch() {
+        var activities = List.of(new ActivitiesRequest(fetchTwoActivityIds().getFirst(), true));
+        String owner = "inv-owner-" + UUID.randomUUID();
+        authenticate(owner);
+        var own = registrationService.registerGroupOwner(validRequest(owner, activities, activities), UUID.randomUUID());
+        String outsider = "inv-other-" + UUID.randomUUID();
+        authenticate(outsider);
+        var other = registrationService.registerGroupOwner(validRequest(outsider, activities, activities), UUID.randomUUID());
+        insertStaffInvitation("invite-" + owner, own.merchantId());
+        insertStaffInvitation("invite-" + outsider, other.merchantId());
+
+        String ownRole = insertStoreRole(own.groupId());
+        String foreignRole = insertStoreRole(other.groupId());
+        String merchantStaff = insertDirectoryStaff("MERCHANT", own.merchantId(), ownRole);
+        String storeStaff = insertDirectoryStaff("STORE", own.storeId(), ownRole);
+        insertDirectoryStaff("STORE", other.storeId(), foreignRole);
+
+        authenticate(owner);
+        selectMerchant(own.merchantId());
+        var page = PageRequest.of(0, 1);
+        assertEquals(List.of("invite-" + owner), staffInvitationController.list(0, 1)
+                .map(invitation -> invitation.invitationId()).getContent());
+        assertEquals(1, staffInvitationController.list(0, 1).getTotalElements());
+        var merchantDirectory = workingQueryApi.directory("MERCHANT", own.merchantId(), null, "Fixture", page);
+        assertEquals(1, merchantDirectory.getTotalElements());
+        assertEquals(merchantStaff, merchantDirectory.getContent().getFirst().work().memberId());
+        var storeDirectory = workingQueryApi.directory("STORE", own.storeId(), null, "Fixture", page);
+        assertEquals(1, storeDirectory.getTotalElements());
+        assertEquals(storeStaff, storeDirectory.getContent().getFirst().work().memberId());
+        assertEquals(ownRole, storeDirectory.getContent().getFirst().work().roleId());
+        assertEquals("ACTIVE", storeDirectory.getContent().getFirst().memberStatus());
+
+        String recipient = UUID.randomUUID().toString();
+        String recipientEmail = recipient + "@posadvance.test";
+        var candidates = staffInvitationController.roleCandidates("STORE", own.storeId());
+        assertEquals("Asia/Ho_Chi_Minh", candidates.timeZoneId());
+        assertTrue(candidates.roles().stream().anyMatch(role -> ownRole.equals(role.roleId())));
+        assertTrue(candidates.roles().stream().allMatch(role -> "STORE".equals(role.roleScope())));
+        assertFalse(candidates.roles().stream().anyMatch(role -> foreignRole.equals(role.roleId())));
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(BusinessException.class,
+                () -> staffInvitationController.roleCandidates("STORE", other.storeId())).getStatus());
+
+        var request = new CreateStoreInvitationRequest("An", "Nguyen", recipientEmail,
+                Set.of(ownRole), LocalDate.now(), null, "Asia/Ho_Chi_Minh");
+        var draft = storeInvitationController.createDraft(own.storeId(), request);
+        assertEquals(own.storeId(), draft.storeId());
+        assertEquals("DRAFT", draft.status());
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(BusinessException.class,
+                () -> storeInvitationController.createDraft(other.storeId(), request)).getStatus());
+        var foreignRoleRequest = new CreateStoreInvitationRequest("An", "Nguyen", recipientEmail,
+                Set.of(foreignRole), LocalDate.now(), null, "Asia/Ho_Chi_Minh");
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(BusinessException.class,
+                () -> storeInvitationController.createDraft(own.storeId(), foreignRoleRequest)).getStatus());
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(BusinessException.class,
+                () -> workingQueryApi.directory("STORE", other.storeId(), null, null, page)).getStatus());
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(BusinessException.class,
+                () -> workingQueryApi.directory("MERCHANT", other.merchantId(), null, null, page)).getStatus());
+
+        selectMerchant(other.merchantId());
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(BusinessException.class,
+                () -> staffInvitationController.list(0, 1)).getStatus());
+
+        selectMerchant(own.merchantId());
+        var revoked = staffInvitationController.revoke("invite-" + owner, 0L);
+        assertEquals("REVOKED", revoked.status());
+        var issued = storeInvitationController.sendDraft(own.storeId(), draft.draftId(), draft.version());
+        assertEquals("PENDING", issued.status());
+        String generation = jdbc.queryForObject(
+                "SELECT generation FROM membership_schema.invitation WHERE invitation_id = ?", String.class, issued.id());
+        String token = invitationTokens.deliveryToken(issued.id(), generation);
+        RequestContextHolder.resetRequestAttributes();
+
+        authenticate("unrelated-recipient");
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(BusinessException.class,
+                () -> invitationLifecycle.acceptStore(issued.id(), token)).getStatus());
+
+        // Fixture xác minh email; Core vẫn kiểm tra token, bằng chứng phê duyệt và ghi WorkingContext thật.
+        authenticate(recipient);
+        jdbc.update("UPDATE membership_schema.invitation SET expires_at = now() - interval '1 day' WHERE invitation_id = ?", issued.id());
+        assertEquals(HttpStatus.CONFLICT, assertThrows(BusinessException.class,
+                () -> invitationLifecycle.acceptStore(issued.id(), token)).getStatus());
+        jdbc.update("UPDATE membership_schema.invitation SET expires_at = ? WHERE invitation_id = ?",
+                java.sql.Timestamp.from(issued.expiresAt()), issued.id());
+        var accepted = invitationLifecycle.acceptStore(issued.id(), token);
+        assertEquals("ACCEPTED", accepted.status());
+        assertEquals(accepted.acceptedMembershipId(),
+                invitationLifecycle.acceptStore(issued.id(), token).acceptedMembershipId());
+        assertEquals(1L, jdbc.queryForObject("""
+                SELECT count(*) FROM membership_schema.member_working_context
+                WHERE member_id = ? AND working_space_id = ? AND role_id = ?
+                """, Long.class, accepted.acceptedMembershipId(), own.storeId(), ownRole));
+
+        selectMerchant(own.merchantId());
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(BusinessException.class,
+                () -> storeInvitationController.list(own.storeId(), 0, 1)).getStatus());
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(BusinessException.class,
+                () -> staffInvitationController.roleCandidates("STORE", own.storeId())).getStatus());
+    }
+
+    @Test
+    void merchantOwnerWithExplicitPermissionsListsAndRevokesOwnInvitation() {
+        var activities = List.of(new ActivitiesRequest(fetchTwoActivityIds().getFirst(), true));
+        String groupOwner = UUID.randomUUID().toString();
+        authenticate(groupOwner);
+        var group = registrationService.registerGroupOwner(validRequest(groupOwner, activities, activities),
+                UUID.randomUUID());
+        String roleId = insertRole(group.groupId(), "MERCHANT", List.of("MEMBERSHIP_DIRECTORY", "MEMBERSHIP_INVITATION"));
+        String member = insertDirectoryStaff("MERCHANT", group.merchantId(), roleId);
+        jdbc.update("UPDATE membership_schema.member_working_context SET member_type = 'OWNER' WHERE member_id = ?",
+                member);
+        String invitationId = "merchant-owner-invite-" + UUID.randomUUID();
+        insertStaffInvitation(invitationId, group.merchantId());
+
+        authenticate(member);
+        selectMerchant(group.merchantId());
+        assertEquals(List.of(invitationId), staffInvitationController.list(0, 1)
+                .map(invitation -> invitation.invitationId()).getContent());
+        assertEquals("REVOKED", staffInvitationController.revoke(invitationId, 0L).status());
+    }
+
+    private String insertStoreRole(String groupId) {
+        return insertRole(groupId, "STORE", List.of("POS_OPERATION"));
+    }
+
+    private String insertRole(String groupId, String scope, List<String> permissions) {
+        String id = "test-role-" + UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO authorization_schema.business_roles
+                    (role_id, code, name, description, is_system_role, role_scope, status, initial_role, owner_scope, owner_id,
+                     created_at, updated_at, version)
+                VALUES (?, ?, 'Scoped staff fixture', 'Scoped invitation fixture', false, ?, 'ACTIVE', false, 'GROUP', ?, now(), now(), 0)
+                """, id, id, scope, groupId);
+        for (String permission : permissions) {
+            jdbc.update("""
+                    INSERT INTO authorization_schema.role_permissions_assignment
+                        (role_permission_id, role_id, permission_id, active, created_by, created_at)
+                    SELECT ?, ?, permission_id, true, 'test-seed', now()
+                    FROM authorization_schema.permissions WHERE code = ?
+                    """, UUID.randomUUID().toString(), id, permission);
+        }
+        return id;
+    }
+
+    private String insertDirectoryStaff(String scope, String spaceId, String roleId) {
+        String id = "directory-fixture-" + UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO membership_schema.membership
+                    (membership_id, subject, email, first_name, last_name, full_name, status, version,
+                     created_at, updated_at)
+                VALUES (?, ?, ?, 'An', 'Nguyen', 'Fixture An Nguyen', 'ACTIVE', 0, now(), now())
+                """, id, id, id + "@example.test");
+        jdbc.update("""
+                INSERT INTO membership_schema.member_working_context
+                    (working_id, member_id, working_space_id, working_scope, member_type, role_id, working_start,
+                     time_zone_id, working_status, created_by, created_at, version)
+                VALUES (?, ?, ?, ?, 'STAFF', ?, current_date, 'Asia/Ho_Chi_Minh', 'WORKING', 'fixture', now(), 0)
+                """, id, id, spaceId, scope, roleId);
+        return id;
+    }
+
+    private void selectMerchant(String merchantId) {
+        var request = new MockHttpServletRequest("GET", "/api/v1/staff-invitations");
+        request.addHeader("X-Merchant-Id", merchantId);
+        request.addHeader("Idempotency-Key", UUID.randomUUID().toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    private void insertStaffInvitation(String invitationId, String merchantId) {
+        jdbc.update("""
+                INSERT INTO membership_schema.invitation (invitation_id, target_id, target_domain, invited_by_domain,
+                    membership_type, issuer_subject, email, first_name, last_name, role_proposal,
+                    store_scope_proposal, status, token_hash, generation, expires_at, invited_by,
+                    working_scope, version)
+                VALUES (?, ?, 'MERCHANT', 'GROUP', 'MERCHANT_STAFF', 'fixture', 'recipient@example.test',
+                    'An', 'Nguyen', '{}'::jsonb, '[]'::jsonb, 'PENDING', repeat('0', 64),
+                    'fixture', now() + interval '1 day', 'fixture', 'MERCHANT', 0)
+                """, invitationId, merchantId);
+    }
+
 }

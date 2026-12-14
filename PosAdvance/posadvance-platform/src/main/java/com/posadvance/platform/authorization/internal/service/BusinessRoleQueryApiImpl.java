@@ -260,7 +260,27 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
                 : actor.merchantId() == null) throw denied();
         BusinessRoles role = roles.findActiveForMerchant(roleId, groupInvitation ? null : actor.merchantId(),
                 groupInvitation ? actor.groupId() : groupForMerchant(actor.merchantId())).orElseThrow(this::denied);
-        if (groupInvitation && !"GROUP".equals(role.getRoleScope())) throw denied();
+        return inspectInvitationCandidate(actor, role, targetScope);
+    }
+
+    @Override
+    public List<InvitationCandidate> invitationCandidates(CurrentActorContext actor, String targetScope) {
+        List<String> scopes = "STORE".equals(targetScope) ? List.of("STORE") : List.of("MERCHANT", "STORE");
+        List<InvitationCandidate> result = new ArrayList<>();
+        for (BusinessRoles role : roles.findInvitationCandidates(actor.merchantId(), groupForMerchant(actor.merchantId()), scopes)) {
+            try {
+                var snapshot = inspectInvitationCandidate(actor, role, targetScope);
+                result.add(new InvitationCandidate(role.getRoleId(), role.getName(), role.getRoleScope(), snapshot.version()));
+            } catch (BusinessException ex) {
+                if (!HttpStatus.FORBIDDEN.equals(ex.getStatus())) throw ex;
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    private InvitationRoleSnapshot inspectInvitationCandidate(CurrentActorContext actor, BusinessRoles role, String targetScope) {
+        String roleId = role.getRoleId();
+        if ("GROUP".equals(targetScope) && !"GROUP".equals(role.getRoleScope())) throw denied();
         if (isProtectedRoleCode(role.getCode()) || role.getVersion() == null) throw denied();
         MembershipScope actorScope;
         MembershipScope memberScope;

@@ -26,6 +26,11 @@ public interface BusinessRoleQueryApi {
     void lockRoleForScheduledActivation(String roleId, String scope, String merchantId, String groupId);
     /** Nội bộ Workflow: caller xác minh actor và permission trước khi gọi. */
     InvitationRoleSnapshot inspectInvitationRole(CurrentActorContext actor, String roleId, String targetScope);
+    record InvitationCandidate(String roleId, String name, String roleScope, long version) {}
+
+    /** Caller kiểm tra quyền mời và nhánh đích trước khi truy vấn. */
+    List<InvitationCandidate> invitationCandidates(CurrentActorContext actor, String targetScope);
+
     /** Chỉ gọi trong transaction ghi sau khi đã khóa actor và phân công đích. */
     RoleSummaryDto lockAssignableRole(String roleId, String targetMembershipId, String targetScope, String targetSpaceId);
     /** Chỉ dùng trong transaction chuyển Member từ Role mẫu sang bản sao thuộc Merchant. */

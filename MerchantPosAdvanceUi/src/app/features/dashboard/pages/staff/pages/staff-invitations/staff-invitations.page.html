@@ -14,6 +14,7 @@
       <button
         *hasPermission="invitePolicy"
         type="button"
+        [hidden]="!merchantActions()"
         (click)="open()"
         class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-primary-300 hover:bg-primary-400 text-white font-medium text-sm transition cursor-pointer shadow-xs"
         aria-label="Thêm nhân viên mới"
@@ -59,6 +60,7 @@
     <p-table
       [value]="rows()"
       [lazy]="true"
+      [lazyLoadOnInit]="false"
       (onLazyLoad)="load($event)"
       [paginator]="true"
       [rows]="size()"
@@ -124,6 +126,8 @@
             <div class="inline-flex flex-wrap justify-end gap-2">
               @if (invitation.status === 'PENDING') {
                 <button
+                  *hasPermission="revokePolicy"
+                  [hidden]="!merchantActions()"
                   type="button"
                   (click)="confirm(invitation, 'revoke')"
                   class="px-3 py-1.5 rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-xs font-medium text-greyScale-700 transition cursor-pointer"
@@ -135,6 +139,7 @@
                 <button
                   *hasPermission="invitePolicy"
                   type="button"
+                  [hidden]="!merchantActions()"
                   (click)="confirm(invitation, 'reissue')"
                   class="px-3 py-1.5 rounded-lg border border-primary-200 bg-primary-50 hover:bg-primary-100 text-xs font-medium text-primary-500 transition cursor-pointer"
                 >
@@ -187,7 +192,7 @@
             <div class="flex items-center gap-2">
               @if (invitation.status === 'PENDING') {
                 <button
-                  *hasPermission="invitePolicy"
+                  *hasPermission="revokePolicy"
                   type="button"
                   [disabled]="busy()"
                   (click)="changeStoreInvitation(invitation, 'revoke')"
@@ -425,21 +430,19 @@
       <label class="md:col-span-2 block text-sm font-medium text-greyScale-700">
         Vai trò
         <p-multiselect
-          [options]="availableRoles()"
+          [options]="roles()"
           optionLabel="name"
           optionValue="roleId"
           [ngModel]="roleIds()"
           (ngModelChange)="roleIds.set($event)"
           [filter]="true"
           [loading]="rolesLoading()"
-          placeholder="Chọn một hoặc nhiều Role ACTIVE"
+          placeholder="Chọn một vai trò"
+          [selectionLimit]="1"
           display="chip"
           styleClass="w-full mt-1.5"
           appendTo="body"
         />
-        @if (inviteTarget() === 'MERCHANT' && hasStoreRole()) {
-          <span class="mt-1 block text-xs text-greyScale-600">Role cửa hàng cần được gán cho đúng một cửa hàng.</span>
-        }
       </label>
 
       @if (inviteTarget() === 'MERCHANT') {
@@ -462,7 +465,8 @@
             optionLabel="storeName"
             optionValue="storeId"
             [ngModel]="storeIds()"
-            (ngModelChange)="storeIds.set($event)"
+            (ngModelChange)="changeStores($event)"
+            [selectionLimit]="membershipScope() === 'STORE' ? 1 : undefined"
             placeholder="Chọn cửa hàng được phép phân công"
             display="chip"
             styleClass="w-full mt-1.5"
@@ -476,18 +480,17 @@
       }
     </div>
 
-    <section class="mt-5 p-3.5 bg-greyScale-50 border border-greyScale-100 rounded-xl">
-      <h3 class="text-sm font-semibold text-greyScale-900">Quyền dự kiến từ các Role đã chọn</h3>
-      <p class="text-sm text-greyScale-600 mt-1">{{ preview().join(', ') || 'Chưa chọn Role.' }}</p>
-      <p class="text-xs text-greyScale-500 mt-2">
-        Đây là preview. Backend kiểm tra lại delegation, Role/version và Store tại thời điểm Accept.
-      </p>
-      @if (sensitive()) {
-        <p role="alert" class="text-xs font-medium text-alertError-200 mt-2">
-          Role đã chọn có quyền quản lý nhạy cảm. Hãy kiểm tra phạm vi trước khi gửi.
-        </p>
-      }
-    </section>
+    <div class="grid gap-3 md:grid-cols-2 mt-4">
+      <label>Ngày bắt đầu
+        <input type="date" [ngModel]="workingStart()" (ngModelChange)="workingStart.set($event)" />
+      </label>
+      <label>Ngày kết thúc (nếu có)
+        <input type="date" [ngModel]="workingEnd()" (ngModelChange)="workingEnd.set($event)" />
+      </label>
+    </div>
+    @if (timeZoneId()) {
+      <p class="text-sm mt-2">Múi giờ {{ timeZoneId() }}</p>
+    }
 
     <p class="text-xs text-greyScale-600 mt-4">
       Email hiện có được dùng lại; membership tại doanh nghiệp khác được giữ nguyên. Nhân viên mới đăng ký qua Keycloak, xác minh email rồi Accept. Không gửi mật khẩu.

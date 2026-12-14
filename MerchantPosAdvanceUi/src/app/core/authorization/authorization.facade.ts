@@ -2,7 +2,8 @@ import { AuthorizationInvalidationService } from './authorization-invalidation.s
 import { HttpHeaders } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal, untracked, DestroyRef } from '@angular/core';
 import { ApiService } from '../services/systems/api.service';
-import { AuthService } from '../services/merchants/auth.service';
+import { AuthService, WorkspaceSelector } from '../services/merchants/auth.service';
+import { MembershipDomain } from '../services/merchants/workspace-request-context.service';
 import { StoreContextService } from '../services/merchants/store-context.service';
 import { AuthorizationPolicy, WorkspaceAuthorization, WorkspaceViews, evaluatePolicy } from './authorization.model';
 import {
@@ -41,16 +42,30 @@ export class AuthorizationFacade {
   private loadedAt = 0;
   private loadedKey = '';
   private restoredIdentity = '';
+  /** Định danh ngữ cảnh hiện hành bao gồm email, merchantId, membershipDomain và membershipId. */
+  private readonly contextIdentity = computed(() => {
+    const sessionId = this.auth.sessionIdentity();
+    if (!sessionId) return '';
+    const domain =
+      this.auth.workspace?.membershipDomain?.() ??
+      this.auth.activeWorkspace?.()?.membershipDomain ??
+      '';
+    const membershipId =
+      this.auth.workspace?.membershipId?.() ??
+      this.auth.activeWorkspace?.()?.membershipId ??
+      '';
+    return `${sessionId}:${domain}:${membershipId}`;
+  });
   readonly hasContext = computed(
     () =>
       !!this.snapshot() &&
-      this.identity() === this.auth.sessionIdentity() &&
+      this.identity() === this.contextIdentity() &&
       this.snapshot()!.storeId === this.context.currentStoreId(),
   );
   readonly ready = computed(
     () =>
       !!this.snapshot() &&
-      this.identity() === this.auth.sessionIdentity() &&
+      this.identity() === this.contextIdentity() &&
       this.snapshot()!.storeId === this.context.currentStoreId(),
   );
   readonly isOwner = computed(() => this.ready() && !!this.snapshot()?.owner);
@@ -132,7 +147,7 @@ export class AuthorizationFacade {
   constructor() {
     let subscription: Subscription | undefined;
     effect(() => {
-      const identity = this.auth.sessionIdentity();
+      const identity = this.contextIdentity();
       const storeId = this.context.currentStoreId();
       untracked(() => {
         if (!identity) {
@@ -150,9 +165,9 @@ export class AuthorizationFacade {
       });
     });
     const denied = inject(AuthorizationInvalidationService).denied.subscribe((status) => {
+      if (status !== 401) return;
       this.invalidate();
       this.context.reset();
-      if (status === 403) this.refresh().subscribe();
     });
     const interval = setInterval(() => {
       if (this.auth.sessionIdentity()) this.refresh().subscribe();
@@ -331,6 +346,7 @@ export class AuthorizationFacade {
       merchantId: views.merchantId ?? '',
       storeId: views.storeId ?? null,
       groupId: views.groupId ?? null,
+      membershipDomain: views.membershipDomain ?? null,
       permissions,
       availablePermissions,
       roles: [],
@@ -339,29 +355,77 @@ export class AuthorizationFacade {
     };
   }
 
+  /**
+   * Kiểm tra xem phản hồi Backend có hợp lệ cho bước khởi tạo Store Context lần đầu hay không.
+   * Chỉ cho phép khi client chưa chọn Store, Backend xác nhận phạm vi STORE cố định với đúng 1 Store hợp lệ.
+   */
+  private isValidInitialStoreResolution(
+    requestedStoreId: string | null,
+    actualStoreId: string | null,
+    membershipScope: string,
+    merchantViewAllowed: boolean,
+    stores: readonly { storeId: string }[],
+    expectedWorkspaceStoreId: string | null,
+  ): boolean {
+    if (requestedStoreId !== null || actualStoreId === null) {
+      return false;
+    }
+    return (
+      membershipScope === 'STORE' &&
+      merchantViewAllowed === false &&
+      Array.isArray(stores) &&
+      stores.length === 1 &&
+      stores[0]?.storeId === actualStoreId &&
+      (!expectedWorkspaceStoreId || expectedWorkspaceStoreId === actualStoreId)
+    );
+  }
+
   /** Directory lookup never activates the returned permissions. */
-  directoryContext(merchantId: string): Observable<WorkspaceAuthorization> {
+  directoryContext(
+    merchantId: string,
+    selector?: { membershipId?: string | null; membershipDomain?: MembershipDomain | null },
+  ): Observable<WorkspaceAuthorization> {
+    const choice = this.auth.merchantChoices?.().find(
+      (workspace) =>
+        workspace.merchantId === merchantId &&
+        (!selector?.membershipId || workspace.membershipId === selector.membershipId) &&
+        (!selector?.membershipDomain ||
+          (workspace.membershipDomain ?? null) === selector.membershipDomain),
+    );
+    let headers = new HttpHeaders({ 'X-Merchant-Id': merchantId });
+    const domain = selector?.membershipDomain ?? choice?.membershipDomain ?? null;
+    const membershipId = selector?.membershipId ?? choice?.membershipId ?? null;
+    if (domain) {
+      headers = headers.set('X-Membership-Domain', domain);
+    }
+    if (membershipId) {
+      headers = headers.set('X-Membership-Id', membershipId);
+    }
     return this.api
-      .get<WorkspaceViews>(
-        '/api/v1/authorization/views',
-        {},
-        new HttpHeaders({ 'X-Merchant-Id': merchantId }),
-      )
+      .get<WorkspaceViews>('/api/v1/authorization/views', {}, headers)
       .pipe(map((views) => this.mapViewsToAuthorization(views)));
   }
 
   activateWorkspace(
     merchantId: string,
     storeId?: string,
+    selector?: Omit<WorkspaceSelector, 'merchantId'>,
   ): Observable<WorkspaceAuthorization | null> {
     this.auth.workspace.invalidateRequests();
     this.invalidate();
     this.context.reset();
-    if (!this.auth.selectMerchant(merchantId)) return of(null);
-    this.restoredIdentity = this.auth.sessionIdentity();
+    const selected =
+      selector && this.auth.selectWorkspace
+        ? this.auth.selectWorkspace({ merchantId, ...selector })
+        : this.auth.selectMerchant(merchantId);
+    if (!selected) return of(null);
+    this.restoredIdentity = this.contextIdentity();
     return this.ensureLoaded().pipe(
       switchMap((snapshot) => {
         if (!snapshot || !storeId) return of(snapshot);
+        if (snapshot.storeId === storeId && this.context.currentStoreId() === storeId) {
+          return of(snapshot);
+        }
         if (!this.context.setCurrentStore(storeId)) {
           this.invalidate();
           return of(null);
@@ -372,7 +436,7 @@ export class AuthorizationFacade {
   }
 
   ensureLoaded(): Observable<WorkspaceAuthorization | null> {
-    const identity = this.auth.sessionIdentity();
+    const identity = this.contextIdentity();
     if (!identity) return of(null);
     if (this.context.merchantId() && this.context.merchantId() !== this.auth.activeMerchantId()) {
       this.invalidate();
@@ -380,6 +444,15 @@ export class AuthorizationFacade {
     }
     const storeId = this.context.currentStoreId();
     const merchantId = this.auth.activeMerchantId() ?? '';
+    const expectedDomain =
+      this.auth.workspace?.membershipDomain?.() ??
+      this.auth.activeWorkspace?.()?.membershipDomain ??
+      null;
+    const expectedMembershipId =
+      this.auth.workspace?.membershipId?.() ??
+      this.auth.activeWorkspace?.()?.membershipId ??
+      null;
+    const expectedWorkspaceStoreId = this.auth.activeWorkspace?.()?.storeId ?? null;
     const key = `${identity}:${merchantId}:${storeId ?? ''}`;
     if (this.loadedKey && this.loadedKey !== key) {
       this.snapshot.set(null);
@@ -397,10 +470,28 @@ export class AuthorizationFacade {
         const expectedMerchantId = merchantId;
         const actualMerchantId = visibility?.merchantId ?? '';
         const actualStoreId = visibility?.storeId ?? null;
+        const domainMatches =
+          !expectedDomain ||
+          !visibility?.membershipDomain ||
+          visibility.membershipDomain === expectedDomain;
+        const membershipMatches =
+          !expectedMembershipId || visibility?.membershipId === expectedMembershipId;
+        const storeMatches =
+          actualStoreId === storeId ||
+          this.isValidInitialStoreResolution(
+            storeId,
+            actualStoreId,
+            visibility?.membershipScope ?? '',
+            visibility?.merchantViewAllowed === true,
+            visibility?.stores ?? [],
+            expectedWorkspaceStoreId,
+          );
         if (
           !visibility ||
           actualMerchantId !== expectedMerchantId ||
-          actualStoreId !== storeId ||
+          !domainMatches ||
+          !membershipMatches ||
+          !storeMatches ||
           !Array.isArray(visibility.views)
         ) {
           throw new Error('INVALID_AUTHORIZATION_CONTEXT');
@@ -411,15 +502,33 @@ export class AuthorizationFacade {
       tap((snapshot) => {
         if (
           generation !== this.generation ||
-          identity !== this.auth.sessionIdentity() ||
+          identity !== this.contextIdentity() ||
           storeId !== this.context.currentStoreId()
         )
           return;
+        const storeMatches =
+          snapshot.storeId === storeId ||
+          this.isValidInitialStoreResolution(
+            storeId,
+            snapshot.storeId,
+            snapshot.membershipScope,
+            snapshot.merchantViewAllowed,
+            snapshot.stores,
+            expectedWorkspaceStoreId,
+          );
+        const domainMatches =
+          !expectedDomain ||
+          !snapshot.membershipDomain ||
+          snapshot.membershipDomain === expectedDomain;
+        const membershipMatches =
+          !expectedMembershipId || snapshot.membershipId === expectedMembershipId;
         if (
           !snapshot ||
           !snapshot.membershipType ||
           (snapshot.merchantId ?? '') !== (this.auth.activeMerchantId() ?? '') ||
-          snapshot.storeId !== storeId ||
+          !domainMatches ||
+          !membershipMatches ||
+          !storeMatches ||
           typeof snapshot.owner !== 'boolean' ||
           typeof snapshot.merchantViewAllowed !== 'boolean' ||
           typeof snapshot.businessViewAllowed !== 'boolean' ||
@@ -439,21 +548,26 @@ export class AuthorizationFacade {
           throw new Error('INVALID_AUTHORIZATION_CONTEXT');
         }
 
+        const resolvedKey = `${identity}:${merchantId}:${snapshot.storeId ?? ''}`;
         this.snapshot.set(snapshot);
         this.identity.set(identity);
         this.loadedAt = Date.now();
-        this.loadedKey = key;
+        this.loadedKey = resolvedKey;
         this.context.applyAuthorization(snapshot);
+        if (snapshot.storeId !== null) {
+          this.auth.workspace?.syncResolvedStore?.(snapshot.storeId);
+        }
         this.loading.set(false);
         if (this.restoredIdentity !== identity) {
           this.restoredIdentity = identity;
-          const preferred = this.context.preferredStoreId();
-          if (preferred && snapshot.stores.some((s) => s.storeId === preferred))
-            this.context.setCurrentStore(preferred);
+          if (snapshot.storeId === null) {
+            const preferred = this.context.preferredStoreId();
+            if (preferred && snapshot.stores.some((s) => s.storeId === preferred))
+              this.context.setCurrentStore(preferred);
+          }
         }
 
-        // Thành viên phạm vi Store chỉ có một lựa chọn hợp lệ; phải tải lại
-        // quyền theo Store đó trước khi cho phép truy cập màn hình.
+        // Thành viên phạm vi Store chỉ có một lựa chọn hợp lệ; nếu Backend chưa gắn storeId thì chọn và tải lại đúng 1 lần.
         if (
           !this.context.currentStoreId() &&
           snapshot.membershipScope === 'STORE' &&
@@ -463,7 +577,7 @@ export class AuthorizationFacade {
         }
       }),
         switchMap((snapshot) => {
-          if (snapshot && storeId !== this.context.currentStoreId()) {
+          if (snapshot && snapshot.storeId !== this.context.currentStoreId()) {
             return this.ensureLoaded();
           }
           return of(snapshot);

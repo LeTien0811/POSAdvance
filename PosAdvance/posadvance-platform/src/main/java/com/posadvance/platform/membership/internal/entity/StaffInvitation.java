@@ -123,7 +123,8 @@ public class StaffInvitation {
     private String deliveryChannel;
 
     @Column(name = "delivery_attempts")
-    private int deliveryAttempts;
+    @Builder.Default
+    private Integer deliveryAttempts = 0;
 
     @Column(name = "delivery_next_attempt_at")
     private Instant deliveryNextAttemptAt;
@@ -162,8 +163,11 @@ public class StaffInvitation {
     @PrePersist
     void pinTarget() {
         targetDomain = "MERCHANT";
-        invitedByDomain = "MERCHANT";
         membershipType = "MERCHANT_STAFF";
+    }
+
+    public int getDeliveryAttempts() {
+        return deliveryAttempts == null ? 0 : deliveryAttempts;
     }
 
     public String getAcceptedMembershipId() {

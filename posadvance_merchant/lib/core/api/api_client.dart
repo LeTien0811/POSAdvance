@@ -1,0 +1,180 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../config/app_config.dart';
+
+/// Lỗi API chuẩn hoá cho UI. Không lộ raw body/cookie/token ra màn hình.
+class ApiException implements Exception {
+  const ApiException(this.message, {this.statusCode, this.code});
+  final String message;
+  final int? statusCode;
+  final String? code;
+  bool get isUnauthorized => statusCode == 401 || statusCode == 403;
+  @override
+  String toString() => 'ApiException($statusCode $code): $message';
+}
+
+/// Kho session cookie của Gateway BFF. Bản thật phải lưu ở secure storage
+/// (Keychain/Keystore) — contract trao đổi session xem docs/API_CONTRACTS_NEEDED.md.
+/// Không lưu access/refresh token trong app: BFF giữ token phía server.
+abstract interface class SessionCookieStore {
+  Future<Map<String, String>> readCookies();
+  Future<void> saveCookies(Map<String, String> cookies);
+  Future<void> clear();
+}
+
+class InMemorySessionCookieStore implements SessionCookieStore {
+  final _cookies = <String, String>{};
+  @override
+  Future<Map<String, String>> readCookies() async => Map.of(_cookies);
+  @override
+  Future<void> saveCookies(Map<String, String> cookies) async =>
+      _cookies.addAll(cookies);
+  @override
+  Future<void> clear() async => _cookies.clear();
+}
+
+/// Centralized API client duy nhất của app.
+/// - Mọi feature gọi qua đây, không tự tạo http client/URL rời rạc.
+/// - Gắn session cookie BFF + header CSRF `X-XSRF-TOKEN` (cookie XSRF-TOKEN
+///   do Gateway phát, HeaderOnlyCsrfTokenRequestHandler) cho request ghi.
+/// - Chuẩn hoá lỗi, timeout; 401 -> callback để app đưa về đăng nhập.
+/// Chưa gắn endpoint nghiệp vụ nào: chờ contract chính thức.
+class ApiClient {
+  ApiClient({
+    required this.config,
+    required this.cookieStore,
+    http.Client? httpClient,
+    this.timeout = const Duration(seconds: 30),
+    this.onUnauthorized,
+  }) : _http = httpClient ?? http.Client();
+
+  final AppConfig config;
+  final SessionCookieStore cookieStore;
+  final Duration timeout;
+  final void Function()? onUnauthorized;
+  final http.Client _http;
+
+  Uri _uri(String path, [Map<String, String>? query]) {
+    if (!config.isGatewayConfigured) {
+      throw const ApiException(
+        'Chưa cấu hình Gateway URL (POSADVANCE_GATEWAY_URL).',
+        code: 'GATEWAY_NOT_CONFIGURED',
+      );
+    }
+    return Uri.parse(config.gatewayBaseUrl)
+        .resolve(path)
+        .replace(queryParameters: query);
+  }
+
+  Future<Map<String, String>> _headers({required bool mutating}) async {
+    final cookies = await cookieStore.readCookies();
+    final headers = <String, String>{
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+    };
+    if (cookies.isNotEmpty) {
+      headers['Cookie'] = cookies.entries
+          .map((e) => '${e.key}=${e.value}')
+          .join('; ');
+    }
+    final xsrf = cookies['XSRF-TOKEN'];
+    if (mutating && xsrf != null) headers['X-XSRF-TOKEN'] = xsrf;
+    return headers;
+  }
+
+  Future<void> _captureCookies(http.Response res) async {
+    final raw = res.headers['set-cookie'];
+    if (raw == null) return;
+    final parsed = <String, String>{};
+    // Tách cookie đơn giản, đủ cho SESSION/XSRF-TOKEN của Gateway.
+    for (final part in raw.split(RegExp(r',(?=[^;]+?=)'))) {
+      final pair = part.split(';').first.trim();
+      final i = pair.indexOf('=');
+      if (i > 0) parsed[pair.substring(0, i)] = pair.substring(i + 1);
+    }
+    if (parsed.isNotEmpty) await cookieStore.saveCookies(parsed);
+  }
+
+  Future<dynamic> _send(Future<http.Response> Function() run) async {
+    http.Response res;
+    try {
+      res = await run().timeout(timeout);
+    } on TimeoutException {
+      throw const ApiException('Kết nối quá thời gian chờ.', code: 'TIMEOUT');
+    } on http.ClientException {
+      throw const ApiException('Không kết nối được máy chủ.', code: 'NETWORK');
+    }
+    await _captureCookies(res);
+    if (res.statusCode == 401 || res.statusCode == 403) {
+      onUnauthorized?.call();
+      throw ApiException(
+        'Phiên đăng nhập đã hết hạn hoặc không đủ quyền.',
+        statusCode: res.statusCode,
+        code: 'UNAUTHORIZED',
+      );
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw ApiException(_errorMessage(res), statusCode: res.statusCode);
+    }
+    if (res.body.isEmpty) return null;
+    try {
+      return jsonDecode(utf8.decode(res.bodyBytes));
+    } on FormatException {
+      throw const ApiException(
+        'Dữ liệu máy chủ trả về không hợp lệ.',
+        code: 'INVALID_RESPONSE',
+      );
+    }
+  }
+
+  String _errorMessage(http.Response res) {
+    try {
+      final body = jsonDecode(utf8.decode(res.bodyBytes));
+      if (body is Map && body['message'] is String) {
+        return body['message'] as String;
+      }
+    } catch (_) {
+      /* giữ thông điệp mặc định */
+    }
+    return 'Yêu cầu thất bại (${res.statusCode}).';
+  }
+
+  Future<dynamic> get(String path, {Map<String, String>? query}) async => _send(
+    () async =>
+        _http.get(_uri(path, query), headers: await _headers(mutating: false)),
+  );
+
+  Future<dynamic> post(String path, {Object? body}) async => _send(
+    () async => _http.post(
+      _uri(path),
+      headers: await _headers(mutating: true),
+      body: body == null ? null : jsonEncode(body),
+    ),
+  );
+
+  Future<dynamic> put(String path, {Object? body}) async => _send(
+    () async => _http.put(
+      _uri(path),
+      headers: await _headers(mutating: true),
+      body: body == null ? null : jsonEncode(body),
+    ),
+  );
+
+  Future<dynamic> patch(String path, {Object? body}) async => _send(
+    () async => _http.patch(
+      _uri(path),
+      headers: await _headers(mutating: true),
+      body: body == null ? null : jsonEncode(body),
+    ),
+  );
+
+  Future<dynamic> delete(String path) async => _send(
+    () async =>
+        _http.delete(_uri(path), headers: await _headers(mutating: true)),
+  );
+
+  void close() => _http.close();
+}

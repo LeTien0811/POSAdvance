@@ -1,5 +1,4 @@
 import { Component, input, output } from '@angular/core';
-import { NgIcon } from '@ng-icons/core';
 
 export interface LinkedBankData {
   bankName: string;
@@ -23,7 +22,7 @@ export interface PaymentMethod {
 @Component({
   selector: 'app-payment-method-component',
   templateUrl: 'payment-method.component.html',
-  imports: [NgIcon],
+  imports: [],
 })
 export class PaymentMethodComponent {
   activateCallback = input<Function>();
@@ -79,17 +78,14 @@ export class PaymentMethodComponent {
     },
   ];
 
+  /**
+   * Không tạo tài khoản ngân hàng giả trong bước onboarding.
+   * Tài khoản tài chính (MoneyAccount) chỉ được kích hoạt sau khi khởi tạo tổ chức và xác minh hợp đồng thực tế.
+   */
   openBankModal(): void {
-    this.hasLinkedBank = true;
-    this.linkedBankData = {
-      bankName: 'MBBank (Quân Đội)',
-      accountNumber: '0987654321',
-      accountName: 'NGUYEN VAN A',
-    };
-    this.bankConfigUpdated.emit(this.linkedBankData);
     const setActive = this.setActiveView();
     if (setActive) {
-      setActive();
+      setActive(true);
     }
   }
 }

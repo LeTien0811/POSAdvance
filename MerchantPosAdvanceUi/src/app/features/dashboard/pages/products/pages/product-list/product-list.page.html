@@ -3,48 +3,55 @@
 >
   <p-toast position="top-right"></p-toast>
 
-  @if (queryService.errorMessage()) { <div role="alert" class="p-4 text-alertError-200">{{ queryService.errorMessage() }} <button class="btn-md" (click)="loadData()">Thử lại</button></div> }
+  @if (queryService.errorMessage()) {
+    <div role="alert" class="pos-alert pos-alert--error items-center">
+      <span>{{ queryService.errorMessage() }}</span>
+      <button type="button" class="btn-sm btn-secondary shrink-0" (click)="loadData()">Thử lại</button>
+    </div>
+  }
   <!-- 1. Header -->
   <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0">
     <div>
-      <h1 class="text-2xl font-bold text-greyScale-900 tracking-tight">Quản lý Sản phẩm</h1>
-      <p class="text-sm text-greyScale-600 mt-0.5">
+      <h1 class="title-h2">Quản lý Sản phẩm</h1>
+      <p class="body-small mt-0.5">
         Quản lý danh mục hàng hóa kinh doanh, giá bán hiệu lực và tồn kho đa chi nhánh.
       </p>
     </div>
 
-    <div class="flex items-center gap-3 shrink-0">
-      <!-- Tiếp nhận sản phẩm từ Merchant CTA -->
+    <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+      <!-- Tiếp nhận sản phẩm từ Merchant (Secondary) -->
       <button *hasPermission="permissions.PRODUCT.MANAGEMENT"
         type="button"
         (click)="openAdoptModal()"
-        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-secondary-0 border border-secondary-200 text-secondary-300 hover:bg-secondary-50 font-medium text-sm transition cursor-pointer shadow-xs"
+        class="btn-sm btn-secondary"
         aria-label="Tiếp nhận sản phẩm vào cửa hàng"
         title="Tiếp nhận sản phẩm từ Merchant/Hệ thống vào chi nhánh"
       >
-        <i class="pi pi-clone text-sm"></i>
+        <i class="pi pi-clone text-xs" aria-hidden="true"></i>
         <span>Tiếp nhận sản phẩm</span>
       </button>
 
-      <!-- Dùng mẫu hệ thống CTA -->
+      <!-- Dùng mẫu hệ thống (Secondary - giữ disabled trung thực do Backend chưa có endpoint product-onboarding) -->
       <button *hasPermission="{allOf: [permissions.PRODUCT.MANAGEMENT, permissions.PRODUCT.CATALOG]}"
         type="button"
         (click)="openTemplateLibrary()"
-        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-sm transition cursor-pointer shadow-xs"
+        [disabled]="!onboardingService.isBackendImplemented()"
+        class="btn-sm btn-secondary disabled:opacity-50 disabled:cursor-not-allowed"
         aria-label="Dùng mẫu sản phẩm hệ thống"
+        title="Thư viện mẫu sản phẩm chưa được Backend hỗ trợ; hãy dùng 'Thêm sản phẩm'"
       >
-        <i class="pi pi-sparkles text-sm"></i>
+        <i class="pi pi-book text-xs" aria-hidden="true"></i>
         <span>Dùng mẫu hệ thống</span>
       </button>
 
-      <!-- Thêm sản phẩm thủ công CTA -->
+      <!-- Thêm sản phẩm thủ công (Primary CTA duy nhất) -->
       <button *hasPermission="permissions.PRODUCT.MANAGEMENT"
         type="button"
         (click)="openAddModal()"
-        class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white font-medium text-sm transition cursor-pointer shadow-xs"
+        class="btn-sm btn-primary"
         aria-label="Thêm mới sản phẩm"
       >
-        <i class="pi pi-plus text-sm"></i>
+        <i class="pi pi-plus text-xs" aria-hidden="true"></i>
         <span>Thêm sản phẩm</span>
       </button>
     </div>
@@ -116,8 +123,8 @@
           (click)="onSellableOnlyToggle()"
           class="ml-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer"
           [ngClass]="{
-            'bg-emerald-50 text-emerald-700 border-emerald-300 font-semibold shadow-xs': sellableOnlyFilter(),
-            'bg-white text-greyScale-600 border-greyScale-200 hover:bg-greyScale-50': !sellableOnlyFilter(),
+            'bg-primary-0 text-primary-400 border-primary-100 font-semibold': sellableOnlyFilter(),
+            'bg-greyScale-0 text-greyScale-600 border-greyScale-200 hover:bg-greyScale-50': !sellableOnlyFilter(),
           }"
         >
           <i [class]="sellableOnlyFilter() ? 'pi pi-check-circle text-emerald-600' : 'pi pi-circle text-greyScale-400'"></i>

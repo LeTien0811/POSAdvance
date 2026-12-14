@@ -19,6 +19,13 @@ export class ProductOnboardingService {
   private readonly apiService = inject(ApiService);
   private readonly logger = inject(NGXLogger);
 
+  /**
+   * Backend SSOT chưa triển khai nhóm endpoint /api/v1/catalog/product-onboarding/*.
+   * UI phải giữ trạng thái trung thực, không tự gọi API 404 lúc tải trang hoặc trả dữ liệu giả;
+   * quy trình tạo sản phẩm chuẩn đi qua GET /api/v1/pricing-management/prices và POST /api/v1/products.
+   */
+  public readonly isBackendImplemented = signal<boolean>(false);
+
   private readonly _status = signal<OnboardingStatusResponse | null>(null);
   private readonly _templates = signal<TemplateWithPriceResponse[]>([]);
   private readonly _isLoading = signal<boolean>(false);

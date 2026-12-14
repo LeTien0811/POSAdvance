@@ -50,7 +50,7 @@ public class KeycloakIdentityClientService {
             List<RoleRepresentation> assignedRoles = userResource.roles().realmLevel().listAll();
 
             return assignedRoles.stream()
-                    .anyMatch(role -> role.getName().equalsIgnoreCase(roleName));
+                    .anyMatch(role -> roleName.equals(role.getName()) && Boolean.FALSE.equals(role.getClientRole()));
 
         } catch (Exception e) {
             log.error(
@@ -89,5 +89,41 @@ public class KeycloakIdentityClientService {
             mapping.add(java.util.List.of(role));
         else
             mapping.remove(java.util.List.of(role));
+    }
+
+    /**
+     * Cấp hoặc thu hồi đúng một Realm Role thuộc danh sách managed (D08).
+     * Chặn giao dịch DB đang mở, chặn role ngoài danh sách (như System/realm-admin),
+     * và bắt buộc kiểm tra tài khoản người thật đã xác minh email khi cấp quyền.
+     */
+    public boolean setManagedRealmRole(String userId, String roleName, boolean required) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("KEYCLOAK_NETWORK_INSIDE_TRANSACTION_FORBIDDEN");
+        }
+        ManagedRealmRolePolicy.requireManagedRole(roleName);
+        java.util.UUID.fromString(userId);
+
+        UserResource userResource = keyCloak.realm(realm).users().get(userId);
+        if (required) {
+            ManagedRealmRolePolicy.requireEligibleHumanAccount(userId, userResource.toRepresentation());
+        }
+
+        RoleRepresentation role = keyCloak.realm(realm).roles().get(roleName).toRepresentation();
+        if (role == null || !roleName.equals(role.getName()) || Boolean.TRUE.equals(role.getClientRole())) {
+            throw new IllegalStateException("MANAGED_REALM_ROLE_CONTRACT_MISMATCH");
+        }
+
+        var mapping = userResource.roles().realmLevel();
+        if (required) {
+            mapping.add(Collections.singletonList(role));
+        } else {
+            mapping.remove(Collections.singletonList(role));
+        }
+        return hasRole(userId, roleName);
+    }
+
+    /** Cấp quyền STAFF chỉ dành cho tài khoản người thật đã bật và xác minh email. */
+    public boolean issueHumanStaffRole(String userId) {
+        return setManagedRealmRole(userId, ManagedRealmRolePolicy.ROLE_STAFF, true);
     }
 }

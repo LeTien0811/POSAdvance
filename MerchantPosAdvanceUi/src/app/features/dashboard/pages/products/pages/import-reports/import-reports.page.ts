@@ -91,11 +91,7 @@ export class ImportReportsPage implements OnInit {
         size: 100,
       })
       .pipe(finalize(() => this.isLoading.set(false)))
-      .subscribe({
-        next: () => {
-          console.log(this.reportService.goodReciepts());
-        },
-      });
+      .subscribe();
   }
 
   onDateFilterChange() {

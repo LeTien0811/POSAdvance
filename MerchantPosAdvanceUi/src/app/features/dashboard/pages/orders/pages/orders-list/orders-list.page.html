@@ -46,14 +46,21 @@
 
       <a *hasPermission="posPolicy"
         routerLink="/dashboard/orders/create"
-        class="btn-md bg-primary-100 text-white hover:bg-primary-200 inline-flex items-center cursor-pointer"
+        class="btn-sm btn-primary no-underline shrink-0"
       >
-        <i class="pi pi-desktop mr-2"></i> POS Thu Ngân
+        <i class="pi pi-desktop text-xs" aria-hidden="true"></i>
+        <span>POS Thu Ngân</span>
       </a>
     </div>
   </header>
 
-  <div class="flex-1 min-h-0 relative p-4 flex flex-col">@if (errorMessage()) { <div role="alert" class="p-4 text-alertError-200">{{ errorMessage() }} <button class="btn-md" (click)="retry()">Thử lại</button></div> }
+  <div class="flex-1 min-h-0 relative p-4 flex flex-col gap-3">
+    @if (errorMessage()) {
+      <div role="alert" class="pos-alert pos-alert--error items-center">
+        <span>{{ errorMessage() }}</span>
+        <button type="button" class="btn-sm btn-secondary shrink-0" (click)="retry()">Thử lại</button>
+      </div>
+    }
     <div class="rounded-xl bg-white border border-greyScale-100 overflow-hidden flex flex-col shadow-xs flex-1 min-h-0">
       <div class="flex-1 min-h-0 relative flex flex-col">
         <p-table
@@ -89,16 +96,15 @@
           <ng-template pTemplate="body" let-order>
             <tr class="border-b border-greyScale-100 hover:bg-greyScale-25 transition-colors">
               <td class="p-4 font-bold text-primary-200"><a [routerLink]="['/dashboard/orders/detail', order.id]" class="underline">{{ order.orderCode }}</a><span class="block text-sm text-greyScale-600">{{ order.storeId }} · {{ order.paymentMethod }}</span></td>
-              <td class="p-4 text-greyScale-700 text-sm">{{ order.createdAt | date:'dd/MM/yyyy HH:mm' }}</td>
-              <td class="p-4 text-greyScale-900 font-bold text-right font-mono whitespace-nowrap">{{ order.totalAmount | currency: 'VND' : 'symbol' : '1.0-0' }}</td>
+              <td class="p-4 text-greyScale-700 text-sm tabular-nums">{{ order.createdAt | date:'dd/MM/yyyy HH:mm' }}</td>
+              <td class="p-4 text-greyScale-900 font-semibold text-right font-mono tabular-nums whitespace-nowrap">{{ order.totalAmount | currency: 'VND' : 'symbol' : '1.0-0' }}</td>
               <td class="p-4 whitespace-nowrap">
                 <span
-                  class="text-[10px] font-bold px-2 py-1 rounded-full uppercase"
+                  class="pos-status"
                   [ngClass]="{
-                    'bg-alertSuccess-25 text-alertSuccess-200': order.status === 'PAID',
-                    'bg-alertWarning-25 text-alertWarning-200': order.status === 'AWAITING_PAYMENT',
-                    'bg-alertError-25 text-alertError-200': order.status === 'FAILED' || order.status === 'CANCELLED',
-                    'bg-greyScale-100 text-greyScale-600': order.status === 'PENDING' || order.status === 'EXPIRED'
+                    'pos-status--success': order.status === 'PAID',
+                    'pos-status--warning': order.status === 'AWAITING_PAYMENT',
+                    'pos-status--error': order.status === 'FAILED' || order.status === 'CANCELLED'
                   }"
                 >
                   {{ order.status }}

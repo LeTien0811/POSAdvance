@@ -465,7 +465,7 @@ public class BasePriceService {
         if (!merchantQueryApi.isStoreActive(merchantId, storeId)) {
             throw new BusinessException("Store '" + storeId + "' không tồn tại hoặc không thuộc Merchant của bạn", HttpStatus.FORBIDDEN);
         }
-        if (!SecurityUtils.isMerchantOwner() && !SecurityUtils.isSystemAdmin()) {
+        if (!SecurityUtils.isMerchantOwner() && !SecurityUtils.isGroupOwner() && !SecurityUtils.isSystemAdmin()) {
             if (!merchantQueryApi.isStoreAssignedAndActive(membershipId, storeId)) {
                 throw new BusinessException("Bạn không có quyền quản trị giá tại Store '" + storeId + "'", HttpStatus.FORBIDDEN);
             }

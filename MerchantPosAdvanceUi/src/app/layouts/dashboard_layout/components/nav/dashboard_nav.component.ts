@@ -28,6 +28,7 @@ import { StoreResponse } from '../../../../core/services/merchants/store-managem
 import {
   CommandPaletteItem,
   DASHBOARD_QUICK_COMMANDS,
+  policyForRoute,
   resolveBreadcrumbsFromNav,
 } from '../../models/dashboard.navigation';
 import { NotificationItem } from '../../models/dashboard.fixtures';
@@ -212,7 +213,7 @@ export class DashboardNavComponent implements OnInit {
 
   constructor() {
     effect(() => {
-      const _ = this.storeContext.contextType();
+      const _ = this.storeContext.contextType?.();
       this.updateBreadcrumbs(this.router.url);
     });
   }
@@ -261,7 +262,7 @@ export class DashboardNavComponent implements OnInit {
     const { module, title } = resolveBreadcrumbsFromNav(
       url,
       undefined,
-      this.storeContext.contextType(),
+      this.storeContext.contextType?.(),
     );
     this.activeModule.set(module);
     this.activeTitle.set(title);
@@ -287,14 +288,54 @@ export class DashboardNavComponent implements OnInit {
     this.showWorkspaceModal.set(false);
   }
 
+  returnToGroupSpace(): void {
+    this.showWorkspaceModal.set(false);
+    this.showStoreDropdown.set(false);
+    this.authService.enterGroupSpace?.();
+    this.authorization.invalidate();
+    void this.router.navigateByUrl('/workspace-start');
+  }
+
+  switchMerchant(merchantId: string | null): void {
+    if (!merchantId) return;
+    this.authorization.activateWorkspace(merchantId).subscribe((snapshot) => {
+      if (snapshot) {
+        void this.router.navigateByUrl(this.authorization.landingRoute());
+      }
+    });
+  }
+
   onSelectStore(store: StoreResponse): void {
+    const currentUrl = this.router.url;
+    this.authorization.invalidate?.();
     this.storeContext.setCurrentStore(store);
     this.showStoreDropdown.set(false);
+    this.syncRouteToActiveContext(currentUrl, 'STORE');
   }
 
   onSelectMerchantScope(): void {
+    const currentUrl = this.router.url;
+    this.authorization.invalidate?.();
     this.storeContext.selectMerchantScope();
     this.showStoreDropdown.set(false);
+    this.syncRouteToActiveContext(currentUrl, 'MERCHANT');
+  }
+
+  private syncRouteToActiveContext(currentUrl: string, targetContext: 'STORE' | 'MERCHANT'): void {
+    if (currentUrl.startsWith('/dashboard/') && policyForRoute(currentUrl, targetContext).unsupported) {
+      void this.router.navigateByUrl('/dashboard');
+    }
+    const loader = this.authorization.refresh?.() ?? this.authorization.ensureLoaded?.();
+    loader?.subscribe((snapshot) => {
+      if (!snapshot) return;
+      const contextType = this.storeContext.contextType?.() ?? targetContext;
+      if (!this.authorization.canAccess(policyForRoute(this.router.url, contextType))) {
+        const target = this.authorization.landingRoute();
+        if (target && target !== '/forbidden') {
+          void this.router.navigateByUrl(target);
+        }
+      }
+    });
   }
 
   isCurrentStore(store: StoreResponse): boolean {

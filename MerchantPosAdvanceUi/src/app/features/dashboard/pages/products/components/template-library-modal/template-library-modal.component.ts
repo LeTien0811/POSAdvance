@@ -77,7 +77,9 @@ export class TemplateLibraryModalComponent implements OnChanges {
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['visible'] && this.visible) {
-      this.loadTemplates();
+      if (this.onboardingService.isBackendImplemented()) {
+        this.loadTemplates();
+      }
       if (this.authorization.can(PERMISSIONS.CATEGORY.CATALOG)) this.categoryService.fetchCategories({ view: this.authorization.context.currentStoreId() ? 'STORE' : 'FULL_VIEW', storeId: this.authorization.context.currentStoreId() ?? undefined }); else this.categoryService.clear();
       this.selectedTemplates.set([]);
       this.isCustomizeMode.set(false);
@@ -86,6 +88,9 @@ export class TemplateLibraryModalComponent implements OnChanges {
   }
 
   loadTemplates(): void {
+    if (!this.onboardingService.isBackendImplemented()) {
+      return;
+    }
     this.onboardingService
       .fetchSuggestedTemplates(
         this.searchQuery(),
@@ -146,6 +151,15 @@ export class TemplateLibraryModalComponent implements OnChanges {
   }
 
   onConfirmAdoption(): void {
+    if (!this.onboardingService.isBackendImplemented()) {
+      this.messageService.add({
+        severity: 'warn',
+        summary: 'Chưa hỗ trợ trên Backend',
+        detail: 'Thư viện mẫu sản phẩm (/api/v1/catalog/product-onboarding/*) chưa được triển khai trên Backend.',
+        life: 4000,
+      });
+      return;
+    }
     const selected = this.selectedTemplates();
     if (selected.length === 0) {
       return;

@@ -94,7 +94,17 @@
             "browser": "projects/system-portal/src/main.ts",
             "index": "projects/system-portal/src/index.html",
             "tsConfig": "projects/system-portal/tsconfig.app.json",
-            "assets": [],
+            "assets": [
+              {
+                "glob": "**/*",
+                "input": "public"
+              },
+              {
+                "glob": "**/*",
+                "input": "src/assets/brand",
+                "output": "assets/brand"
+              }
+            ],
             "styles": [
               "src/styles.css",
               "src/styles/app.scss",

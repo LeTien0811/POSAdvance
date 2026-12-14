@@ -1,25 +1,23 @@
 <nav class="sidebar-container text-greyScale-900" role="navigation" aria-label="Menu quản trị FINPOS">
   <!-- Sidebar Header -->
   <div class="flex items-center justify-between border-b border-greyScale-100 px-4 py-3.5 shrink-0">
-    <a [routerLink]="authorization.landingRoute()" class="flex min-w-0 items-center gap-2.5 group">
-      <div class="w-9 h-9 rounded-xl bg-primary-0 border border-primary-50 flex items-center justify-center p-1 shadow-2xs group-hover:border-primary-100 transition-colors">
-        <img src="assets/logo.png" alt="FINPOS Logo" class="h-full w-full object-contain" />
+    <a [routerLink]="authorization.landingRoute()" class="flex min-w-0 items-center gap-2.5 group focus-visible:outline-2 focus-visible:outline-primary-300 rounded-lg">
+      <div class="w-9 h-9 rounded-lg bg-greyScale-50 border border-greyScale-100 flex items-center justify-center p-1 group-hover:border-greyScale-200 transition-colors">
+        <picture>
+          <source srcset="assets/brand/brand-mark.webp" type="image/webp" />
+          <img src="assets/brand/brand-mark.png" alt="POSAdvance" class="h-full w-full object-contain" width="28" height="28" decoding="async" />
+        </picture>
       </div>
-      <div class="flex flex-col">
-        <div class="flex items-center gap-1.5">
-          <span class="font-prata font-bold text-base text-primary-300 tracking-tight">TaxOS</span>
-          <span class="text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.2 rounded-full bg-secondary-0 text-secondary-300 border border-secondary-50">
-            FINPOS
-          </span>
-        </div>
-        <span class="text-[10px] text-greyScale-500 leading-none">POS & Financial OS</span>
+      <div class="flex flex-col min-w-0">
+        <span class="font-sans font-semibold text-base text-greyScale-900 tracking-tight truncate">POSAdvance</span>
+        <span class="text-xs text-greyScale-500 leading-tight truncate">Merchant Portal</span>
       </div>
     </a>
 
     <button
       type="button"
       (click)="closeDrawer()"
-      class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-greyScale-200 bg-white text-greyScale-600 hover:bg-greyScale-50 hover:text-greyScale-900 shadow-2xs transition"
+      class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-greyScale-200 bg-greyScale-0 text-greyScale-600 hover:bg-greyScale-50 hover:text-greyScale-900 focus-visible:outline-2 focus-visible:outline-primary-300 transition cursor-pointer"
       aria-label="Đóng thanh điều hướng bên"
     >
       <ng-icon name="matCloseOutline" class="text-base" />
@@ -27,25 +25,25 @@
   </div>
 
   <!-- Current Workspace Scope Indicator in Sidebar -->
-  <div class="px-4 py-2 bg-greyScale-25 border-b border-greyScale-100 flex items-center justify-between text-xs">
-    <div class="flex items-center gap-2 min-w-0">
+  <div class="px-4 py-2.5 bg-greyScale-25 border-b border-greyScale-100 flex items-center justify-between text-xs">
+    <div class="flex items-center gap-2.5 min-w-0">
       @if (authService.isBusiness()) {
-        <i class="pi pi-building-columns text-primary-300 text-sm shrink-0"></i>
+        <i class="pi pi-building-columns text-primary-300 text-sm shrink-0" aria-hidden="true"></i>
         <div class="flex flex-col min-w-0">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-primary-300">Business Scope</span>
-          <span class="text-[11px] font-semibold text-greyScale-800 truncate">Tổng quan doanh nghiệp</span>
+          <span class="text-[11px] font-medium text-greyScale-500">Phạm vi Tập đoàn</span>
+          <span class="text-xs font-semibold text-greyScale-900 truncate">Tổng quan doanh nghiệp</span>
         </div>
       } @else if (authorization.context.isMerchantScope()) {
-        <i class="pi pi-building text-amber-600 text-sm shrink-0"></i>
+        <i class="pi pi-building text-greyScale-600 text-sm shrink-0" aria-hidden="true"></i>
         <div class="flex flex-col min-w-0">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-amber-700">Merchant Scope</span>
-          <span class="text-[11px] font-semibold text-greyScale-800 truncate">{{ authService.merchantName() }}</span>
+          <span class="text-[11px] font-medium text-greyScale-500">Phạm vi Doanh nghiệp</span>
+          <span class="text-xs font-semibold text-greyScale-900 truncate">{{ authService.merchantName() }}</span>
         </div>
       } @else {
-        <i class="pi pi-shop text-emerald-600 text-sm shrink-0"></i>
+        <i class="pi pi-shop text-primary-300 text-sm shrink-0" aria-hidden="true"></i>
         <div class="flex flex-col min-w-0">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Store Scope</span>
-          <span class="text-[11px] font-semibold text-greyScale-800 truncate">{{ authorization.context.currentStoreName() }}</span>
+          <span class="text-[11px] font-medium text-greyScale-500">Phạm vi Cửa hàng</span>
+          <span class="text-xs font-semibold text-greyScale-900 truncate">{{ authorization.context.currentStoreName() }}</span>
         </div>
       }
     </div>
@@ -55,7 +53,7 @@
   <div class="sidebar-scroll-area">
     <!-- Main Navigation Group -->
     <div class="mb-5">
-      <p class="mb-2 px-2 text-[11px] font-bold uppercase tracking-wider text-greyScale-500">
+      <p class="mb-2 px-2 text-xs font-semibold text-greyScale-500">
         Phân hệ quản trị
       </p>
 
@@ -111,8 +109,8 @@
 
     <!-- Secondary Links Group -->
     <div>
-      <p class="mb-2 px-2 text-[11px] font-bold uppercase tracking-wider text-greyScale-500">
-        Hệ thống & Hỗ trợ
+      <p class="mb-2 px-2 text-xs font-semibold text-greyScale-500">
+        Hệ thống &amp; Hỗ trợ
       </p>
 
       <div class="flex flex-col gap-1">
@@ -148,11 +146,11 @@
   <div class="border-t border-greyScale-100 p-3 shrink-0">
     <div class="sidebar-footer-card flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
-        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-100 text-primary-300 font-bold text-sm shadow-2xs">
+        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-0 border border-primary-50 text-primary-400 font-semibold text-sm">
           {{ userInitial() }}
         </div>
         <div class="flex flex-col text-left min-w-0">
-          <p class="text-xs font-bold text-greyScale-800 truncate">{{ userName() }}</p>
+          <p class="text-xs font-semibold text-greyScale-900 truncate">{{ userName() }}</p>
           <p class="text-[11px] text-greyScale-500 truncate">{{ authorization.personaLabel() }}</p>
         </div>
       </div>
@@ -160,7 +158,7 @@
       <button
         type="button"
         (click)="logout()"
-        class="h-9 w-9 shrink-0 flex items-center justify-center rounded-lg text-greyScale-600 hover:text-red-600 hover:bg-red-50 border border-transparent hover:border-red-100 transition cursor-pointer"
+        class="h-9 w-9 shrink-0 flex items-center justify-center rounded-lg text-greyScale-600 hover:text-alertError-200 hover:bg-alertError-0 border border-transparent hover:border-alertError-0 focus-visible:outline-2 focus-visible:outline-primary-300 transition cursor-pointer"
         aria-label="Đăng xuất khỏi hệ thống"
         title="Đăng xuất"
       >

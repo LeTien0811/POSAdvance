@@ -3,11 +3,13 @@
     <!-- Left Column: Copy & Actions -->
     <div class="lg:col-span-7 flex flex-col items-start gap-6">
       <div class="flex flex-col gap-4">
+        <span class="pos-status">Nền tảng POS Advance &middot; Mô hình Group-first</span>
         <h1 class="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[var(--color-greyScale-800)] leading-[1.18]">
-          Hệ điều hành bán hàng & dòng tiền cho <span class="text-[var(--color-primary-300)]">doanh nghiệp vừa và nhỏ</span>
+          Quản trị bán hàng &amp; tổ chức vận hành cho <span class="text-[var(--color-primary-300)]">doanh nghiệp đa chi nhánh</span>
         </h1>
         <p class="text-base sm:text-lg text-[var(--color-greyScale-500)] leading-relaxed max-w-2xl">
-          Nền tảng <strong>TaxOS</strong> hợp nhất hoạt động bán lẻ tại quầy POS, tự động khớp lệnh thanh toán VietQR / PayOS và chuẩn bị dữ liệu đối soát kế toán minh bạch theo chuẩn mực hiện hành.
+          <strong>POS Advance</strong> tổ chức dữ liệu chặt chẽ theo cấu trúc <strong>Group &rarr; Doanh nghiệp &rarr; Cửa hàng</strong>,
+          tách biệt rõ trạng thái sẵn sàng chức năng và phân quyền kiểm chứng trực tiếp từ Backend theo phiên BFF an toàn.
         </p>
       </div>
 
@@ -15,58 +17,98 @@
       <div class="flex flex-wrap items-center gap-3.5 pt-1">
         <button
           type="button"
-          (click)="onGetStarted()"
+          (click)="onLogin()"
           class="hero-cta-btn"
-          aria-label="Bắt đầu sử dụng FINPOS TaxOS"
+          aria-label="Đăng nhập vào hệ thống POS Advance"
         >
-          <span>Trải nghiệm ngay</span>
+          <span>Đăng nhập hệ thống</span>
           <ng-icon name="heroArrowLongRightMini" class="text-lg" />
         </button>
 
         <button
           type="button"
-          (click)="scrollToBenefits()"
+          (click)="onGetStarted()"
           class="hero-secondary-btn"
-          aria-label="Khám phá các tính năng của TaxOS"
+          aria-label="Mở không gian khởi tạo Group-first"
         >
-          <span>Tìm hiểu giải pháp</span>
+          <span>Khởi tạo tổ chức</span>
+        </button>
+
+        <button
+          type="button"
+          (click)="scrollToBenefits()"
+          class="btn-md btn-tertiary"
+          aria-label="Xem các tính năng đã kiểm chứng của POS Advance"
+        >
+          <span>Xem kiến trúc</span>
         </button>
       </div>
 
-      <!-- Trust Indicators: Clean horizontal metrics row -->
-      <div class="pt-8 border-t border-[var(--color-greyScale-100)] grid grid-cols-3 gap-6 sm:gap-8 w-full max-w-xl text-left">
+      <p class="text-xs text-[var(--color-greyScale-500)] m-0 leading-relaxed max-w-xl">
+        Đăng ký tự do công khai chỉ mở khi hạ tầng định danh đạt chuẩn; tài khoản QA/doanh nghiệp đã cấp xác thực qua cổng SSO tập trung của POS Advance.
+      </p>
+
+      <!-- Architecture Pillars (chỉ trình bày năng lực thực tế, không số liệu marketing chưa kiểm chứng) -->
+      <div class="pt-6 border-t border-[var(--color-greyScale-100)] grid grid-cols-1 sm:grid-cols-3 gap-5 w-full max-w-xl text-left">
         <div>
-          <p class="font-mono font-bold text-2xl lg:text-3xl text-[var(--color-greyScale-800)] tabular-nums">99.8%</p>
-          <p class="text-xs sm:text-sm text-[var(--color-greyScale-400)] mt-1">Khớp lệnh tự động</p>
+          <p class="font-mono font-semibold text-sm text-[var(--color-greyScale-800)] m-0">Group &rarr; Merchant &rarr; Store</p>
+          <p class="text-xs text-[var(--color-greyScale-500)] mt-1 m-0">Khởi tạo nguyên tử có khóa Idempotency</p>
         </div>
         <div>
-          <p class="font-mono font-bold text-2xl lg:text-3xl text-[var(--color-greyScale-800)] tabular-nums">100%</p>
-          <p class="text-xs sm:text-sm text-[var(--color-greyScale-400)] mt-1">Minh bạch chứng từ</p>
+          <p class="font-mono font-semibold text-sm text-[var(--color-greyScale-800)] m-0">BFF Cookie &amp; CSRF</p>
+          <p class="text-xs text-[var(--color-greyScale-500)] mt-1 m-0">Phiên cùng origin, không lưu token trình duyệt</p>
         </div>
         <div>
-          <p class="font-mono font-bold text-2xl lg:text-3xl text-[var(--color-greyScale-800)] tabular-nums">&lt; 1 giây</p>
-          <p class="text-xs sm:text-sm text-[var(--color-greyScale-400)] mt-1">Xác nhận thanh toán</p>
+          <p class="font-mono font-semibold text-sm text-[var(--color-greyScale-800)] m-0">Core View / Action</p>
+          <p class="text-xs text-[var(--color-greyScale-500)] mt-1 m-0">Mọi quyền lệnh xác minh từ Backend</p>
         </div>
       </div>
     </div>
 
-    <!-- Right Column: Visual illustration in a clean application preview window -->
+    <!-- Right Column: Structured Organization & Capability Overview (zero external 404 images) -->
     <div class="lg:col-span-5 flex justify-center items-center">
       <div class="hero-preview-frame w-full max-w-lg">
         <div class="hero-window-bar">
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1.5" aria-hidden="true">
             <span class="w-2.5 h-2.5 rounded-full bg-[#E3E7E2]"></span>
             <span class="w-2.5 h-2.5 rounded-full bg-[#E3E7E2]"></span>
             <span class="w-2.5 h-2.5 rounded-full bg-[#E3E7E2]"></span>
           </div>
-          <span class="text-xs font-mono text-[var(--color-greyScale-400)]">taxos.finpos.vn</span>
+          <span class="text-xs font-mono text-[var(--color-greyScale-500)]">POS Advance Workspace</span>
         </div>
-        <div class="hero-preview-content">
-          <img
-            src="assets/landing_page/home_img1.png"
-            alt="Bảng điều khiển tài chính TaxOS"
-            class="w-full h-auto object-cover rounded-b-xl"
-          />
+
+        <div class="p-5 sm:p-6 bg-greyScale-0 space-y-4">
+          <div class="p-4 rounded-lg border border-primary-100 bg-primary-0 space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-primary-400">Cấp 1 &middot; Group quản trị</span>
+              <span class="pos-status font-mono text-xs">GROUP_OWNER</span>
+            </div>
+            <p class="text-xs text-greyScale-700 m-0">
+              Quản trị danh mục Group và cấu hình nhu cầu vận hành (<code class="font-mono">GROUP_DIRECTORY</code>, <code class="font-mono">GROUP_MANAGEMENT</code>).
+            </p>
+          </div>
+
+          <div class="pl-4 border-l-2 border-greyScale-200 space-y-3">
+            <div class="p-3.5 rounded-lg border border-greyScale-200 bg-greyScale-25 space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-greyScale-900">Cấp 2 &middot; Doanh nghiệp (Merchant)</span>
+                <span class="text-xs font-mono text-greyScale-500">Cô lập Tenant</span>
+              </div>
+              <p class="text-xs text-greyScale-600 m-0">
+                Hồ sơ pháp lý, múi giờ nghiệp vụ và ngành nghề hoạt động chuẩn hóa.
+              </p>
+            </div>
+
+            <div class="p-3.5 rounded-lg border border-greyScale-200 bg-greyScale-25 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-greyScale-900">Cấp 3 &middot; Cửa hàng đầu tiên (Store)</span>
+                <span class="pos-status font-mono text-xs">SALES Ready</span>
+              </div>
+              <p class="text-xs text-greyScale-600 m-0">
+                Xác lập chi nhánh hoạt động trước khi mở rộng tồn kho (INVENTORY) hoặc tài chính (FINANCE với MoneyAccount thực tế).
+              </p>
+            </div>
+          </div>
         </div>
       </div>
     </div>

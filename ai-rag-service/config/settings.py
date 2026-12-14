@@ -4,6 +4,7 @@ Không secret thật trong source. Thiếu Keycloak/Authorization thì API từ
 chối (fail-closed), không cấp quyền giả. Model baseline theo đặc tả:
 BGE-M3 + BGE-Reranker-v2-m3 + Qwen3-4B / Gemma 3 4B QAT (chưa chọn thắng).
 """
+import json
 import os
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -73,6 +74,10 @@ KEYCLOAK_AUDIENCE = os.environ.get("KEYCLOAK_AUDIENCE", "")
 KEYCLOAK_JWKS_URL = os.environ.get("KEYCLOAK_JWKS_URL", "")
 CORE_AUTH_URL = os.environ.get("CORE_AUTH_URL", "")
 CORE_AUTH_TIMEOUT_SECONDS = float(os.environ.get("CORE_AUTH_TIMEOUT_SECONDS", "5"))
+# Bind từng client worker với subject service account đã được xác minh.
+WORKER_SERVICE_IDENTITIES = json.loads(os.environ.get("WORKER_SERVICE_IDENTITIES", "{}"))
+WORKER_HEARTBEAT_STALE_SECONDS = int(os.environ.get("WORKER_HEARTBEAT_STALE_SECONDS", "90"))
+AI_REQUEST_LEASE_SECONDS = int(os.environ.get("AI_REQUEST_LEASE_SECONDS", "300"))
 
 # Kafka: chưa cấu hình thì outbox chờ retry, không đánh dấu SENT giả.
 KAFKA_BOOTSTRAP_SERVERS = os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "")

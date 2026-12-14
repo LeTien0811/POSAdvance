@@ -25,7 +25,8 @@ public class IdentityProvisioningConsumer {
     private final com.example.IdentityProvisioningService.service.NativeStoreIdentityProvisioning nativeProvisioning;
     private final ProcessedIdentityService processedIdentityService;
 
-    @KafkaListener(topics = "identity.role-assignment.requested.v1", groupId = "${spring.kafka.consumer.group-id}")
+    @KafkaListener(topics = "identity.role-assignment.requested.v1", groupId = "${spring.kafka.consumer.group-id}",
+            autoStartup = "#{${spring.kafka.listener.auto-startup:false} && ${identity.legacy-role-assignment.enabled:false}}")
     public void consume(String kafkaMessage, @Header(KafkaHeaders.RECEIVED_TOPIC) String topic,
             @Header(KafkaHeaders.RECEIVED_PARTITION) int partition,
             @Header(KafkaHeaders.OFFSET) long offset) {
@@ -55,7 +56,8 @@ public class IdentityProvisioningConsumer {
         }
     }
 
-    @KafkaListener(topics = "identity.role-assignment.requested.v1.dlt", groupId = "${spring.kafka.consumer.group-id}")
+    @KafkaListener(topics = "identity.role-assignment.requested.v1.dlt", groupId = "${spring.kafka.consumer.group-id}",
+            autoStartup = "#{${spring.kafka.listener.auto-startup:false} && ${identity.legacy-role-assignment.enabled:false}}")
     public void consumeDlt(String payload,
             @Header(KafkaHeaders.RECEIVED_TOPIC) String topic,
             @Header(KafkaHeaders.RECEIVED_PARTITION) int partition,
@@ -84,14 +86,14 @@ public class IdentityProvisioningConsumer {
 
     }
 
-    @KafkaListener(topics="identity.store-role-assignment.requested.v1",groupId="${spring.kafka.consumer.group-id}",autoStartup="${identity.native-store.enabled:false}")
+    @KafkaListener(topics="identity.store-role-assignment.requested.v1",groupId="${spring.kafka.consumer.group-id}",autoStartup="#{${spring.kafka.listener.auto-startup:false} && ${identity.native-store.enabled:false}}")
     public void consumeNative(String message,@Header(KafkaHeaders.RECEIVED_TOPIC) String topic,@Header(KafkaHeaders.RECEIVED_PARTITION) int partition,@Header(KafkaHeaders.OFFSET) long offset) throws JsonProcessingException {
         var envelope=objectMapper.readValue(message,EventEnvelope.class);
         if(!processedIdentityService.createProcessedEvent(envelope,message,topic,partition,offset))return;
         nativeProvisioning.process(envelope,objectMapper.readValue(envelope.getPayload(),com.example.IdentityProvisioningService.dto.NativeStoreRoleAssignment.class));
     }
 
-    @KafkaListener(topics="identity.store-desired-state.v1",groupId="${spring.kafka.consumer.group-id}",autoStartup="${identity.native-store.enabled:false}")
+    @KafkaListener(topics="identity.store-desired-state.v1",groupId="${spring.kafka.consumer.group-id}",autoStartup="#{${spring.kafka.listener.auto-startup:false} && ${identity.native-store.enabled:false}}")
     public void consumeNativeDesired(String message,@Header(KafkaHeaders.RECEIVED_TOPIC) String topic,@Header(KafkaHeaders.RECEIVED_PARTITION) int partition,@Header(KafkaHeaders.OFFSET) long offset) throws JsonProcessingException {
         var envelope=objectMapper.readValue(message,EventEnvelope.class);
         if(!processedIdentityService.createProcessedEvent(envelope,message,topic,partition,offset))return;

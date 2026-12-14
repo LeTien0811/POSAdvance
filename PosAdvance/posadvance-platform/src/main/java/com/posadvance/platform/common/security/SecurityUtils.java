@@ -160,21 +160,12 @@ public class SecurityUtils {
     }
 
     /**
-     * Kiểm tra JWT mang đúng Keycloak Role theo tên chính xác (realm_access
-     * hoặc resource_access.*.roles). Không suy diễn từ authority đã chuẩn hóa
-     * ROLE_* và không dùng claim này một mình để cấp quyền: DEC-02/06/21 yêu
-     * cầu đồng thời SystemMembership ACTIVE, System Role/grant và resource scope.
+     * So khớp tên Realm Role theo đúng chữ hoa/thường. Client role trùng tên
+     * không thỏa cổng System; caller vẫn phải kiểm tra membership và quyền Core.
      */
     public static boolean hasExactKeycloakRole(Jwt jwt, String exactRoleName) {
-        if (jwt == null || exactRoleName == null) return false;
-        if (rolesContain(jwt.getClaim("realm_access"), exactRoleName)) return true;
-        Object resourceAccess = jwt.getClaim("resource_access");
-        if (resourceAccess instanceof java.util.Map<?, ?> clients) {
-            for (Object client : clients.values()) {
-                if (rolesContain(client, exactRoleName)) return true;
-            }
-        }
-        return false;
+        return jwt != null && exactRoleName != null
+                && rolesContain(jwt.getClaim("realm_access"), exactRoleName);
     }
 
     private static boolean rolesContain(Object claim, String exactRoleName) {
@@ -210,6 +201,23 @@ public class SecurityUtils {
             return actor.assignmentOwner()
                     && ("MERCHANT_OWNER".equals(actor.membershipType())
                             || "BUSINESS_OWNER".equals(actor.membershipType()));
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
+    /**
+     * Chỉ true khi actor là chủ Group (GROUP_OWNER) phạm vi GROUP đã xác minh,
+     * không bị khóa vào Store gốc cố định (nativeStore=false). Vẫn phải qua kiểm tra
+     * tenant/branch của Merchant/Store ở caller.
+     */
+    public static boolean isGroupOwner() {
+        try {
+            CurrentActorContext actor = requireCurrentActor();
+            return actor.assignmentOwner()
+                    && !actor.nativeStore()
+                    && "GROUP".equals(actor.membershipScope())
+                    && "GROUP_OWNER".equals(actor.membershipType());
         } catch (RuntimeException ex) {
             return false;
         }

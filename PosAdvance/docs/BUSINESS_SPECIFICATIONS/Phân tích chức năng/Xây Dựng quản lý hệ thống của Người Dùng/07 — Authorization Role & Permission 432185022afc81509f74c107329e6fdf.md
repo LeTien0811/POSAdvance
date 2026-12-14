@@ -132,3 +132,8 @@ Các trang con bên dưới là đặc tả chức năng theo 9 mục: mục đ�
 [AUTH-10 — Authorization Decision và lockAndAuthorize](07%20%E2%80%94%20Authorization%20Role%20&%20Permission/AUTH-10%20%E2%80%94%20Authorization%20Decision%20v%C3%A0%20lockAndAuthori%20432185022afc812a981fe28aee6b8952.md)
 
 [AUTH-11 — Phân giải View và Action](07%20%E2%80%94%20Authorization%20Role%20&%20Permission/AUTH-11%20%E2%80%94%20Ph%C3%A2n%20gi%E1%BA%A3i%20View%20v%C3%A0%20Action%20433185022afc81228b62e466f591c3f0.md)
+## Bổ sung IAM-RBAC-02 ngày 13/12/2026
+
+**APPROVED — IMPLEMENTATION_PENDING.** D04/D05/D06/D08. Core role/permission/ownership và delegation ceiling authoritative. Review vocabulary theo use case và consumer; bảo toàn role thuế/mapping legacy. Identity classification và System gate không thay command authorization.
+
+[Quyết định D01–D08](../../../../../../06_TASK_MANAGEMENT/TASK_REPORTS/IAM-RBAC-02/01_APPROVED_OWNER_DECISIONS.md)

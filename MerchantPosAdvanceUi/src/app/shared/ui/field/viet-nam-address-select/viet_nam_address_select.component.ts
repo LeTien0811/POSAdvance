@@ -105,7 +105,6 @@ export class VietNamAddressSelectComponent implements OnInit {
         const fullAddr = `${this.detailAdress.trim()}, ${this.selectedWard.name}, ${this.selectedDistrict.name}, ${this.selectedProvince.name}`;
 
         this.fullAddress.emit(fullAddr);
-        console.log(fullAddr);
       }
     } catch (error) {
       console.error('Lỗi khi gọp địa chỉ:', error);

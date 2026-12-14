@@ -34,6 +34,8 @@ export interface WorkspaceViews {
 }
 export interface WorkspaceAuthorization {
   viewIds?: readonly string[];
+  viewActions?: Readonly<Record<string, readonly string[]>>;
+  groupId?: string | null;
   membershipType: string;
   merchantId: string;
   membershipId: string;

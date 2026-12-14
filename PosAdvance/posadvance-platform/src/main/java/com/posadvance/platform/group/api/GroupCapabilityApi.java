@@ -18,7 +18,12 @@ public interface GroupCapabilityApi {
      * readiness từ Selected/Enabled và không tạo readiness giả khi thiếu provider.
      */
     record CapabilityState(Capability capability, boolean selected, boolean enabled,
-            boolean readiness, boolean effective) {}
+            boolean readiness, boolean effective, String readinessReason, String remediationAction) {
+        public CapabilityState(Capability capability, boolean selected, boolean enabled,
+                boolean readiness, boolean effective) {
+            this(capability, selected, enabled, readiness, effective, null, null);
+        }
+    }
 
     /** Đọc trạng thái trong transaction ghi đang giữ khóa Group; thiếu/duplicate provider là lỗi rõ ràng. */
     CapabilityState state(String groupId, String merchantId, String storeId, Capability capability);

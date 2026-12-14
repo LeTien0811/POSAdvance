@@ -102,8 +102,43 @@ public class GroupCapabilityLifecycle implements GroupCapabilityApi {
         // duplicate vẫn fail-closed trong owner(). Đường ghi dùng requireOwner().
         var owner = owner(capability);
         boolean readiness = owner != null && owner.readyUnderLock(groupId, merchantId, storeId);
-        return new CapabilityState(capability, selected, enabled, readiness,
-                effective(selected, enabled, readiness, true));
+        boolean effective = effective(selected, enabled, readiness, true);
+        return new CapabilityState(capability, selected, enabled, readiness, effective,
+                buildReadinessReason(capability, selected, enabled, readiness, owner != null),
+                buildRemediationAction(capability, readiness));
+    }
+
+    private static String buildReadinessReason(
+            Capability capability, boolean selected, boolean enabled, boolean readiness, boolean hasProvider) {
+        if (!hasProvider) {
+            return "Chưa có thành phần kiểm tra sẵn sàng cho chức năng này.";
+        }
+        return switch (capability) {
+            case SALES -> readiness
+                    ? (selected && enabled
+                            ? "Đang hoạt động — Hệ thống bán hàng và điểm kinh doanh đã sẵn sàng."
+                            : "Điểm kinh doanh đã sẵn sàng để kích hoạt chức năng Bán hàng.")
+                    : "Chưa có điểm kinh doanh (Store) đang hoạt động trong hệ thống.";
+            case INVENTORY -> readiness
+                    ? (selected && enabled
+                            ? "Đang hoạt động — Chi nhánh và dữ liệu tồn kho hợp lệ."
+                            : "Chi nhánh và dữ liệu kho đã sẵn sàng để kích hoạt.")
+                    : "Chưa đủ điều kiện sẵn sàng kho (cần kiểm tra chi nhánh hoạt động hoặc số dư tồn kho).";
+            case FINANCE -> readiness
+                    ? (selected && enabled
+                            ? "Đang hoạt động — Đã liên kết tài khoản tiền/quỹ đang hoạt động."
+                            : "Đã có tài khoản tiền đang hoạt động, sẵn sàng kích hoạt Thu chi.")
+                    : "Chưa có tài khoản tiền hoặc tài khoản ngân hàng đang hoạt động (MoneyAccount). Hãy thiết lập trong Đơn vị kinh doanh trước khi bật Thu chi.";
+        };
+    }
+
+    private static String buildRemediationAction(Capability capability, boolean readiness) {
+        if (readiness) return null;
+        return switch (capability) {
+            case SALES -> "OPEN_MERCHANT_STORES";
+            case INVENTORY -> "OPEN_INVENTORY";
+            case FINANCE -> "CONFIGURE_PAYMENT_ACCOUNT";
+        };
     }
 
     /** Effective chỉ khi Selected + Enabled + Readiness và Group ACTIVE (DEC-03). */

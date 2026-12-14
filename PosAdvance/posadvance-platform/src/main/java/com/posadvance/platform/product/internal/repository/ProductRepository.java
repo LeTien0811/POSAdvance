@@ -20,11 +20,11 @@ public interface ProductRepository extends JpaRepository<Product, String>, JpaSp
 
     @Query("""
             select p from Product p
-            where (:status is null or p.status = :status)
-              and (:keyword is null
-                   or lower(p.name) like lower(concat('%', :keyword, '%')) escape '\\'
-                   or lower(p.sku) like lower(concat('%', :keyword, '%')) escape '\\'
-                   or lower(p.barcode) like lower(concat('%', :keyword, '%')) escape '\\')
+            where (cast(:status as string) is null or p.status = cast(:status as string))
+              and (cast(:keyword as string) is null
+                   or lower(p.name) like lower(concat('%', cast(:keyword as string), '%')) escape '\\'
+                   or lower(p.sku) like lower(concat('%', cast(:keyword as string), '%')) escape '\\'
+                   or lower(p.barcode) like lower(concat('%', cast(:keyword as string), '%')) escape '\\')
             """)
     Page<Product> searchProducts(
             @Param("keyword") String keyword,
@@ -42,14 +42,14 @@ public interface ProductRepository extends JpaRepository<Product, String>, JpaSp
             select p from Product p
             join MerchantProductAssignment mpa
                 on mpa.productId = p.productId and mpa.merchantId = :merchantId
-            where (:status is null or p.status = :status)
-              and (:categoryId is null or exists (
+            where (cast(:status as string) is null or p.status = cast(:status as string))
+              and (cast(:categoryId as string) is null or exists (
                     select 1 from ProductCategoryAssignment pca
-                    where pca.product = p.productId and pca.categoryId = :categoryId))
-              and (:keyword is null
-                   or lower(p.name) like lower(concat('%', :keyword, '%')) escape '\\'
-                   or lower(p.sku) like lower(concat('%', :keyword, '%')) escape '\\'
-                   or lower(p.barcode) like lower(concat('%', :keyword, '%')) escape '\\')
+                    where pca.product = p.productId and pca.categoryId = cast(:categoryId as string)))
+              and (cast(:keyword as string) is null
+                   or lower(p.name) like lower(concat('%', cast(:keyword as string), '%')) escape '\\'
+                   or lower(p.sku) like lower(concat('%', cast(:keyword as string), '%')) escape '\\'
+                   or lower(p.barcode) like lower(concat('%', cast(:keyword as string), '%')) escape '\\')
             """)
     Page<Product> searchProductsForMerchant(
             @Param("merchantId") String merchantId,

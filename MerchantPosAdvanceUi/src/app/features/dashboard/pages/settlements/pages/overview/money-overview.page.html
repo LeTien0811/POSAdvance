@@ -1,9 +1,9 @@
-<div class="flex flex-col gap-6 p-4 md:p-6 w-full h-full min-w-0 overflow-y-auto overflow-x-hidden">
+<div class="flex flex-col gap-6 w-full min-w-0">
   <!-- Header & Toolbar -->
-  <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+  <header class="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-4 border-b border-greyScale-100">
     <div>
       <h1 class="title-h2">Tổng quan dòng tiền</h1>
-      <p class="body-small mt-1">Theo dõi các chỉ số và xu hướng dòng tiền của bạn.</p>
+      <p class="body-small mt-1">Theo dõi các chỉ số và xu hướng dòng tiền trong kỳ đã chọn.</p>
     </div>
 
     <div class="w-full md:w-auto">
@@ -14,26 +14,26 @@
         [readonlyInput]="true"
         placeholder="Chọn khoảng thời gian"
         [showIcon]="true"
-        styleClass="w-full md:w-80"
+        styleClass="w-full md:w-72"
       >
       </p-datepicker>
     </div>
-  </div>
+  </header>
 
   <!-- Loading Skeleton -->
   @if (loading()) {
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-      <div class="bg-white hilight-box-md p-6" *ngFor="let i of [1, 2, 3, 4]">
-        <p-skeleton width="60%" height="2rem" styleClass="mb-4"></p-skeleton>
-        <p-skeleton width="80%" height="3rem" styleClass="mb-2"></p-skeleton>
-        <p-skeleton width="40%" height="1.5rem"></p-skeleton>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div class="pos-kpi-card" *ngFor="let i of [1, 2, 3]">
+        <p-skeleton width="45%" height="1rem" styleClass="mb-3"></p-skeleton>
+        <p-skeleton width="75%" height="2rem" styleClass="mb-2"></p-skeleton>
+        <p-skeleton width="50%" height="0.875rem"></p-skeleton>
       </div>
     </div>
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-2">
-      <div class="bg-white hilight-box-md p-6 lg:col-span-2">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div class="pos-surface p-5 lg:col-span-2">
         <p-skeleton width="100%" height="300px"></p-skeleton>
       </div>
-      <div class="bg-white hilight-box-md p-6 lg:col-span-1">
+      <div class="pos-surface p-5 lg:col-span-1">
         <p-skeleton width="100%" height="300px"></p-skeleton>
       </div>
     </div>
@@ -41,81 +41,68 @@
 
   <!-- Empty State -->
   @if (isEmpty()) {
-    <div
-      class="bg-white hilight-box-md p-12 flex flex-col items-center justify-center text-center mt-2"
-    >
-      <i class="pi pi-inbox text-6xl text-greyScale-300 mb-4"></i>
-      <h3 class="title-h3 mb-2">Không có dữ liệu</h3>
-      <p class="body-text">Không tìm thấy thông tin dòng tiền cho khoảng thời gian này.</p>
+    <div class="pos-surface p-10 flex flex-col items-center justify-center text-center">
+      <i class="pi pi-inbox text-4xl text-greyScale-300 mb-3" aria-hidden="true"></i>
+      <h2 class="title-h3 mb-1">Không có dữ liệu</h2>
+      <p class="body-small">Không tìm thấy thông tin dòng tiền cho khoảng thời gian này.</p>
     </div>
   }
 
   <!-- Populated State -->
   @if (isPopulated()) {
-    <!-- KPI Cards -->
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+    <!-- KPI Cards: Nền trung tính, nhấn mạnh bằng typography và số liệu thẳng hàng -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
       <!-- Total In -->
-      <div
-        class="bg-white hilight-box-md p-5 md:p-6 transition-all duration-300 hover:-translate-y-1 hover:shadow-md flex flex-col justify-between border border-greyScale-100 min-w-0"
-      >
-        <div class="flex items-center justify-between mb-4">
-          <span class="body-text font-bold">Tổng thu</span>
-          <div class="w-10 h-10 rounded-full bg-alertSuccess-0 flex items-center justify-center">
-            <i class="pi pi-arrow-down text-alertSuccess-200"></i>
-          </div>
+      <div class="pos-kpi-card flex flex-col justify-between gap-3 min-w-0">
+        <div class="flex items-center justify-between gap-2">
+          <span class="pos-kpi-label">Tổng thu</span>
+          <i class="pi pi-arrow-down-left text-sm text-greyScale-400" aria-hidden="true"></i>
         </div>
         <div
-          class="text-2xl xl:text-3xl font-bold font-mono text-greyScale-900 mb-1 truncate"
+          class="pos-kpi-value font-mono truncate"
           [title]="kpiData()?.totalIn | currency: 'VND' : 'symbol' : '1.0-0'"
         >
           {{ kpiData()?.totalIn | currency: 'VND' : 'symbol' : '1.0-0' }}
         </div>
+        <p class="text-xs text-greyScale-500 m-0">Tổng giá trị giao dịch thu trong kỳ</p>
       </div>
 
       <!-- Net Profit -->
-      <div
-        class="bg-white hilight-box-md p-5 md:p-6 transition-all duration-300 hover:-translate-y-1 hover:shadow-md flex flex-col justify-between border border-greyScale-100 min-w-0"
-      >
-        <div class="flex items-center justify-between mb-4">
-          <span class="body-text font-bold">Lợi nhuận ròng</span>
-          <div class="w-10 h-10 rounded-full bg-primary-0 flex items-center justify-center">
-            <i class="pi pi-chart-line text-primary-200"></i>
-          </div>
+      <div class="pos-kpi-card flex flex-col justify-between gap-3 min-w-0">
+        <div class="flex items-center justify-between gap-2">
+          <span class="pos-kpi-label">Lợi nhuận ròng</span>
+          <i class="pi pi-chart-line text-sm text-greyScale-400" aria-hidden="true"></i>
         </div>
         <div
-          class="text-2xl xl:text-3xl font-bold font-mono text-greyScale-900 mb-1 truncate"
+          class="text-lg font-semibold text-greyScale-800 truncate"
           [title]="'Chưa đủ bằng chứng chi phí để tính lợi nhuận'"
         >
           Chưa đủ dữ liệu chi phí
         </div>
+        <p class="text-xs text-greyScale-500 m-0">Cần bổ sung chứng từ chi phí hợp lệ</p>
       </div>
 
       <!-- Pending Settlement -->
-      <div
-        class="bg-white hilight-box-md p-5 md:p-6 transition-all duration-300 hover:-translate-y-1 hover:shadow-md flex flex-col justify-between border border-greyScale-100 min-w-0"
-      >
-        <div class="flex items-center justify-between mb-4">
-          <span class="body-text font-bold">Chờ quyết toán</span>
-          <div class="w-10 h-10 rounded-full bg-alertWarning-0 flex items-center justify-center">
-            <i class="pi pi-clock text-alertWarning-200"></i>
-          </div>
+      <div class="pos-kpi-card flex flex-col justify-between gap-3 min-w-0">
+        <div class="flex items-center justify-between gap-2">
+          <span class="pos-kpi-label">Chờ quyết toán</span>
+          <i class="pi pi-clock text-sm text-greyScale-400" aria-hidden="true"></i>
         </div>
         <div
-          class="text-2xl xl:text-3xl font-bold font-mono text-greyScale-900 mb-1 truncate"
+          class="text-lg font-semibold text-greyScale-800 truncate"
           [title]="'Chưa có sao kê xác thực'"
         >
           Chưa có sao kê
         </div>
+        <p class="text-xs text-greyScale-500 m-0">Đối chiếu sau khi có sao kê ngân hàng</p>
       </div>
     </div>
 
     <!-- Charts -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-2">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
       <!-- Line Chart -->
-      <div
-        class="bg-white hilight-box-md p-5 md:p-6 lg:col-span-2 transition-all duration-300 hover:-translate-y-1 hover:shadow-md border border-greyScale-100 min-w-0"
-      >
-        <h3 class="title-h3 mb-6">Xu hướng dòng tiền</h3>
+      <div class="pos-surface p-5 lg:col-span-2 min-w-0">
+        <h2 class="title-h3 mb-5">Xu hướng dòng tiền</h2>
         <div class="w-full h-[300px] relative">
           @if (chartData()?.lineChartData) {
             <p-chart
@@ -125,19 +112,16 @@
               height="300px"
             ></p-chart>
           } @else {
-            <div
-              class="w-full h-full flex items-center justify-center body-text text-greyScale-400"
-            >
+            <div class="w-full h-full flex items-center justify-center body-small">
               Không có dữ liệu biểu đồ
             </div>
           }
         </div>
       </div>
+
       <!-- Doughnut Chart -->
-      <div
-        class="bg-white hilight-box-md p-5 md:p-6 lg:col-span-1 transition-all duration-300 hover:-translate-y-1 hover:shadow-md border border-greyScale-100 min-w-0"
-      >
-        <h3 class="title-h3 mb-6">Phương thức thanh toán</h3>
+      <div class="pos-surface p-5 lg:col-span-1 min-w-0">
+        <h2 class="title-h3 mb-5">Phương thức thanh toán</h2>
         <div class="w-full h-[300px] flex items-center justify-center relative">
           @if (chartData()?.doughnutChartData) {
             <p-chart
@@ -147,9 +131,7 @@
               height="300px"
             ></p-chart>
           } @else {
-            <div
-              class="w-full h-full flex items-center justify-center body-text text-greyScale-400"
-            >
+            <div class="w-full h-full flex items-center justify-center body-small">
               Không có dữ liệu biểu đồ
             </div>
           }

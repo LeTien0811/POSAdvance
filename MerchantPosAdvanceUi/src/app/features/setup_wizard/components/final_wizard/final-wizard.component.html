@@ -1,80 +1,263 @@
-<div class="flex-1 w-full flex flex-col gap-6 mx-auto pb-4">
-  <div class="mb-2 shrink-0">
-    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200 dark:border-teal-800/60 mb-3">
-      <ng-icon name="heroCheckBadgeMini" size="14"></ng-icon>
-      <span>Sẵn sàng hoạt động</span>
-    </div>
-    <h2 class="font-prata text-2xl sm:text-3xl font-bold tracking-tight text-adaptive leading-tight">
-      Hoàn tất thiết lập <br />
-      <span class="text-teal-600 dark:text-teal-400">Không gian tài chính</span>
+<div class="flex-1 w-full flex flex-col gap-6 mx-auto pb-2">
+  <div class="shrink-0">
+    <h2 class="title-h2 leading-tight">
+      Kiểm tra &amp; xác nhận khởi tạo <span class="text-primary-300">Hệ thống kinh doanh</span>
     </h2>
-    <p class="font-sans text-sm sm:text-base text-muted-adaptive mt-2.5 max-w-xl leading-relaxed">
-      Hệ thống đang gửi thông tin thiết lập. Nếu có lỗi, bạn có thể quay lại chỉnh sửa rồi thử lại.
+    <p class="body-small mt-2 max-w-2xl leading-relaxed">
+      Rà soát lại thông tin trước khi khởi tạo. Cửa hàng đầu tiên sẽ được tự động tạo cùng đơn vị kinh doanh.
     </p>
   </div>
 
-  @if (submissionError(); as error) {
-    <div role="alert" class="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">
-      {{ error }}
+  <!-- Trạng thái thành công 201 Created -->
+  @if (setupResult(); as result) {
+    <div role="status" aria-live="polite" class="pos-alert pos-alert--success flex-col items-start gap-2">
+      <div class="flex items-center gap-2 font-semibold text-sm">
+        <ng-icon name="heroCheckBadgeMini" class="text-lg" aria-hidden="true" />
+        <span>Khởi tạo hệ thống kinh doanh thành công</span>
+      </div>
+      <p class="text-xs leading-relaxed m-0">
+        Hệ thống kinh doanh, đơn vị kinh doanh và cửa hàng đầu tiên đã được tạo sẵn sàng. Bạn có thể mở ngay bảng điều khiển bán hàng hoặc quản trị hệ thống.
+      </p>
     </div>
-    <div class="flex flex-wrap gap-3">
-      <button type="button" class="btn-md border" [disabled]="isSubmitting()" (click)="editMerchant()">Quay lại sửa hồ sơ doanh nghiệp</button>
-      <button type="button" class="btn-md bg-primary-300 text-white" [disabled]="isSubmitting()" (click)="retry()">Thử lại</button>
+
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div class="pos-surface p-4 space-y-1">
+        <span class="text-xs text-greyScale-500">Hệ thống kinh doanh</span>
+        <p class="text-sm font-semibold text-greyScale-900 m-0">{{ resolvedGroupName() }}</p>
+      </div>
+      <div class="pos-surface p-4 space-y-1">
+        <span class="text-xs text-greyScale-500">Đơn vị kinh doanh</span>
+        <p class="text-sm font-semibold text-greyScale-900 m-0">{{ merchantDraft()?.displayName }}</p>
+      </div>
+      <div class="pos-surface p-4 space-y-1">
+        <span class="text-xs text-greyScale-500">Cửa hàng đầu tiên</span>
+        <p class="text-sm font-semibold text-greyScale-900 m-0">{{ effectiveStoreName() }}</p>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-3 pt-2">
+      @if (isSyncingWorkspace()) {
+        <div role="status" aria-live="polite" class="flex items-center gap-2 text-sm text-greyScale-600">
+          <i class="pi pi-spin pi-spinner text-primary-300" aria-hidden="true"></i>
+          <span>Đang chuẩn bị không gian làm việc của bạn...</span>
+        </div>
+      } @else {
+        <button
+          type="button"
+          class="btn-md btn-primary"
+          [disabled]="openingDashboard()"
+          (click)="enterCreatedMerchant()"
+        >
+          {{ openingDashboard() ? 'Đang mở bảng điều khiển...' : 'Vào bảng điều khiển đơn vị kinh doanh' }}
+        </button>
+        <button
+          type="button"
+          class="btn-md btn-secondary"
+          [disabled]="openingDashboard()"
+          (click)="enterWorkspace()"
+        >
+          Quản trị Hệ thống kinh doanh
+        </button>
+      }
+    </div>
+  } @else {
+    <!-- Trạng thái lỗi phân tách rõ theo loại -->
+    @if (submissionError(); as error) {
+      <div
+        role="alert"
+        class="pos-alert flex-col items-start gap-2"
+        [class.pos-alert--error]="errorKind() !== 'READINESS' && errorKind() !== 'CONFLICT' && errorKind() !== 'NETWORK_UNKNOWN'"
+        [class.pos-alert--warning]="errorKind() === 'READINESS' || errorKind() === 'CONFLICT' || errorKind() === 'NETWORK_UNKNOWN'"
+      >
+        <span class="text-sm font-semibold">
+          @switch (errorKind()) {
+            @case ('READINESS') { Phân hệ đã chọn chưa sẵn sàng }
+            @case ('CONFLICT') { Yêu cầu trước đó có thay đổi }
+            @case ('VALIDATION') { Thông tin bản nháp chưa hợp lệ }
+            @case ('UNAUTHORIZED') { Phiên đăng nhập đã hết hạn }
+            @case ('EMAIL_UNVERIFIED') { Tài khoản chưa xác minh email }
+            @case ('FORBIDDEN') { Không có quyền khởi tạo hệ thống }
+            @case ('NETWORK_UNKNOWN') { Chưa nhận được phản hồi chắc chắn từ máy chủ }
+            @default { Không thể hoàn tất khởi tạo }
+          }
+        </span>
+        <span class="text-xs leading-relaxed">{{ error }}</span>
+      </div>
+
+      <div class="flex flex-wrap gap-3">
+        @if (errorKind() === 'READINESS') {
+          <button type="button" class="btn-md btn-primary" [disabled]="isSubmitting()" (click)="editStep(0)">
+            Quay lại Bước 1 điều chỉnh phân hệ
+          </button>
+        } @else if (errorKind() === 'CONFLICT') {
+          <button type="button" class="btn-md btn-primary" [disabled]="isSubmitting()" (click)="retryWithNewDraftKey()">
+            Gửi lại yêu cầu khởi tạo
+          </button>
+          <button type="button" class="btn-md btn-secondary" [disabled]="isSubmitting()" (click)="editStep(0)">
+            Kiểm tra lại thông tin
+          </button>
+        } @else if (errorKind() === 'UNAUTHORIZED') {
+          <button type="button" class="btn-md btn-primary" (click)="goToLogin()">
+            Đăng nhập lại (giữ nguyên bản nháp)
+          </button>
+        } @else if (errorKind() === 'EMAIL_UNVERIFIED') {
+          <button type="button" class="btn-md btn-primary" (click)="goToVerifyEmail()">
+            Đi tới trang xác minh email
+          </button>
+        } @else if (errorKind() === 'NETWORK_UNKNOWN' || errorKind() === 'GENERIC') {
+          <button type="button" class="btn-md btn-primary" [disabled]="isSubmitting()" (click)="retrySameKey()">
+            Thử lại an toàn
+          </button>
+        }
+      </div>
+    }
+
+    <!-- Bảng rà soát gọn gàng -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <!-- 1. Hệ thống kinh doanh -->
+      <article class="pos-surface p-5 flex flex-col justify-between gap-4">
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="pos-status">1. Hệ thống kinh doanh</span>
+            <button type="button" class="btn-sm btn-tertiary" [disabled]="isSubmitting()" (click)="editStep(0)">
+              Chỉnh sửa
+            </button>
+          </div>
+          <h3 class="title-h3 m-0">{{ resolvedGroupName() || 'Chưa nhập tên hệ thống' }}</h3>
+          <dl class="space-y-1.5 text-xs text-greyScale-600 m-0">
+            <div class="flex justify-between gap-2">
+              <dt>Múi giờ:</dt>
+              <dd class="font-mono text-greyScale-900 m-0">{{ resolvedGroupTimeZone() }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt>Nhu cầu vận hành:</dt>
+              <dd class="font-semibold text-greyScale-900 m-0 text-right">
+                {{ capabilityLabels() || 'Chưa chọn' }}
+              </dd>
+            </div>
+          </dl>
+        </div>
+        <p class="text-xs text-greyScale-500 m-0">
+          Bạn sẽ là Chủ hệ thống và có quyền điều hành các đơn vị trực thuộc.
+        </p>
+      </article>
+
+      <!-- 2. Đơn vị kinh doanh -->
+      <article class="pos-surface p-5 flex flex-col justify-between gap-4">
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="pos-status">2. Đơn vị kinh doanh</span>
+            <button type="button" class="btn-sm btn-tertiary" [disabled]="isSubmitting()" (click)="editStep(1)">
+              Chỉnh sửa
+            </button>
+          </div>
+          @if (merchantDraft(); as m) {
+            <h3 class="title-h3 m-0">{{ m.displayName }}</h3>
+            <dl class="space-y-1.5 text-xs text-greyScale-600 m-0">
+              <div class="flex justify-between gap-2">
+                <dt>Tên pháp lý:</dt>
+                <dd class="text-greyScale-900 m-0 text-right">{{ m.legalName }}</dd>
+              </div>
+              <div class="flex justify-between gap-2">
+                <dt>Đại diện:</dt>
+                <dd class="text-greyScale-900 m-0 text-right">{{ m.representativeName }}</dd>
+              </div>
+              @if (m.legalAddress) {
+                <div class="flex justify-between gap-2">
+                  <dt>Địa chỉ:</dt>
+                  <dd class="text-greyScale-900 m-0 text-right">{{ m.legalAddress }}</dd>
+                </div>
+              }
+              <div class="flex justify-between gap-2">
+                <dt>Ngành nghề:</dt>
+                <dd class="font-mono text-greyScale-900 m-0 tabular-nums">{{ merchantActivityCount() }} đã chọn</dd>
+              </div>
+            </dl>
+          } @else {
+            <p class="body-small text-red-600 m-0">Chưa có thông tin đơn vị kinh doanh.</p>
+          }
+        </div>
+        <p class="text-xs text-greyScale-500 m-0">
+          Tài khoản ngân hàng sẽ thiết lập sau khi bạn vào không gian làm việc.
+        </p>
+      </article>
+
+      <!-- 3. Cửa hàng đầu tiên (tự động) -->
+      <article class="pos-surface p-5 flex flex-col justify-between gap-4">
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="pos-status">3. Cửa hàng đầu tiên</span>
+            <button
+              type="button"
+              class="btn-sm btn-tertiary"
+              [disabled]="isSubmitting()"
+              (click)="customizeStore.set(!customizeStore())"
+            >
+              {{ customizeStore() ? 'Dùng mặc định' : 'Tùy chỉnh' }}
+            </button>
+          </div>
+          <h3 class="title-h3 m-0">{{ effectiveStoreName() || 'Tạo tự động' }}</h3>
+          <p class="text-xs text-greyScale-600 m-0 leading-relaxed">
+            Hệ thống tự động tạo cửa hàng đầu tiên theo tên và địa chỉ của đơn vị kinh doanh (mã cửa hàng sinh tự động).
+          </p>
+
+          @if (customizeStore()) {
+            <div class="pt-2 space-y-2 border-t border-greyScale-100">
+              <div class="flex flex-col gap-1">
+                <label for="optStoreName" class="text-xs font-medium text-greyScale-700">Tên cửa hàng riêng (nếu muốn khác)</label>
+                <input
+                  id="optStoreName"
+                  type="text"
+                  maxlength="255"
+                  class="w-full rounded-lg border border-greyScale-200 bg-greyScale-0 px-2.5 py-1.5 text-xs text-greyScale-900"
+                  [placeholder]="merchantDraft()?.displayName || 'Ví dụ: Chi nhánh Trung tâm'"
+                  [ngModel]="customStoreName()"
+                  (ngModelChange)="customStoreName.set($event)"
+                />
+              </div>
+              <div class="flex flex-col gap-1">
+                <label for="optStorePhone" class="text-xs font-medium text-greyScale-700">SĐT cửa hàng (10 số, không bắt buộc)</label>
+                <input
+                  id="optStorePhone"
+                  type="tel"
+                  maxlength="10"
+                  class="w-full rounded-lg border border-greyScale-200 bg-greyScale-0 px-2.5 py-1.5 text-xs text-greyScale-900"
+                  placeholder="0912345678"
+                  [ngModel]="customStorePhone()"
+                  (ngModelChange)="customStorePhone.set($event)"
+                />
+              </div>
+            </div>
+          }
+        </div>
+        <p class="text-xs text-greyScale-500 m-0">
+          Bạn có thể mở rộng thêm nhiều cửa hàng bất kỳ lúc nào sau khi thiết lập.
+        </p>
+      </article>
+    </div>
+
+    <!-- Thanh hành động gửi yêu cầu -->
+    <div class="pt-4 border-t border-greyScale-100 flex flex-wrap items-center justify-between gap-3">
+      <button type="button" class="btn-md btn-secondary" [disabled]="isSubmitting()" (click)="editStep(1)">
+        Quay lại Bước 2
+      </button>
+
+      <div class="flex flex-wrap items-center gap-3">
+        @if (isSubmitting()) {
+          <span role="status" aria-live="polite" class="flex items-center gap-2 text-sm text-greyScale-600">
+            <i class="pi pi-spin pi-spinner text-primary-300" aria-hidden="true"></i>
+            <span>Đang khởi tạo hệ thống kinh doanh...</span>
+          </span>
+        }
+        <button
+          type="button"
+          class="btn-md btn-primary"
+          [disabled]="isSubmitting() || !draftReady()"
+          (click)="submitGroupSetup()"
+        >
+          {{ isSubmitting() ? 'Đang khởi tạo...' : 'Xác nhận & Khởi tạo' }}
+        </button>
+      </div>
     </div>
   }
-  @if (isSubmitting()) { <p role="status">Đang lưu thông tin thiết lập…</p> }
-
-  <div class="w-full grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-    <!-- Card 1: Kích hoạt sổ quỹ -->
-    <div
-      class="rounded-2xl card-adaptive border p-5 sm:p-6 transition-all duration-300 hover:shadow-lg hover:border-teal-500/40"
-    >
-      <div class="flex flex-col gap-3.5">
-        <div
-          class="w-12 h-12 rounded-xl bg-teal-50 dark:bg-teal-950/50 flex items-center justify-center border border-teal-200/60 dark:border-teal-800/50 text-teal-700 dark:text-teal-300"
-        >
-          <ng-icon name="heroCheckBadgeMini" size="24"></ng-icon>
-        </div>
-        <div>
-          <h3 class="font-sans text-base font-bold text-adaptive mb-1.5">
-            Sẵn sàng kết nối
-          </h3>
-          <p class="font-sans text-sm text-muted-adaptive leading-relaxed">
-            Hồ sơ doanh nghiệp và thông tin chi nhánh cửa hàng đã sẵn sàng ghi nhận giao dịch bán lẻ.
-          </p>
-        </div>
-      </div>
-    </div>
-
-    <!-- Card 2: Đối soát thanh toán -->
-    <div
-      class="rounded-2xl card-adaptive border p-5 sm:p-6 transition-all duration-300 hover:shadow-lg hover:border-teal-500/40"
-    >
-      <div class="flex flex-col gap-3.5">
-        <div
-          class="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200"
-        >
-          <ng-icon name="matPaymentsOutline" size="24"></ng-icon>
-        </div>
-        <div>
-          <h3 class="font-sans text-base font-bold text-adaptive mb-1.5">
-            Tự động đối soát
-          </h3>
-          <p class="font-sans text-sm text-muted-adaptive leading-relaxed">
-            Hệ thống tự động đồng bộ dòng tiền ngân hàng VietQR vào sổ cái, phục vụ đối soát và báo cáo thuế.
-          </p>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Note banner -->
-  <div class="mt-2 p-4 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/80 dark:border-teal-800/50 flex items-start gap-3">
-    <div class="w-5 h-5 rounded-full bg-teal-500/20 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 mt-0.5">
-      <ng-icon name="heroCheckBadgeMini" size="14"></ng-icon>
-    </div>
-    <div class="text-xs sm:text-sm text-teal-900 dark:text-teal-200 leading-relaxed">
-      Bạn có thể tùy chỉnh lại thông tin cửa hàng, tài khoản ngân hàng và phân quyền nhân viên bất cứ lúc nào tại mục <strong>Cài đặt doanh nghiệp</strong> trên thanh điều hướng.
-    </div>
-  </div>
 </div>

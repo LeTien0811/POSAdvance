@@ -9,6 +9,8 @@ import com.posadvance.platform.inventory.internal.inventory.repository.Inventory
 import com.posadvance.platform.inventory.internal.inventory.repository.InventoryMovementRepository;
 import com.posadvance.platform.catalog.api.dto.ProductSummaryDto;
 import com.posadvance.platform.common.security.SecurityUtils;
+import com.posadvance.platform.catalog.api.CatalogPermissions;
+import com.posadvance.platform.product.api.enums.InventoryTrackingMode;
 import com.posadvance.platform.inventory.internal.stock.dto.request.StockIssueItemRequest;
 import com.posadvance.platform.inventory.internal.stock.dto.request.StockIssueRequest;
 import com.posadvance.platform.inventory.internal.stock.dto.response.StockIssueItemResponse;
@@ -40,6 +42,7 @@ public class StockIssueService {
 
 
     private final StockIssueVoucherRepository voucherRepository;
+    private final StockReceiptAccessPolicy accessPolicy;
     private final InventoryBalanceRepository balanceRepository;
     private final InventoryMovementRepository movementRepository;
     private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.catalog.api.CatalogApi> catalogApiProvider;
@@ -85,6 +88,7 @@ public class StockIssueService {
     public StockIssueResponse createIssueVoucher(StockIssueRequest request) {
         String merchantId = SecurityUtils.getCurrentMerchantId();
         String storeId = request.getStoreId();
+        accessPolicy.requireStore(merchantId, storeId, CatalogPermissions.STOCK_ISSUE_MANAGEMENT);
         String voucherNo = request.getVoucherNo();
 
         if (voucherRepository.existsByMerchantIdAndStoreIdAndVoucherNo(merchantId, storeId, voucherNo)) {
@@ -121,8 +125,9 @@ public class StockIssueService {
     @Transactional
     public StockIssueResponse postIssueVoucher(String id) {
         String merchantId = SecurityUtils.getCurrentMerchantId();
-        StockIssueVoucher voucher = voucherRepository.findByIdAndMerchantId(id, merchantId)
+        StockIssueVoucher voucher = voucherRepository.findByIdAndMerchantIdWithLock(id, merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu xuất với ID: " + id));
+        accessPolicy.requireStore(merchantId, voucher.getStoreId(), CatalogPermissions.STOCK_ISSUE_MANAGEMENT);
 
         if (voucher.getStatus() == StockDocumentStatus.POSTED) {
             throw new BusinessException("ISSUE_ALREADY_POSTED: Phiếu xuất đã được ghi sổ trước đó", HttpStatus.BAD_REQUEST);
@@ -135,10 +140,20 @@ public class StockIssueService {
         MovementType movementType = mapIssueTypeToMovementType(voucher.getIssueType());
         LocalDateTime occurredAt = LocalDateTime.now();
 
-        for(var item:voucher.getItems().stream().sorted(java.util.Comparator.comparing(StockIssueItem::getMerchantProductId)).toList())if(item.getConfigurationId()!=null)configurations().requirePinned(merchantId,voucher.getStoreId(),item.getMerchantProductId(),item.getConfigurationId());
-        for (StockIssueItem item : voucher.getItems()) {
+        // Luồng này chỉ cập nhật số dư tổng; sản phẩm theo lô cần allocator riêng.
+        var items = voucher.getItems().stream()
+                .sorted(java.util.Comparator.comparing(StockIssueItem::getMerchantProductId)).toList();
+        for (var item : items) {
+            if (item.getConfigurationId() == null
+                    || configurations().requirePinned(merchantId, voucher.getStoreId(),
+                            item.getMerchantProductId(), item.getConfigurationId()).trackingMode()
+                            != InventoryTrackingMode.TRACKED) {
+                throw new BusinessException("STOCK_AGGREGATE_POSTING_CONFIGURATION_UNSUPPORTED", HttpStatus.CONFLICT);
+            }
+        }
+        for (StockIssueItem item : items) {
             String productId = item.getMerchantProductId();
-            InventoryBalance balance = balanceRepository.findByStoreIdAndMerchantProductId(voucher.getStoreId(), productId)
+            InventoryBalance balance = balanceRepository.findByMerchantIdAndStoreIdAndMerchantProductId(merchantId, voucher.getStoreId(), productId)
                     .orElseThrow(() -> new BusinessException("INSUFFICIENT_STOCK: Sản phẩm " + productId + " không có tồn kho", HttpStatus.BAD_REQUEST));
 
             if (balance.getOnHandQty().compareTo(item.getQuantityIssued()) < 0) {
@@ -182,8 +197,9 @@ public class StockIssueService {
     @Transactional
     public StockIssueResponse cancelIssueVoucher(String id) {
         String merchantId = SecurityUtils.getCurrentMerchantId();
-        StockIssueVoucher voucher = voucherRepository.findByIdAndMerchantId(id, merchantId)
+        StockIssueVoucher voucher = voucherRepository.findByIdAndMerchantIdWithLock(id, merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu xuất với ID: " + id));
+        accessPolicy.requireStore(merchantId, voucher.getStoreId(), CatalogPermissions.STOCK_ISSUE_MANAGEMENT);
 
         if (voucher.getStatus() == StockDocumentStatus.POSTED) {
             throw new BusinessException("Không thể hủy phiếu xuất đã POSTED. Vui lòng lập phiếu nhập điều chỉnh hoặc chứng từ đảo", HttpStatus.BAD_REQUEST);
@@ -199,12 +215,14 @@ public class StockIssueService {
         String merchantId = SecurityUtils.getCurrentMerchantId();
         StockIssueVoucher voucher = voucherRepository.findByIdAndMerchantId(id, merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu xuất với ID: " + id));
+        accessPolicy.requireStore(merchantId, voucher.getStoreId(), CatalogPermissions.STOCK_DOCUMENT_HISTORY);
         return mapToResponse(voucher);
     }
 
     @Transactional(readOnly = true)
     public Page<StockIssueResponse> getVouchers(String storeId, Pageable pageable) {
         String merchantId = SecurityUtils.getCurrentMerchantId();
+        storeId = accessPolicy.resolveReadStore(merchantId, storeId);
         Page<StockIssueVoucher> page;
         if (storeId != null && !storeId.isBlank()) {
             page = voucherRepository.findByMerchantIdAndStoreId(merchantId, storeId, pageable);

@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface StoreRepository extends JpaRepository<Store, String>, JpaSpecificationExecutor<Store> {
         boolean existsByStoreIdInAndStoreNameAndStoreAddress(Collection<String> ids, String name, String address);
+        boolean existsByStoreCodeIgnoreCase(String storeCode);
         @Lock(LockModeType.PESSIMISTIC_WRITE)
         @Query("select s from Store s where s.storeId = :id")
         Optional<Store> lockById(@Param("id") String id);

@@ -19,7 +19,7 @@ export class ApiClientService {
   private readonly notificationService = inject(NotificationService);
   private readonly logger = inject(NGXLogger);
 
-  private readonly baseUrl: string = import.meta.env['NG_APP_BACKEND_URL'] || '';
+  private readonly baseUrl: string = import.meta.env?.['NG_APP_BACKEND_URL'] || '';
 
   /**
    * Phương thức wrapper chung với cơ chế try-catch tập trung.

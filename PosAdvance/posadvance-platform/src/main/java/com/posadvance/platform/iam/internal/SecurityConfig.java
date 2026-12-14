@@ -94,7 +94,10 @@ public class SecurityConfig {
             if (realmAccess != null && realmAccess.get("roles") instanceof List<?> roles) {
                 for (Object role : roles) {
                     if (role instanceof String roleStr) {
-                        authorities.add(new SimpleGrantedAuthority("ROLE_" + roleStr.replace("ROLE_", "")));
+                        String normalizedRole = roleStr.replace("ROLE_", "");
+                        if (!"System".equals(normalizedRole) || "System".equals(roleStr)) {
+                            authorities.add(new SimpleGrantedAuthority("ROLE_" + normalizedRole));
+                        }
                     }
                 }
             }
@@ -106,7 +109,11 @@ public class SecurityConfig {
                     if (client instanceof Map<?, ?> clientMap && clientMap.get("roles") instanceof List<?> clientRoles) {
                         for (Object role : clientRoles) {
                             if (role instanceof String roleStr) {
-                                authorities.add(new SimpleGrantedAuthority("ROLE_" + roleStr.replace("ROLE_", "")));
+                                String normalizedRole = roleStr.replace("ROLE_", "");
+                                // ROLE_System chỉ được tạo từ Realm Role, không từ client role trùng tên.
+                                if (!"System".equals(normalizedRole)) {
+                                    authorities.add(new SimpleGrantedAuthority("ROLE_" + normalizedRole));
+                                }
                             }
                         }
                     }

@@ -137,4 +137,28 @@ public class SystemAuthorizationAdapter implements AdminPorts.AuthorizationPort 
         BusinessRoles role = requireSystemRole(roleCode);
         assignments.revoke(targetMembershipId.toString(), role.getRoleId(), actorUserId);
     }
+
+    @Override
+    @Transactional
+    public void assignInitialBootstrapSystemRole(UUID targetMembershipId, String roleCode, String operatorSubject) {
+        if (targetMembershipId == null || operatorSubject == null || operatorSubject.isBlank()
+                || !java.util.Set.of("SYSTEM_ADMIN", "SYSTEM_AUDITOR").contains(roleCode)) {
+            throw denied();
+        }
+        systemMemberships.activeByMembershipId(targetMembershipId)
+                .orElseThrow(SystemAuthorizationAdapter::denied);
+        BusinessRoles role = requireSystemRole(roleCode);
+        assignments.assign(targetMembershipId.toString(), role.getRoleId(), operatorSubject.trim());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasActiveSystemRole(String roleCode) {
+        if (roleCode == null || roleCode.isBlank()) {
+            return false;
+        }
+        return roles.findByCodeAndRoleScope(roleCode.trim(), "SYSTEM")
+                .filter(role -> "SYSTEM".equals(role.getOwnerScope()) && "ACTIVE".equals(role.getStatus()))
+                .isPresent();
+    }
 }

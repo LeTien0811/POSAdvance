@@ -94,7 +94,7 @@ keycloak:
 
 app:
   authorization:
-    group-owner-role-code: ${APP_AUTH_GROUP_OWNER_ROLE_CODE:}
+    group-owner-role-code: ${APP_AUTH_GROUP_OWNER_ROLE_CODE:GROUP_OWNER}
 
 accounting:
   kafka:

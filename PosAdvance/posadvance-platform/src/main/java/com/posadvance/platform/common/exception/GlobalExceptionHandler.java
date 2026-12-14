@@ -136,6 +136,13 @@ public class GlobalExceptionHandler {
         log.debug("Client disconnected from asynchronous response");
     }
 
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public ResponseEntity<ErrorResponse> handleNoResourceFoundException(
+            org.springframework.web.servlet.resource.NoResourceFoundException ex) {
+        log.debug("Endpoint or static resource not found: {}", ex.getResourcePath());
+        return buildResponse(HttpStatus.NOT_FOUND, "SYS_404", "Không tìm thấy tài nguyên hoặc đường dẫn yêu cầu");
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGeneralException(Exception ex) {
         log.error("Internal Server Error: ", ex);

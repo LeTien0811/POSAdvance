@@ -10,11 +10,11 @@ import { UnifiedStockDocumentDetailDto } from '../../../../../../../../shared/in
   template: `
     @if (isOpen()) {
       <div
-        class="fixed inset-0 z-[10000] flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 overflow-y-auto"
+        class="fixed inset-0 z-[10000] flex items-center justify-center bg-greyScale-900/50 p-4 overflow-y-auto"
         (click)="onBackdropClick($event)"
       >
         <div
-          class="bg-white rounded-xl shadow-xl w-full max-w-3xl p-6 border border-greyScale-200 flex flex-col max-h-[90vh] my-auto"
+          class="pos-surface shadow-sm w-full max-w-3xl p-6 flex flex-col max-h-[90vh] my-auto"
           (click)="$event.stopPropagation()"
         >
           <!-- Modal Header -->

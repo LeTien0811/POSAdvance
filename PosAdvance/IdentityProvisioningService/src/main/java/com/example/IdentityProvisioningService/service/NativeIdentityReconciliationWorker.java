@@ -6,7 +6,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.*;
 
 @Component @RequiredArgsConstructor @EnableScheduling
-@ConditionalOnProperty(name="identity.native-store.reconciliation.enabled",havingValue="true")
+@ConditionalOnProperty(prefix = "identity.native-store", name = {"enabled", "reconciliation.enabled"},
+        havingValue = "true")
 class NativeIdentityReconciliationWorker {
     private final NativeStoreIdentityReconciler reconciler;
     private final NativeIdentitySourceClient source;

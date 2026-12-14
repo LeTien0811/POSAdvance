@@ -59,9 +59,9 @@ public interface MemberWorkingContextRepository extends Repository<MemberWorking
             select work from MemberWorkingContext work, Membership member
             where member.membershipId = work.memberId and work.workingScope = :scope and work.workingSpaceId = :space
               and work.workingStatus in ('PENDING', 'WORKING')
-              and (:member is null or work.memberId = :member)
-              and (:keyword is null or locate(:keyword, lower(member.fullName)) > 0
-                    or locate(:keyword, lower(member.email)) > 0 or locate(:keyword, lower(member.membershipId)) > 0)
+              and (cast(:member as string) is null or work.memberId = cast(:member as string))
+              and (cast(:keyword as string) is null or locate(cast(:keyword as string), lower(member.fullName)) > 0
+                    or locate(cast(:keyword as string), lower(member.email)) > 0 or locate(cast(:keyword as string), lower(member.membershipId)) > 0)
             order by work.workingId
             """)
     Page<MemberWorkingContext> searchCurrentDirectory(@Param("scope") String scope, @Param("space") String spaceId,

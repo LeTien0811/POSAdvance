@@ -63,7 +63,7 @@ export class SystemApiService {
   // ---- Machine Service: Contract v1, permission machine.* do service kiểm tra ----
 
   private machineGet(path: string): Observable<unknown> {
-    if (!environment.machineServiceUrl) {
+    if (!environment.machineServiceConfigured) {
       return throwError(() => new MachineServiceNotConfiguredError());
     }
     return this.http.get(`${environment.machineServiceUrl}/api/v1/${path}`);
@@ -91,7 +91,7 @@ export class SystemApiService {
   listDataPolicies(): Observable<unknown> { return this.machineGet('data-policies'); }
 
   private machinePost(path: string): Observable<unknown> {
-    if (!environment.machineServiceUrl) {
+    if (!environment.machineServiceConfigured) {
       return throwError(() => new MachineServiceNotConfiguredError());
     }
     return this.http.post(`${environment.machineServiceUrl}/api/v1/${path}`, {});

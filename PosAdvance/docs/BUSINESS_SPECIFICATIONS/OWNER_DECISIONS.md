@@ -1,6 +1,6 @@
 # PosAdvance — Owner Decision Record
 
-Phạm vi đến 12/12/2026 theo bản export local. File này điều hướng theo quyết định và bằng chứng. Modular/Use Case hiện hành giữ chi tiết nghiệp vụ, contract và điều kiện nghiệm thu.
+Bản export local ghi nhận quyết định đến 12/12/2026. IAM-RBAC-02 bổ sung D01–D08 ngày 13/12/2026. File này điều hướng theo quyết định và bằng chứng. Modular/Use Case hiện hành giữ chi tiết nghiệp vụ, contract và điều kiện nghiệm thu.
 
 ## Status and authority
 
@@ -90,3 +90,28 @@ Detailed original design is in the master and UC files indexed by INDEX.md. Wher
 5. Review source/configuration/seed, legacy records without sufficient provenance, all migration sources and frontend callers. These are verification/integration work, not proof of completed UC.
 
 Evidence: [checkpoint 06](../TASK_REPORTS/2026-12-10/22-35-31_CODEX_INVITATION_WORKING_CONTINUE/06_FINAL_BACKEND_INTEGRATION_2026-12-11.md), [checkpoint 05](../TASK_REPORTS/2026-12-10/22-35-31_CODEX_INVITATION_WORKING_CONTINUE/05_DELTA_DEC_01_05_2026-12-11.md), [checkpoint 04](../TASK_REPORTS/2026-12-10/22-35-31_CODEX_INVITATION_WORKING_CONTINUE/04_CONTINUATION_2026-12-11.md), Owner discussion 11/12 and [Notion master](https://app.notion.com/p/432185022afc80ca8f8fdec7a721bc7b). All execution verification `NOT_RUN`.
+
+## IAM-RBAC-02 — Quyết định Owner D01–D08 (13/12/2026)
+
+| ID | Quyết định APPROVED |
+|---|---|
+| D01 | Customer self-registration và email verification độc lập với quyền nghiệp vụ. Business Invitation giữ cho Group/Merchant/Store. System Staff tạo qua request, maker–checker, provisioning và email link đặt mật khẩu. Bootstrap First Admin dành riêng cho vận hành được ủy quyền. |
+| D02 | IAM-RBAC-03 đối chiếu Keycloak read-only; dependency cho mapper, audience, realm/client scope và service account. |
+| D03 | Group-first canonical. Initial role GROUP do SYSTEM sở hữu, canonical mapping GROUP_DIRECTORY/GROUP_MANAGEMENT, capability readiness, rollback và idempotent receipt. |
+| D04 | Chuẩn hóa permission theo UC, command, scope, ownership và consumer. Không bulk seed ứng viên hoặc tự bổ scope legacy. |
+| D05 | Bảo toàn hai role thuế và mapping legacy đến khi có quyết định chuyển đổi. |
+| D06 | Core quyết định quyền; IdentityProvisioningService đồng bộ IAM projection lâu dài, bảo toàn invariant WorkingContext. |
+| D07 | Nghiệm thu E2E với tài khoản QA thật sau khi dependency đạt. |
+| D08 | STAFF là base account role, CUSTOMER phân loại khách hàng, System là IAM gate cho System Staff. Business projection chỉ khi canonical state hợp lệ; hai context độc lập. Exact realm names và mapper cần audit. |
+
+Trạng thái thực thi: IMPLEMENTATION_PENDING. Thiết kế kỹ thuật và các quyết định chưa chốt được ghi riêng. Quyết định này thay đề xuất projection chỉ phục vụ legacy trong IAM-RBAC-01 và không khôi phục MEM-07/AUTH-07 cho onboarding mới.
+
+[Hồ sơ IAM-RBAC-02](../../../../06_TASK_MANAGEMENT/TASK_REPORTS/IAM-RBAC-02/00_FINAL_HANDOVER.md)
+
+## IAM-RBAC-04 — D09, Privileged System Bootstrap & Recovery
+
+**APPROVED.** INITIAL_BOOTSTRAP tạo Initial System Administrator và Initial System Reviewer bằng hai identity độc lập, sau đó khóa bootstrap slot bền vững. PRIVILEGED_PROVISIONING và EMERGENCY_RECOVERY là operation riêng, chỉ dành cho Platform Operator có ủy quyền độc lập theo môi trường. Có thể provision cho chính operator khi ủy quyền độc lập bao phủ target và quyền cụ thể; System Staff không được tự cấp quyền hoặc tự phê duyệt. Không mở public endpoint. Normal System Staff giữ quy trình request, maker–checker và provisioning.
+
+**IMPLEMENTATION_PENDING.** Ưu tiên INITIAL_BOOTSTRAP sau khi IAM-RBAC-03 và activation gates đạt. Hai chế độ bổ sung chưa được kích hoạt. R1–R7 được Owner chấp thuận về phạm vi nghiệp vụ; thay đổi realm, runtime và service-account privileges vẫn cần change plan riêng.
+
+[Addendum R1–R7 và D09](../../../../06_TASK_MANAGEMENT/TASK_REPORTS/IAM-RBAC-04/01_OWNER_DECISIONS_ADDENDUM.md)

@@ -51,6 +51,7 @@ export class AuthService {
   readonly workspace = inject(WorkspaceRequestContext);
   readonly merchantChoices = signal<MerchantWorkspace[]>([]);
   readonly groupWorkspace = signal<{ id: string; name: string } | null>(null);
+  readonly groupInfo = signal<{ id: string; name: string } | null>(null);
   readonly activeMerchantId = this.workspace.merchantId.asReadonly();
   readonly activeWorkspace = computed(
     () =>
@@ -112,17 +113,23 @@ export class AuthService {
     return owners[0]?.merchantId ?? null;
   }
 
-  public verifySession(): Observable<boolean> {
-    if (this.sessionVerification$) {
+  private static readonly GROUP_SPACE_SENTINEL = '__GROUP__';
+
+  public verifySession(options?: { silent?: boolean }): Observable<boolean> {
+    const silent = options?.silent === true;
+    if (!silent && this.sessionVerification$) {
       return this.sessionVerification$;
     }
 
-    this.sessionVerification$ = this.apiService
-      .get<OnboardingVerifyResponse>('/api/v1/me')
+    const request$ = this.apiService
+      .get<OnboardingVerifyResponse>('/api/v1/me', undefined, undefined, { silent })
       .pipe(
         map((res: OnboardingVerifyResponse) => {
           this.sessionStatus.set(res.sessionStatus);
           this.groupWorkspace.set(res.sessionStatus === 'GROUP_WORKSPACE_READY' && res.groupId && res.groupName
+            ? { id: res.groupId, name: res.groupName }
+            : null);
+          this.groupInfo.set(res.groupId && res.groupName
             ? { id: res.groupId, name: res.groupName }
             : null);
           this.sessionMessage.set(res.message ?? '');
@@ -146,22 +153,27 @@ export class AuthService {
           }
 
           this.merchantChoices.set(res.workspaces ?? []);
+          const isGroupReady = res.sessionStatus === 'GROUP_WORKSPACE_READY';
           const saved = this.readWorkspace(res.merchantData?.email);
+          const explicitlyGroup = saved === AuthService.GROUP_SPACE_SENTINEL;
 
-          const savedMerchantId =
-            saved === 'BUSINESS'
+          const savedMerchantId = explicitlyGroup
+            ? null
+            : saved === 'BUSINESS'
               ? this.savedBusinessWorkspace(choices, res.assignmentAuthority === true)
               : saved;
 
-          const selected = this.workspace.merchantId() ?? savedMerchantId;
+          const selected = explicitlyGroup ? null : (this.workspace.merchantId() ?? savedMerchantId);
 
-          const validSelected = choices.some((workspace) => workspace.merchantId === selected)
-            ? selected
-            : choices.some((workspace) => workspace.merchantId === res.activeMerchantId)
-              ? res.activeMerchantId!
-              : choices.length === 1
-                ? choices[0].merchantId
-                : null;
+          const validSelected = explicitlyGroup
+            ? null
+            : choices.some((workspace) => workspace.merchantId === selected)
+              ? selected
+              : choices.some((workspace) => workspace.merchantId === res.activeMerchantId)
+                ? res.activeMerchantId!
+                : !isGroupReady && choices.length === 1
+                  ? choices[0].merchantId
+                  : null;
 
           this.workspace.selectMerchant(validSelected);
           this.userProfile.set(res.merchantData ?? null);
@@ -177,23 +189,30 @@ export class AuthService {
         catchError((error) => {
           this.merchantChoices.set([]);
           this.groupWorkspace.set(null);
+          this.groupInfo.set(null);
           this.sessionStatus.set(undefined);
           this.sessionMessage.set('');
           this.pendingInvitations.set([]);
           this.workspace.selectMerchant(null);
           this.userProfile.set(null);
           this.authState.set(AuthState.UNAUTHENTICATED);
-          return throwError(() => error);
+          return silent ? of(false) : throwError(() => error);
         }),
         defaultIfEmpty(false),
         finalize(() => {
           this.appInitializing.set(false);
-          this.sessionVerification$ = null;
+          if (!silent) {
+            this.sessionVerification$ = null;
+          }
         }),
         shareReplay(1),
       );
 
-    return this.sessionVerification$;
+    if (silent) {
+      return request$;
+    }
+    this.sessionVerification$ = request$;
+    return request$;
   }
 
   public selectMerchant(merchantId: string): boolean {
@@ -201,6 +220,13 @@ export class AuthService {
     this.workspace.selectMerchant(merchantId);
     this.saveWorkspace(merchantId);
     return true;
+  }
+
+  /** Quay lại không gian Hệ thống kinh doanh (Group Workspace) và xóa X-Merchant-Id hiện hành. */
+  public enterGroupSpace(): void {
+    this.workspace.invalidateRequests();
+    this.workspace.selectMerchant(null);
+    this.saveWorkspace(AuthService.GROUP_SPACE_SENTINEL);
   }
 
   public selectBusiness(): void {
@@ -217,7 +243,7 @@ export class AuthService {
 
   private readWorkspace(email?: string): string | null {
     try {
-      return email ? localStorage.getItem(`finpos_workspace:${email}`) : null;
+      return email ? sessionStorage.getItem(`finpos_workspace:${email}`) : null;
     } catch {
       return null;
     }
@@ -225,13 +251,22 @@ export class AuthService {
   private saveWorkspace(value: string): void {
     try {
       if (this.userProfile()?.email)
-        localStorage.setItem(`finpos_workspace:${this.userProfile()!.email}`, value);
+        sessionStorage.setItem(`finpos_workspace:${this.userProfile()!.email}`, value);
     } catch {
       /* Persistence is optional; server-verified in-memory selection remains valid. */
     }
   }
 
   public logout(): void {
+    const email = this.userProfile()?.email;
+    if (email) {
+      try {
+        sessionStorage.removeItem(`finpos_workspace:${email}`);
+        localStorage.removeItem(`finpos_workspace:${email}`);
+      } catch {
+        // Bỏ qua lỗi storage bị khóa ở chế độ riêng tư
+      }
+    }
     this.groupWorkspace.set(null);
     this.authState.set(AuthState.UNAUTHENTICATED);
     this.userProfile.set(null);

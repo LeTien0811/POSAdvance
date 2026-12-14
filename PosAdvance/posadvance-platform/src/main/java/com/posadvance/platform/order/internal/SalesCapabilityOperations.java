@@ -18,11 +18,28 @@ public class SalesCapabilityOperations implements CapabilityOperations {
         this.obligations=obligations;this.serviceTasks=serviceTasks;this.branches=branches;
     }
     @Override public Capability capability(){ return Capability.SALES; }
-    @Override public boolean readyUnderLock(String groupId,String merchantId,String storeId){
-        // Bán hàng sẵn sàng khi branch Merchant/Store còn active thật (không readiness giả).
-        return merchantId!=null&&storeId!=null
-            && branches.findActiveMerchantIdsInGroup(groupId).contains(merchantId);
+    @Override
+    public boolean readyUnderLock(String groupId, String merchantId, String storeId) {
+        if (groupId == null || groupId.isBlank()) return false;
+        if (storeId != null && !storeId.isBlank()) {
+            // Dùng nhánh của đúng Store đang thiết lập khi caller truyền storeId cụ thể.
+            return branches.findActiveStoreBranch(storeId)
+                    .filter(branch -> groupId.equals(branch.groupId())
+                            && (merchantId == null || merchantId.isBlank() || merchantId.equals(branch.merchantId())))
+                    .isPresent();
+        }
+        if (merchantId != null && !merchantId.isBlank()) {
+            return branches.findActiveMerchantBranch(merchantId)
+                    .filter(branch -> groupId.equals(branch.groupId()))
+                    .isPresent()
+                    && !branches.findActiveStoreIdsInMerchant(merchantId).isEmpty();
+        }
+        // Ở phạm vi quản trị Hệ thống kinh doanh (Group Workspace): sẵn sàng nếu có ít nhất 1 Đơn vị kinh doanh
+        // và Điểm kinh doanh đang ACTIVE thuộc Group.
+        return branches.findActiveMerchantIdsInGroup(groupId).stream()
+                .anyMatch(mId -> !branches.findActiveStoreIdsInMerchant(mId).isEmpty());
     }
+
     @Override public boolean canDeactivateUnderLock(String groupId){
         return branches.findActiveMerchantIdsInGroup(groupId).stream().noneMatch(m->
             obligations.existsByMerchantIdAndStatusIn(m,List.of("OPEN","PARTIALLY_SETTLED"))

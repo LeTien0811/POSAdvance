@@ -33,11 +33,12 @@ public interface InventoryMovementRepository
 
        List<InventoryMovement> findBySourceTypeAndSourceId(String sourceType, String sourceId);
 
-       @Query("SELECT m FROM InventoryMovement m WHERE m.storeId = :storeId " +
+       @Query("SELECT m FROM InventoryMovement m WHERE m.merchantId = :merchantId AND m.storeId = :storeId " +
                      "AND m.movementType = com.posadvance.platform.inventory.internal.inventory.enums.MovementType.SALE "
                      +
                      "AND m.occurredAt >= :startDateTime AND m.occurredAt < :endDateTime")
        List<InventoryMovement> findSaleMovementsByStoreAndDateRange(
+                     @Param("merchantId") String merchantId,
                      @Param("storeId") String storeId,
                      @Param("startDateTime") LocalDateTime startDateTime,
                      @Param("endDateTime") LocalDateTime endDateTime);

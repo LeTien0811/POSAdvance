@@ -31,7 +31,16 @@ public class FinanceCapabilityOperations implements CapabilityOperations {
 
     @Override
     public boolean readyUnderLock(String groupId, String merchantId, String storeId) {
-        return merchantId != null && accounts.existsByMerchantIdAndStatus(merchantId, "ACTIVE");
+        if (merchantId != null && !merchantId.isBlank()) {
+            return accounts.existsByMerchantIdAndStatus(merchantId, "ACTIVE");
+        }
+        if (groupId == null || groupId.isBlank()) {
+            return false;
+        }
+        // Ở cấp Hệ thống kinh doanh (Group Workspace): kiểm tra xem có Đơn vị kinh doanh nào
+        // đang hoạt động đã sở hữu ít nhất một MoneyAccount ACTIVE thật hay chưa.
+        return branches.findActiveMerchantIdsInGroup(groupId).stream()
+                .anyMatch(mId -> accounts.existsByMerchantIdAndStatus(mId, "ACTIVE"));
     }
 
     @Override

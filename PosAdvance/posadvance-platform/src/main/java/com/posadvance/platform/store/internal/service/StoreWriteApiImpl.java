@@ -16,6 +16,7 @@ import com.posadvance.platform.store.internal.repository.StoreConfigurationRepos
 import com.posadvance.platform.store.internal.utils.StoreUtils;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Map;
@@ -112,17 +113,38 @@ public class StoreWriteApiImpl implements StoreWriteApi {
         }
     }
 
+    private static final SecureRandom CODE_RANDOM = new SecureRandom();
+    private static final char[] CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".toCharArray();
+
+    private String generateUniqueInitialStoreCode() {
+        for (int attempt = 0; attempt < 16; attempt++) {
+            StringBuilder sb = new StringBuilder("ST-");
+            for (int i = 0; i < 8; i++) {
+                sb.append(CODE_ALPHABET[CODE_RANDOM.nextInt(CODE_ALPHABET.length)]);
+            }
+            String candidate = sb.toString();
+            if (!stores.existsByStoreCodeIgnoreCase(candidate)) {
+                return candidate;
+            }
+        }
+        return "ST-" + UUID.randomUUID().toString().replace("-", "").substring(0, 10).toUpperCase(java.util.Locale.ROOT);
+    }
+
     private StoreSummaryDto create(StoreCreateRequest request, String merchantId, String creatorAssignmentId,
             String actorMemberId, MembershipDomain actorDomain, boolean initial) {
         if (request == null)
             throw new BusinessException("STORE_REQUIRED", HttpStatus.BAD_REQUEST);
-        String code = required(request.getStoreCode(), "STORE_CODE_REQUIRED");
+        String code = (initial && (request.getStoreCode() == null || request.getStoreCode().isBlank()))
+                ? generateUniqueInitialStoreCode()
+                : required(request.getStoreCode(), "STORE_CODE_REQUIRED");
         String name = required(request.getStoreName(), "STORE_NAME_REQUIRED");
         String address = initial && (request.getStoreAddress() == null || request.getStoreAddress().isBlank())
                 ? null : required(request.getStoreAddress(), "STORE_ADDRESS_REQUIRED");
         String phone = initial && (request.getStorePhone() == null || request.getStorePhone().isBlank())
                 ? null : validatedPhone(request.getStorePhone());
-        String type = required(request.getStoreType(), "STORE_TYPE_REQUIRED");
+        String type = (initial && (request.getStoreType() == null || request.getStoreType().isBlank()))
+                ? "PHYSICAL_STORE"
+                : required(request.getStoreType(), "STORE_TYPE_REQUIRED");
         requireDistinctProfile(merchantId, null, name, address);
         var mode = request.getInventoryTrackingMode();
         if (mode == null)

@@ -285,40 +285,30 @@ class WorkerIdentity:
     capabilities: frozenset = field(default_factory=frozenset)
 
 
-def _allowed_worker_client_ids() -> set:
-    """Allowlist client worker từ cấu hình; rỗng nghĩa là chưa cho worker nào."""
-    raw = getattr(settings, "WORKER_CLIENT_IDS", "")
-    if isinstance(raw, (list, tuple, set)):
-        return {str(item).strip() for item in raw if str(item).strip()}
-    return {item.strip() for item in str(raw).split(",") if item.strip()}
-
-
 def require_worker_identity(request, capability: str = "") -> WorkerIdentity:
-    """Xác minh worker pull/claim/heartbeat/result (DEC-16).
-
-    Chỉ tin JWT service-account đã xác minh chữ ký (authentication.py) có
-    azp/client_id nằm trong allowlist cấu hình; không tin header worker/role
-    client khai. Chưa cấu hình allowlist thì 503 fail-closed.
-    """
+    """Ràng buộc JWT đã xác minh với đúng cặp client và subject của worker."""
     principal = getattr(request, "user", None)
-    claims = getattr(principal, "claims", None) or {}
-    subject = getattr(principal, "subject", "") or ""
-    if not subject:
+    claims = getattr(principal, "claims", None)
+    subject = getattr(principal, "subject", None)
+    if not isinstance(subject, str) or not subject or not isinstance(claims, dict):
         raise MachineServiceError(
             "AUTH_REQUIRED", "Worker cần danh tính dịch vụ đã xác minh.",
             status.HTTP_401_UNAUTHORIZED)
-    allowed = _allowed_worker_client_ids()
-    if not allowed:
+    identities = settings.WORKER_SERVICE_IDENTITIES
+    if (not isinstance(identities, dict) or not identities
+            or any(not isinstance(value, str) or not value.strip()
+                   for value in identities.values())):
         raise MachineServiceError(
             "WORKER_IDENTITY_NOT_CONFIGURED",
-            "Chưa cấu hình allowlist danh tính worker; từ chối fail-closed.",
+            "Chưa cấu hình danh tính worker; từ chối fail-closed.",
             status.HTTP_503_SERVICE_UNAVAILABLE)
-    client_id = str(claims.get("azp") or claims.get("client_id") or "")
-    if client_id not in allowed:
+    client_id = claims.get("azp")
+    if not isinstance(client_id, str) or identities.get(client_id) != subject:
         raise MachineServiceError(
             "FORBIDDEN", "Danh tính này không phải worker được phép.",
             status.HTTP_403_FORBIDDEN)
-    scopes = frozenset(str(claims.get("scope") or "").split())
+    scope = claims.get("scope")
+    scopes = frozenset(scope.split()) if isinstance(scope, str) else frozenset()
     if capability and capability not in scopes:
         raise MachineServiceError(
             "FORBIDDEN", "Worker thiếu capability cho thao tác này.",

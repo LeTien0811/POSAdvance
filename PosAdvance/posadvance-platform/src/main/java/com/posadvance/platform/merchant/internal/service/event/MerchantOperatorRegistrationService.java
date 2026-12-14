@@ -70,7 +70,10 @@ public class MerchantOperatorRegistrationService {
             String merchantId = merchant.merchantId();
             groupBindings.linkForSetup(merchantId, group.groupId(), memberId);
             String workingId = workingBootstrap.initializeGroupOwner(memberId, group.groupId()).workingId();
-            var store = storeService.createInitialStore(organization.getStore(), merchantId, workingId);
+            var store = storeService.createInitialStore(
+                    resolveInitialStoreRequest(organization, request.groupTimeZoneId()),
+                    merchantId,
+                    workingId);
             assignActivities(organization, merchantId, store.storeId());
             capabilities.configureForSetup(group.groupId(), memberId, merchantId, store.storeId(), request.selected());
             jdbc.update("""
@@ -78,6 +81,11 @@ public class MerchantOperatorRegistrationService {
                         (issuer, subject, request_key, request_hash, group_id, merchant_id, store_id, working_id)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """, issuer, subject, key, requestHash, group.groupId(), merchantId, store.storeId(), workingId);
+            // Intent cùng transaction với receipt; worker phải đối chiếu lại trạng thái Core trước khi cấp IAM Role.
+            jdbc.update("""
+                    INSERT INTO merchants_schema.group_setup_iam_projection_intent (issuer, subject, request_key)
+                    VALUES (?, ?, ?)
+                    """, issuer, subject, key);
             return new GroupSetupResult(group.groupId(), merchantId, store.storeId(), workingId);
         });
     }
@@ -136,6 +144,79 @@ public class MerchantOperatorRegistrationService {
         // goi su kien gan role cho merchant owner ve identity de gan role nguoi dung o keycloak
         workingBootstrap.enqueueBootstrapIdentity(savedMerchant.merchantId(), ownerWorkingId);
     }
+    /** Chuyển đổi payload tổ chức tối giản sang hành vi gán ngành nghề dùng chung của Core. */
+    private void assignActivities(
+            com.posadvance.platform.merchant.internal.dto.GroupOrganizationSetupRequest organization,
+            String merchantId,
+            String storeId) {
+        SetupWizardRequest legacyView = new SetupWizardRequest();
+        if (organization != null) {
+            legacyView.setMerchantProfile(organization.getMerchantProfile());
+            var effectiveStoreActivities = (organization.getStoreBusinessActivities() != null
+                    && !organization.getStoreBusinessActivities().isEmpty())
+                    ? organization.getStoreBusinessActivities()
+                    : organization.getBusinessActivities();
+            legacyView.setBusinessActivities(organization.getBusinessActivities());
+            legacyView.setStoreBusinessActivities(effectiveStoreActivities);
+            legacyView.setBankAccountProfileRequest(organization.getBankAccountProfileRequest());
+        }
+        assignActivities(legacyView, merchantId, storeId);
+    }
+
+    /** Tạo StoreCreateRequest đầu tiên từ hồ sơ Doanh nghiệp nếu người dùng bỏ qua bước nhập Store riêng. */
+    private com.posadvance.platform.store.api.dto.StoreCreateRequest resolveInitialStoreRequest(
+            com.posadvance.platform.merchant.internal.dto.GroupOrganizationSetupRequest organization,
+            String groupTimeZoneId) {
+        if (organization == null) {
+            return null;
+        }
+        var opt = organization.getStore();
+        var profile = organization.getMerchantProfile();
+        if (opt == null && profile == null) {
+            return null;
+        }
+        String fallbackName = profile != null
+                ? firstNonBlank(profile.getDisplayName(), profile.getLegalName())
+                : null;
+        String rawPhone = opt != null && hasText(opt.getStorePhone())
+                ? opt.getStorePhone().trim()
+                : (profile != null && hasText(profile.getPhone()) ? profile.getPhone().trim() : null);
+        String validPhone = (rawPhone != null && rawPhone.matches("^\\d{10}$")) ? rawPhone : null;
+        return com.posadvance.platform.store.api.dto.StoreCreateRequest.builder()
+                .storeName(firstNonBlank(opt != null ? opt.getStoreName() : null, fallbackName))
+                .storeCode(opt != null ? firstNonBlank(opt.getStoreCode()) : null)
+                .storeAddress(firstNonBlank(
+                        opt != null ? opt.getStoreAddress() : null,
+                        profile != null ? profile.getLegalAddress() : null))
+                .storePhone(validPhone)
+                .storeType(firstNonBlank(opt != null ? opt.getStoreType() : null, "PHYSICAL_STORE"))
+                .receiptHeader(opt != null ? opt.getReceiptHeader() : null)
+                .receiptFooter(opt != null ? opt.getReceiptFooter() : null)
+                .timeZoneId(firstNonBlank(
+                        opt != null ? opt.getTimeZoneId() : null,
+                        profile != null ? profile.getTimeZoneId() : null,
+                        groupTimeZoneId,
+                        "Asia/Ho_Chi_Minh"))
+                .inventoryTrackingMode(opt != null ? opt.getInventoryTrackingMode() : null)
+                .build();
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    private static String firstNonBlank(String... candidates) {
+        if (candidates == null) {
+            return null;
+        }
+        for (String candidate : candidates) {
+            if (hasText(candidate)) {
+                return candidate.trim();
+            }
+        }
+        return null;
+    }
+
     private void assignActivities(SetupWizardRequest request, String merchantId, String storeId) {
         // gan hoat dong doanh nghiep
         boolean isActivityStoreSuccess = this.businessActivitiesService.matchStoreWithActivities(

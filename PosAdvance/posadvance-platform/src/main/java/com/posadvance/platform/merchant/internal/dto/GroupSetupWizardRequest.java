@@ -12,4 +12,14 @@ public record GroupSetupWizardRequest(
         @NotBlank @Size(max = 255) String groupName,
         @NotBlank @Size(max = 64) String groupTimeZoneId,
         @NotEmpty Set<@NotNull Capability> selected,
-        @NotNull @Valid SetupWizardRequest organization) {}
+        @NotNull @Valid GroupOrganizationSetupRequest organization) {
+
+    /** Constructor tương thích ngược với caller/test truyền SetupWizardRequest. */
+    public GroupSetupWizardRequest(
+            String groupName,
+            String groupTimeZoneId,
+            Set<Capability> selected,
+            SetupWizardRequest legacyOrganization) {
+        this(groupName, groupTimeZoneId, selected, GroupOrganizationSetupRequest.fromLegacy(legacyOrganization));
+    }
+}

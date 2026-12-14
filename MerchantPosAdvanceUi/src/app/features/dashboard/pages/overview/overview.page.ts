@@ -9,15 +9,20 @@ import { RouterLink } from '@angular/router';
   selector: 'app-workspace-overview',
   imports: [MoneyOverviewPage, RouterLink],
   template: `
-    <section class="space-y-4">
-      <h1 class="title-h2">Tổng quan</h1>
+    <section class="w-full p-4 md:p-6 space-y-5">
       @if (auth.pendingInvitations().length) {
-        <a routerLink="/workspace-start">Bạn có {{ auth.pendingInvitations().length }} lời mời làm việc</a>
+        <div role="status" class="pos-alert pos-alert--info items-center">
+          <span>Bạn có {{ auth.pendingInvitations().length }} lời mời làm việc đang chờ xác nhận.</span>
+          <a routerLink="/workspace-start" class="btn-sm btn-secondary no-underline shrink-0">Xem lời mời</a>
+        </div>
       }
       @if (authorization.can(permissions.FINANCE.FINANCIAL_REPORT)) {
         <app-money-overview />
       } @else {
-        <p>Chọn chức năng được cấp quyền trong thanh điều hướng.</p>
+        <div class="pos-surface p-6 space-y-2">
+          <h1 class="title-h2">Tổng quan</h1>
+          <p class="body-small">Chọn chức năng được cấp quyền trong thanh điều hướng bên trái để bắt đầu làm việc.</p>
+        </div>
       }
     </section>
   `,

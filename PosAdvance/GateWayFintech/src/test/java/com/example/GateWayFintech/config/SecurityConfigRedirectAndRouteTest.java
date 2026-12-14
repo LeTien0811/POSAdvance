@@ -1,0 +1,81 @@
+package com.example.GateWayFintech.config;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+
+import java.net.URI;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
+import org.springframework.mock.web.server.MockServerWebExchange;
+import org.springframework.security.oauth2.client.registration.ReactiveClientRegistrationRepository;
+
+/** Kiểm thử kiểm soát redirect origin và phòng chống open-redirect của SecurityConfig. */
+class SecurityConfigRedirectAndRouteTest {
+
+    private final SecurityConfig config = new SecurityConfig(
+            mock(ReactiveClientRegistrationRepository.class),
+            "http://localhost:4200",
+            "http://localhost:4201");
+
+    @Test
+    void rejectsPrefixAttackAndExternalRedirects() {
+        var prefixAttack = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/me")
+                        .header("Referer", "http://localhost:4200.evil.com/phish")
+                        .build());
+        assertEquals("http://localhost:4200/dashboard", config.resolveSafePortalRedirect(prefixAttack));
+
+        var userInfoAttack = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/me")
+                        .header("Referer", "http://localhost:4200@evil.com/phish")
+                        .build());
+        assertEquals("http://localhost:4200/dashboard", config.resolveSafePortalRedirect(userInfoAttack));
+
+        var externalAttack = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/me")
+                        .header("Referer", "https://attacker.example/callback")
+                        .build());
+        assertEquals("http://localhost:4200/dashboard", config.resolveSafePortalRedirect(externalAttack));
+    }
+
+    @Test
+    void preservesValidatedMerchantAndSystemPortalRedirects() {
+        var merchantExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/me")
+                        .header("Referer", "http://localhost:4200/orders?page=2#ignored")
+                        .build());
+        assertEquals("http://localhost:4200/orders?page=2", config.resolveSafePortalRedirect(merchantExchange));
+
+        var systemExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/authorization/views")
+                        .header("Referer", "http://localhost:4201/machine/jobs")
+                        .build());
+        assertEquals("http://localhost:4201/machine/jobs", config.resolveSafePortalRedirect(systemExchange));
+    }
+
+    @Test
+    void resolvesLogoutOriginPerPortalWithoutLeakingOtherOrigins() {
+        var systemLogout = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/v1/auth/logout")
+                        .header("Origin", "http://localhost:4201")
+                        .build());
+        assertEquals("http://localhost:4201", config.resolveSafeLogoutOrigin(systemLogout));
+
+        var spoofedLogout = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/v1/auth/logout")
+                        .header("Origin", "http://localhost:4201.evil.com")
+                        .build());
+        assertEquals("http://localhost:4200", config.resolveSafeLogoutOrigin(spoofedLogout));
+    }
+
+    @Test
+    void originMatcherEnforcesExactSchemeHostAndPort() {
+        URI allowed = URI.create("http://localhost:4200");
+        assertTrue(SecurityConfig.isSameOrigin(URI.create("http://localhost:4200/dashboard"), allowed));
+        assertFalse(SecurityConfig.isSameOrigin(URI.create("http://localhost:4201/dashboard"), allowed));
+        assertFalse(SecurityConfig.isSameOrigin(URI.create("https://localhost:4200/dashboard"), allowed));
+        assertFalse(SecurityConfig.isSameOrigin(URI.create("http://127.0.0.1:4200/dashboard"), allowed));
+    }
+}

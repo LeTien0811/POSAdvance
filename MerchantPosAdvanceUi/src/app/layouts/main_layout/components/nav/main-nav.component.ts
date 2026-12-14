@@ -35,15 +35,14 @@ export class MainNavLayoutComponent {
   readonly isAuthenticated = computed(
     () => this.authService.currentAuthState() === AuthState.AUTHENTICATED,
   );
-  readonly userName = computed(() => this.authService.userName);
-  readonly userInitial = computed(() => this.authService.userNameFirstChar || 'M');
+  readonly userName = computed(() => this.authService.userName() ?? '');
+  readonly userInitial = computed(() => this.authService.userNameFirstChar() || 'P');
 
   readonly navLinks: NavLinkItem[] = [
-    { label: 'Trang chủ', sectionId: 'home-section' },
-    { label: 'Lợi ích', sectionId: 'benefits-section' },
-    { label: 'Sứ mệnh', sectionId: 'our-mission-section' },
-    { label: 'Giải pháp POS', sectionId: 'benefits-section' },
-    { label: 'Hỗ trợ', route: '#footer' },
+    { label: 'Tổng quan', sectionId: 'home-section' },
+    { label: 'Tính năng', sectionId: 'benefits-section' },
+    { label: 'Kiến trúc Group', sectionId: 'our-mission-section' },
+    { label: 'Thông tin', sectionId: 'footer' },
   ];
 
   toggleMobileMenu(): void {
@@ -60,7 +59,17 @@ export class MainNavLayoutComponent {
 
     const element = document.getElementById(sectionId);
     if (element) {
-      element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const reduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      element.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    }
+  }
+
+  login(): void {
+    this.closeMobileMenu();
+    if (typeof window !== 'undefined') {
+      window.location.assign('/oauth2/authorization/keycloak');
     }
   }
 
@@ -72,6 +81,6 @@ export class MainNavLayoutComponent {
       return;
     }
 
-    this.router.navigate(['/setup-wizard']);
+    this.router.navigate(['/workspace-start']);
   }
 }

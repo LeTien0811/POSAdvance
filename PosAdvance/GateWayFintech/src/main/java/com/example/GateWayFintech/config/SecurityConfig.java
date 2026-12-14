@@ -5,54 +5,162 @@ import java.util.Arrays;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
-import org.springframework.security.web.server.SecurityWebFilterChain;
-import org.springframework.security.web.server.authentication.RedirectServerAuthenticationEntryPoint;
-import org.springframework.security.web.server.authentication.logout.ServerLogoutSuccessHandler;
-import org.springframework.security.web.server.csrf.CookieServerCsrfTokenRepository;
-import org.springframework.security.web.server.csrf.ServerCsrfTokenRequestAttributeHandler;
-import org.springframework.security.web.server.csrf.CsrfToken;
 import org.springframework.security.oauth2.client.oidc.web.server.logout.OidcClientInitiatedServerLogoutSuccessHandler;
 import org.springframework.security.oauth2.client.registration.ReactiveClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.server.ServerOAuth2AuthorizedClientRepository;
 import org.springframework.security.oauth2.client.web.server.WebSessionServerOAuth2AuthorizedClientRepository;
+import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.security.web.server.authentication.RedirectServerAuthenticationEntryPoint;
+import org.springframework.security.web.server.authentication.logout.ServerLogoutSuccessHandler;
+import org.springframework.security.web.server.csrf.CookieServerCsrfTokenRepository;
+import org.springframework.security.web.server.csrf.CsrfToken;
+import org.springframework.security.web.server.csrf.ServerCsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.server.savedrequest.NoOpServerRequestCache;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.reactive.CorsConfigurationSource;
 import org.springframework.web.cors.reactive.UrlBasedCorsConfigurationSource;
 import org.springframework.web.server.ServerWebExchange;
-
 import reactor.core.publisher.Mono;
 
 @Configuration
 @EnableWebFluxSecurity
 public class SecurityConfig {
 
-    @Value("${app.web-url}")
-    private String webUrl;
+    static final String SPA_REDIRECT_SESSION_KEY = "SPA_REDIRECT_URL";
+    private static final String OAUTH2_AUTHORIZATION_PREFIX = "/oauth2/authorization/";
+    private static final String DEFAULT_PORTAL_PATH = "/dashboard";
 
-    @Value("${app.mobile-url}")
-    private String mobileUrl;
-
-    private String getBaseUrl(String url) {
-        return url != null && url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
-    }
-
+    private final URI webOrigin;
+    private final URI mobileOrigin;
     private final ReactiveClientRegistrationRepository clientRegistrationRepository;
 
-    public SecurityConfig(ReactiveClientRegistrationRepository clientRegistrationRepository) {
+    public SecurityConfig(
+            ReactiveClientRegistrationRepository clientRegistrationRepository,
+            @Value("${app.web-url}") String webUrl,
+            @Value("${app.mobile-url}") String mobileUrl) {
         this.clientRegistrationRepository = clientRegistrationRepository;
+        this.webOrigin = parseAllowedOrigin(webUrl, "app.web-url");
+        this.mobileOrigin = parseAllowedOrigin(mobileUrl, "app.mobile-url");
+    }
+
+    private static URI parseAllowedOrigin(String rawUrl, String propertyName) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            throw new IllegalStateException("Thiếu cấu hình origin bắt buộc: " + propertyName);
+        }
+        URI parsed = URI.create(rawUrl.trim());
+        String scheme = parsed.getScheme();
+        if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
+                || parsed.getHost() == null || parsed.getHost().isBlank() || parsed.getUserInfo() != null) {
+            throw new IllegalStateException("Origin không hợp lệ cho " + propertyName);
+        }
+        return parsed;
+    }
+
+    private static int effectivePort(URI uri) {
+        if (uri.getPort() >= 0) {
+            return uri.getPort();
+        }
+        return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+    }
+
+    // So khớp chính xác (scheme, host, port) và từ chối userInfo để tránh bypass dạng prefix như localhost:4200.evil.com.
+    static boolean isSameOrigin(URI candidate, URI allowedOrigin) {
+        if (candidate == null || allowedOrigin == null || !candidate.isAbsolute()) {
+            return false;
+        }
+        if (candidate.getUserInfo() != null || candidate.getHost() == null || allowedOrigin.getHost() == null) {
+            return false;
+        }
+        return candidate.getScheme().equalsIgnoreCase(allowedOrigin.getScheme())
+                && candidate.getHost().equalsIgnoreCase(allowedOrigin.getHost())
+                && effectivePort(candidate) == effectivePort(allowedOrigin);
+    }
+
+    static String toOriginString(URI origin) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(origin.getScheme().toLowerCase()).append("://").append(origin.getHost().toLowerCase());
+        if (origin.getPort() >= 0) {
+            sb.append(':').append(origin.getPort());
+        }
+        return sb.toString();
+    }
+
+    private URI matchAllowedPortalOrigin(String rawHeader) {
+        if (rawHeader == null || rawHeader.isBlank()) {
+            return null;
+        }
+        try {
+            URI parsed = URI.create(rawHeader.trim());
+            if (isSameOrigin(parsed, webOrigin)) {
+                return webOrigin;
+            }
+            if (isSameOrigin(parsed, mobileOrigin)) {
+                return mobileOrigin;
+            }
+            return null;
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
+    // Xác định URL đích an toàn sau login cho đúng Portal phát sinh yêu cầu (Merchant Portal hoặc System Portal).
+    String resolveSafePortalRedirect(ServerWebExchange exchange) {
+        String referer = exchange.getRequest().getHeaders().getFirst("Referer");
+        URI matchedFromReferer = matchAllowedPortalOrigin(referer);
+        if (matchedFromReferer != null) {
+            URI parsed = URI.create(referer.trim());
+            String path = (parsed.getRawPath() == null || parsed.getRawPath().isEmpty())
+                    ? DEFAULT_PORTAL_PATH
+                    : parsed.getRawPath();
+            String query = parsed.getRawQuery() != null ? "?" + parsed.getRawQuery() : "";
+            return toOriginString(matchedFromReferer) + path + query;
+        }
+
+        String origin = exchange.getRequest().getHeaders().getFirst("Origin");
+        URI matchedFromOrigin = matchAllowedPortalOrigin(origin);
+        if (matchedFromOrigin != null) {
+            return toOriginString(matchedFromOrigin) + DEFAULT_PORTAL_PATH;
+        }
+
+        return toOriginString(webOrigin) + DEFAULT_PORTAL_PATH;
+    }
+
+    // Xác định origin trả về sau khi OIDC logout từ Portal gọi /api/v1/auth/logout.
+    String resolveSafeLogoutOrigin(ServerWebExchange exchange) {
+        URI matchedOrigin = matchAllowedPortalOrigin(exchange.getRequest().getHeaders().getFirst("Origin"));
+        if (matchedOrigin != null) {
+            return toOriginString(matchedOrigin);
+        }
+        URI matchedReferer = matchAllowedPortalOrigin(exchange.getRequest().getHeaders().getFirst("Referer"));
+        if (matchedReferer != null) {
+            return toOriginString(matchedReferer);
+        }
+        return toOriginString(webOrigin);
     }
 
     private ServerLogoutSuccessHandler oidcLogoutSuccessHandler() {
-        OidcClientInitiatedServerLogoutSuccessHandler logoutSuccessHandler = new OidcClientInitiatedServerLogoutSuccessHandler(
-                this.clientRegistrationRepository);
-        logoutSuccessHandler.setPostLogoutRedirectUri(URI.create(getBaseUrl(webUrl)).toString());
-        return logoutSuccessHandler;
+        OidcClientInitiatedServerLogoutSuccessHandler webLogout =
+                new OidcClientInitiatedServerLogoutSuccessHandler(this.clientRegistrationRepository);
+        webLogout.setPostLogoutRedirectUri(toOriginString(webOrigin));
+
+        OidcClientInitiatedServerLogoutSuccessHandler mobileLogout =
+                new OidcClientInitiatedServerLogoutSuccessHandler(this.clientRegistrationRepository);
+        mobileLogout.setPostLogoutRedirectUri(toOriginString(mobileOrigin));
+
+        String mobileBase = toOriginString(mobileOrigin);
+        return (webFilterExchange, authentication) -> {
+            String targetOrigin = resolveSafeLogoutOrigin(webFilterExchange.getExchange());
+            if (mobileBase.equals(targetOrigin)) {
+                return mobileLogout.onLogoutSuccess(webFilterExchange, authentication);
+            }
+            return webLogout.onLogoutSuccess(webFilterExchange, authentication);
+        };
     }
 
     @Bean
@@ -60,6 +168,9 @@ public class SecurityConfig {
 
         CookieServerCsrfTokenRepository csrfRepository = CookieServerCsrfTokenRepository.withHttpOnlyFalse();
         csrfRepository.setCookiePath("/");
+        if ("https".equalsIgnoreCase(webOrigin.getScheme()) || "https".equalsIgnoreCase(mobileOrigin.getScheme())) {
+            csrfRepository.setCookieCustomizer(builder -> builder.secure(true));
+        }
 
         ServerCsrfTokenRequestAttributeHandler requestHandler = new ServerCsrfTokenRequestAttributeHandler();
 
@@ -68,10 +179,35 @@ public class SecurityConfig {
                 .csrfTokenRequestHandler(requestHandler))
                 .cors(Customizer.withDefaults())
                 .authorizeExchange(exchanges -> exchanges
-                        .pathMatchers(org.springframework.http.HttpMethod.OPTIONS).permitAll()
+                        .pathMatchers(HttpMethod.OPTIONS).permitAll()
+                        // Chặn tuyệt đối các endpoint nội bộ của Core và Machine tại BFF edge.
+                        .pathMatchers("/api/internal/**", "/api/v1/internal/**").denyAll()
+                        .pathMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                        .pathMatchers("/actuator/**").denyAll()
                         .pathMatchers("/api/v1/public/**").permitAll()
                         .anyExchange().authenticated())
                 .requestCache(cache -> cache.requestCache(NoOpServerRequestCache.getInstance()))
+                // Lưu Portal đích vào session nếu người dùng đi thẳng tới /oauth2/authorization/* từ Portal mà chưa qua /api/* 401.
+                .addFilterBefore((exchange, chain) -> {
+                    String path = exchange.getRequest().getPath().value();
+                    if (path.startsWith(OAUTH2_AUTHORIZATION_PREFIX)) {
+                        URI fromHeader = matchAllowedPortalOrigin(exchange.getRequest().getHeaders().getFirst("Referer"));
+                        if (fromHeader == null) {
+                            fromHeader = matchAllowedPortalOrigin(exchange.getRequest().getHeaders().getFirst("Origin"));
+                        }
+                        if (fromHeader != null) {
+                            String candidate = resolveSafePortalRedirect(exchange);
+                            return exchange.getSession().flatMap(session -> {
+                                if (session.getAttribute(SPA_REDIRECT_SESSION_KEY) == null) {
+                                    session.getAttributes().put(SPA_REDIRECT_SESSION_KEY, candidate);
+                                    return session.save().then(chain.filter(exchange));
+                                }
+                                return chain.filter(exchange);
+                            });
+                        }
+                    }
+                    return chain.filter(exchange);
+                }, SecurityWebFiltersOrder.CSRF)
                 .addFilterAfter((exchange, chain) -> {
                     Mono<CsrfToken> csrfTokenMono = exchange.getAttribute(CsrfToken.class.getName());
                     if (csrfTokenMono != null) {
@@ -85,9 +221,12 @@ public class SecurityConfig {
                         .authenticationSuccessHandler((webFilterExchange, authentication) -> {
                             ServerWebExchange exchange = webFilterExchange.getExchange();
                             return exchange.getSession().flatMap(session -> {
-                                String targetUrl = session.getAttributeOrDefault("SPA_REDIRECT_URL",
-                                        getBaseUrl(webUrl) + "/dashboard");
-                                session.getAttributes().remove("SPA_REDIRECT_URL");
+                                String rawStored = session.getAttribute(SPA_REDIRECT_SESSION_KEY);
+                                session.getAttributes().remove(SPA_REDIRECT_SESSION_KEY);
+                                URI validStored = matchAllowedPortalOrigin(rawStored);
+                                String targetUrl = (validStored != null)
+                                        ? rawStored
+                                        : toOriginString(webOrigin) + DEFAULT_PORTAL_PATH;
 
                                 return session.save().then(Mono.defer(() -> {
                                     exchange.getResponse().setStatusCode(HttpStatus.FOUND);
@@ -99,14 +238,10 @@ public class SecurityConfig {
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))
                 .exceptionHandling(ex -> ex.authenticationEntryPoint((exchange, e) -> {
                     if (exchange.getRequest().getPath().value().startsWith("/api/")) {
-                        String referer = exchange.getRequest().getHeaders().getFirst("Referer");
-                        String safeRedirectUrl = (referer != null && (referer.startsWith(getBaseUrl(webUrl))
-                                || referer.startsWith(getBaseUrl(mobileUrl))))
-                                        ? referer
-                                        : getBaseUrl(webUrl) + "/dashboard";
+                        String safeRedirectUrl = resolveSafePortalRedirect(exchange);
 
                         return exchange.getSession().flatMap(session -> {
-                            session.getAttributes().put("SPA_REDIRECT_URL", safeRedirectUrl);
+                            session.getAttributes().put(SPA_REDIRECT_SESSION_KEY, safeRedirectUrl);
 
                             return session.save().then(Mono.defer(() -> {
                                 exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
@@ -129,7 +264,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration corsConfig = new CorsConfiguration();
-        corsConfig.setAllowedOrigins(Arrays.asList(getBaseUrl(webUrl), getBaseUrl(mobileUrl)));
+        corsConfig.setAllowedOrigins(Arrays.asList(toOriginString(webOrigin), toOriginString(mobileOrigin)));
         corsConfig.setMaxAge(3600L);
         corsConfig.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
         corsConfig.setAllowedHeaders(

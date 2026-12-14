@@ -1,40 +1,80 @@
-<main class="mx-auto max-w-6xl px-4 py-8 sm:px-8">
-  <nav aria-label="Các bước thiết lập" class="mb-6 flex flex-wrap gap-3">
-    @for (step of steps; track step.id) {
-      <span class="rounded-lg border px-3 py-2" [class.border-primary-300]="step.id === activeIndex()"
-        [attr.aria-current]="step.id === activeIndex() ? 'step' : null">
-        <ng-icon [name]="step.icon" aria-hidden="true" /> {{ step.title }}
-      </span>
-    }
-  </nav>
-  <progress class="mb-6 w-full" [value]="progressPercent()" max="100" aria-label="Tiến độ thiết lập"></progress>
-  @switch (activeIndex()) {
-    @case (0) {
-      <app-welcome-component [activateCallback]="activateCallback" [setActiveView]="setActiveView" />
-    }
-    @case (1) {
-      <app-setup-merchant-profile-wizard [activateCallback]="activateCallback" [setActiveView]="setActiveView" />
-    }
-    @case (2) {
-      <app-store-create-componenent [activateCallback]="activateCallback" [setActiveView]="setActiveView" />
-    }
-    @case (3) {
-      <app-payment-method-component [activateCallback]="activateCallback" [setActiveView]="setActiveView" />
-    }
-    @case (4) {
-      <app-final-wizard-component [activateCallback]="activateCallback" [setActiveView]="setActiveView" />
-    }
-  }
-  @if (activeIndex() < 4) {
-    <div class="mt-6 flex flex-wrap justify-end gap-3">
-      @if (activeIndex() > 0) {
-        <button type="button" class="btn-md border" (click)="prev()">Quay lại</button>
+<main class="min-h-screen bg-greyScale-25 py-8 px-4 sm:px-8">
+  <div class="mx-auto max-w-5xl space-y-6">
+    <header class="flex flex-col gap-4">
+      <div class="flex items-center justify-between gap-4">
+        <div>
+          <p class="text-xs font-medium text-greyScale-500">POS Advance</p>
+          <h1 class="title-h2">Khởi tạo hệ thống kinh doanh</h1>
+        </div>
+        <span class="text-xs font-mono font-semibold text-greyScale-600 tabular-nums">
+          {{ progressPercent() }}%
+        </span>
+      </div>
+
+      <div
+        class="w-full h-1.5 bg-greyScale-100 rounded-full overflow-hidden"
+        role="progressbar"
+        [attr.aria-valuenow]="progressPercent()"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-label="Tiến độ thiết lập"
+      >
+        <div class="h-full bg-primary-300 transition-all duration-200" [style.width.%]="progressPercent()"></div>
+      </div>
+
+      <nav aria-label="Các bước thiết lập" class="flex flex-wrap gap-2">
+        @for (step of steps; track step.id) {
+          <span
+            class="inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition"
+            [class.border-primary-300]="step.id === activeIndex()"
+            [class.bg-primary-0]="step.id === activeIndex()"
+            [class.text-primary-400]="step.id === activeIndex()"
+            [class.font-semibold]="step.id === activeIndex()"
+            [class.border-greyScale-200]="step.id !== activeIndex()"
+            [class.bg-greyScale-0]="step.id !== activeIndex()"
+            [class.text-greyScale-600]="step.id !== activeIndex()"
+            [attr.aria-current]="step.id === activeIndex() ? 'step' : null"
+          >
+            <ng-icon [name]="step.icon" aria-hidden="true" />
+            <span>{{ step.title }}</span>
+          </span>
+        }
+      </nav>
+    </header>
+
+    <section class="pos-surface p-6 sm:p-8">
+      @switch (activeIndex()) {
+        @case (0) {
+          <app-welcome-component [activateCallback]="activateCallback" [setActiveView]="setActiveView" />
+        }
+        @case (1) {
+          <app-setup-merchant-profile-wizard [activateCallback]="activateCallback" [setActiveView]="setActiveView" />
+        }
+        @case (2) {
+          <app-final-wizard-component [activateCallback]="activateCallback" [setActiveView]="setActiveView" />
+        }
       }
-      @if (activeIndex() === 3) {
-        <button type="button" class="btn-md border" (click)="next(false)">Thiết lập thanh toán sau</button>
+
+      @if (activeIndex() < 2) {
+        <div class="mt-6 pt-5 border-t border-greyScale-100 flex flex-wrap justify-between items-center gap-3">
+          <p class="text-xs text-greyScale-500 m-0">
+            Hệ thống sẽ tự động tạo cửa hàng đầu tiên theo thông tin đơn vị kinh doanh.
+          </p>
+          <div class="flex flex-wrap justify-end gap-3">
+            @if (activeIndex() > 0) {
+              <button type="button" class="btn-md btn-secondary" (click)="prev()">Quay lại</button>
+            }
+            <button
+              type="button"
+              class="btn-md btn-primary"
+              [disabled]="!canContinue()"
+              (click)="next(true)"
+            >
+              {{ activeIndex() === 1 ? 'Xem lại trước khi khởi tạo' : 'Tiếp tục' }}
+            </button>
+          </div>
+        </div>
       }
-      <button type="button" class="btn-md bg-primary-300 text-white"
-        [disabled]="activeIndex() !== 0 && !isActive()" (click)="next(true)">Tiếp tục</button>
-    </div>
-  }
+    </section>
+  </div>
 </main>

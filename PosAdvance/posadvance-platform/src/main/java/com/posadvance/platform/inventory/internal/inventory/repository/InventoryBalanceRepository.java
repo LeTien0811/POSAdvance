@@ -30,6 +30,14 @@ public interface InventoryBalanceRepository extends JpaRepository<InventoryBalan
     int atomicReturnAtCost(@Param("balanceId") String balanceId, @Param("merchantId") String merchantId,
             @Param("storeId") String storeId, @Param("quantity") BigDecimal quantity, @Param("cost") BigDecimal cost);
 
+    @Query(value = """
+            SELECT on_hand_qty FROM catalog_schema.inventory_balances
+            WHERE merchant_id = :merchantId AND store_id = :storeId AND merchant_product_id = :productId
+            FOR UPDATE
+            """, nativeQuery = true)
+    Optional<BigDecimal> lockOnHandQuantity(@Param("merchantId") String merchantId,
+            @Param("storeId") String storeId, @Param("productId") String productId);
+
     Optional<InventoryBalance> findByStoreIdAndMerchantProductId(String storeId, String merchantProductId);
 
     Optional<InventoryBalance> findByMerchantIdAndStoreIdAndMerchantProductId(String merchantId, String storeId, String merchantProductId);

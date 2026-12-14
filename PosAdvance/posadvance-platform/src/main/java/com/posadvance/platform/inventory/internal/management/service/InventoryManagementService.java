@@ -341,7 +341,7 @@ public class InventoryManagementService {
         boolean canViewMerchantWide = overview != null && overview.allowed()
                 && merchantId.equals(overview.merchantId()) && membershipId != null
                 && membershipId.equals(overview.membershipId())
-                && "MERCHANT_OWNER".equals(overview.membershipType());
+                && ("MERCHANT_OWNER".equals(overview.membershipType()) || "GROUP_OWNER".equals(overview.membershipType()));
         Map<String, BigDecimal> merchantWideOnHandMap = Collections.emptyMap();
         if (canViewMerchantWide) {
             List<Object[]> rows = inventoryBalanceRepository.sumOnHandQtyByMerchantAndProductIds(merchantId, productIds);

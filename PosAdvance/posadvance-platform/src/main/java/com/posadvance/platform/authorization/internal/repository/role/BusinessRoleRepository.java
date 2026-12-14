@@ -32,7 +32,7 @@ public interface BusinessRoleRepository extends JpaRepository<BusinessRoles, Str
               and ((role.initialRole = true and role.ownerScope = 'SYSTEM' and role.ownerId is null)
                 or (role.initialRole = false and :groupId is null and role.ownerScope = 'MERCHANT' and role.ownerId = :merchantId)
                 or (role.initialRole = false and :groupId is not null and role.ownerScope = 'GROUP' and role.ownerId = :groupId))
-              and (:keyword is null or lower(role.name) like :keyword or lower(role.code) like :keyword)
+              and (cast(:keyword as string) is null or lower(role.name) like cast(:keyword as string) or lower(role.code) like cast(:keyword as string))
             order by role.initialRole desc, role.name asc, role.roleId asc
             """)
     Page<BusinessRoles> searchManageable(@Param("merchantId") String merchantId, @Param("groupId") String groupId,
@@ -69,7 +69,7 @@ public interface BusinessRoleRepository extends JpaRepository<BusinessRoles, Str
                   select 1 from MerchantRolesAssignment link
                   where link.roleId = role.roleId and link.merchantId = :merchantId and link.status = 'ACTIVE'
               ))
-              and (:keyword is null or lower(role.name) like :keyword or lower(role.code) like :keyword)
+              and (cast(:keyword as string) is null or lower(role.name) like cast(:keyword as string) or lower(role.code) like cast(:keyword as string))
             order by role.initialRole desc, role.name asc, role.roleId asc
             """)
     Page<BusinessRoles> searchVisibleCandidates(@Param("merchantId") String merchantId,

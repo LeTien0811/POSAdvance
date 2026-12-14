@@ -62,9 +62,12 @@ function decideAccess(
   return router.createUrlTree(['/blocked-authorization']);
 }
 
-/** Ánh xạ lỗi HTTP sang trạng thái chặn rõ ràng, không cho qua khi lỗi. */
+/** Ánh xạ lỗi HTTP sang trạng thái chặn rõ ràng, tách biệt hoàn toàn 401 và 403. */
 function decideError(error: { status?: number }, router: Router): UrlTree {
-  if (error?.status === 401 || error?.status === 403) {
+  if (error?.status === 401) {
+    return router.createUrlTree(['/login-required']);
+  }
+  if (error?.status === 403) {
     return router.createUrlTree(['/forbidden']);
   }
   if (error?.status === 404) {
@@ -95,6 +98,9 @@ export const systemAuthGuard: CanActivateFn = (): Observable<boolean | UrlTree> 
         if (decision === true) session.setViews(evidence); else session.clear();
         return decision;
       }),
-      catchError((error: { status?: number }) => of(decideError(error, router))),
+      catchError((error: { status?: number }) => {
+        session.clear();
+        return of(decideError(error, router));
+      }),
     );
 };

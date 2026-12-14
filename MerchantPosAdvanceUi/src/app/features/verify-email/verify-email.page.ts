@@ -9,18 +9,31 @@ import { ApiService } from '../../core/services/systems/api.service';
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <main class="min-h-screen flex items-center justify-center p-6 bg-greyScale-25">
-      <section class="max-w-xl w-full rounded-xl border bg-white p-8 space-y-4">
-        <h1 class="title-h2">Bạn chưa xác thực email</h1>
-        <p>Vui lòng mở email xác minh để tiếp tục sử dụng PosAdvance.</p>
-        <p>Nếu liên kết đã hết hạn, bạn có thể yêu cầu gửi lại email.</p>
-        @if (message()) { <p role="status">{{ message() }}</p> }
-        <div class="flex flex-wrap gap-3">
-          <button type="button" class="btn-md bg-primary-300 text-white" [disabled]="sending()" (click)="resend()">{{ sending() ? 'Đang gửi...' : 'Gửi lại email' }}</button>
-          <button type="button" class="btn-md border" (click)="retry()">Tôi đã xác minh</button>
-          <button type="button" class="btn-md border" (click)="logout()">Đăng xuất</button>
+    <main class="min-h-screen flex items-center justify-center p-4 sm:p-6 bg-greyScale-25">
+      <section class="pos-surface max-w-xl w-full p-6 sm:p-8 space-y-5">
+        <div class="space-y-1">
+          <p class="text-xs font-medium text-greyScale-500">POS Advance</p>
+          <h1 class="title-h2">Bạn chưa xác thực email</h1>
         </div>
-        <p>Sau khi xác minh, bạn có thể cần đăng xuất và đăng nhập lại để cập nhật phiên.</p>
+        <div class="space-y-2 text-sm text-greyScale-600 leading-relaxed">
+          <p>Vui lòng mở email xác minh để tiếp tục sử dụng POS Advance.</p>
+          <p>Nếu liên kết đã hết hạn, bạn có thể yêu cầu gửi lại email xác minh mới.</p>
+        </div>
+        @if (message()) {
+          <div role="status" aria-live="polite" class="pos-alert pos-alert--info">
+            <span>{{ message() }}</span>
+          </div>
+        }
+        <div class="flex flex-wrap items-center gap-3 pt-2">
+          <button type="button" class="btn-md btn-primary" [disabled]="sending()" (click)="resend()">
+            {{ sending() ? 'Đang gửi...' : 'Gửi lại email' }}
+          </button>
+          <button type="button" class="btn-md btn-secondary" (click)="retry()">Tôi đã xác minh</button>
+          <button type="button" class="btn-md btn-tertiary" (click)="logout()">Đăng xuất</button>
+        </div>
+        <p class="text-xs text-greyScale-500 pt-3 border-t border-greyScale-100">
+          Sau khi xác minh, bạn có thể cần đăng xuất và đăng nhập lại để cập nhật phiên làm việc.
+        </p>
       </section>
     </main>
   `,

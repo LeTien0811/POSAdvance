@@ -10,12 +10,12 @@
   header="Bắt đầu kinh doanh cùng PosAdvance"
   (onHide)="onClose()"
 >
-  <div class="flex flex-col gap-6 pt-2 pb-1">
-    <!-- Header banner & description -->
-    <div class="rounded-xl bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-100 p-4">
+  <div class="flex flex-col gap-5 pt-2 pb-1">
+    <!-- Header banner & description (Nền trung tính, không gradient) -->
+    <div class="rounded-lg bg-greyScale-25 border border-greyScale-200 p-4">
       <div class="flex items-start gap-3">
-        <div class="w-10 h-10 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-          <i class="pi pi-compass text-lg"></i>
+        <div class="w-10 h-10 rounded-lg bg-primary-0 border border-primary-50 text-primary-400 flex items-center justify-center shrink-0">
+          <i class="pi pi-compass text-lg" aria-hidden="true"></i>
         </div>
         <div>
           <h2 class="text-base font-semibold text-greyScale-900 mb-1">
@@ -28,17 +28,16 @@
       </div>
     </div>
 
-    <!-- 3 Key Benefits -->
+    <!-- 3 Key Benefits (Icon nền trung tính thống nhất) -->
     <div class="flex flex-col gap-3">
-      <h3 class="text-xs font-semibold text-greyScale-500 uppercase tracking-wider px-1">
+      <h3 class="text-xs font-semibold text-greyScale-600 px-1">
         Lợi ích khi cấu hình ban đầu
       </h3>
 
-      <div class="grid grid-cols-1 gap-3">
-        <!-- Benefit 1 -->
-        <div class="flex items-start gap-3.5 p-3.5 rounded-xl border border-greyScale-200 bg-white hover:border-blue-300 hover:bg-blue-50/20 transition-colors">
-          <div class="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-            <i class="pi pi-bolt text-base"></i>
+      <div class="grid grid-cols-1 gap-2.5">
+        <div class="flex items-start gap-3.5 p-3.5 rounded-lg border border-greyScale-200 bg-greyScale-0">
+          <div class="w-9 h-9 rounded-lg bg-greyScale-50 border border-greyScale-100 text-greyScale-700 flex items-center justify-center shrink-0">
+            <i class="pi pi-bolt text-base" aria-hidden="true"></i>
           </div>
           <div class="flex-1">
             <h4 class="text-sm font-semibold text-greyScale-900 mb-0.5">
@@ -50,10 +49,9 @@
           </div>
         </div>
 
-        <!-- Benefit 2 -->
-        <div class="flex items-start gap-3.5 p-3.5 rounded-xl border border-greyScale-200 bg-white hover:border-blue-300 hover:bg-blue-50/20 transition-colors">
-          <div class="w-9 h-9 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-            <i class="pi pi-sliders-h text-base"></i>
+        <div class="flex items-start gap-3.5 p-3.5 rounded-lg border border-greyScale-200 bg-greyScale-0">
+          <div class="w-9 h-9 rounded-lg bg-greyScale-50 border border-greyScale-100 text-greyScale-700 flex items-center justify-center shrink-0">
+            <i class="pi pi-sliders-h text-base" aria-hidden="true"></i>
           </div>
           <div class="flex-1">
             <h4 class="text-sm font-semibold text-greyScale-900 mb-0.5">
@@ -65,10 +63,9 @@
           </div>
         </div>
 
-        <!-- Benefit 3 -->
-        <div class="flex items-start gap-3.5 p-3.5 rounded-xl border border-greyScale-200 bg-white hover:border-blue-300 hover:bg-blue-50/20 transition-colors">
-          <div class="w-9 h-9 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
-            <i class="pi pi-building text-base"></i>
+        <div class="flex items-start gap-3.5 p-3.5 rounded-lg border border-greyScale-200 bg-greyScale-0">
+          <div class="w-9 h-9 rounded-lg bg-greyScale-50 border border-greyScale-100 text-greyScale-700 flex items-center justify-center shrink-0">
+            <i class="pi pi-building text-base" aria-hidden="true"></i>
           </div>
           <div class="flex-1">
             <h4 class="text-sm font-semibold text-greyScale-900 mb-0.5">
@@ -85,35 +82,33 @@
 
   <ng-template pTemplate="footer">
     <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 w-full pt-2">
-      <!-- Skip action -->
       <button
         type="button"
         (click)="onSkip()"
         [disabled]="isSkipping"
-        class="text-xs sm:text-sm font-medium text-greyScale-500 hover:text-greyScale-800 transition-colors py-2 px-3 text-center sm:text-left disabled:opacity-50"
+        class="btn-sm btn-tertiary justify-center sm:justify-start"
       >
-        <i class="pi pi-forward mr-1.5" [class.pi-spin]="isSkipping"></i>
-        Bỏ qua, tôi sẽ thiết lập sau
+        <i class="pi pi-forward text-xs" [class.pi-spin]="isSkipping" aria-hidden="true"></i>
+        <span>Bỏ qua, tôi sẽ thiết lập sau</span>
       </button>
 
-      <!-- Primary actions -->
       <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
         <button
           type="button"
           (click)="onCreateManual()"
-          class="px-4 py-2 text-sm font-medium text-greyScale-700 bg-greyScale-100 hover:bg-greyScale-200 active:scale-95 rounded-lg transition-all"
+          class="btn-sm btn-secondary"
         >
-          <i class="pi pi-pencil mr-1.5"></i>
-          Tự tạo sản phẩm
+          <i class="pi pi-pencil text-xs" aria-hidden="true"></i>
+          <span>Tự tạo sản phẩm</span>
         </button>
 
         <button
           type="button"
           (click)="onUseTemplate()"
-          class="px-5 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 active:scale-95 rounded-lg shadow-sm transition-all"
+          class="btn-sm btn-primary"
         >
-          <i class="pi pi-sparkles mr-1.5"></i>
-          Dùng sản phẩm mẫu
+          <i class="pi pi-book text-xs" aria-hidden="true"></i>
+          <span>Dùng sản phẩm mẫu</span>
         </button>
       </div>
     </div>

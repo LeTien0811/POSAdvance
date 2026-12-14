@@ -44,12 +44,23 @@ export class DashBoardayout implements OnInit {
     effect(() => {
       const url = this.routeUrl() ?? '';
       if (this.auth.isBusiness()) return;
-      if (this.authorization.ready() && !this.authorization.commands().length) { this.router.navigate(['/forbidden']); return; }
-      if (this.authorization.ready() && url.startsWith('/dashboard/') && !this.authorization.canAccess(policyForRoute(url, this.context.contextType()))) this.router.navigate(['/forbidden']);
+      if (this.authorization.loading() || this.router.currentNavigation()) return;
+      if (this.authorization.ready() && !this.authorization.commands().length) {
+        this.router.navigate([this.authorization.hasView('GROUP_WORKSPACE') ? '/workspace-start' : '/forbidden']);
+        return;
+      }
+      if (this.authorization.ready() && url.startsWith('/dashboard/') && !this.authorization.canAccess(policyForRoute(url, this.context.contextType()))) {
+        const target = this.authorization.landingRoute();
+        this.router.navigateByUrl(target && target !== '/forbidden' ? target : '/forbidden');
+      }
     });
   }
   selectMerchant(event: Event) { this.auth.selectMerchant((event.target as HTMLSelectElement).value); }
-  selectStore(event: Event) { this.context.setCurrentStore((event.target as HTMLSelectElement).value); }
+  selectStore(event: Event) {
+    this.authorization.invalidate();
+    this.context.setCurrentStore((event.target as HTMLSelectElement).value);
+    this.authorization.refresh().subscribe();
+  }
   readonly isDesktop = signal<boolean>(true);
   readonly isDesktopSidebarOpen = signal<boolean>(true);
   readonly mobileDrawerVisible = signal<boolean>(false);

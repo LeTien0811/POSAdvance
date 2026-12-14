@@ -13,7 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
-/** Receipt boundary only. Does not define source/destination transfer permissions. */
+/** Kiểm phạm vi Store cho chứng từ một Store; điều chuyển kiểm riêng hai đầu. */
 @Component
 @RequiredArgsConstructor
 public class StockReceiptAccessPolicy {
@@ -32,6 +32,7 @@ public class StockReceiptAccessPolicy {
     public void requireStore(String merchantId, String storeId, String action) {
         CurrentActorContext actor = currentActor();
         if (!actor.merchantId().equals(merchantId) || blank(storeId)
+                || (actor.storeId() != null && !actor.storeId().equals(storeId))
                 || !merchants.isStoreActive(merchantId, storeId)) {
             throw denied();
         }
@@ -50,7 +51,8 @@ public class StockReceiptAccessPolicy {
         AuthorizationDecisionDto permission = authorization.checkPermission(merchantId, actor.keycloakUserId(), CatalogPermissions.STOCK_DOCUMENT_HISTORY);
         requireDecision(permission, actor);
         // Use fresh Authorization evidence, never a client-supplied/cached Owner label.
-        if ("MERCHANT_OWNER".equals(permission.membershipType())) return null;
+        String type = permission.membershipType();
+        if (actor.storeId() == null && ("MERCHANT_OWNER".equals(type) || "GROUP_OWNER".equals(type))) return null;
         String selectedStoreId = SecurityUtils.getCurrentStoreId();
         requireStore(merchantId, selectedStoreId, CatalogPermissions.STOCK_DOCUMENT_HISTORY);
         return selectedStoreId;

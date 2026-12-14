@@ -306,15 +306,15 @@
 
       <!-- Bank Account Destination (Masked according to Least Privilege) -->
       @if (d.bankCode) {
-        <div class="p-3.5 bg-indigo-50/50 border border-indigo-100 rounded-xl flex items-center justify-between">
+        <div class="p-3.5 bg-greyScale-25 border border-greyScale-200 rounded-lg flex items-center justify-between gap-3">
           <div>
-            <div class="text-xs text-indigo-700 font-medium">Tài khoản thụ hưởng nhận tiền:</div>
-            <div class="font-bold text-indigo-950 mt-0.5">
-              {{ d.bankCode }} — {{ d.bankAccountNumberMasked }}
+            <div class="text-xs text-greyScale-500 font-medium">Tài khoản thụ hưởng nhận tiền</div>
+            <div class="font-semibold text-greyScale-900 font-mono tabular-nums mt-0.5">
+              {{ d.bankCode }} - {{ d.bankAccountNumberMasked }}
             </div>
-            <div class="text-xs text-indigo-600 uppercase">{{ d.bankAccountName }}</div>
+            <div class="text-xs text-greyScale-600 mt-0.5">{{ d.bankAccountName }}</div>
           </div>
-          <i class="pi pi-shield text-2xl text-indigo-400"></i>
+          <i class="pi pi-shield text-xl text-greyScale-400" aria-hidden="true"></i>
         </div>
       }
 

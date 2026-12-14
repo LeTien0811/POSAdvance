@@ -103,21 +103,21 @@ public interface PermissionRepository extends JpaRepository<Permissions, String>
 
     @Query("""
             select permission from Permissions permission
-            where :keyword is null
-               or lower(permission.code) like :keyword
-               or lower(permission.resource) like :keyword
-               or lower(permission.action) like :keyword
-               or lower(permission.description) like :keyword
+            where cast(:keyword as string) is null
+               or lower(permission.code) like cast(:keyword as string)
+               or lower(permission.resource) like cast(:keyword as string)
+               or lower(permission.action) like cast(:keyword as string)
+               or lower(permission.description) like cast(:keyword as string)
             """)
     Page<Permissions> search(@Param("keyword") String keyword, Pageable pageable);
 
     @Query("""
             select permission from Permissions permission
             where permission.status = :status and permission.permissionScope in :scopes
-              and (:keyword is null or locate(:keyword, lower(permission.code)) > 0
-                   or locate(:keyword, lower(permission.resource)) > 0
-                   or locate(:keyword, lower(permission.action)) > 0
-                   or locate(:keyword, lower(permission.description)) > 0)
+              and (cast(:keyword as string) is null or locate(cast(:keyword as string), lower(permission.code)) > 0
+                   or locate(cast(:keyword as string), lower(permission.resource)) > 0
+                   or locate(cast(:keyword as string), lower(permission.action)) > 0
+                   or locate(cast(:keyword as string), lower(permission.description)) > 0)
             """)
     Page<Permissions> searchActiveByScopes(@Param("keyword") String keyword,
             @Param("scopes") Collection<PermissionScope> scopes, @Param("status") RoleStatus status,

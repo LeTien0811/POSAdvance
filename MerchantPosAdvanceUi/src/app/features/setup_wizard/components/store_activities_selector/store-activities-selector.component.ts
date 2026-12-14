@@ -25,10 +25,14 @@ export class StoreActivitiesSelectorComponent {
       selectedIds.delete(activity.activitiesId);
 
       if (this.wizardState.storePrimaryActivityId() === activity.activitiesId) {
-        this.wizardState.storePrimaryActivityId.set(null);
+        const nextPrimary = selectedIds.values().next().value ?? null;
+        this.wizardState.storePrimaryActivityId.set(nextPrimary);
       }
     } else {
       selectedIds.add(activity.activitiesId);
+      if (!this.wizardState.storePrimaryActivityId()) {
+        this.wizardState.storePrimaryActivityId.set(activity.activitiesId);
+      }
     }
     this.wizardState.storeActivityIds.set(selectedIds);
   }

@@ -1,24 +1,43 @@
 <section id="our-mission-section" class="w-full py-16 sm:py-24 px-4 sm:px-6 lg:px-12 bg-[var(--color-greyScale-25)] border-b border-[var(--color-greyScale-100)]">
   <div class="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-    <!-- Visual Image in Clean Frame -->
+    <!-- Left Column: Structured Architecture Overview (không dùng ảnh hỏng 404) -->
     <div class="lg:col-span-5 flex justify-center items-center order-2 lg:order-1">
-      <div class="mission-image-frame w-full max-w-md">
-        <img
-          src="assets/landing_page/our_mission/our_mission_1.png"
-          alt="Sứ mệnh minh bạch tài chính TaxOS"
-          class="w-full h-auto object-cover rounded-lg"
-        />
+      <div class="pos-surface w-full max-w-md p-6 space-y-4">
+        <p class="text-xs font-semibold text-primary-400 m-0">Lộ trình khởi tạo chuẩn</p>
+        <ol class="space-y-3 m-0 p-0 list-none">
+          <li class="flex items-start gap-3">
+            <span class="w-6 h-6 rounded-md bg-primary-0 border border-primary-100 text-primary-400 font-mono text-xs font-semibold flex items-center justify-center shrink-0">01</span>
+            <div class="text-xs text-greyScale-700 leading-relaxed">
+              <strong class="text-greyScale-900 block">Xác thực SSO &amp; Email</strong>
+              Đăng nhập qua Gateway BFF cùng origin với cookie phiên bảo vệ CSRF.
+            </div>
+          </li>
+          <li class="flex items-start gap-3">
+            <span class="w-6 h-6 rounded-md bg-primary-0 border border-primary-100 text-primary-400 font-mono text-xs font-semibold flex items-center justify-center shrink-0">02</span>
+            <div class="text-xs text-greyScale-700 leading-relaxed">
+              <strong class="text-greyScale-900 block">Khởi tạo Group &rarr; Merchant &rarr; Store</strong>
+              Gửi yêu cầu idempotent kèm chọn chức năng SALES và rà soát bản nháp trước khi xác nhận.
+            </div>
+          </li>
+          <li class="flex items-start gap-3">
+            <span class="w-6 h-6 rounded-md bg-primary-0 border border-primary-100 text-primary-400 font-mono text-xs font-semibold flex items-center justify-center shrink-0">03</span>
+            <div class="text-xs text-greyScale-700 leading-relaxed">
+              <strong class="text-greyScale-900 block">Vận hành theo View/Action thực tế</strong>
+              Đồng bộ phiên và danh mục quyền từ Core để mở đúng các chức năng được cấp phép.
+            </div>
+          </li>
+        </ol>
       </div>
     </div>
 
-    <!-- Content & Values -->
+    <!-- Right Column: Content & Values -->
     <div class="lg:col-span-7 flex flex-col gap-6 order-1 lg:order-2">
       <div class="flex flex-col gap-3">
         <h2 class="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--color-greyScale-800)] leading-tight">
-          Kiến tạo nền tảng quản trị tài chính minh bạch cho doanh nghiệp Việt
+          Kiến trúc vận hành rõ ràng, minh bạch quyền hạn cho doanh nghiệp Việt
         </h2>
         <p class="text-base text-[var(--color-greyScale-500)] leading-relaxed">
-          Tại <strong>TaxOS</strong>, chúng tôi hướng đến việc đơn giản hóa rào cản công nghệ và nghiệp vụ đối soát cho hàng triệu doanh nghiệp vừa và nhỏ, biến số liệu kinh doanh thành cơ sở ra quyết định chuẩn xác.
+          Tại <strong>POS Advance</strong>, mọi dữ liệu tổ chức, chi nhánh và dòng tiền được thiết kế theo nguyên tắc kiểm chứng nguồn sự thật tại Backend, giúp chủ doanh nghiệp mở rộng quy mô an toàn mà không đánh đổi tính toàn vẹn dữ liệu.
         </p>
       </div>
 
@@ -26,25 +45,25 @@
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
         <div class="pillar-item">
           <span class="font-mono text-xs font-semibold text-[var(--color-primary-300)] mb-1.5 block">01</span>
-          <h3 class="text-sm font-semibold text-[var(--color-greyScale-800)] mb-1">Minh bạch số liệu</h3>
+          <h3 class="text-sm font-semibold text-[var(--color-greyScale-800)] mb-1">Cô lập theo tổ chức</h3>
           <p class="text-xs text-[var(--color-greyScale-500)] leading-relaxed">
-            Dữ liệu dòng tiền và doanh thu được lưu trữ nguyên vẹn, đối soát tự động theo thời gian thực.
+            Phân tách dữ liệu rõ ràng giữa Group, Doanh nghiệp và từng Cửa hàng đang hoạt động.
           </p>
         </div>
 
         <div class="pillar-item">
           <span class="font-mono text-xs font-semibold text-[var(--color-primary-300)] mb-1.5 block">02</span>
-          <h3 class="text-sm font-semibold text-[var(--color-greyScale-800)] mb-1">Chuẩn mực kế toán</h3>
+          <h3 class="text-sm font-semibold text-[var(--color-greyScale-800)] mb-1">Bảo mật fail-closed</h3>
           <p class="text-xs text-[var(--color-greyScale-500)] leading-relaxed">
-            Sẵn sàng kết nối chứng từ điện tử và chuẩn bị dữ liệu theo đúng định hướng quy định kế toán.
+            Không suy diễn quyền từ nhãn giao diện; mọi thao tác đều đi qua kiểm tra quyền của Core.
           </p>
         </div>
 
         <div class="pillar-item">
           <span class="font-mono text-xs font-semibold text-[var(--color-primary-300)] mb-1.5 block">03</span>
-          <h3 class="text-sm font-semibold text-[var(--color-greyScale-800)] mb-1">Đơn giản & Dễ dùng</h3>
+          <h3 class="text-sm font-semibold text-[var(--color-greyScale-800)] mb-1">Trải nghiệm nhất quán</h3>
           <p class="text-xs text-[var(--color-greyScale-500)] leading-relaxed">
-            Thiết kế trực quan, thân thiện cho mọi nhân sự thu ngân thao tác nhanh chóng và chính xác.
+            Giao diện chuẩn hóa theo Design System, hỗ trợ bàn phím, thiết bị di động và chế độ giảm chuyển động.
           </p>
         </div>
       </div>

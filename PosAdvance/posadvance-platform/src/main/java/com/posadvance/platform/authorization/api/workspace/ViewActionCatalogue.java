@@ -50,6 +50,9 @@ public final class ViewActionCatalogue {
     /** View nghiệp vụ Merchant Portal theo permission code đã cấp. */
     private static final Map<String, String[]> MERCHANT_VIEWS = new LinkedHashMap<>();
 
+    /** View vận hành nghiệp vụ Merchant/Store tách riêng để giữ tương thích GROUP_WORKSPACE/OVERVIEW/AI. */
+    private static final Map<String, String[]> MERCHANT_BUSINESS_VIEWS = new LinkedHashMap<>();
+
     static {
         MERCHANT_VIEWS.put("GROUP_DIRECTORY", new String[] {"GROUP_WORKSPACE", "READ"});
         MERCHANT_VIEWS.put("GROUP_MANAGEMENT", new String[] {"GROUP_WORKSPACE", "EDIT_CAPABILITY_SELECTION"});
@@ -57,6 +60,126 @@ public final class ViewActionCatalogue {
         MERCHANT_VIEWS.put("STORE_OVERVIEW", new String[] {"STORE_OVERVIEW", "READ"});
         MERCHANT_VIEWS.put("machine.conversation.use", new String[] {"AI_ASSISTANT", "USE"});
         MERCHANT_VIEWS.put("machine.document.use", new String[] {"AI_DOCUMENTS", "USE"});
+
+        // Catalog & Sản phẩm & Giá
+        registerBusinessView("CATEGORY_CATALOG", "CATEGORIES");
+        registerBusinessView("CATEGORY_MANAGEMENT", "CATEGORIES");
+        registerBusinessView("CATEGORY_ADOPTION", "CATEGORIES");
+        registerBusinessView("PRODUCT_CATALOG", "PRODUCTS");
+        registerBusinessView("PRODUCT_MANAGEMENT", "PRODUCTS");
+        registerBusinessView("PRODUCT_TEMPLATE_MANAGEMENT", "PRODUCTS");
+        registerBusinessView("PRODUCT_ADOPTION", "PRODUCTS");
+        registerBusinessView("PRODUCT_DISTRIBUTION", "PRODUCTS");
+        registerBusinessView("PRODUCT_STORE_CONFIGURATION", "PRODUCTS");
+        registerBusinessView("PRICE_CATALOG", "PRICING");
+        registerBusinessView("PRICE_MANAGEMENT", "PRICING");
+        registerBusinessView("PRICE_SCHEDULING", "PRICING");
+        registerBusinessView("BULK_PRICE_MANAGEMENT", "PRICING");
+        registerBusinessView("PROMOTION_CATALOG", "PRICING");
+        registerBusinessView("PROMOTION_MANAGEMENT", "PRICING");
+
+        // Bán hàng, POS & Đổi trả
+        registerBusinessView("POS_OPERATION", "POS");
+        registerBusinessView("ORDER_DIRECTORY", "ORDERS");
+        registerBusinessView("ORDER_CANCELLATION", "ORDERS");
+        registerBusinessView("ORDER_RECEIPT", "ORDERS");
+        registerBusinessView("SALES_REPORT", "ORDERS");
+        registerBusinessView("ORDER_RETURN_REQUEST", "SALES_RETURNS");
+        registerBusinessView("ORDER_RETURN_INSPECTION", "SALES_RETURNS");
+        registerBusinessView("ORDER_RETURN_APPROVAL", "SALES_RETURNS");
+        registerBusinessView("REFUND_REQUEST", "SALES_RETURNS");
+        registerBusinessView("REFUND_APPROVAL", "SALES_RETURNS");
+        registerBusinessView("REFUND_DISBURSEMENT", "SALES_RETURNS");
+        registerBusinessView("REFUND_HISTORY", "SALES_RETURNS");
+
+        // Kho & Chứng từ kho
+        registerBusinessView("INVENTORY_OVERVIEW", "INVENTORY");
+        registerBusinessView("INVENTORY_LOT_MANAGEMENT", "INVENTORY");
+        registerBusinessView("INVENTORY_MOVEMENT_HISTORY", "INVENTORY");
+        registerBusinessView("INVENTORY_REPORT", "INVENTORY");
+        registerBusinessView("INVENTORY_ADJUST", "INVENTORY");
+        registerBusinessView("INVENTORY_COST_VIEW", "INVENTORY");
+        registerBusinessView("INVENTORY_ALERTS", "INVENTORY");
+        registerBusinessView("STOCK_DOCUMENT_HISTORY", "STOCK");
+        registerBusinessView("STOCK_RECEIPT_MANAGEMENT", "STOCK");
+        registerBusinessView("STOCK_ISSUE_MANAGEMENT", "STOCK");
+        registerBusinessView("STOCK_TRANSFER_MANAGEMENT", "STOCK");
+        registerBusinessView("STOCK_TRANSFER_DISPATCH", "STOCK");
+        registerBusinessView("STOCK_TRANSFER_RECEIVING", "STOCK");
+        registerBusinessView("STOCK_TRANSFER_REVERSAL", "STOCK");
+        registerBusinessView("STOCKTAKE_MANAGEMENT", "STOCK");
+        registerBusinessView("STOCK_DISCREPANCY_APPROVAL", "STOCK");
+        registerBusinessView("STOCK_ADJUSTMENT_MANAGEMENT", "STOCK");
+        registerBusinessView("STOCK_DISPOSAL_MANAGEMENT", "STOCK");
+
+        // Khách hàng & Nhà cung cấp
+        registerBusinessView("CUSTOMER_DIRECTORY", "CUSTOMERS");
+        registerBusinessView("CUSTOMER_OPERATION", "CUSTOMERS");
+        registerBusinessView("SUPPLIER_DIRECTORY", "SUPPLIERS");
+        registerBusinessView("SUPPLIER_OPERATION", "SUPPLIERS");
+
+        // Cửa hàng, Nhân sự & Phân quyền
+        registerBusinessView("STORE_DIRECTORY", "STORES");
+        registerBusinessView("STORE_MANAGEMENT", "STORES");
+        registerBusinessView("STORE_LIFECYCLE_MANAGEMENT", "STORES");
+        registerBusinessView("STORE_CONFIGURATION", "STORES");
+        registerBusinessView("STORE_STAFF_ASSIGNMENT", "STORES");
+        registerBusinessView("MEMBERSHIP_DIRECTORY", "STAFF");
+        registerBusinessView("MEMBERSHIP_MANAGEMENT", "STAFF");
+        registerBusinessView("MEMBERSHIP_INVITATION", "STAFF");
+        registerBusinessView("MEMBERSHIP_TERMINATION", "STAFF");
+        registerBusinessView("MEMBERSHIP_CHANGE_REQUEST", "STAFF");
+        registerBusinessView("MEMBERSHIP_REQUEST_APPROVAL", "STAFF");
+        registerBusinessView("ROLE_DIRECTORY", "ROLES");
+        registerBusinessView("ROLE_MANAGEMENT", "ROLES");
+        registerBusinessView("ROLE_ASSIGNMENT", "ROLES");
+        registerBusinessView("ROLE_AUDIT_READ", "ROLES");
+
+        // Tài chính, Ca tiền & Kế toán thuế
+        registerBusinessView("PAYMENT_DIRECTORY", "FINANCE");
+        registerBusinessView("PAYMENT_OPERATION", "FINANCE");
+        registerBusinessView("PAYMENT_CONFIGURATION", "FINANCE");
+        registerBusinessView("PAYMENT_RECONCILIATION", "FINANCE");
+        registerBusinessView("PAYMENT_EXCEPTION_MANAGEMENT", "FINANCE");
+        registerBusinessView("FINANCE_EXCEL_RECONCILIATION", "FINANCE");
+        registerBusinessView("FINANCIAL_REPORT", "FINANCE");
+        registerBusinessView("CASH_FLOW_REPORT", "FINANCE");
+        registerBusinessView("PAYMENT_PROVIDER_VERIFICATION", "FINANCE");
+        registerBusinessView("CASH_SHIFT_OPERATION", "CASH_SHIFTS");
+        registerBusinessView("CASH_SHIFT_MANAGEMENT", "CASH_SHIFTS");
+        registerBusinessView("CASH_SHIFT_RECONCILIATION", "CASH_SHIFTS");
+        registerBusinessView("CASH_SHIFT_APPROVAL", "CASH_SHIFTS");
+        registerBusinessView("TAX_PROFILE_VIEW", "ACCOUNTING");
+        registerBusinessView("TAX_PROFILE_MANAGEMENT", "ACCOUNTING");
+        registerBusinessView("TAX_REPORT", "ACCOUNTING");
+        registerBusinessView("TAX_EVIDENCE_VIEW", "ACCOUNTING");
+        registerBusinessView("ACCOUNTING_REPORT", "ACCOUNTING");
+        registerBusinessView("ACCOUNTING_LEDGER_MANAGEMENT", "ACCOUNTING");
+        registerBusinessView("ACCOUNTING_RECONCILIATION", "ACCOUNTING");
+        registerBusinessView("INVOICE_DIRECTORY", "ACCOUNTING");
+        registerBusinessView("INVOICE_MANAGEMENT", "ACCOUNTING");
+
+        // Chính sách, KPI, Cài đặt doanh nghiệp & Hàng đợi
+        registerBusinessView("POLICY_CATALOG", "POLICIES");
+        registerBusinessView("POLICY_MANAGE", "POLICIES");
+        registerBusinessView("POLICY_AUDIT", "POLICIES");
+        registerBusinessView("POLICY_APPROVE", "POLICIES");
+        registerBusinessView("POLICY_ASSIGN", "POLICIES");
+        registerBusinessView("KPI_OVERVIEW", "KPI");
+        registerBusinessView("KPI_MANAGEMENT", "KPI");
+        registerBusinessView("KPI_ASSIGNMENT", "KPI");
+        registerBusinessView("KPI_PERFORMANCE_REPORT", "KPI");
+        registerBusinessView("MERCHANT_DIRECTORY", "MERCHANT_SETTINGS");
+        registerBusinessView("MERCHANT_MANAGEMENT", "MERCHANT_SETTINGS");
+        registerBusinessView("MERCHANT_CONFIGURATION", "MERCHANT_SETTINGS");
+        registerBusinessView("BUSINESS_OVERVIEW", "WORKSPACE_OPS");
+        registerBusinessView("WORK_QUEUE", "WORKSPACE_OPS");
+        registerBusinessView("BUSINESS_PERFORMANCE_REPORT", "WORKSPACE_OPS");
+        registerBusinessView("OPERATIONAL_ALERTS", "WORKSPACE_OPS");
+    }
+
+    private static void registerBusinessView(String permission, String viewId) {
+        MERCHANT_BUSINESS_VIEWS.put(permission, new String[] {viewId, permission});
     }
 
     private ViewActionCatalogue() {
@@ -99,5 +222,17 @@ public final class ViewActionCatalogue {
                 .filter(entry -> entry.getKey().startsWith("machine."))
                 .map(entry -> new PermissionView(entry.getKey(), entry.getValue()[0], entry.getValue()[1]))
                 .toList();
+    }
+
+    /** View vận hành nghiệp vụ Merchant/Store; luôn kiểm tra lại qua AuthorizationApi. */
+    public static List<PermissionView> merchantBusinessPermissionViews() {
+        return MERCHANT_BUSINESS_VIEWS.entrySet().stream()
+                .map(entry -> new PermissionView(entry.getKey(), entry.getValue()[0], entry.getValue()[1]))
+                .toList();
+    }
+
+    /** Kiểm tra nhanh xem Permission có thuộc catalogue vận hành Merchant/Store hay không. */
+    public static boolean isMerchantBusinessPermission(String permission) {
+        return permission != null && MERCHANT_BUSINESS_VIEWS.containsKey(permission);
     }
 }

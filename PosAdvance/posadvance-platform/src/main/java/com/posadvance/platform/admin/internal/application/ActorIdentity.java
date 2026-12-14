@@ -10,9 +10,9 @@ import org.springframework.stereotype.Component;
 public class ActorIdentity {
     public String userId() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (!(auth instanceof JwtAuthenticationToken jwt) || !auth.isAuthenticated()) throw ApiProblem.denied();
+        if (!(auth instanceof JwtAuthenticationToken jwt) || !auth.isAuthenticated()) throw ApiProblem.unauthenticated();
         String sub = jwt.getToken().getSubject();
-        if (sub == null || sub.isBlank()) throw ApiProblem.denied();
+        if (sub == null || sub.isBlank()) throw ApiProblem.unauthenticated();
         return sub;
     }
 }

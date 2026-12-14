@@ -1,7 +1,10 @@
 package com.posadvance.platform.finance.internal.exception;
 
-public class PaymentForbiddenException extends RuntimeException {
+import com.posadvance.platform.common.exception.BusinessException;
+import org.springframework.http.HttpStatus;
+
+public class PaymentForbiddenException extends BusinessException {
     public PaymentForbiddenException(String message) {
-        super(message);
+        super(message, HttpStatus.FORBIDDEN);
     }
 }

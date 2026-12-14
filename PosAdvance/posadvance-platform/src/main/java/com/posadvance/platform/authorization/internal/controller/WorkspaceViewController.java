@@ -70,6 +70,55 @@ public class WorkspaceViewController {
         if (selectedStore != null && allows(actor, "STORE_OVERVIEW", "STORE", selectedStore, selectedStore)) {
             views.add(new View("STORE_OVERVIEW", List.of()));
         }
+        if (actor.merchantId() != null) {
+            // Công bố thêm View/Action vận hành Merchant/Store dựa trên permission thực sự được cấp
+            // và đã tái xác thực qua AuthorizationApi cho đúng nhánh Merchant/Store đang làm việc.
+            var ownPermissions = permissionQuery.findOwnActivePermissions(actor);
+            java.util.Map<String, com.posadvance.platform.authorization.api.permission.PermissionScope> scopeByCode =
+                    new java.util.LinkedHashMap<>();
+            if (ownPermissions != null) {
+                for (var permission : ownPermissions) {
+                    if (permission != null && permission.getCode() != null && !permission.getCode().isBlank()) {
+                        scopeByCode.putIfAbsent(permission.getCode(), permission.getPermissionScope());
+                    }
+                }
+            }
+            java.util.Map<String, List<String>> businessActionsByView = new java.util.LinkedHashMap<>();
+            for (var permissionView : com.posadvance.platform.authorization.api.workspace.ViewActionCatalogue
+                    .merchantBusinessPermissionViews()) {
+                if (!scopeByCode.containsKey(permissionView.permission())) {
+                    continue;
+                }
+                var permScope = scopeByCode.get(permissionView.permission());
+                String resourceType;
+                String resourceId;
+                String evalStoreId;
+                if (permScope == com.posadvance.platform.authorization.api.permission.PermissionScope.STORE) {
+                    if (selectedStore == null) {
+                        continue;
+                    }
+                    resourceType = "STORE";
+                    resourceId = selectedStore;
+                    evalStoreId = selectedStore;
+                } else if (permScope == com.posadvance.platform.authorization.api.permission.PermissionScope.GROUP) {
+                    if (actor.groupId() == null) {
+                        continue;
+                    }
+                    resourceType = "GROUP";
+                    resourceId = actor.groupId();
+                    evalStoreId = selectedStore;
+                } else {
+                    resourceType = "MERCHANT";
+                    resourceId = actor.merchantId();
+                    evalStoreId = selectedStore;
+                }
+                if (allows(actor, permissionView.permission(), resourceType, resourceId, evalStoreId)) {
+                    businessActionsByView.computeIfAbsent(permissionView.viewId(), key -> new ArrayList<>())
+                            .add(permissionView.action());
+                }
+            }
+            businessActionsByView.forEach((viewId, actions) -> views.add(new View(viewId, List.copyOf(actions))));
+        }
         // AI Assistant readiness: công bố AI_ASSISTANT/AI_DOCUMENTS chỉ khi
         // authorizer chính thức cho phép permission machine.* tương ứng trong
         // nhánh tổ chức đã xác minh của actor nghiệp vụ; không suy từ JWT.

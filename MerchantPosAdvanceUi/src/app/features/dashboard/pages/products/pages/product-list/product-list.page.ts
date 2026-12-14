@@ -146,7 +146,6 @@ export class ProductListPage implements OnInit {
   }
 
   ngOnInit(): void {
-    if (this.authorization.can(this.permissions.PRODUCT.MANAGEMENT)) this.checkOnboardingStatus();
     this.loadData();
   }
 
@@ -409,11 +408,25 @@ export class ProductListPage implements OnInit {
 
   // --- Thư viện mẫu & Onboarding ---
   openTemplateLibrary(): void {
+    if (!this.onboardingService.isBackendImplemented()) {
+      this.messageService.add({
+        severity: 'info',
+        summary: 'Chưa hỗ trợ trên Backend',
+        detail: 'Thư viện mẫu sản phẩm chưa có API tương ứng. Vui lòng dùng "Thêm sản phẩm" để tạo trực tiếp.',
+        life: 3500,
+      });
+      return;
+    }
     if (!this.authorization.canAccess({allOf: [this.permissions.PRODUCT.MANAGEMENT, this.permissions.PRODUCT.CATALOG]})) return;
     this.isTemplateLibraryModalOpen.set(true);
   }
 
   onUseTemplateFromOnboarding(): void {
+    if (!this.onboardingService.isBackendImplemented()) {
+      this.isOnboardingModalOpen.set(false);
+      this.openAddModal();
+      return;
+    }
     if (!this.authorization.canAccess({allOf: [this.permissions.PRODUCT.MANAGEMENT, this.permissions.PRODUCT.CATALOG]})) return;
     this.isOnboardingModalOpen.set(false);
     this.isTemplateLibraryModalOpen.set(true);
@@ -427,6 +440,10 @@ export class ProductListPage implements OnInit {
 
   onSkipOnboarding(): void {
     if (!this.authorization.can(this.permissions.PRODUCT.MANAGEMENT)) return;
+    if (!this.onboardingService.isBackendImplemented()) {
+      this.isOnboardingModalOpen.set(false);
+      return;
+    }
     this.isSkippingOnboarding.set(true);
     this.onboardingService.skipOnboarding().subscribe({
       next: () => {
@@ -477,18 +494,6 @@ export class ProductListPage implements OnInit {
     this.loadData();
   }
 
-  private checkOnboardingStatus(): void {
-    this.onboardingService.getStatus().subscribe({
-      next: (status) => {
-        if (
-          status &&
-          (status.onboardingStatus === 'NOT_STARTED' ||
-            status.onboardingStatus === 'IN_PROGRESS')
-        ) {
-          this.isOnboardingModalOpen.set(true);
-        }
-      },
-      error: () => {},
-    });
-  }
+  // Đã gỡ lời gọi /api/v1/catalog/product-onboarding/status không tồn tại trên Backend;
+  // trang dùng trực tiếp canonical /api/v1/pricing-management/prices (loadData) và /api/v1/products.
 }

@@ -1,31 +1,32 @@
 <header class="main-nav-container sticky top-0 z-40 w-full transition-all" role="banner">
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-full flex items-center justify-between">
-    <!-- Brand / Logo -->
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-full flex items-center justify-between gap-4">
+    <!-- Brand / Logo (Inline SVG: không phụ thuộc ảnh ngoài, không vỡ chữ trên mọi độ phân giải) -->
     <a
       routerLink="/"
-      class="flex items-center gap-3 group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 rounded-xl p-1"
-      aria-label="Về trang chủ FINPOS TaxOS"
+      class="flex items-center gap-3 group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 rounded-lg p-1 shrink-0 no-underline"
+      aria-label="Về trang chủ POS Advance"
     >
-      <div class="w-10 h-10 rounded-xl bg-primary-0 border border-primary-50 flex items-center justify-center p-1.5 shadow-2xs group-hover:border-primary-100 transition-colors">
-        <img src="assets/logo.png" alt="FINPOS Logo" class="w-full h-full object-contain" />
+      <div class="w-9 h-9 rounded-lg bg-primary-300 text-white flex items-center justify-center shrink-0">
+        <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="12" rx="2" />
+          <path d="M7 20h10M12 16v4" />
+        </svg>
       </div>
       <div class="flex flex-col">
-        <div class="flex items-center gap-2">
-          <span class="font-prata font-bold text-xl text-primary-300 tracking-tight">TaxOS</span>
-        </div>
-        <span class="text-[12px] font-medium text-greyScale-500 leading-none hidden sm:block">
-          Hệ điều hành bán hàng & tài chính SME
+        <span class="font-sans font-semibold text-base sm:text-lg text-greyScale-900 tracking-tight leading-tight">POS Advance</span>
+        <span class="text-xs font-normal text-greyScale-500 leading-none hidden sm:block">
+          Quản trị bán hàng &amp; tổ chức doanh nghiệp
         </span>
       </div>
     </a>
 
-    <!-- Desktop Navigation Links -->
-    <nav class="hidden md:flex items-center gap-1.5" aria-label="Điều hướng chính">
+    <!-- Desktop Navigation Links (chỉ hiện từ lg >= 1024px để tránh vỡ hàng ở tablet 768px) -->
+    <nav class="hidden lg:flex items-center gap-1.5" aria-label="Điều hướng chính">
       @for (link of navLinks; track link.label) {
         <button
           type="button"
           (click)="navigateToSection(link.sectionId)"
-          class="nav-link-btn"
+          class="nav-link-btn whitespace-nowrap"
         >
           {{ link.label }}
         </button>
@@ -33,20 +34,19 @@
     </nav>
 
     <!-- Desktop Actions -->
-    <div class="hidden md:flex items-center gap-3">
+    <div class="hidden lg:flex items-center gap-3 shrink-0">
       @if (isAuthenticated()) {
-        <!-- Logged-in view -->
         <div class="flex items-center gap-2.5 pl-2">
           <div
             class="w-9 h-9 rounded-full bg-primary-50 border border-primary-100 text-primary-300 font-bold text-sm flex items-center justify-center"
-            title="{{ userName() || 'Chủ kinh doanh' }}"
+            [title]="userName() || 'Tài khoản POS Advance'"
           >
             {{ userInitial() }}
           </div>
           <button
             type="button"
             (click)="handlePrimaryAction()"
-            class="btn-primary-cta"
+            class="btn-primary-cta whitespace-nowrap"
             aria-label="Truy cập Bảng điều khiển quản trị"
           >
             <ng-icon name="heroChartBarMini" class="text-base" />
@@ -54,19 +54,19 @@
           </button>
         </div>
       } @else {
-        <!-- Guest view -->
-        <a
-          routerLink="/setup-wizard"
-          class="nav-link-btn"
-          aria-label="Đăng nhập tài khoản"
+        <button
+          type="button"
+          (click)="login()"
+          class="nav-link-btn whitespace-nowrap"
+          aria-label="Đăng nhập tài khoản POS Advance"
         >
           Đăng nhập
-        </a>
+        </button>
         <button
           type="button"
           (click)="handlePrimaryAction()"
-          class="btn-primary-cta"
-          aria-label="Bắt đầu sử dụng FINPOS"
+          class="btn-primary-cta whitespace-nowrap"
+          aria-label="Khởi tạo không gian làm việc POS Advance"
         >
           <span>Bắt đầu ngay</span>
           <ng-icon name="heroArrowLongRightMini" class="text-base" />
@@ -74,13 +74,13 @@
       }
     </div>
 
-    <!-- Mobile Hamburger Toggle -->
-    <div class="flex items-center gap-2 md:hidden">
+    <!-- Tablet & Mobile Hamburger Toggle (< 1024px) -->
+    <div class="flex items-center gap-2 lg:hidden">
       @if (isAuthenticated()) {
         <button
           type="button"
           (click)="handlePrimaryAction()"
-          class="h-10 px-3 rounded-xl bg-primary-300 text-white font-medium text-xs flex items-center gap-1.5 shadow-2xs"
+          class="h-10 px-3 rounded-xl bg-primary-300 text-white font-medium text-xs flex items-center gap-1.5"
           aria-label="Vào Dashboard"
         >
           <span>Dashboard</span>
@@ -93,7 +93,7 @@
         (click)="toggleMobileMenu()"
         class="h-11 w-11 flex items-center justify-center rounded-xl border border-greyScale-200 bg-white text-greyScale-700 hover:bg-greyScale-50 focus-visible:outline-2 focus-visible:outline-primary-300 transition"
         [attr.aria-expanded]="isMobileMenuOpen()"
-        aria-label="Mở menu điều hướng trên di động"
+        aria-label="Mở menu điều hướng"
       >
         <ng-icon
           [name]="isMobileMenuOpen() ? 'matCloseOutline' : 'matDehazeOutline'"
@@ -103,9 +103,9 @@
     </div>
   </div>
 
-  <!-- Mobile Dropdown Menu -->
+  <!-- Tablet & Mobile Dropdown Menu -->
   @if (isMobileMenuOpen()) {
-    <div class="mobile-menu-drawer md:hidden px-4 pt-3 pb-6 space-y-3 finpos-animate-in">
+    <div class="mobile-menu-drawer lg:hidden px-4 pt-3 pb-6 space-y-3">
       <div class="flex flex-col space-y-1">
         @for (link of navLinks; track link.label) {
           <button
@@ -121,14 +121,14 @@
       <div class="pt-3 border-t border-greyScale-100 flex flex-col gap-2.5">
         @if (isAuthenticated()) {
           <div class="flex items-center gap-3 px-3 py-2 bg-greyScale-50 rounded-xl">
-            <div class="w-9 h-9 rounded-full bg-primary-100 text-primary-300 font-bold text-sm flex items-center justify-center">
+            <div class="w-9 h-9 rounded-lg bg-primary-0 border border-primary-50 text-primary-400 font-semibold text-sm flex items-center justify-center">
               {{ userInitial() }}
             </div>
             <div class="flex flex-col min-w-0">
               <span class="text-sm font-semibold text-greyScale-900 truncate">
-                {{ userName() || 'Chủ kinh doanh' }}
+                {{ userName() || 'Tài khoản POS Advance' }}
               </span>
-              <span class="text-xs text-secondary-300 font-medium">Đã đăng nhập</span>
+              <span class="text-xs text-secondary-300 font-medium">Đã xác thực</span>
             </div>
           </div>
           <button
@@ -142,19 +142,19 @@
         } @else {
           <button
             type="button"
-            (click)="handlePrimaryAction()"
+            (click)="login()"
             class="btn-primary-cta w-full"
           >
-            <span>Bắt đầu ngay</span>
+            <span>Đăng nhập POS Advance</span>
             <ng-icon name="heroArrowLongRightMini" class="text-base" />
           </button>
-          <a
-            routerLink="/setup-wizard"
-            (click)="closeMobileMenu()"
+          <button
+            type="button"
+            (click)="handlePrimaryAction()"
             class="w-full py-2.5 text-center text-sm font-semibold text-greyScale-600 hover:text-primary-300"
           >
-            Đã có tài khoản? Đăng nhập
-          </a>
+            Khởi tạo không gian làm việc
+          </button>
         }
       </div>
     </div>

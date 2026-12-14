@@ -91,26 +91,37 @@ export class StoreCreateComponent implements OnInit {
   ];
 
   ngOnInit(): void {
+    const existingDraft = this.wizardState.storeDraft();
+    if (existingDraft) {
+      this.applyDraft(existingDraft);
+      this.checkActiveView();
+      return;
+    }
+
     try {
       const merchantStoreCookie = this._cookieService.getCookie(
         StoreCreateComponent.merchant_store_cookie,
       );
-      if (merchantStoreCookie || merchantStoreCookie.trim().length > 0) {
-        this.merchantStore.set(JSON.parse(merchantStoreCookie));
-        this.storeName = this.merchantStore()?.storeName || '';
-        this.storeCode = this.merchantStore()?.storeCode || '';
-        this.storeAddress = this.merchantStore()?.storeAddress || '';
-        this.storePhone = this.merchantStore()?.storePhone || '';
-        this.storeType = this.merchantStore()?.storeType || '';
+      if (merchantStoreCookie && merchantStoreCookie.trim().length > 0) {
+        const parsed = JSON.parse(merchantStoreCookie) as StoreWizard;
+        this.applyDraft(parsed);
         this.checkActiveView();
         return;
-      } else {
-        console.log('Cookie not found');
-        return;
       }
-    } catch (error) {
-      console.log(error);
+    } catch {
+      // Bỏ qua cookie nháp hỏng; không ghi PII ra console.
     }
+
+    this.checkActiveView();
+  }
+
+  private applyDraft(draft: StoreWizard): void {
+    this.merchantStore.set(draft);
+    this.storeName = draft.storeName || '';
+    this.storeCode = draft.storeCode || '';
+    this.storeAddress = draft.storeAddress || '';
+    this.storePhone = draft.storePhone || '';
+    this.storeType = draft.storeType || '';
   }
 
   onLoadingFinish(): void {
@@ -124,6 +135,7 @@ export class StoreCreateComponent implements OnInit {
 
   checkActiveView() {
     this.wizardState.clearError('store.storeName');
+    this.wizardState.clearError('store.storeCode');
     this.wizardState.clearError('store.storeAddress');
     this.wizardState.clearError('store.storePhone');
     this.wizardState.clearError('store.storeType');
@@ -135,25 +147,28 @@ export class StoreCreateComponent implements OnInit {
       this.storeName.trim().length > 0 &&
       this.storeCode.trim().length > 0 &&
       (cleanedPhone.length === 0 || /^\d{10}$/.test(cleanedPhone)) &&
-      this.storeType && 
+      this.storeType &&
       this.storeType.trim().length > 0 &&
       this.wizardState.storeActivityIds().size > 0
     );
 
+    const draft: StoreWizard = {
+      storeName: this.storeName.trim(),
+      storeCode: this.storeCode.trim() || undefined,
+      storeAddress: this.storeAddress.trim(),
+      storePhone: cleanedPhone,
+      storeType: this.storeType,
+    };
+    this.merchantStore.set(draft);
+    this.wizardState.storeDraft.set(draft);
+    this._cookieService.setCookie(
+      StoreCreateComponent.merchant_store_cookie,
+      JSON.stringify(draft),
+      new Date(Date.now() + 60 * 60 * 1000),
+    );
+
     const setActive = this.setActiveView();
     if (typeof setActive === 'function') {
-      this.merchantStore.set({
-        storeName: this.storeName,
-        storeCode: this.storeCode.trim() || undefined,
-        storeAddress: this.storeAddress,
-        storePhone: cleanedPhone,
-        storeType: this.storeType,
-      });
-      this._cookieService.setCookie(
-        StoreCreateComponent.merchant_store_cookie,
-        JSON.stringify(this.merchantStore()),
-        new Date(Date.now() + 60 * 60 * 100),
-      );
       setActive(isValid);
     }
   }

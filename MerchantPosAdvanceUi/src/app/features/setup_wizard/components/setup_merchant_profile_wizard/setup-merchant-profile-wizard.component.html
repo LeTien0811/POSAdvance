@@ -3,16 +3,11 @@
     <app-pos-loading [durationMs]="1000" (completed)="onLoadingFinish()" />
   } @else {
     <div class="mb-2 shrink-0 mt-0">
-      <h2
-        class="font-prata text-xl md:text-2xl font-bold tracking-tight text-greyScale-900! dark:text-white!"
-      >
-        Hồ sơ doanh nghiệp
+      <h2 class="title-h2">
+        Hồ sơ đơn vị kinh doanh
       </h2>
-      <p
-        class="font-cormorant text-base text-greyScale-600! dark:text-greyScale-400! mt-2 max-w-[40ch] leading-relaxed"
-      >
-        Xin vui lòng cung cấp thông tin chính xác. Các thông tin này sẽ được dùng để định danh Doanh
-        Nghiệp và đối soát doanh thu.
+      <p class="body-small mt-2 max-w-2xl leading-relaxed">
+        Thông tin định danh, địa chỉ và ngành nghề hoạt động. Cửa hàng đầu tiên sẽ kế thừa thông tin này để bạn không phải nhập lại.
       </p>
     </div>
 
@@ -118,23 +113,40 @@
     </div>
 
     @if (!showLoading()) {
-      <div class="flex flex-col gap-1">
-        <label for="merchantTimeZone">Múi giờ doanh nghiệp</label>
-        <input
-          id="merchantTimeZone"
-          name="merchantTimeZone"
-          type="text"
-          pInputText
-          [(ngModel)]="timeZoneId"
-          (ngModelChange)="checkActiveView()"
-          placeholder="Ví dụ: Asia/Ho_Chi_Minh"
-          maxlength="64"
-          required
-        />
-        <small>Nhập tên múi giờ IANA để xác định thời hạn làm việc.</small>
-        @if (timeZoneId && !validTimeZone()) {
-          <small class="text-red-500">Múi giờ không hợp lệ.</small>
-        }
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="flex flex-col gap-1">
+          <label for="merchantPhone" class="text-xs font-medium text-greyScale-700">Số điện thoại liên hệ (không bắt buộc)</label>
+          <input
+            id="merchantPhone"
+            name="merchantPhone"
+            type="tel"
+            pInputText
+            [(ngModel)]="phone"
+            (ngModelChange)="checkActiveView()"
+            placeholder="Ví dụ: 0912345678"
+            maxlength="20"
+          />
+          <small class="text-greyScale-500">Nếu nhập đủ 10 số sẽ tự áp dụng cho cửa hàng đầu tiên.</small>
+        </div>
+
+        <div class="flex flex-col gap-1">
+          <label for="merchantTimeZone" class="text-xs font-medium text-greyScale-700">Múi giờ đơn vị kinh doanh</label>
+          <input
+            id="merchantTimeZone"
+            name="merchantTimeZone"
+            type="text"
+            pInputText
+            [(ngModel)]="timeZoneId"
+            (ngModelChange)="checkActiveView()"
+            placeholder="Ví dụ: Asia/Ho_Chi_Minh"
+            maxlength="64"
+            required
+          />
+          <small>Mặc định đồng bộ theo múi giờ hệ thống kinh doanh.</small>
+          @if (timeZoneId && !validTimeZone()) {
+            <small class="text-red-500">Múi giờ không hợp lệ.</small>
+          }
+        </div>
       </div>
       <div class="flex flex-col gap-1 mt-2">
         <!-- Business Address -->

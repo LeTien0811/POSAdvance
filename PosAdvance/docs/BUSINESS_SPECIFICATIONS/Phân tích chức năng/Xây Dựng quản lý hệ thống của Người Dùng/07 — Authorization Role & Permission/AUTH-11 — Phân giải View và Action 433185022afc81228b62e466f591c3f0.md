@@ -47,3 +47,8 @@ Output logic: danh sách View, Action cho phép theo View, hướng dẫn setup 
 ## 9. Ngoại lệ và kiểm thử
 
 Kiểm tra có View nhưng không Action sửa; có Permission nhưng chưa setup; bật chức năng không tự cấp quyền; sai nhánh; Member INACTIVE; View cũ sau thu hồi quyền; lỗi lấy cấu hình; chỉ người có quyền thấy setup; UI không nhận mã/id Permission nội bộ. Chưa chạy test.
+## Bổ sung IAM-RBAC-02 ngày 13/12/2026
+
+**APPROVED — IMPLEMENTATION_PENDING.** D04/D06/D08. View/Action từ quyền và context đã xác minh. Account classification và IAM role không cấp quyền command.
+
+[Đặc tả triển khai](../../../../../../../06_TASK_MANAGEMENT/TASK_REPORTS/IAM-RBAC-02/12_FRONTEND_INTEGRATION_CONTRACT.md)

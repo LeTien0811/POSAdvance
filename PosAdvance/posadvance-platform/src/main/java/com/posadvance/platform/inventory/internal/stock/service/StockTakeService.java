@@ -10,6 +10,8 @@ import com.posadvance.platform.inventory.internal.inventory.repository.Inventory
 import com.posadvance.platform.inventory.internal.inventory.service.InventoryBalanceService;
 import com.posadvance.platform.catalog.api.dto.ProductSummaryDto;
 import com.posadvance.platform.common.security.SecurityUtils;
+import com.posadvance.platform.catalog.api.CatalogPermissions;
+import com.posadvance.platform.product.api.enums.InventoryTrackingMode;
 import com.posadvance.platform.inventory.internal.stock.dto.request.StockTakeItemRequest;
 import com.posadvance.platform.inventory.internal.stock.dto.request.StockTakeRequest;
 import com.posadvance.platform.inventory.internal.stock.dto.response.StockTakeItemResponse;
@@ -41,6 +43,7 @@ public class StockTakeService {
 
 
     private final StockTakeAdjustmentRepository adjustmentRepository;
+    private final StockReceiptAccessPolicy accessPolicy;
     private final InventoryBalanceRepository balanceRepository;
     private final InventoryMovementRepository movementRepository;
     private final InventoryBalanceService balanceService;
@@ -87,6 +90,7 @@ public class StockTakeService {
     public StockTakeResponse createStockTake(StockTakeRequest request) {
         String merchantId = SecurityUtils.getCurrentMerchantId();
         String storeId = request.getStoreId();
+        accessPolicy.requireStore(merchantId, storeId, CatalogPermissions.STOCKTAKE_MANAGEMENT);
         String adjustmentNo = request.getAdjustmentNo();
 
         if (adjustmentRepository.existsByMerchantIdAndStoreIdAndAdjustmentNo(merchantId, storeId, adjustmentNo)) {
@@ -106,7 +110,7 @@ public class StockTakeService {
         for(var product:request.getItems().stream().map(StockTakeItemRequest::getMerchantProductId).distinct().sorted().toList())pinned.put(product,configurations().pinCurrent(merchantId,storeId,product));
         for (StockTakeItemRequest itemReq : request.getItems()) {
             String productId = itemReq.getMerchantProductId();
-            BigDecimal systemQty = balanceRepository.findByStoreIdAndMerchantProductId(storeId, productId)
+            BigDecimal systemQty = balanceRepository.findByMerchantIdAndStoreIdAndMerchantProductId(merchantId, storeId, productId)
                     .map(InventoryBalance::getOnHandQty)
                     .orElse(BigDecimal.ZERO);
 
@@ -132,8 +136,9 @@ public class StockTakeService {
     @Transactional
     public StockTakeResponse postStockTake(String id) {
         String merchantId = SecurityUtils.getCurrentMerchantId();
-        StockTakeAdjustment adjustment = adjustmentRepository.findByIdAndMerchantId(id, merchantId)
+        StockTakeAdjustment adjustment = adjustmentRepository.findByIdAndMerchantIdWithLock(id, merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu kiểm kê với ID: " + id));
+        accessPolicy.requireStore(merchantId, adjustment.getStoreId(), CatalogPermissions.STOCKTAKE_MANAGEMENT);
 
         if (adjustment.getStatus() == StockDocumentStatus.POSTED) {
             throw new BusinessException("Phiếu kiểm kê đã được ghi sổ trước đó", HttpStatus.BAD_REQUEST);
@@ -145,16 +150,36 @@ public class StockTakeService {
 
         LocalDateTime occurredAt = LocalDateTime.now();
 
-        for(var item:adjustment.getItems().stream().sorted(java.util.Comparator.comparing(StockTakeAdjustmentItem::getMerchantProductId)).toList())if(item.getConfigurationId()!=null)configurations().requirePinned(merchantId,adjustment.getStoreId(),item.getMerchantProductId(),item.getConfigurationId());
-        for (StockTakeAdjustmentItem item : adjustment.getItems()) {
+        // Luồng này chỉ cập nhật số dư tổng; sản phẩm theo lô cần allocator riêng.
+        var items = adjustment.getItems().stream()
+                .sorted(java.util.Comparator.comparing(StockTakeAdjustmentItem::getMerchantProductId)).toList();
+        if (items.stream().map(StockTakeAdjustmentItem::getMerchantProductId).distinct().count() != items.size()) {
+            throw new BusinessException("STOCK_TAKE_DUPLICATE_PRODUCT", HttpStatus.CONFLICT);
+        }
+        for (var item : items) {
+            if (item.getConfigurationId() == null
+                    || configurations().requirePinned(merchantId, adjustment.getStoreId(),
+                            item.getMerchantProductId(), item.getConfigurationId()).trackingMode()
+                            != InventoryTrackingMode.TRACKED) {
+                throw new BusinessException("STOCK_AGGREGATE_POSTING_CONFIGURATION_UNSUPPORTED", HttpStatus.CONFLICT);
+            }
+        }
+        for (StockTakeAdjustmentItem item : items) {
             String productId = item.getMerchantProductId();
             BigDecimal diff = item.getDifferenceQuantity();
 
-            if (diff.compareTo(BigDecimal.ZERO) == 0) {
+            String storeId = adjustment.getStoreId();
+            InventoryBalance balance = diff.signum() == 0 ? null
+                    : balanceService.getOrCreateBalance(merchantId, storeId, productId);
+            // Khóa số dư trước khi kiểm snapshot; không ghi chênh lệch từ phiếu đã cũ.
+            BigDecimal currentQuantity = balanceRepository.lockOnHandQuantity(merchantId, storeId, productId)
+                    .orElse(BigDecimal.ZERO);
+            if (currentQuantity.compareTo(item.getSystemQuantity()) != 0) {
+                throw new BusinessException("STOCK_TAKE_BALANCE_CHANGED", HttpStatus.CONFLICT);
+            }
+            if (balance == null) {
                 continue;
             }
-
-            InventoryBalance balance = balanceService.getOrCreateBalance(merchantId, adjustment.getStoreId(), productId);
 
             if (diff.compareTo(BigDecimal.ZERO) > 0) {
                 // Điều chỉnh tăng (ADJUSTMENT_IN)
@@ -180,7 +205,7 @@ public class StockTakeService {
             } else {
                 // Điều chỉnh giảm (ADJUSTMENT_OUT)
                 BigDecimal absDiff = diff.abs();
-                if (balance.getOnHandQty().compareTo(absDiff) < 0) {
+                if (currentQuantity.compareTo(absDiff) < 0) {
                     throw new BusinessException("INSUFFICIENT_STOCK: Sản phẩm " + productId + " không đủ tồn kho để giảm chênh lệch kiểm kê", HttpStatus.BAD_REQUEST);
                 }
 
@@ -221,8 +246,9 @@ public class StockTakeService {
     @Transactional
     public StockTakeResponse cancelStockTake(String id) {
         String merchantId = SecurityUtils.getCurrentMerchantId();
-        StockTakeAdjustment adjustment = adjustmentRepository.findByIdAndMerchantId(id, merchantId)
+        StockTakeAdjustment adjustment = adjustmentRepository.findByIdAndMerchantIdWithLock(id, merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu kiểm kê với ID: " + id));
+        accessPolicy.requireStore(merchantId, adjustment.getStoreId(), CatalogPermissions.STOCKTAKE_MANAGEMENT);
 
         if (adjustment.getStatus() == StockDocumentStatus.POSTED) {
             throw new BusinessException("Không thể hủy phiếu kiểm kê đã POSTED", HttpStatus.BAD_REQUEST);
@@ -238,12 +264,14 @@ public class StockTakeService {
         String merchantId = SecurityUtils.getCurrentMerchantId();
         StockTakeAdjustment adjustment = adjustmentRepository.findByIdAndMerchantId(id, merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu kiểm kê với ID: " + id));
+        accessPolicy.requireStore(merchantId, adjustment.getStoreId(), CatalogPermissions.STOCK_DOCUMENT_HISTORY);
         return mapToResponse(adjustment);
     }
 
     @Transactional(readOnly = true)
     public Page<StockTakeResponse> getStockTakes(String storeId, Pageable pageable) {
         String merchantId = SecurityUtils.getCurrentMerchantId();
+        storeId = accessPolicy.resolveReadStore(merchantId, storeId);
         Page<StockTakeAdjustment> page;
         if (storeId != null && !storeId.isBlank()) {
             page = adjustmentRepository.findByMerchantIdAndStoreId(merchantId, storeId, pageable);

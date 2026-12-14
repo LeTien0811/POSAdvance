@@ -62,37 +62,49 @@ export class SetupMerchantProfileWizardComponent {
 
   activateCallback = input.required<Function>();
   setActiveView = input.required<Function>();
-  showLoading = signal<boolean>(true);
+  showLoading = signal<boolean>(false);
 
   displayName = '';
   legalName = '';
   legalAddress = '';
   representativeName = '';
+  phone = '';
   timeZoneId = '';
 
   ngOnInit(): void {
+    const existingDraft = this.wizardState.merchantDraft();
+    if (existingDraft) {
+      this.applyDraft(existingDraft);
+      this.checkActiveView();
+      return;
+    }
+
     try {
       const merchantCookie = this.cookieService.getCookie(
         SetupMerchantProfileWizardComponent.merchant_profile_cookie,
       );
-      setTimeout(() => {}, 2000);
-      if (merchantCookie || merchantCookie.trim().length > 0) {
-        this.merchantWizard.set(JSON.parse(merchantCookie));
-        this.displayName = this.merchantWizard()?.displayName || '';
-        this.legalName = this.merchantWizard()?.legalName || '';
-        this.legalAddress = this.merchantWizard()?.legalAddress || '';
-        this.representativeName = this.merchantWizard()?.representativeName || '';
-        this.timeZoneId = this.merchantWizard()?.timeZoneId || '';
+      if (merchantCookie && merchantCookie.trim().length > 0) {
+        const parsed = JSON.parse(merchantCookie) as MerchantWizard;
+        this.applyDraft(parsed);
         this.checkActiveView();
         return;
-      } else {
-        console.log('Cookie not found');
-        return;
       }
-    } catch (error) {
-      console.log(error);
-      return;
+    } catch {
+      // Bỏ qua cookie nháp hỏng để người dùng nhập lại sạch sẽ; không log PII ra console.
     }
+
+    this.timeZoneId = this.wizardState.groupTimeZoneId().trim() || 'Asia/Ho_Chi_Minh';
+    this.checkActiveView();
+  }
+
+  private applyDraft(draft: MerchantWizard): void {
+    this.merchantWizard.set(draft);
+    this.displayName = draft.displayName || '';
+    this.legalName = draft.legalName || '';
+    this.legalAddress = draft.legalAddress || '';
+    this.representativeName = draft.representativeName || '';
+    this.phone = draft.phone || '';
+    this.timeZoneId = draft.timeZoneId || this.wizardState.groupTimeZoneId().trim() || 'Asia/Ho_Chi_Minh';
   }
 
   onLoadingFinish(): void {
@@ -121,6 +133,7 @@ export class SetupMerchantProfileWizardComponent {
     this.wizardState.clearError('merchantProfile.legalName');
     this.wizardState.clearError('merchantProfile.legalAddress');
     this.wizardState.clearError('merchantProfile.representativeName');
+    this.wizardState.clearError('merchantProfile.timeZoneId');
 
     const isValid = Boolean(
       this.displayName &&
@@ -134,20 +147,25 @@ export class SetupMerchantProfileWizardComponent {
       this.wizardState.merchantPrimaryActivityId() !== null
     );
 
+    const cleanPhone = this.phone.trim();
+    const draft: MerchantWizard = {
+      displayName: this.displayName.trim(),
+      legalName: this.legalName.trim(),
+      legalAddress: this.legalAddress.trim(),
+      representativeName: this.representativeName.trim(),
+      phone: cleanPhone || undefined,
+      timeZoneId: this.timeZoneId.trim(),
+    };
+    this.merchantWizard.set(draft);
+    this.wizardState.merchantDraft.set(draft);
+    this.cookieService.setCookie(
+      SetupMerchantProfileWizardComponent.merchant_profile_cookie,
+      JSON.stringify(draft),
+      new Date(Date.now() + 60 * 60 * 1000),
+    );
+
     const setActive = this.setActiveView();
     if (typeof setActive === 'function') {
-      this.merchantWizard.set({
-        displayName: this.displayName,
-        legalName: this.legalName,
-        legalAddress: this.legalAddress,
-        representativeName: this.representativeName,
-        timeZoneId: this.timeZoneId.trim(),
-      });
-      this.cookieService.setCookie(
-        SetupMerchantProfileWizardComponent.merchant_profile_cookie,
-        JSON.stringify(this.merchantWizard()),
-        new Date(Date.now() + 60 * 60 * 1000),
-      );
       setActive(isValid);
     }
   }

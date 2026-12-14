@@ -890,8 +890,9 @@ public class OrderServiceImpl implements OrderService {
             if (!merchantId.equals(actor.merchantId()) || !userId.equals(actor.keycloakUserId())) {
                 throw new StoreAccessDeniedException("Đơn hàng ngoài phạm vi assignment");
             }
-            boolean owner = !actor.nativeStore() && "MERCHANT".equals(actor.membershipScope())
-                    && "MERCHANT_OWNER".equals(actor.membershipType());
+            boolean owner = !actor.nativeStore()
+                    && (("MERCHANT".equals(actor.membershipScope()) && "MERCHANT_OWNER".equals(actor.membershipType()))
+                            || ("GROUP".equals(actor.membershipScope()) && "GROUP_OWNER".equals(actor.membershipType())));
             if (!owner && !storeId.equals(actor.storeId())) {
                 throw new StoreAccessDeniedException("Đơn hàng ngoài Store đang chọn");
             }
@@ -1021,7 +1022,8 @@ public class OrderServiceImpl implements OrderService {
                 || decision.membershipId() == null || decision.membershipType() == null) {
             throw new StoreAccessDeniedException("Không thể xác minh phạm vi đọc đơn hàng");
         }
-        return "MERCHANT_OWNER".equals(decision.membershipType());
+        String type = decision.membershipType();
+        return "MERCHANT_OWNER".equals(type) || "GROUP_OWNER".equals(type);
     }
 
     private void validateStoreAccess(String merchantId, String storeId) {

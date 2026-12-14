@@ -60,7 +60,7 @@ public class TaxProfileDecisionService {
                     if (effective.isBefore(recorded)) throw invalid("TAX_BACKDATE_UNSUPPORTED","Historical changes require a separate adjustment workflow");
                     boolean own=version.getChangedBy().equals(actor.keycloakUserId());
                     boolean approving=request.action()==TaxDecisionAction.APPROVE || request.action()==TaxDecisionAction.SUPERSEDE;
-                    boolean owner="MERCHANT_OWNER".equals(actor.membershipType());
+                    boolean owner="MERCHANT_OWNER".equals(actor.membershipType()) || "GROUP_OWNER".equals(actor.membershipType());
                     if (approving && own && (!owner || !request.ownerSelfApprovalConfirmed()))
                         throw invalid("TAX_SELF_APPROVAL_DENIED","Only an explicitly confirmed backend Owner may self approve");
                     if (approving && (request.legalReference()==null || request.legalReference().isBlank()))

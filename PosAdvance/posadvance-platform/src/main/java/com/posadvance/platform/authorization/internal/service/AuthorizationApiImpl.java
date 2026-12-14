@@ -43,7 +43,8 @@ public class AuthorizationApiImpl implements AuthorizationApi {
     private static final Set<String> KNOWN_NON_ORGANIZATION_RESOURCE_TYPES = Set.of(
             "CATEGORY", "PRODUCT", "STORE_PRODUCT", "PRICE", "PROMOTION", "INVENTORY",
             "LOT", "ORDER", "SALES_RETURN", "SALES_REFUND", "FINANCE", "POLICY",
-            "ROLE", "PERMISSION", "MEMBERSHIP", "MAIL_TEMPLATE", "MAIL_DELIVERY", "SYSTEM", "MACHINE");
+            "ROLE", "PERMISSION", "MEMBERSHIP", "CUSTOMER", "SUPPLIER",
+            "MAIL_TEMPLATE", "MAIL_DELIVERY", "SYSTEM", "MACHINE");
 
     private final CurrentActorContextProvider actors;
     private final MemberContextApi memberContext;

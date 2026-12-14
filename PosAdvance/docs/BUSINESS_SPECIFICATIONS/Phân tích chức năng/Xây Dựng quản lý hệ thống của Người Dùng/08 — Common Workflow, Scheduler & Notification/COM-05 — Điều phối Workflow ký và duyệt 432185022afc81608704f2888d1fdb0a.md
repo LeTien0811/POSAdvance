@@ -60,3 +60,8 @@ Common service điều phối Điều phối Workflow ký và duyệt; repositor
 | WORKFLOW_STATE_INVALID | 409 |
 
 Test: Sửa nội dung invalidates signature; người lập không tự duyệt. Bổ sung kiểm tra actor ngoài nhánh, dependency failure, cạnh tranh và rollback khi có mutation.
+## Bổ sung IAM-RBAC-02 ngày 13/12/2026
+
+**APPROVED — IMPLEMENTATION_PENDING.** D01 bắt buộc requester khác checker theo canonical subject cho System Staff. Không áp dụng ngoại lệ review của renewal. Workflow APPLIED chỉ xác nhận intent, activation cần provider evidence.
+
+[Đặc tả triển khai](../../../../../../../06_TASK_MANAGEMENT/TASK_REPORTS/IAM-RBAC-02/06_APPROVAL_AND_WORKFLOW_CONTRACT.md)

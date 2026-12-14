@@ -985,8 +985,8 @@
 
   <!-- MODAL: CHỈNH SỬA GIÁ ĐƠN LẺ -->
   @if (isEditModalOpen()) {
-    <div class="fixed inset-0 z-[10000] flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-      <div class="bg-white rounded-xl shadow-xl w-full max-w-md p-6 border border-greyScale-200">
+    <div class="fixed inset-0 z-[10000] flex items-center justify-center bg-greyScale-900/50 p-4">
+      <div class="pos-surface w-full max-w-md p-6 shadow-sm">
         <h3 class="text-base font-bold text-greyScale-900 mb-1">
           {{ activeTab() === 'STORE' ? 'Cấu hình giá riêng tại Cửa hàng' : 'Cập nhật giá gốc Merchant' }}
         </h3>

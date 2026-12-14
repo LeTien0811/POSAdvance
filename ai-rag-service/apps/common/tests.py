@@ -89,15 +89,19 @@ class RevalidationAndWorkerIdentityTests(SimpleTestCase):
         request = SimpleNamespace(user=SimpleNamespace(
             subject="worker-1", claims={"azp": "machine-worker",
                                         "scope": "machine.worker.claim"}))
-        with override_settings(WORKER_CLIENT_IDS=""):
+        with override_settings(WORKER_SERVICE_IDENTITIES={}):
             with self.assertRaises(MachineServiceError) as raised:
                 require_worker_identity(request, "machine.worker.claim")
             self.assertEqual(raised.exception.http_status, 503)
-        with override_settings(WORKER_CLIENT_IDS="machine-worker"):
+        with override_settings(WORKER_SERVICE_IDENTITIES={"machine-worker": "worker-1"}):
             identity = require_worker_identity(request, "machine.worker.claim")
             self.assertEqual(identity.subject, "worker-1")
             with self.assertRaises(MachineServiceError) as raised:
                 require_worker_identity(request, "machine.worker.result")
+            self.assertEqual(raised.exception.http_status, 403)
+            request.user.subject = "human-on-the-same-client"
+            with self.assertRaises(MachineServiceError) as raised:
+                require_worker_identity(request, "machine.worker.claim")
             self.assertEqual(raised.exception.http_status, 403)
 
 

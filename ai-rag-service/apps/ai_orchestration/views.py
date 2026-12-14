@@ -171,6 +171,12 @@ class OutboxOpsView(APIView):
                              total=events.count())
 
 
+class WorkerClaimDTO(serializers.Serializer):
+    requestTypes = serializers.ListField(
+        child=serializers.ChoiceField(choices=AiRequest.RequestType.values),
+        required=False, default=list)
+
+
 class WorkerLeaseDTO(serializers.Serializer):
     fencingToken = serializers.IntegerField()
 
@@ -210,8 +216,11 @@ class WorkerAiClaimView(APIView):
 
         from .services import claim_ai_request
 
+        serializer = WorkerClaimDTO(data=request.data)
+        serializer.is_valid(raise_exception=True)
         try:
-            ai_request = claim_ai_request(identity.subject)
+            ai_request = claim_ai_request(identity.subject, worker_client_id=identity.client_id,
+                                          request_types=serializer.validated_data["requestTypes"])
         except AuthorizationUnavailable as exc:
             raise _authorization_unavailable(exc) from exc
         if ai_request is None:

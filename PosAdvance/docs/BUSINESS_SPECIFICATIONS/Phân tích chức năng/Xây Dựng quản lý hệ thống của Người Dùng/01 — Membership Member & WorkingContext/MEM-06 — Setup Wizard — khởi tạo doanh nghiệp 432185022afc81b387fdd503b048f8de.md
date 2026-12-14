@@ -68,3 +68,23 @@ Membership service điều phối Setup Wizard — khởi tạo doanh nghiệp; 
 | 400 VALIDATION_ERROR | Từ chối an toàn, không ghi dở dang |
 
 Test chính: rollback khi role seed thiếu; hai request không tạo trùng; thiếu phone/address vẫn setup; không chọn nhu cầu hoặc không có chức năng sẵn sàng bị chặn; chỉ thu chi không tạo Order/kho giả; chọn kho chưa setup chỉ hiển thị hướng dẫn; Owner cấp Group ngay từ đầu. Test bổ sung: actor ngoài nhánh, role không hợp lệ, hai request cạnh tranh và retry (nếu mutation).
+## Bổ sung IAM-RBAC-02 ngày 13/12/2026
+
+**APPROVED — IMPLEMENTATION_PENDING.** D03 giữ Group-first canonical cho khách hàng mới. Exact Core role code và readiness provider còn review. Transaction và receipt bao trùm Group/Merchant/Store/binding/work/capability.
+
+[Đặc tả triển khai](../../../../../../../06_TASK_MANAGEMENT/TASK_REPORTS/IAM-RBAC-02/02_CANONICAL_IAM_ARCHITECTURE.md)
+
+## Cập nhật thực thi GRADUATION-10 — 14/12/2026
+
+**VERIFIED_RUNTIME (Local QA & AWS EC2 `be-20261214-rc5` / `fe-20261214-cloud-v3`).**
+
+1. **Setup Wizard đơn giản hóa 3 bước (loại bỏ bước Store bắt buộc riêng):**
+   - Bước 1 (*Hệ thống kinh doanh*): tên Group (tùy chọn gợi ý theo tên đơn vị kinh doanh nếu để trống), múi giờ, và nhu cầu vận hành (`SALES` mặc định khuyên dùng, `INVENTORY` tùy chọn, `FINANCE` **không** tự động chọn khi chưa có `MoneyAccount ACTIVE` thực tế).
+   - Bước 2 (*Đơn vị kinh doanh*): tên hiển thị, tên pháp lý, người đại diện, địa chỉ, số điện thoại liên hệ **không bắt buộc** (`ONB-R01`), ngành nghề kinh doanh (`businessActivities`).
+   - Bước 3 (*Kiểm tra & Hoàn tất*): rà soát 3 thẻ tóm tắt; mục **Tùy chỉnh cửa hàng đầu tiên** thu gọn mặc định. Gửi `POST /api/v1/merchants/setup-wizard/group` với `Idempotency-Key` (UUID bản nháp): giữ nguyên khóa khi retry cùng payload (`201`), trả `409 GROUP_SETUP_IDEMPOTENCY_CONFLICT` khi payload thay đổi cùng khóa.
+2. **Tự động khởi tạo Cửa hàng đầu tiên tại Backend (`GroupSetupWizardRequest`):**
+   - `organization.store` và `organization.storeBusinessActivities` cho phép `null`/tùy chọn. Khi bỏ trống, `MerchantOperatorRegistrationService` & `StoreWriteApiImpl` tự động tạo `Store` đầu tiên `ACTIVE` kế thừa `displayName`, `legalAddress`, `timeZoneId`, `businessActivities`, số điện thoại hợp lệ (nếu có), loại mặc định `PHYSICAL_STORE` và sinh mã `ST-[A-Z2-9]{8}` không trùng lặp.
+3. **Capability Readiness & WorkingContext Transition:**
+   - `SALES` đạt `readiness=true, effective=true` khi Merchant trực thuộc có tối thiểu một `Store ACTIVE` (không còn trả `false` sau Setup); `FINANCE` giữ `readiness=false` kèm `readinessReason`/`remediationAction` cho tới khi có `MoneyAccount ACTIVE` thật.
+   - Yêu cầu `GET /api/v1/groups/{groupId}/capability-selection` thuộc phạm vi Group, **không** đính kèm `X-Merchant-Id`.
+   - Khi chuyển từ Group -> Merchant (`X-Merchant-Id`) và Merchant <-> Store (`X-Store-Id`), `AuthorizationFacade` xóa snapshot cũ theo ngữ cảnh mới và làm mới `/api/v1/authorization/views` từ Backend (không dùng lại `/api/v1/authorization/context`), mở khóa các phân hệ kinh doanh theo quyền thật của `GROUP_OWNER` (`GROUP`: 2, `MERCHANT`: 93, `STORE`: 9) mà **không** cấp `machine.*` hay `SYSTEM_*`.

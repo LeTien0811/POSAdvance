@@ -1,16 +1,14 @@
 import { Component } from '@angular/core';
-import { HomeComponentLanding } from '../components/home/home.component';
-import { BenefitsComponentLanding } from '../components/benefits/benefits.component';
-import { OurMissionComponentLanding } from '../components/our_mission/our-mission.component';
-import { FooterComponent } from '../components/footer/footer.component';
+import { LandingV5Component } from '../v5/landing-v5.component';
+
+/**
+ * Trang Landing chính sử dụng POSAdvance Landing Experience V5 (8 Scenes).
+ * Các component legacy (Home/Benefits/OurMission/Footer) được giữ nguyên để rollback nhanh nếu cần.
+ */
 @Component({
   selector: 'app-landing',
-  imports: [
-    HomeComponentLanding,
-    BenefitsComponentLanding,
-    OurMissionComponentLanding,
-    FooterComponent,
-  ],
+  standalone: true,
+  imports: [LandingV5Component],
   templateUrl: './main.component.html',
 })
 export class MainLanding {}

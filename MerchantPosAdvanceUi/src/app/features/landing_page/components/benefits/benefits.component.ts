@@ -24,40 +24,40 @@ export class BenefitsComponentLanding {
 
   readonly benefits: BenefitFeature[] = [
     {
-      id: 'reconciliation',
-      title: 'Đối soát dòng tiền tự động',
+      id: 'group-first',
+      title: 'Khởi tạo Group-first nguyên tử',
       description:
-        'Tự động khớp lệnh giao dịch ngân hàng qua VietQR và cổng PayOS vào từng hóa đơn bán lẻ, loại bỏ nguy cơ gian lận và sai sót thu ngân.',
+        'Tạo đồng thời Group, Doanh nghiệp và Cửa hàng đầu tiên qua hợp đồng idempotent với UUID Idempotency-Key, bảo toàn bản nháp khi gián đoạn.',
+      iconName: 'heroBuildingLibraryMini',
+      tag: 'Group → Merchant → Store',
+    },
+    {
+      id: 'backend-rbac',
+      title: 'Phân quyền xác minh từ Backend',
+      description:
+        'Điều hướng và hành động dựa trên Core Membership và danh mục View/Action, cô lập ngữ cảnh theo từng Doanh nghiệp và Cửa hàng.',
       iconName: 'heroScaleMini',
-      tag: 'Thời gian thực',
+      tag: 'Fail-closed RBAC',
     },
     {
-      id: 'tax-prep',
-      title: 'Dữ liệu phục vụ kê khai thuế',
+      id: 'sales-inventory',
+      title: 'Sẵn sàng bán hàng & mở rộng kho',
       description:
-        'Hỗ trợ trích xuất và phân loại doanh thu chịu thuế, số hóa chứng từ bán hàng theo đúng định hướng Thông tư 99/2025/TT-BTC và TT 88/2021/TT-BTC.',
-      iconName: 'heroDocumentChartBarMini',
-      tag: 'Kế toán chuẩn mực',
-    },
-    {
-      id: 'inventory-pricing',
-      title: 'Quản lý kho & Bảng giá linh hoạt',
-      description:
-        'Kiểm soát hàng tồn kho đa biến thể (màu sắc, kích cỡ), cảnh báo chạm ngưỡng an toàn và thiết lập chính sách giá chiết khấu thông minh.',
+        'Ưu tiên thiết lập nhánh bán hàng (SALES) trước, chỉ kích hoạt quản lý kho (INVENTORY) khi chi nhánh đáp ứng điều kiện sẵn sàng từ Core.',
       iconName: 'heroCubeMini',
-      tag: 'Vận hành tối ưu',
+      tag: 'Capability Readiness',
     },
     {
-      id: 'cashflow-ledger',
-      title: 'Sổ quỹ & Nhật ký thu chi',
+      id: 'finance-ledger',
+      title: 'Đối soát dòng tiền & sổ cái minh bạch',
       description:
-        'Ghi nhận toàn bộ luồng tiền mặt và tiền gửi ngân hàng theo từng ca làm việc, hỗ trợ chốt ca và kết chuyển số dư minh bạch đến từng đồng.',
+        'Hỗ trợ theo dõi ca làm việc, sổ quỹ và dữ liệu đối soát khi doanh nghiệp đã cấu hình tài khoản tài chính (MoneyAccount) hoạt động thực tế.',
       iconName: 'heroBanknotesMini',
-      tag: 'Minh bạch 100%',
+      tag: 'Dữ liệu thực tế',
     },
   ];
 
   onExploreMore(): void {
-    this.router.navigate(['/setup-wizard']);
+    this.router.navigate(['/workspace-start']);
   }
 }

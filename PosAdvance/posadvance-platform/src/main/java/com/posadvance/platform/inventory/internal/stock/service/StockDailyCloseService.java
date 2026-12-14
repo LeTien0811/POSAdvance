@@ -6,6 +6,7 @@ import com.posadvance.platform.inventory.internal.inventory.entity.InventoryMove
 import com.posadvance.platform.inventory.internal.inventory.repository.InventoryMovementRepository;
 import com.posadvance.platform.catalog.api.dto.ProductSummaryDto;
 import com.posadvance.platform.common.security.SecurityUtils;
+import com.posadvance.platform.catalog.api.CatalogPermissions;
 import com.posadvance.platform.inventory.internal.stock.dto.request.StockDailyCloseRequest;
 import com.posadvance.platform.inventory.internal.stock.dto.response.StockDailyCloseItemResponse;
 import com.posadvance.platform.inventory.internal.stock.dto.response.StockDailyCloseResponse;
@@ -36,6 +37,7 @@ import java.util.stream.Collectors;
 public class StockDailyCloseService {
 
     private final StockDailyCloseRepository dailyCloseRepository;
+    private final StockReceiptAccessPolicy accessPolicy;
     private final StockDailyCloseMovementRefRepository refRepository;
     private final InventoryMovementRepository movementRepository;
     private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.catalog.api.CatalogApi> catalogApiProvider;
@@ -63,12 +65,15 @@ public class StockDailyCloseService {
     public StockDailyCloseResponse createOrGetDraftClose(StockDailyCloseRequest request) {
         String merchantId = SecurityUtils.getCurrentMerchantId();
         String storeId = request.getStoreId();
+        accessPolicy.requireStore(merchantId, storeId, CatalogPermissions.INVENTORY_ADJUST);
         LocalDate businessDate = request.getBusinessDate();
 
         // 1. Kiểm tra nếu đã có bản ghi chốt sổ cho ngày này
         Optional<StockDailyClose> existingOpt = dailyCloseRepository.findByStoreIdAndBusinessDate(storeId, businessDate);
         if (existingOpt.isPresent()) {
-            return mapToResponse(existingOpt.get());
+            var existing = existingOpt.get();
+            accessPolicy.requireStore(existing.getMerchantId(), existing.getStoreId(), CatalogPermissions.INVENTORY_ADJUST);
+            return mapToResponse(existing);
         }
 
         // 2. Tìm tất cả các movement SALE trong ngày chưa thuộc biên bản chốt nào
@@ -76,7 +81,7 @@ public class StockDailyCloseService {
         LocalDateTime endDateTime = businessDate.plusDays(1).atStartOfDay();
 
         List<InventoryMovement> saleMovements = movementRepository.findSaleMovementsByStoreAndDateRange(
-                storeId, startDateTime, endDateTime);
+                merchantId, storeId, startDateTime, endDateTime);
         Set<String> alreadyClosedMovementIds = refRepository.findClosedMovementIdsByStoreId(storeId);
 
         List<InventoryMovement> unclosedMovements = saleMovements.stream()
@@ -133,8 +138,9 @@ public class StockDailyCloseService {
     @Transactional
     public StockDailyCloseResponse postDailyClose(String id) {
         String merchantId = SecurityUtils.getCurrentMerchantId();
-        StockDailyClose dailyClose = dailyCloseRepository.findByIdAndMerchantId(id, merchantId)
+        StockDailyClose dailyClose = dailyCloseRepository.findByIdAndMerchantIdWithLock(id, merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy biên bản chốt sổ với ID: " + id));
+        accessPolicy.requireStore(merchantId, dailyClose.getStoreId(), CatalogPermissions.INVENTORY_ADJUST);
 
         if (dailyClose.getStatus() == StockDocumentStatus.POSTED) {
             throw new BusinessException("DAILY_CLOSE_ALREADY_POSTED: Biên bản chốt sổ đã được xác nhận chính thức trước đó", HttpStatus.BAD_REQUEST);
@@ -160,12 +166,14 @@ public class StockDailyCloseService {
         String merchantId = SecurityUtils.getCurrentMerchantId();
         StockDailyClose dailyClose = dailyCloseRepository.findByIdAndMerchantId(id, merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy biên bản chốt sổ với ID: " + id));
+        accessPolicy.requireStore(merchantId, dailyClose.getStoreId(), CatalogPermissions.STOCK_DOCUMENT_HISTORY);
         return mapToResponse(dailyClose);
     }
 
     @Transactional(readOnly = true)
     public Page<StockDailyCloseResponse> getDailyCloses(String storeId, Pageable pageable) {
         String merchantId = SecurityUtils.getCurrentMerchantId();
+        storeId = accessPolicy.resolveReadStore(merchantId, storeId);
         Page<StockDailyClose> page;
         if (storeId != null && !storeId.isBlank()) {
             page = dailyCloseRepository.findByMerchantIdAndStoreId(merchantId, storeId, pageable);

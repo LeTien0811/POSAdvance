@@ -21,17 +21,15 @@
   min-height: 52px;
   height: 56px;
   @media (min-width: 640px) {
-    height: 64px;
+    height: 60px;
   }
   background-color: var(--surface-card, #ffffff);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--border-subtle, #e2e8f0);
-  border-radius: var(--radius-card, 16px);
+  border: 1px solid var(--border-subtle, #e3e7e2);
+  border-radius: var(--radius-card, 10px);
   box-shadow: var(--shadow-subtle);
   position: relative;
   z-index: 40;
-  transition: all 0.2s ease;
+  transition: border-color 0.15s ease;
 }
 
 .nav-icon-btn {
@@ -112,37 +110,32 @@
   }
 }
 
-/* Command Palette Backdrop with Enhanced Blur & True Viewport Stacking */
+/* Command Palette Backdrop (không dùng glassmorphism blur) */
 .search-command-backdrop {
   position: fixed;
   inset: 0;
   z-index: 500;
-  background-color: rgba(15, 23, 42, 0.6);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background-color: rgba(23, 27, 24, 0.55);
   display: flex;
   align-items: flex-start;
   justify-content: center;
   padding-top: clamp(1.5rem, 8vh, 5rem);
   padding-left: 1rem;
   padding-right: 1rem;
-  animation: finpos-backdrop-fade 0.15s ease-out forwards;
+  animation: finpos-backdrop-fade 0.12s ease-out forwards;
 }
 
 /* Wide, polished Command Palette Dialog */
 .search-command-modal {
   width: 100%;
-  max-width: 48rem; /* 768px - Full enterprise breadth */
+  max-width: 48rem;
   background-color: var(--surface-elevated, #ffffff);
-  border: 1px solid var(--border-subtle, #e2e8f0);
-  border-radius: var(--radius-card, 16px);
-  box-shadow:
-    0 25px 50px -12px rgba(15, 23, 42, 0.35),
-    0 0 0 1px rgba(15, 23, 42, 0.08);
+  border: 1px solid var(--border-default, #cbd2ca);
+  border-radius: var(--radius-card, 10px);
+  box-shadow: var(--shadow-elevation-3);
   overflow: hidden;
   position: relative;
   z-index: 501;
-  animation: finpos-modal-slide 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 /* Command Item states */

@@ -13,7 +13,7 @@ import re
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
 from apps.common.authorization import VerifiedContext, owned_scope_filters
@@ -459,7 +459,7 @@ def _request_scope_matches(request, context):
 
 
 @transaction.atomic
-def claim_ai_request(worker_subject: str, revalidator=None):
+def claim_ai_request(worker_subject: str, revalidator=None, *, worker_client_id=None, request_types=()):
     """Worker local pull một AI request GPU_READY hoặc lease đã hết hạn.
 
     Revalidate quyền execute của actor gốc trước claim (DEC-15): bị thu hồi
@@ -472,12 +472,36 @@ def claim_ai_request(worker_subject: str, revalidator=None):
                                            AuthorizationDenied,
                                            revalidate_actor_permission)
 
+    if worker_client_id is not None:
+        from apps.common.enums import AvailabilityStatus
+        from apps.inference_runtime.models import WorkerNode
+        from apps.inference_runtime.services import worker_availability
+
+        if connection.vendor != "postgresql" or settings.GPU_MAX_CONCURRENT_GENERATIONS != 1:
+            raise MachineServiceError(
+                "WORKER_CAPACITY_NOT_CONFIGURED",
+                "Worker hybrid yêu cầu PostgreSQL và đúng một slot generation.",
+                http_status=503)
+        # Khóa chung trước khi đọc lease để hai worker không cùng chiếm slot MVP.
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                           ["posadvance:worker-ai-generation"])
+        worker = WorkerNode.objects.filter(worker_subject=worker_subject,
+                                           client_id=worker_client_id).first()
+        if worker is None or worker_availability(worker).status != AvailabilityStatus.READY:
+            return None
+        if AiRequest.objects.filter(
+                status__in=[AiRequest.Status.GPU_RUNNING, AiRequest.Status.CANCEL_REQUESTED],
+                lease_expires_at__gt=timezone.now()).exists():
+            return None
+
     now = timezone.now()
-    candidates = list(AiRequest.objects.select_for_update(skip_locked=True)
-                      .filter(Q(status=AiRequest.Status.GPU_READY)
-                              | Q(status=AiRequest.Status.GPU_RUNNING,
-                                  lease_expires_at__lte=now))
-                      .order_by("created_at")[:20])
+    queued = AiRequest.objects.filter(Q(status=AiRequest.Status.GPU_READY)
+                                      | Q(status=AiRequest.Status.GPU_RUNNING,
+                                          lease_expires_at__lte=now))
+    if request_types:
+        queued = queued.filter(request_type__in=request_types)
+    candidates = list(queued.select_for_update(skip_locked=True).order_by("created_at")[:20])
     for request in candidates:
         if request.deadline_at and request.deadline_at <= now:
             request.status = AiRequest.Status.TIMED_OUT
@@ -510,11 +534,16 @@ def claim_ai_request(worker_subject: str, revalidator=None):
                                         "version", "updated_at"])
             _record_delivery(request)
             continue
+        claimed_at = timezone.now()
+        if request.deadline_at and request.deadline_at <= claimed_at:
+            continue
         request.status = AiRequest.Status.GPU_RUNNING
         request.claimed_by_worker = worker_subject
         request.fencing_token += 1
-        request.lease_expires_at = now + timedelta(seconds=_ai_lease_seconds())
-        request.heartbeat_at = now
+        request.lease_expires_at = claimed_at + timedelta(seconds=_ai_lease_seconds())
+        if request.deadline_at:
+            request.lease_expires_at = min(request.lease_expires_at, request.deadline_at)
+        request.heartbeat_at = claimed_at
         request.version += 1
         request.save(update_fields=["status", "claimed_by_worker",
                                     "fencing_token", "lease_expires_at",
@@ -535,8 +564,9 @@ def _locked_claimed_request(request_id, worker_subject: str,
             request.claimed_by_worker != worker_subject:
         raise conflict("STALE_FENCING_TOKEN",
                        "Lease đã thuộc worker khác; kết quả cũ bị từ chối.")
-    if request.lease_expires_at is None or \
-            request.lease_expires_at <= timezone.now():
+    now = timezone.now()
+    if request.lease_expires_at is None or request.lease_expires_at <= now or (
+            request.deadline_at is not None and request.deadline_at <= now):
         raise conflict("LEASE_EXPIRED", "Lease đã hết hạn, phải claim lại.")
     return request
 
@@ -546,11 +576,15 @@ def heartbeat_ai_request(request_id, worker_subject: str,
                          fencing_token: int) -> dict:
     """Gia hạn lease AI request; trả cờ hủy để worker dừng an toàn."""
     request = _locked_claimed_request(request_id, worker_subject, fencing_token)
+    if request.status not in (AiRequest.Status.GPU_RUNNING, AiRequest.Status.CANCEL_REQUESTED):
+        raise conflict("INVALID_STATE", "Request không còn chạy trên worker.")
     now = timezone.now()
-    request.heartbeat_at = now
-    request.lease_expires_at = now + timedelta(seconds=_ai_lease_seconds())
-    request.save(update_fields=["heartbeat_at", "lease_expires_at",
-                                "updated_at"])
+    if request.status == AiRequest.Status.GPU_RUNNING:
+        request.heartbeat_at = now
+        request.lease_expires_at = now + timedelta(seconds=_ai_lease_seconds())
+        if request.deadline_at:
+            request.lease_expires_at = min(request.lease_expires_at, request.deadline_at)
+        request.save(update_fields=["heartbeat_at", "lease_expires_at", "updated_at"])
     return {"requestId": str(request.id), "status": request.status,
             "cancelRequested":
                 request.status == AiRequest.Status.CANCEL_REQUESTED,
@@ -604,7 +638,9 @@ def _commit_ai_result(request_id, worker_subject: str, fencing_token: int,
         _record_delivery(existing)
         return existing
     request = existing
-    if existing.status != AiRequest.Status.COMPLETED:
+    if existing.status not in (AiRequest.Status.GPU_RUNNING, AiRequest.Status.COMPLETED):
+        raise conflict("INVALID_STATE", "Request không còn nhận kết quả.")
+    if existing.status == AiRequest.Status.GPU_RUNNING:
         request = _locked_claimed_request(request_id, worker_subject, fencing_token)
     try:
         if revalidator is not None:
@@ -633,6 +669,10 @@ def _commit_ai_result(request_id, worker_subject: str, fencing_token: int,
         if request.result_hash == computed_hash:
             return request
         raise conflict("RESULT_ALREADY_COMMITTED", "Request đã có kết quả khác.")
+    # Core có thể phản hồi sau khi hết lease hoặc deadline; kiểm lại trước ghi.
+    now = timezone.now()
+    if request.lease_expires_at <= now or (request.deadline_at and request.deadline_at <= now):
+        raise conflict("LEASE_EXPIRED", "Lease đã hết hạn, phải claim lại.")
     request.result_hash = computed_hash
     request.save(update_fields=["result_hash", "updated_at"])
     completed = complete_request(request.id, draft_answer)

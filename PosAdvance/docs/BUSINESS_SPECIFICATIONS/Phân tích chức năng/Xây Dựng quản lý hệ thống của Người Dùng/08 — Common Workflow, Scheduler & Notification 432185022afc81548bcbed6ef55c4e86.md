@@ -69,3 +69,12 @@ Các trang con bên dưới là đặc tả chức năng theo 9 mục: mục đ�
 [COM-06 — Khóa an toàn, transaction và retry](08%20%E2%80%94%20Common%20Workflow,%20Scheduler%20&%20Notification/COM-06%20%E2%80%94%20Kh%C3%B3a%20an%20to%C3%A0n,%20transaction%20v%C3%A0%20retry%20432185022afc81d0b8dae2962da0073b.md)
 
 [COM-07 — Keycloak và đồng bộ Identity](08%20%E2%80%94%20Common%20Workflow,%20Scheduler%20&%20Notification/COM-07%20%E2%80%94%20Keycloak%20v%C3%A0%20%C4%91%E1%BB%93ng%20b%E1%BB%99%20Identity%20432185022afc8188bf6bc75fbf89695e.md)
+## Bổ sung IAM-RBAC-02 ngày 13/12/2026
+
+**APPROVED — IMPLEMENTATION_PENDING.** D01. System Staff bắt buộc requester khác reviewer và đi qua approval. Adapter SYSTEM là PROPOSED vì workflow hiện thiên business scope. APPLIED chỉ là commit provisioning intent; account ACTIVE cần provider evidence riêng.
+
+[Quyết định D01–D08](../../../../../../06_TASK_MANAGEMENT/TASK_REPORTS/IAM-RBAC-02/01_APPROVED_OWNER_DECISIONS.md)
+
+### IAM-RBAC-04 — Ranh giới D09
+
+Normal System Staff giữ maker–checker. INITIAL_BOOTSTRAP cần Admin và Reviewer độc lập; privileged provisioning và recovery nằm ngoài public workflow và phải có ủy quyền vận hành độc lập. Chưa kích hoạt các chế độ này. [Bootstrap readiness](../../../../../../06_TASK_MANAGEMENT/TASK_REPORTS/IAM-RBAC-04/05_BOOTSTRAP_IMPLEMENTATION_REPORT.md)

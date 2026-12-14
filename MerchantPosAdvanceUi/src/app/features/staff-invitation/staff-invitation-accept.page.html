@@ -1,1 +1,85 @@
-<main class="min-h-screen bg-greyScale-25 flex items-center justify-center p-4"><section class="bg-white border border-greyScale-200 rounded-xl p-6 md:p-8 max-w-2xl w-full space-y-4"><h1 class="title-h2">{{ nativeStore ? 'Lời mời tham gia cửa hàng' : 'Lời mời tham gia doanh nghiệp' }}</h1><p>Đăng nhập hoặc đăng ký Keycloak bằng đúng email nhận thư. Cần hoàn tất xác minh email trước khi Accept.</p>@if(loading()) {<p role="status">Đang xác minh lời mời...</p>}@if(error()) {<p role="alert" class="text-alertError-200">{{error()}}</p><div class="flex flex-wrap gap-3"><button class="btn-md border" (click)="login()">Đăng nhập / Đăng ký Keycloak</button><button class="btn-md border" (click)="inspect()">Kiểm tra lại sau khi xác minh email</button></div>}@if(invitation(); as invite) {<dl class="space-y-2">@if (merchantInvitation(); as merchant) {<div><dt class="text-sm text-greyScale-500">Doanh nghiệp</dt><dd class="font-semibold">{{merchant.merchantName}}</dd></div><div><dt class="text-sm text-greyScale-500">Email nhận lời mời</dt><dd>{{merchant.email}}</dd></div><div><dt class="text-sm text-greyScale-500">Phân công</dt><dd>{{(merchant.roleVersions | keyvalue).length}} Role · {{merchant.storeIds.length}} Store</dd></div>}<div><dt class="text-sm text-greyScale-500">Trạng thái / hết hạn</dt><dd>{{invite.status}} · {{invite.expiresAt | date:'dd/MM/yyyy HH:mm'}}</dd></div></dl>@if(actionable()) {<p>{{ nativeStore ? 'Chấp nhận để tham gia cửa hàng được mời.' : 'Chấp nhận để tham gia doanh nghiệp được mời.' }}</p><div class="flex gap-3"><button class="btn-lg bg-primary-300 text-white" [disabled]="busy()" (click)="accept()">{{busy() ? 'Đang xử lý...' : 'Chấp nhận lời mời'}}</button><button class="btn-lg border" [disabled]="busy()" (click)="decline()">Từ chối</button></div>}@else if (pendingUnavailable()) {<p role="status">Chức năng chấp nhận lời mời chưa sẵn sàng. Vui lòng liên hệ người mời.</p>@if (declineAvailable()) {<button class="btn-lg border" [disabled]="busy()" (click)="decline()">Từ chối lời mời</button>}}@else {@if (nativeStore && invite.status === "ACCEPTED") {<a class="btn-md border" href="/store-workspaces">Chọn workspace cửa hàng</a>}<p role="status">Lời mời đã được xử lý hoặc hết hạn. Liên hệ người mời nếu cần gửi lại.</p>}}</section></main>
+<main class="min-h-screen bg-greyScale-25 flex items-center justify-center p-4 sm:p-6">
+  <section class="pos-surface p-6 sm:p-8 max-w-2xl w-full space-y-5">
+    <div class="space-y-1">
+      <p class="text-xs font-medium text-greyScale-500">POS Advance</p>
+      <h1 class="title-h2">
+        {{ nativeStore ? 'Lời mời tham gia cửa hàng' : 'Lời mời tham gia doanh nghiệp' }}
+      </h1>
+    </div>
+
+    <p class="body-small leading-relaxed">
+      Đăng nhập hoặc đăng ký tài khoản bằng đúng email nhận thư. Cần hoàn tất xác minh email trước khi chấp nhận lời mời.
+    </p>
+
+    @if (loading()) {
+      <div role="status" aria-live="polite" class="flex items-center gap-2.5 text-sm text-greyScale-600 py-2">
+        <i class="pi pi-spin pi-spinner text-primary-300" aria-hidden="true"></i>
+        <span>Đang xác minh lời mời...</span>
+      </div>
+    }
+
+    @if (error()) {
+      <div role="alert" class="pos-alert pos-alert--error">
+        <span>{{ error() }}</span>
+      </div>
+      <div class="flex flex-wrap gap-3">
+        <button type="button" class="btn-md btn-primary" (click)="login()">Đăng nhập / Đăng ký Keycloak</button>
+        <button type="button" class="btn-md btn-secondary" (click)="inspect()">Kiểm tra lại sau khi xác minh email</button>
+      </div>
+    }
+
+    @if (invitation(); as invite) {
+      <dl class="divide-y divide-greyScale-100 border border-greyScale-100 rounded-lg bg-greyScale-25 px-4">
+        @if (merchantInvitation(); as merchant) {
+          <div class="py-3 flex flex-col sm:flex-row sm:justify-between gap-1">
+            <dt class="text-xs font-medium text-greyScale-500">Doanh nghiệp</dt>
+            <dd class="text-sm font-semibold text-greyScale-900">{{ merchant.merchantName }}</dd>
+          </div>
+          <div class="py-3 flex flex-col sm:flex-row sm:justify-between gap-1">
+            <dt class="text-xs font-medium text-greyScale-500">Email nhận lời mời</dt>
+            <dd class="text-sm text-greyScale-800">{{ merchant.email }}</dd>
+          </div>
+          <div class="py-3 flex flex-col sm:flex-row sm:justify-between gap-1">
+            <dt class="text-xs font-medium text-greyScale-500">Phân công</dt>
+            <dd class="text-sm text-greyScale-800 tabular-nums">
+              {{ (merchant.roleVersions | keyvalue).length }} Vai trò · {{ merchant.storeIds.length }} Cửa hàng
+            </dd>
+          </div>
+        }
+        <div class="py-3 flex flex-col sm:flex-row sm:justify-between gap-1">
+          <dt class="text-xs font-medium text-greyScale-500">Trạng thái / Hết hạn</dt>
+          <dd class="text-sm text-greyScale-800 flex items-center gap-2 tabular-nums">
+            <span class="pos-status">{{ invite.status }}</span>
+            <span class="text-xs text-greyScale-500 font-mono">{{ invite.expiresAt | date:'dd/MM/yyyy HH:mm' }}</span>
+          </dd>
+        </div>
+      </dl>
+
+      @if (actionable()) {
+        <p class="body-small">
+          {{ nativeStore ? 'Chấp nhận để tham gia cửa hàng được mời.' : 'Chấp nhận để tham gia doanh nghiệp được mời.' }}
+        </p>
+        <div class="flex flex-wrap gap-3 pt-1">
+          <button type="button" class="btn-md btn-primary" [disabled]="busy()" (click)="accept()">
+            {{ busy() ? 'Đang xử lý...' : 'Chấp nhận lời mời' }}
+          </button>
+          <button type="button" class="btn-md btn-secondary" [disabled]="busy()" (click)="decline()">Từ chối</button>
+        </div>
+      } @else if (pendingUnavailable()) {
+        <div role="status" class="pos-alert pos-alert--warning">
+          <span>Chức năng chấp nhận lời mời chưa sẵn sàng. Vui lòng liên hệ người mời.</span>
+        </div>
+        @if (declineAvailable()) {
+          <button type="button" class="btn-md btn-secondary" [disabled]="busy()" (click)="decline()">Từ chối lời mời</button>
+        }
+      } @else {
+        <div role="status" class="pos-alert">
+          <span>Lời mời đã được xử lý hoặc hết hạn. Liên hệ người mời nếu cần gửi lại.</span>
+        </div>
+        @if (nativeStore && invite.status === 'ACCEPTED') {
+          <a class="btn-md btn-primary no-underline" href="/store-workspaces">Chọn workspace cửa hàng</a>
+        }
+      }
+    }
+  </section>
+</main>

@@ -5,45 +5,136 @@ import { ApiService } from '../../core/services/systems/api.service';
 
 type Capability = 'FINANCE' | 'SALES' | 'INVENTORY';
 
+interface CapabilityState {
+  capability: Capability;
+  selected: boolean;
+  enabled: boolean;
+  readiness: boolean;
+  effective: boolean;
+  readinessReason?: string | null;
+  remediationAction?: string | null;
+}
+
 interface CapabilitySelection {
   selected: Capability[];
   configured: Capability[];
   actions: string[];
+  states?: CapabilityState[];
 }
 
 @Component({
   selector: 'app-group-capability-selection',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="space-y-2">
-      <h2 class="font-semibold">Nhu cầu vận hành</h2>
+    <section class="pos-surface p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-sm font-semibold text-greyScale-900 m-0">Nhu cầu vận hành của hệ thống</h2>
+        <span class="text-xs text-greyScale-500">Điều kiện sẵn sàng áp dụng theo dữ liệu thực tế</span>
+      </div>
       @if (busy()) {
-        <p aria-live="polite">Đang cập nhật nhu cầu...</p>
+        <p role="status" aria-live="polite" class="text-xs text-greyScale-600 m-0">Đang cập nhật phân hệ...</p>
       }
       @if (error()) {
-        <p role="alert">{{ error() }}</p>
-        <button type="button" class="btn-md border" [disabled]="busy()" (click)="load()">Thử lại</button>
+        <div role="alert" class="pos-alert pos-alert--error flex-wrap items-center justify-between gap-2">
+          <span class="text-xs">{{ error() }}</span>
+          <button type="button" class="btn-sm btn-secondary" [disabled]="busy()" (click)="load()">Thử lại</button>
+        </div>
       }
       @if (snapshot(); as selection) {
-        <ul>
+        <ul class="divide-y divide-greyScale-100 m-0 p-0 list-none">
           @for (option of options; track option.code) {
-            <li>
-              <label>
-                <input type="checkbox" [checked]="selection.selected.includes(option.code)"
-                  [disabled]="busy() || !canEdit() || selection.configured.includes(option.code)"
-                  (change)="toggle(option.code, $event)" />
-                {{ option.label }}
-              </label>
-              @if (selection.selected.includes(option.code)) {
-                @if (selection.configured.includes(option.code)) {
-                  <span> · Đã cấu hình</span>
-                  @if (canEdit()) {
-                    <button type="button" class="btn-md border" [disabled]="busy()"
-                      (click)="configure(option.code, false)">Ngừng chức năng</button>
+            <li class="py-3 flex flex-col gap-1.5 text-sm">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="inline-flex items-center gap-2 text-greyScale-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    class="h-4 w-4 accent-primary-300"
+                    [checked]="selection.selected.includes(option.code)"
+                    [disabled]="busy() || !canEdit() || selection.configured.includes(option.code)"
+                    (change)="toggle(option.code, $event)"
+                  />
+                  <span class="font-medium">{{ option.label }}</span>
+                </label>
+                <div class="flex items-center gap-2">
+                  @if (stateOf(selection, option.code); as capState) {
+                    @if (capState.effective) {
+                      <span class="pos-status pos-status--success">Đang hoạt động</span>
+                      @if (canEdit()) {
+                        <button
+                          type="button"
+                          class="btn-sm btn-tertiary"
+                          [disabled]="busy()"
+                          (click)="configure(option.code, false)"
+                        >
+                          Ngừng chức năng
+                        </button>
+                      }
+                    } @else if (capState.selected && capState.enabled && !capState.readiness) {
+                      <span class="pos-status pos-status--warning">Chưa sẵn sàng</span>
+                      @if (canEdit()) {
+                        <button
+                          type="button"
+                          class="btn-sm btn-secondary"
+                          [disabled]="busy()"
+                          (click)="configure(option.code, true)"
+                        >
+                          Kiểm tra lại
+                        </button>
+                      }
+                    } @else if (capState.selected) {
+                      <span class="pos-status">Đã chọn — Chưa kích hoạt</span>
+                      @if (canEdit()) {
+                        <button
+                          type="button"
+                          class="btn-sm btn-secondary"
+                          [disabled]="busy()"
+                          (click)="configure(option.code, true)"
+                        >
+                          Kiểm tra &amp; kích hoạt
+                        </button>
+                      }
+                    } @else {
+                      <span class="text-xs text-greyScale-400">Chưa chọn</span>
+                    }
+                  } @else {
+                    @if (selection.selected.includes(option.code)) {
+                      @if (selection.configured.includes(option.code)) {
+                        <span class="pos-status pos-status--success">Đang hoạt động</span>
+                        @if (canEdit()) {
+                          <button
+                            type="button"
+                            class="btn-sm btn-tertiary"
+                            [disabled]="busy()"
+                            (click)="configure(option.code, false)"
+                          >
+                            Ngừng chức năng
+                          </button>
+                        }
+                      } @else if (canEdit()) {
+                        <span class="pos-status">Đã chọn — Chưa kích hoạt</span>
+                        <button
+                          type="button"
+                          class="btn-sm btn-secondary"
+                          [disabled]="busy()"
+                          (click)="configure(option.code, true)"
+                        >
+                          Kiểm tra &amp; kích hoạt
+                        </button>
+                      }
+                    } @else {
+                      <span class="text-xs text-greyScale-400">Chưa chọn</span>
+                    }
                   }
-                } @else if (canEdit()) {
-                  <button type="button" class="btn-md border" [disabled]="busy()"
-                    (click)="configure(option.code, true)">Kiểm tra và kích hoạt</button>
+                </div>
+              </div>
+              @if (stateOf(selection, option.code); as capState) {
+                @if (capState.selected && !capState.readiness && capState.readinessReason) {
+                  <p class="text-xs text-amber-700 bg-amber-50/70 rounded px-2.5 py-1.5 m-0">
+                    {{ capState.readinessReason }}
+                    @if (capState.remediationAction) {
+                      — {{ capState.remediationAction }}
+                    }
+                  </p>
                 }
               }
             </li>
@@ -60,10 +151,14 @@ export class GroupCapabilitySelectionComponent {
   readonly error = signal('');
   readonly canEdit = computed(() => this.snapshot()?.actions.includes('EDIT_CAPABILITY_SELECTION') === true);
   readonly options: ReadonlyArray<{ code: Capability; label: string }> = [
-    { code: 'FINANCE', label: 'Thu chi' },
-    { code: 'SALES', label: 'Bán hàng' },
+    { code: 'SALES', label: 'Bán hàng & Đơn hàng' },
     { code: 'INVENTORY', label: 'Quản lý kho' },
+    { code: 'FINANCE', label: 'Thu chi & Dòng tiền' },
   ];
+
+  stateOf(selection: CapabilitySelection, code: Capability): CapabilityState | null {
+    return selection.states?.find((item) => item.capability === code) ?? null;
+  }
 
   private readonly api = inject(ApiService);
   private readonly destroyRef = inject(DestroyRef);

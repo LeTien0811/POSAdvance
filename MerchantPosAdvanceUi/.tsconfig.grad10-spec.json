@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./out-tsc/spec",
+    "types": ["vitest/globals"]
+  },
+  "include": [
+    "src/**/*.d.ts",
+    "src/app/core/authorization/authorization-views.spec.ts",
+    "src/app/core/authorization/graduation10-workspace.spec.ts",
+    "src/app/core/services/merchants/merchant-setup-wizard.service.spec.ts"
+  ]
+}

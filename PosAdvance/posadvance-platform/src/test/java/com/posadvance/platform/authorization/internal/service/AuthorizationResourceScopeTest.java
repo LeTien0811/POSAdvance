@@ -68,6 +68,10 @@ class AuthorizationResourceScopeTest {
         when(roles.findById("role-1")).thenReturn(Optional.of(role));
         when(permissions.findOwnActivePermissions(merchantActor)).thenReturn(List.of(
                 PermissionsResponse.builder().code("GROUP_MANAGEMENT")
+                        .permissionScope(PermissionScope.MERCHANT).status("ACTIVE").build(),
+                PermissionsResponse.builder().code("SUPPLIER_DIRECTORY")
+                        .permissionScope(PermissionScope.MERCHANT).status("ACTIVE").build(),
+                PermissionsResponse.builder().code("CUSTOMER_DIRECTORY")
                         .permissionScope(PermissionScope.MERCHANT).status("ACTIVE").build()));
     }
 
@@ -123,5 +127,17 @@ class AuthorizationResourceScopeTest {
         var decision = authorization.author(
                 "GROUP_MANAGEMENT", "ROLE", null, null, "subject-1");
         assertTrue(decision.isAllowed());
+    }
+
+    @Test
+    void supplierAndCustomerResourceTypesAreAuthorizedWithinMerchantBranch() {
+        assertTrue(authorization.author(
+                "SUPPLIER_DIRECTORY", "SUPPLIER", null, null, "subject-1").isAllowed());
+        assertTrue(authorization.author(
+                "CUSTOMER_DIRECTORY", "CUSTOMER", null, null, "subject-1").isAllowed());
+        var denied = authorization.author(
+                "SUPPLIER_OPERATION", "SUPPLIER", null, null, "subject-1");
+        assertFalse(denied.isAllowed());
+        assertEquals("PERMISSION_DENIED", denied.reason());
     }
 }

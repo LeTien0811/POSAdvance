@@ -144,4 +144,14 @@ Câu hỏi: ông muốn ưu tiên luồng đăng ký mới trước và giữ t�
 - [x]  Chốt luồng setup, dữ liệu tối thiểu, gợi ý tổ chức, workspace và phạm vi legacy.
 - [x]  Owner xác nhận đóng TL-01.
 - [x]  Mở [TL-02 — Business Configuration & View Resolution](TL-02%20%E2%80%94%20Business%20Configuration%20&%20View%20Resolution%20433185022afc8188a20bf57a9c4a5ae8.md) theo kết quả TL-01.
+
+## Cập nhật triển khai GRADUATION-10 — 14/12/2026
+
+Các quyết định đã chốt trong `TL-01` (`ONB-01`..`ONB-07`, `ONB-R01`..`ONB-R03`) và [MEM-06](../X%C3%A2y%20D%E1%BB%B1ng%20qu%E1%BA%A3n%20l%C3%BD%20h%E1%BB%87%20th%E1%BB%91ng%20c%E1%BB%A7a%20Ng%C6%B0%E1%BB%9Di%20D%C3%B9ng/01%20%E2%80%94%20Membership%20Member%20&%20WorkingContext/MEM-06%20%E2%80%94%20Setup%20Wizard%20%E2%80%94%20kh%E1%BB%9Fi%20t%E1%BA%A1o%20doanh%20nghi%E1%BB%87p%20432185022afc81b387fdd503b048f8de.md) đã được triển khai và kiểm chứng thực tế trên Local QA và AWS EC2 (`be-20261214-rc5`, `fe-20261214-cloud-v3`, seed `business-owner-permissions-and-role.sql`):
+
+- **Đơn giản hóa Setup Wizard (3 bước):** Không bắt buộc nhập lại thông tin Cửa hàng; số điện thoại tùy chọn; mục **Tùy chỉnh cửa hàng đầu tiên** ẩn mặc định ở Bước 3 và cho phép mở rộng khi Owner muốn đặt tên/mã/địa chỉ Store khác với đơn vị kinh doanh.
+- **Tự động khởi tạo Store kế thừa:** Khi `store` / `storeBusinessActivities` bỏ trống, Backend tạo cửa hàng đầu tiên `ACTIVE` trong cùng transaction với Group/Merchant/WorkingContext và sinh mã `ST-[A-Z2-9]{8}`.
+- **Không auto-select FINANCE & không tạo dữ liệu giả:** `FINANCE` yêu cầu `MoneyAccount ACTIVE` thực tế mới đạt sẵn sàng (`409` nếu cố chọn sớm ở Setup Wizard); `SALES` và `INVENTORY` sẵn sàng ngay khi có Store `ACTIVE`.
+- **Idempotency & Chống ghi đè:** `POST /api/v1/merchants/setup-wizard/group` trả `201` khi replay cùng `Idempotency-Key` và cùng payload, `409 GROUP_SETUP_IDEMPOTENCY_CONFLICT` khi thay đổi payload trên cùng khóa.
+- **Điều hướng Workspace theo WorkingContext & quyền Backend:** Hoàn tất Setup cho phép vào thẳng bảng điều khiển đơn vị kinh doanh hoặc Không gian Group (`/workspace-start`); Landing Page nhận diện phiên đăng nhập im lặng để hiển thị CTA vào không gian làm việc/đăng xuất thay cho vòng lặp đăng nhập.
 - [x]  Khi đủ cụm thiết kế, chuyển đặc tả chính và ghi liên kết.

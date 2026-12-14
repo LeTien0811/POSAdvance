@@ -57,7 +57,15 @@ export class WorkspaceDirectoryComponent {
   choose(merchantId: string, storeId?: string): void {
     if (this.switching()) return;
     this.pending.set({ merchantId, storeId });
-    if (this.auth.isBusiness()) this.confirm();
+    if (this.auth.isBusiness() || !!this.auth.groupInfo?.()) this.confirm();
+  }
+
+  enterGroupWorkspace(): void {
+    if (this.switching()) return;
+    this.auth.enterGroupSpace();
+    this.authorization.invalidate();
+    this.selected.emit();
+    void this.router.navigateByUrl('/workspace-start');
   }
 
   chooseBusiness(): void {

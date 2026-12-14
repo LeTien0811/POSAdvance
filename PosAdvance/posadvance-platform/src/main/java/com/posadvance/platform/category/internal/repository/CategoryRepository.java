@@ -21,9 +21,9 @@ public interface CategoryRepository extends JpaRepository<Category, String>,
                left join MerchantCategoryAssignment mca
                    on mca.categoryId = c.categoryId and mca.merchantId = :merchantId
                where (c.initialCategory = true or mca.merchantCategoryAssignmentId is not null)
-                 and (:keyword is null
-                      or lower(c.name) like lower(concat('%', :keyword, '%')) escape '\\'
-                      or lower(c.code) like lower(concat('%', :keyword, '%')) escape '\\')
+                 and (cast(:keyword as string) is null
+                      or lower(c.name) like lower(concat('%', cast(:keyword as string), '%')) escape '\\'
+                      or lower(c.code) like lower(concat('%', cast(:keyword as string), '%')) escape '\\')
                """)
      Page<Category> searchForMerchant(
                @Param("merchantId") String merchantId,
@@ -33,9 +33,9 @@ public interface CategoryRepository extends JpaRepository<Category, String>,
      @Query("""
                select c from Category c
                where c.initialCategory = true
-                 and (:keyword is null
-                      or lower(c.name) like lower(concat('%', :keyword, '%')) escape '\\'
-                      or lower(c.code) like lower(concat('%', :keyword, '%')) escape '\\')
+                 and (cast(:keyword as string) is null
+                      or lower(c.name) like lower(concat('%', cast(:keyword as string), '%')) escape '\\'
+                      or lower(c.code) like lower(concat('%', cast(:keyword as string), '%')) escape '\\')
                """)
      Page<Category> searchForSystem(
                @Param("keyword") String keyword,

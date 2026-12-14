@@ -86,7 +86,13 @@ public class InventoryCapabilityOperations implements CapabilityOperations {
 
     @Override
     public boolean readyUnderLock(String groupId, String merchantId, String storeId) {
-        if (blank(groupId) || blank(merchantId)) return false;
+        if (blank(groupId)) return false;
+        if (blank(merchantId)) {
+            if (!blank(storeId)) return false;
+            List<String> merchantIds = branches.findActiveMerchantIdsInGroup(groupId);
+            if (merchantIds.isEmpty()) return false;
+            return merchantIds.stream().noneMatch(mId -> hasNegativeOrDriftBalance(mId, null));
+        }
         boolean branchMatches = merchants.findGroupId(merchantId)
                 .filter(groupId::equals).isPresent()
                 && branches.findActiveMerchantBranch(merchantId)

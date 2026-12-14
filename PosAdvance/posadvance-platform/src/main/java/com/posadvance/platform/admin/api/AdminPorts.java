@@ -25,6 +25,19 @@ public final class AdminPorts {
         void assignSystemRole(String actorUserId, UUID targetMembershipId, String roleCode, String reason);
 
         void revokeSystemRole(String actorUserId, UUID targetMembershipId, String roleCode, String reason);
+
+        /**
+         * Gán vai trò khởi tạo duy nhất trong quá trình System Bootstrap nguyên tử
+         * (chỉ chấp nhận SYSTEM_ADMIN hoặc SYSTEM_AUDITOR). Không dùng cho API thường.
+         */
+        default void assignInitialBootstrapSystemRole(UUID targetMembershipId, String roleCode, String operatorSubject) {
+            throw new UnsupportedOperationException("Bootstrap system role assignment is not configured");
+        }
+
+        /** Kiểm tra vai trò hệ thống chuẩn (roleScope=SYSTEM, ownerScope=SYSTEM, ACTIVE) đã sẵn sàng. */
+        default boolean hasActiveSystemRole(String roleCode) {
+            return false;
+        }
     }
 
     public interface MerchantPort {

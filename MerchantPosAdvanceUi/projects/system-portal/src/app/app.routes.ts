@@ -235,11 +235,18 @@ export const routes: Routes = [
       }),
     ],
   },
+  accessState('login-required', {
+    kind: 'empty',
+    title: 'Đăng nhập System Portal',
+    description:
+      'Phiên làm việc chưa được xác thực (401). Vui lòng đăng nhập bằng tài khoản System hợp lệ qua cổng xác thực POS Advance.',
+    code: 'UNAUTHENTICATED',
+  }),
   accessState('forbidden', {
     kind: 'error',
     title: 'Không có quyền truy cập System Portal',
     description:
-      'Tài khoản hiện tại không có bằng chứng System membership do Backend xác minh.',
+      'Tài khoản hiện tại không có bằng chứng System membership (exact realm System + Core SystemMembership ACTIVE) do Backend xác minh.',
     code: 'ACCESS_DENIED',
   }),
   accessState('blocked-authorization', {

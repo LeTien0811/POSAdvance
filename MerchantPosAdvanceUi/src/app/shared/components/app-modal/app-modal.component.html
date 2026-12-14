@@ -1,15 +1,17 @@
 <dialog
   #modal
-  class="rounded-xl shadow-lg border-0 p-0 m-auto bg-greyScale-0 backdrop:bg-greyScale-900/50 backdrop:backdrop-blur-sm min-w-[400px]"
+  class="w-full max-w-lg sm:min-w-[400px] max-w-[calc(100vw-2rem)] rounded-[var(--radius-card)] border border-greyScale-200 p-0 m-auto bg-greyScale-0 shadow-sm backdrop:bg-greyScale-900/50"
 >
-  <div class="box-full-h gap-4 p-6">
-    <header class="flex justify-between items-center w-full">
+  <div class="box-full-h gap-4 p-5 sm:p-6">
+    <header class="flex justify-between items-center w-full pb-3 border-b border-greyScale-100">
       <h2 class="title-h3 m-0">{{ title }}</h2>
       <button
+        type="button"
         (click)="close()"
-        class="text-greyScale-400 hover:text-greyScale-900 transition-colors p-1 rounded-full hover:bg-greyScale-50 cursor-pointer"
+        aria-label="Đóng hộp thoại"
+        class="inline-flex h-8 w-8 items-center justify-center text-greyScale-500 hover:text-greyScale-900 transition-colors rounded-md hover:bg-greyScale-50 focus-visible:outline-2 focus-visible:outline-primary-300 cursor-pointer"
       >
-        <i class="pi pi-times text-xl"></i>
+        <i class="pi pi-times text-base" aria-hidden="true"></i>
       </button>
     </header>
     <div class="w-full body-text">

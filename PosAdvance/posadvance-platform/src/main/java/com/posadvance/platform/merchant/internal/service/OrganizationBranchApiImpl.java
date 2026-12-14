@@ -53,4 +53,15 @@ public class OrganizationBranchApiImpl implements OrganizationBranchApi {
                 .filter(id -> merchants.findById(id).filter(merchant -> merchant.isActive()).isPresent())
                 .toList();
     }
+
+    @Override
+    public List<String> findActiveStoreIdsInMerchant(String merchantId) {
+        if (findActiveMerchantBranch(merchantId).isEmpty()) {
+            return List.of();
+        }
+        return bindings.findActiveAssignmentsForMerchant(merchantId).stream()
+                .map(MerchantStoreAssignmentApi.Binding::storeId)
+                .filter(storeId -> findActiveStoreBranch(storeId).isPresent())
+                .toList();
+    }
 }

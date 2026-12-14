@@ -16,6 +16,10 @@ public final class ApiProblem extends RuntimeException {
         return new ApiProblem(HttpStatus.BAD_REQUEST, "INVALID_INPUT", message);
     }
 
+    public static ApiProblem unauthenticated() {
+        return new ApiProblem(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Authentication required");
+    }
+
     public static ApiProblem denied() {
         return new ApiProblem(HttpStatus.FORBIDDEN, "FORBIDDEN", "Access denied");
     }

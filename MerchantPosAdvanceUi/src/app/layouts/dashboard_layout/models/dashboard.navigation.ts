@@ -79,7 +79,7 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
     route: '/dashboard/ai-assistant',
     access: {
       contexts: CONTEXTS.OPERATION,
-      anyOf: ['machine.conversation.use', 'machine.ai.request.read'],
+      view: 'AI_ASSISTANT',
     },
   },
   // ==========================================
@@ -821,11 +821,7 @@ export function filterNavigation(
  * 7. Không xác định được policy duy nhất -> deny.
  */
 export function policyForRoute(url: string, contextType?: ScopeMode): AuthorizationPolicy {
-  console.log('[DEBUG policyForRoute]', {
-    url,
-    contextType,
-    isResolved: isResolvedContext(contextType),
-  });
+  const cleanUrl = url.split('?')[0].split('#')[0];
 
   if (!isResolvedContext(contextType)) {
     return { unsupported: true };

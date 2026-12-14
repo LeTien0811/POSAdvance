@@ -14,11 +14,11 @@
     <div class="h-6 w-px bg-greyScale-100 hidden sm:block"></div>
 
     <!-- Reactive Breadcrumb & Active Page Title (Hidden on small mobile < sm to prioritize flex search) -->
-    <div class="hidden sm:flex flex-col min-w-0 max-w-[120px] md:max-w-[160px] lg:max-w-[220px]">
-      <span class="text-[11px] font-semibold uppercase tracking-wider text-greyScale-400 leading-none mb-0.5 truncate">
+    <div class="hidden sm:flex flex-col min-w-0 max-w-[140px] md:max-w-[180px] lg:max-w-[240px]">
+      <span class="text-xs font-medium text-greyScale-500 leading-none mb-0.5 truncate">
         {{ activeModule() }}
       </span>
-      <h1 class="text-xs sm:text-sm md:text-base font-bold text-greyScale-900 truncate leading-tight">
+      <h1 class="text-xs sm:text-sm md:text-base font-semibold text-greyScale-900 truncate leading-tight">
         {{ activeTitle() }}
       </h1>
     </div>
@@ -35,8 +35,20 @@
       <span class="hidden md:inline">Không gian</span>
     </button>
 
+    @if (authService.groupInfo?.(); as group) {
+      <button
+        type="button"
+        (click)="returnToGroupSpace()"
+        class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-greyScale-50 hover:bg-greyScale-100 border border-greyScale-200 text-xs font-medium text-greyScale-700 transition cursor-pointer shrink-0"
+        [attr.title]="'Quay lại hệ thống: ' + group.name"
+      >
+        <i class="pi pi-arrow-left text-xs text-greyScale-500" aria-hidden="true"></i>
+        <span class="hidden lg:inline">{{ group.name }}</span>
+      </button>
+    }
+
     @if (authService.merchantChoices().length > 1) {
-      <select aria-label="Chuyển doanh nghiệp" class="max-w-[85px] xs:max-w-[110px] sm:max-w-40 border border-greyScale-200 rounded-lg p-1 sm:p-2 text-[11px] sm:text-xs truncate shrink-0" [ngModel]="authService.activeMerchantId()" (ngModelChange)="authService.selectMerchant($event)">
+      <select aria-label="Chuyển doanh nghiệp" class="max-w-[85px] xs:max-w-[110px] sm:max-w-40 border border-greyScale-200 rounded-lg p-1 sm:p-2 text-[11px] sm:text-xs truncate shrink-0" [ngModel]="authService.activeMerchantId()" (ngModelChange)="switchMerchant($event)">
         <option [ngValue]="null">Chọn doanh nghiệp</option>
         @for (merchant of authService.merchantChoices(); track merchant.merchantId) { <option [value]="merchant.merchantId">{{ merchant.displayName }}</option> }
       </select>
@@ -48,64 +60,63 @@
         <button
           type="button"
           (click)="toggleStoreDropdown($event)"
-          class="inline-flex items-center gap-1 sm:gap-1.5 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-full bg-greyScale-50 hover:bg-greyScale-100 border border-greyScale-200 text-[11px] sm:text-xs font-medium text-greyScale-800 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-primary-300 shadow-2xs shrink-0 max-w-[125px] xs:max-w-[145px] sm:max-w-[200px]"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-greyScale-50 hover:bg-greyScale-100 border border-greyScale-200 text-xs font-medium text-greyScale-800 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-primary-300 shrink-0 max-w-[140px] sm:max-w-[210px]"
           aria-label="Chọn cửa hàng quản lý"
           [attr.aria-expanded]="showStoreDropdown()"
         >
           @if (storeContext.isMerchantScope()) {
-            <i class="pi pi-building text-xs text-amber-600 shrink-0"></i>
-            <span class="max-w-[60px] xs:max-w-[80px] sm:max-w-[110px] lg:max-w-[140px] truncate font-semibold text-greyScale-900">Toàn bộ</span>
-            <span class="hidden sm:inline-block text-[9px] px-1 py-0.2 rounded font-semibold bg-amber-100 text-amber-800 tracking-tight shrink-0">Merchant</span>
+            <i class="pi pi-building text-xs text-greyScale-600 shrink-0" aria-hidden="true"></i>
+            <span class="max-w-[80px] sm:max-w-[120px] lg:max-w-[140px] truncate font-semibold text-greyScale-900">Toàn bộ</span>
+            <span class="hidden sm:inline-block text-[11px] px-1.5 py-0.5 rounded bg-greyScale-100 text-greyScale-700 font-medium shrink-0">Merchant</span>
           } @else {
             <ng-icon name="matStorefront" class="text-xs sm:text-sm text-primary-300 shrink-0" />
-            <span class="max-w-[60px] xs:max-w-[80px] sm:max-w-[110px] lg:max-w-[140px] truncate font-semibold">{{ storeContext.currentStoreName() }}</span>
+            <span class="max-w-[80px] sm:max-w-[120px] lg:max-w-[150px] truncate font-semibold">{{ storeContext.currentStoreName() }}</span>
           }
-          <i class="pi pi-chevron-down text-[9px] sm:text-[10px] text-greyScale-500 transition-transform shrink-0" [class.rotate-180]="showStoreDropdown()"></i>
-          <span class="hidden sm:inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" title="Hệ thống hoạt động trực tuyến"></span>
+          <i class="pi pi-chevron-down text-[10px] text-greyScale-500 transition-transform shrink-0" [class.rotate-180]="showStoreDropdown()" aria-hidden="true"></i>
         </button>
 
         <!-- Store Selection Popover -->
         @if (showStoreDropdown()) {
           <div
-            class="dropdown-card w-72 sm:w-80 max-w-[calc(100vw-2rem)] p-0 overflow-hidden absolute left-0 top-full mt-2 z-50 shadow-lg border border-greyScale-100 bg-white rounded-xl"
+            class="dropdown-card w-72 sm:w-80 max-w-[calc(100vw-2rem)] p-0 overflow-hidden absolute left-0 top-full mt-2 z-50 border border-greyScale-200 bg-greyScale-0 rounded-[var(--radius-card)]"
             (click)="$event.stopPropagation()"
           >
             <div class="px-3.5 py-2.5 bg-greyScale-50 border-b border-greyScale-100 flex items-center justify-between">
-              <span class="text-xs font-bold text-greyScale-800">Cửa hàng đang quản lý</span>
-              <span class="text-[10px] text-greyScale-500 font-mono">{{ storeContext.stores().length }} điểm bán</span>
+              <span class="text-xs font-semibold text-greyScale-900">Cửa hàng đang quản lý</span>
+              <span class="text-xs text-greyScale-500 font-mono tabular-nums">{{ storeContext.stores().length }} điểm bán</span>
             </div>
 
             <!-- Tùy chọn: Toàn bộ Merchant (Chưa chọn store -> Query theo Merchant) -->
-            <div [hidden]="!storeContext.merchantViewAllowed()" class="p-1 border-b border-greyScale-100 bg-greyScale-25/50">
+            <div [hidden]="!storeContext.merchantViewAllowed()" class="p-1 border-b border-greyScale-100 bg-greyScale-25">
               <button
                 type="button"
                 (click)="onSelectMerchantScope()"
-                class="w-full text-left px-3 py-2 rounded-lg flex items-center justify-between hover:bg-greyScale-100/70 transition cursor-pointer"
-                [ngClass]="{ 'bg-primary-50/60 text-primary-500 font-semibold shadow-2xs': storeContext.isMerchantScope() }"
+                class="w-full text-left px-3 py-2 rounded-lg flex items-center justify-between hover:bg-greyScale-100 transition cursor-pointer"
+                [ngClass]="{ 'bg-primary-0 text-primary-400 font-semibold': storeContext.isMerchantScope() }"
               >
                 <div class="flex items-center gap-2.5 min-w-0 pr-2">
                   <div
-                    class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
-                    [ngClass]="storeContext.isMerchantScope() ? 'bg-amber-100 text-amber-700' : 'bg-greyScale-100 text-greyScale-600'"
+                    class="w-7 h-7 rounded-md flex items-center justify-center shrink-0"
+                    [ngClass]="storeContext.isMerchantScope() ? 'bg-primary-50 text-primary-400' : 'bg-greyScale-100 text-greyScale-600'"
                   >
-                    <i class="pi pi-building text-xs"></i>
+                    <i class="pi pi-building text-xs" aria-hidden="true"></i>
                   </div>
                   <div class="flex flex-col min-w-0">
                     <div class="flex items-center gap-1.5">
                       <span class="text-xs font-semibold text-greyScale-900 truncate">
                         Toàn bộ Merchant
                       </span>
-                      <span class="text-[9px] px-1.5 py-0.2 rounded font-medium bg-amber-50 text-amber-700 border border-amber-200">
-                        Chưa chọn Store
+                      <span class="text-[11px] px-1.5 py-0.5 rounded font-medium bg-greyScale-100 text-greyScale-700">
+                        Tất cả chi nhánh
                       </span>
                     </div>
-                    <span class="text-[11px] text-greyScale-500 truncate mt-0.5">
-                      Truy vấn dữ liệu cấp Merchant (Tất cả chi nhánh)
+                    <span class="text-xs text-greyScale-500 truncate mt-0.5">
+                      Truy vấn dữ liệu cấp Merchant
                     </span>
                   </div>
                 </div>
                 @if (storeContext.isMerchantScope()) {
-                  <i class="pi pi-check text-xs text-primary-500 shrink-0"></i>
+                  <i class="pi pi-check text-xs text-primary-300 shrink-0" aria-hidden="true"></i>
                 }
               </button>
             </div>
@@ -116,14 +127,14 @@
                   type="button"
                   (click)="onSelectStore(store)"
                   class="w-full text-left px-3 py-2 rounded-lg flex items-center justify-between hover:bg-greyScale-50 transition cursor-pointer"
-                  [ngClass]="{ 'bg-primary-0/30 text-primary-400 font-semibold': isCurrentStore(store) }"
+                  [ngClass]="{ 'bg-primary-0 text-primary-400 font-semibold': isCurrentStore(store) }"
                 >
                   <div class="flex items-center gap-2.5 min-w-0 pr-2">
                     <div
-                      class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-greyScale-100 text-greyScale-600"
-                      [ngClass]="{ 'bg-primary-100 text-primary-600': isCurrentStore(store) }"
+                      class="w-7 h-7 rounded-md flex items-center justify-center shrink-0 bg-greyScale-100 text-greyScale-600"
+                      [ngClass]="{ 'bg-primary-50 text-primary-400': isCurrentStore(store) }"
                     >
-                      <i class="pi pi-shop text-xs"></i>
+                      <i class="pi pi-shop text-xs" aria-hidden="true"></i>
                     </div>
                     <div class="flex flex-col min-w-0">
                       <div class="flex items-center gap-1.5">
@@ -131,16 +142,16 @@
                           {{ store.storeName || store.name }}
                         </span>
                         @if (store.status === 'ACTIVE') {
-                          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="Đang hoạt động"></span>
+                          <span class="text-[11px] text-alertSuccess-200 font-medium shrink-0">Hoạt động</span>
                         }
                       </div>
-                      <span class="text-[11px] text-greyScale-500 truncate mt-0.5">
+                      <span class="text-xs text-greyScale-500 truncate mt-0.5">
                         {{ store.storeAddress || store.address || store.storeType || 'Điểm bán chi nhánh' }}
                       </span>
                     </div>
                   </div>
                   @if (isCurrentStore(store)) {
-                    <i class="pi pi-check text-xs text-primary-300 shrink-0"></i>
+                    <i class="pi pi-check text-xs text-primary-300 shrink-0" aria-hidden="true"></i>
                   }
                 </button>
               } @empty {
@@ -151,8 +162,8 @@
             </div>
 
             <!-- Footer: Hiển thị scopeNotice rõ ràng -->
-            <div class="px-3.5 py-2 bg-greyScale-50 border-t border-greyScale-100 flex items-center gap-1.5 text-[11px] text-greyScale-600">
-              <i class="pi pi-info-circle text-[11px] text-primary-400"></i>
+            <div class="px-3.5 py-2 bg-greyScale-50 border-t border-greyScale-100 flex items-center gap-1.5 text-xs text-greyScale-600">
+              <i class="pi pi-info-circle text-xs text-primary-300" aria-hidden="true"></i>
               <span class="truncate">{{ storeContext.scopeNotice() }}</span>
             </div>
           </div>
@@ -161,12 +172,11 @@
     } @else {
       <!-- Member Scope Indicator: Nút chuyển đổi hoàn toàn bị ẩn, chỉ hiển thị cửa hàng cố định của Member -->
       <div
-        class="hidden xl:inline-flex items-center gap-2 px-3 py-1 rounded-full bg-greyScale-50 border border-greyScale-100 text-xs font-medium text-greyScale-700 ml-1"
+        class="hidden xl:inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-greyScale-50 border border-greyScale-100 text-xs font-medium text-greyScale-700 ml-1"
         title="Cửa hàng được phân công"
       >
         <ng-icon name="matStorefront" class="text-sm text-greyScale-500" />
         <span class="max-w-[120px] lg:max-w-[140px] truncate font-medium">{{ storeContext.currentStoreName() }}</span>
-        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500" title="Cửa hàng hiện tại"></span>
       </div>
     }
   </div>
@@ -216,7 +226,7 @@
       [attr.aria-label]="isDarkMode() ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'"
       [title]="isDarkMode() ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'"
     >
-      <i [class]="isDarkMode() ? 'pi pi-sun text-amber-400 text-base' : 'pi pi-moon text-greyScale-600 text-base'"></i>
+      <i [class]="isDarkMode() ? 'pi pi-sun text-greyScale-700 text-base' : 'pi pi-moon text-greyScale-600 text-base'" aria-hidden="true"></i>
     </button>
 
     <!-- Notification Bell with Dropdown -->
@@ -307,14 +317,14 @@
         aria-label="Menu người dùng"
         [attr.aria-expanded]="showProfileMenu()"
       >
-        <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-primary-100 border border-primary-50 text-primary-300 font-bold text-xs flex items-center justify-center shadow-2xs shrink-0">
+        <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-primary-0 border border-primary-50 text-primary-400 font-semibold text-xs flex items-center justify-center shrink-0">
           {{ userInitial() }}
         </div>
         <div class="hidden xl:flex flex-col text-left">
           <span class="text-xs font-semibold text-greyScale-800 leading-tight max-w-[100px] truncate">
             {{ userName() }}
           </span>
-          <span class="text-[10px] text-greyScale-400 leading-tight">
+          <span class="text-[11px] text-greyScale-500 leading-tight">
             {{ authorization.personaLabel() }}
           </span>
         </div>
@@ -324,13 +334,9 @@
       <!-- Profile Popover -->
       @if (showProfileMenu()) {
         <div class="dropdown-card w-64 max-w-[calc(100vw-1.5rem)] p-2" (click)="$event.stopPropagation()">
-          <div class="px-3 py-2.5 bg-greyScale-50 rounded-xl mb-2 border border-greyScale-100">
-            <p class="text-xs font-bold text-greyScale-900 truncate">{{ userName() }}</p>
-            <p class="text-[11px] text-greyScale-500 truncate">Vai trò: Quản trị viên (Owner)</p>
-            <div class="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-secondary-300 bg-secondary-0 px-2 py-0.5 rounded-full">
-              <span class="w-1.5 h-1.5 rounded-full bg-secondary-200"></span>
-              <span>Đã xác minh KYC</span>
-            </div>
+          <div class="px-3 py-2.5 bg-greyScale-50 rounded-lg mb-2 border border-greyScale-100">
+            <p class="text-xs font-semibold text-greyScale-900 truncate">{{ userName() }}</p>
+            <p class="text-xs text-greyScale-500 truncate mt-0.5">{{ authorization.personaLabel() }}</p>
           </div>
 
           <div class="flex flex-col space-y-1">
@@ -463,11 +469,11 @@
           @for (group of groupedCommands(); track group.category) {
             <div class="command-group">
               <!-- Group Section Header -->
-              <div class="flex items-center justify-between px-2.5 py-1 mb-1.5 sticky top-0 bg-white/95 backdrop-blur-xs z-10 border-b border-greyScale-100">
-                <span class="text-[11px] font-bold uppercase tracking-wider text-greyScale-400">
+              <div class="flex items-center justify-between px-2.5 py-1 mb-1.5 sticky top-0 bg-greyScale-0 z-10 border-b border-greyScale-100">
+                <span class="text-xs font-semibold text-greyScale-500">
                   {{ group.category }}
                 </span>
-                <span class="text-[10px] font-medium text-greyScale-400 font-mono">
+                <span class="text-xs font-medium text-greyScale-400 font-mono tabular-nums">
                   {{ group.items.length }} mục
                 </span>
               </div>

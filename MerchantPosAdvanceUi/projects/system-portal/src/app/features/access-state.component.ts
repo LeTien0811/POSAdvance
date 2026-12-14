@@ -23,20 +23,52 @@ export interface AccessStateData {
   imports: [PortalStateComponent],
   template: `
     <main class="access-state">
-      <pos-portal-state
-        [kind]="state.kind"
-        [title]="state.title"
-        [description]="state.description"
-        [code]="state.code"
-      />
+      <div class="access-state__card">
+        <p class="access-state__brand">POS Advance - System Portal</p>
+        <pos-portal-state
+          [kind]="state.kind"
+          [title]="state.title"
+          [description]="state.description"
+          [code]="state.code"
+        />
+        <div class="access-state__actions">
+          @if (state.code === 'UNAUTHENTICATED') {
+            <button type="button" class="btn-md btn-primary" (click)="login()">Đăng nhập System Portal</button>
+            <button type="button" class="btn-md btn-secondary" (click)="reload()">Kiểm tra lại</button>
+          } @else {
+            <button type="button" class="btn-md btn-primary" (click)="reload()">Kiểm tra lại</button>
+          }
+        </div>
+      </div>
     </main>
   `,
   styles: [`
     .access-state {
       min-height: 100vh;
-      padding: 2rem;
-      background: var(--color-canvas);
-      color: var(--color-text-primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+      background: var(--surface-ground, var(--color-canvas));
+      color: var(--text-primary, var(--color-text-primary));
+    }
+    .access-state__card {
+      width: 100%;
+      max-width: 36rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .access-state__brand {
+      margin: 0;
+      font-size: var(--text-small, 0.875rem);
+      font-weight: 600;
+      color: var(--text-muted, var(--color-text-secondary));
+    }
+    .access-state__actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
     }
   `],
 })
@@ -44,4 +76,16 @@ export class SystemAccessStateComponent {
   private readonly route = inject(ActivatedRoute);
 
   readonly state = this.route.snapshot.data as AccessStateData;
+
+  login(): void {
+    if (typeof window !== 'undefined') {
+      window.location.assign('/oauth2/authorization/keycloak');
+    }
+  }
+
+  reload(): void {
+    if (typeof window !== 'undefined') {
+      window.location.assign('/dashboard');
+    }
+  }
 }

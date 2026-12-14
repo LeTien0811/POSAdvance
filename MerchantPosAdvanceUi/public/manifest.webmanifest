@@ -1,0 +1,21 @@
+{
+  "name": "POSAdvance",
+  "short_name": "POSAdvance",
+  "description": "Nền tảng quản trị bán hàng, tổ chức Group – Merchant – Store, tồn kho, tài chính và phân quyền doanh nghiệp.",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#456A56",
+  "background_color": "#F7F8F6",
+  "icons": [
+    {
+      "src": "assets/brand/app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "assets/brand/app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

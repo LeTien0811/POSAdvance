@@ -290,7 +290,7 @@
                   </td>
                   <td class="p-3.5 font-mono text-xs text-greyScale-600">{{ node.code || 'CAT-' + node.id }}</td>
                   <td class="p-3.5 text-center text-xs text-greyScale-500">Cấp {{ row.depth }}</td>
-                  <td class="p-3.5 text-center tabular-nums text-xs font-medium">{{ node.productCount ?? "—" }}</td>
+                  <td class="p-3.5 text-center tabular-nums text-xs font-medium">{{ node.productCount ?? "-" }}</td>
                   <td class="p-3.5 text-center text-xs">
                     @if (node.adoptionType && node.adoptionType !== 'NONE') {
                       <span class="px-2 py-0.5 rounded-full text-[11px] bg-secondary-0 text-secondary-300 font-medium">

@@ -148,3 +148,8 @@ Các trang con bên dưới là đặc tả chức năng theo 9 mục: mục đ�
 [MEM-13 — Danh sách công việc và chi tiết Context](01%20%E2%80%94%20Membership%20Member%20&%20WorkingContext/MEM-13%20%E2%80%94%20Danh%20s%C3%A1ch%20c%C3%B4ng%20vi%E1%BB%87c%20v%C3%A0%20chi%20ti%E1%BA%BFt%20Context%20432185022afc8132a7d3c9c10d9f6322.md)
 
 [MEM-14 — Lịch sử làm việc](01%20%E2%80%94%20Membership%20Member%20&%20WorkingContext/MEM-14%20%E2%80%94%20L%E1%BB%8Bch%20s%E1%BB%AD%20l%C3%A0m%20vi%E1%BB%87c%20432185022afc812bbeccde322bdfa5b3.md)
+## Bổ sung IAM-RBAC-02 ngày 13/12/2026
+
+**APPROVED — IMPLEMENTATION_PENDING.** D01/D03/D06/D08. Registration và email verification không cấp business entitlement. Group-first tạo work khi commit thành công; giữ invariant một current work, phân giải Core quyền thật; Business và System context tách riêng.
+
+[Quyết định D01–D08](../../../../../../06_TASK_MANAGEMENT/TASK_REPORTS/IAM-RBAC-02/01_APPROVED_OWNER_DECISIONS.md)

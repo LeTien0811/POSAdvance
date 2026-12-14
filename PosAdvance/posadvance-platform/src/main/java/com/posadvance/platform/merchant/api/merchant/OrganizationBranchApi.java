@@ -9,4 +9,7 @@ public interface OrganizationBranchApi {
     Optional<Branch> findActiveMerchantBranch(String merchantId);
     Optional<Branch> findActiveStoreBranch(String storeId);
     List<String> findActiveMerchantIdsInGroup(String groupId);
+    default List<String> findActiveStoreIdsInMerchant(String merchantId) {
+        return List.of();
+    }
 }

@@ -6,13 +6,22 @@
   @if (error()) { <p role="alert" class="error">{{ error() }}</p> }
   @if (switching()) { <p role="status">Đang xác minh không gian làm việc...</p> }
 
-  <div class="merchant-row business-choice-row">
-    <button type="button" class="merchant-name font-bold text-primary-400" [disabled]="switching()" (click)="chooseBusiness()"
-      [attr.aria-current]="auth.isBusiness() ? 'true' : null">
-      <i class="pi pi-building-columns" aria-hidden="true"></i> Tổng quan doanh nghiệp (Business Overview)
-      @if (auth.isBusiness()) { <span class="hint font-semibold">Đang sử dụng</span> }
-    </button>
-  </div>
+  @if (auth.groupInfo?.(); as group) {
+    <div class="merchant-row business-choice-row">
+      <button type="button" class="merchant-name font-semibold text-primary-400" [disabled]="switching()" (click)="enterGroupWorkspace()">
+        <i class="pi pi-arrow-left" aria-hidden="true"></i> Quay về Hệ thống: {{ group.name }}
+      </button>
+    </div>
+  }
+  @if (auth.isBusiness()) {
+    <div class="merchant-row business-choice-row">
+      <button type="button" class="merchant-name font-bold text-primary-400" [disabled]="switching()" (click)="chooseBusiness()"
+        [attr.aria-current]="auth.isBusiness() ? 'true' : null">
+        <i class="pi pi-building-columns" aria-hidden="true"></i> Tổng quan hệ thống kinh doanh
+        <span class="hint font-semibold">Đang sử dụng</span>
+      </button>
+    </div>
+  }
   @for (merchant of choices(); track merchant.merchantId) {
     <div class="merchant-row">
       <button type="button" class="merchant-name" [disabled]="switching()" (click)="choose(merchant.merchantId)"
@@ -40,5 +49,8 @@
 </section>
 <app-modal [isOpen]="!!pending()" title="Chuyển không gian làm việc" (closed)="pending.set(null)">
   <p>Dữ liệu đang nhập ở không gian hiện tại có thể chưa được lưu. Chỉ tiếp tục khi bạn đã lưu hoặc muốn bỏ các thay đổi đó.</p>
-  <div class="actions"><button type="button" (click)="pending.set(null)">Ở lại</button><button type="button" (click)="confirm()">Chuyển không gian</button></div>
+  <div class="actions">
+    <button type="button" class="btn-sm btn-secondary" (click)="pending.set(null)">Ở lại</button>
+    <button type="button" class="btn-sm btn-primary" (click)="confirm()">Chuyển không gian</button>
+  </div>
 </app-modal>

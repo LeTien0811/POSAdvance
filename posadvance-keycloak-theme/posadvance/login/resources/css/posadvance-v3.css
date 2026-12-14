@@ -1,0 +1,610 @@
+/*
+ * POSAdvance — Keycloak Login Theme V3 (AUTH-THEME-03 · Minimalist Business SaaS)
+ * Đồng bộ tuyệt đối với Design System Landing Page (LANDING-02):
+ * Primary #456A56, Hover #365644, Active #233B2E, Teal #0F766E,
+ * Canvas #F7F8F6, Surface #FFFFFF, Text #171B18, Font Inter.
+ */
+
+:root {
+  --pa-primary: #456a56;
+  --pa-primary-hover: #365644;
+  --pa-primary-active: #233b2e;
+  --pa-teal: #0f766e;
+  --pa-canvas: #f7f8f6;
+  --pa-surface: #ffffff;
+  --pa-text: #171b18;
+  --pa-text-muted: #525c56;
+  --pa-border: #e3e7e4;
+  --pa-border-strong: #cfd6d1;
+  --pa-focus: #0f766e;
+  --pa-font: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  /* Ánh xạ token PatternFly v5 sang POSAdvance Design System */
+  --pf-v5-global--FontFamily--text: var(--pa-font);
+  --pf-v5-global--FontFamily--heading: var(--pa-font);
+  --pf-v5-global--primary-color--100: var(--pa-primary);
+  --pf-v5-global--primary-color--200: var(--pa-primary-hover);
+  --pf-v5-global--link--Color: var(--pa-primary);
+  --pf-v5-global--link--Color--hover: var(--pa-primary-hover);
+  --pf-v5-global--active-color--100: var(--pa-primary);
+  --pf-v5-global--Color--100: var(--pa-text);
+  --pf-v5-global--BackgroundColor--100: var(--pa-surface);
+
+  --pf-v5-c-button--m-primary--BackgroundColor: var(--pa-primary);
+  --pf-v5-c-button--m-primary--hover--BackgroundColor: var(--pa-primary-hover);
+  --pf-v5-c-button--m-primary--focus--BackgroundColor: var(--pa-primary-hover);
+  --pf-v5-c-button--m-primary--active--BackgroundColor: var(--pa-primary-active);
+  --pf-v5-c-button--m-secondary--Color: var(--pa-primary);
+  --pf-v5-c-button--m-secondary--after--BorderColor: var(--pa-primary);
+  --pf-v5-c-button--m-secondary--hover--Color: var(--pa-primary-hover);
+  --pf-v5-c-button--m-secondary--hover--after--BorderColor: var(--pa-primary-hover);
+  --pf-v5-c-button--m-link--Color: var(--pa-primary);
+  --pf-v5-c-button--m-link--hover--Color: var(--pa-primary-hover);
+  --pf-v5-c-button--BorderRadius: 10px;
+  --pf-v5-c-check__input--AccentColor: var(--pa-primary);
+  --keycloak-card-top-color: transparent;
+}
+
+/* Reset nền tổng thể, giữ chiều cao tự nhiên không scroll lồng nhau */
+html,
+body.pa-auth-body,
+.login-pf body {
+  margin: 0;
+  padding: 0;
+  background: var(--pa-canvas) none !important;
+  color: var(--pa-text);
+  font-family: var(--pa-font);
+  min-height: 100vh;
+  height: auto;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+.pa-page-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Header riêng: logo bên trái, 1 nút Về trang chủ bên phải */
+.pa-topbar {
+  width: 100%;
+  background: rgba(247, 248, 246, 0.96);
+  border-bottom: 1px solid var(--pa-border);
+}
+
+.pa-topbar-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 24px;
+  min-height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.pa-topbar-brand {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+.pa-topbar-logo {
+  display: block;
+  height: 42px;
+  width: auto;
+  max-width: 100%;
+}
+
+.pa-topbar-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--pa-border-strong);
+  background: var(--pa-surface);
+  font-family: var(--pa-font);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  color: var(--pa-text);
+  text-decoration: none;
+  transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
+}
+
+.pa-topbar-home:hover {
+  color: var(--pa-primary);
+  border-color: var(--pa-primary);
+  background: #ffffff;
+}
+
+/* Vùng nội dung chính căn giữa, hai cột cân đối trên desktop */
+.pa-main-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 24px 56px;
+}
+
+.pa-stage-grid {
+  width: 100%;
+  max-width: 1140px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
+  grid-template-areas: 'intro form';
+  gap: 72px;
+  align-items: center;
+}
+
+/* Trang đăng ký rộng hơn (500px) để bố trí Họ/Tên và các trường thoáng, không kéo toàn màn hình */
+body[data-page-id='login-register.ftl'] .pa-stage-grid,
+body[data-page-id='login-register'] .pa-stage-grid {
+  max-width: 1160px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 500px);
+  gap: 64px;
+}
+
+/* Cột giới thiệu bên trái (desktop) */
+.pa-intro-col {
+  grid-area: intro;
+  max-width: 480px;
+}
+
+.pa-form-col {
+  grid-area: form;
+  width: 100%;
+}
+
+.pa-intro-eyebrow {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--pa-teal);
+}
+
+.pa-intro-headline {
+  margin: 0 0 16px;
+  font-size: clamp(1.9rem, 3vw, 2.5rem);
+  font-weight: 700;
+  line-height: 1.16;
+  letter-spacing: -0.02em;
+  color: var(--pa-text);
+}
+
+.pa-intro-text {
+  margin: 0 0 28px;
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--pa-text-muted);
+}
+
+.pa-intro-points {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pa-intro-points li {
+  position: relative;
+  padding-left: 24px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--pa-text);
+}
+
+.pa-intro-points li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pa-primary);
+}
+
+/* Thẻ xác thực dùng chung (Login, Register, Forgot Password, Verify Email, OTP, Expired, Error) */
+.pf-v5-c-login__main {
+  grid-area: auto !important;
+  grid-column: auto !important;
+  grid-row: auto !important;
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 32px !important;
+  background: var(--pa-surface);
+  border: 1px solid var(--pa-border);
+  border-radius: 16px;
+  box-shadow: 0 8px 28px rgba(23, 27, 24, 0.045);
+}
+
+body[data-page-id='login-register.ftl'] .pf-v5-c-login__main,
+body[data-page-id='login-register'] .pf-v5-c-login__main {
+  max-width: 500px;
+}
+
+/* Trên trang Đăng ký (desktop >= 560px): đặt Họ và Tên cùng hàng mà không sửa User Profile native */
+@media (min-width: 560px) {
+  #kc-register-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 14px;
+  }
+
+  #kc-register-form > * {
+    grid-column: 1 / -1;
+    margin: 0 !important;
+  }
+
+  #kc-register-form > .pf-v5-c-form__group:has(#firstName),
+  #kc-register-form > .pf-v5-c-form__group:has(#lastName) {
+    grid-column: span 1;
+  }
+}
+
+.pf-v5-c-login__main-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 !important;
+  margin: 0 0 24px !important;
+  border-top: 0;
+}
+
+.pf-v5-c-login__main-header .pf-v5-c-title,
+#kc-page-title {
+  margin: 0;
+  font-family: var(--pa-font);
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  text-transform: none;
+  color: var(--pa-text);
+}
+
+/* Locale selector gọn gàng, không đẩy tiêu đề */
+.pf-v5-c-login__main-header-utilities {
+  flex-shrink: 0;
+  margin: 0 !important;
+}
+
+.pf-v5-c-login__main-header-utilities .pf-v5-c-form-control {
+  min-height: 34px;
+  height: 34px;
+  font-size: 13px;
+  border-radius: 8px;
+  padding: 0;
+}
+
+.pf-v5-c-login__main-header-utilities select {
+  font-size: 13px;
+  padding: 4px 28px 4px 10px !important;
+  height: 32px;
+}
+
+.pf-v5-c-login__main-body {
+  padding: 0 !important;
+  font-size: 15px;
+}
+
+.pf-v5-c-login__main-footer {
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+/* Nhãn, ô nhập, nút ẩn/hiện mật khẩu & nút bấm đồng nhất 44px */
+.pf-v5-c-form {
+  --pf-v5-c-form--GridGap: 18px;
+}
+
+.pf-v5-c-form__label-text {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--pa-text);
+}
+
+.pf-v5-c-form-control {
+  min-height: 44px;
+  height: 44px;
+  border: 1px solid var(--pa-border-strong) !important;
+  border-radius: 10px !important;
+  background: var(--pa-surface) !important;
+  overflow: hidden;
+  --pf-v5-c-form-control--before--BorderWidth: 0px;
+  --pf-v5-c-form-control--after--BorderWidth: 0px;
+}
+
+.pf-v5-c-form-control::before,
+.pf-v5-c-form-control::after {
+  display: none !important;
+}
+
+.pf-v5-c-form-control > input,
+.pf-v5-c-form-control > select,
+.pf-v5-c-form-control > textarea {
+  height: 100%;
+  padding: 0 14px !important;
+  font-family: var(--pa-font);
+  font-size: 15px;
+  color: var(--pa-text);
+  background: transparent;
+  border: 0 !important;
+  outline: none !important;
+}
+
+.pf-v5-c-form-control:focus-within {
+  border-color: var(--pa-primary) !important;
+  box-shadow: 0 0 0 3px rgba(69, 106, 86, 0.14);
+}
+
+/* Input group cho ô mật khẩu + nút ẩn/hiện mật khẩu cùng chiều cao 44px */
+.pf-v5-c-input-group {
+  display: flex;
+  align-items: stretch;
+}
+
+.pf-v5-c-input-group .pf-v5-c-input-group__item.pf-m-fill .pf-v5-c-form-control {
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+  border-right: 0 !important;
+}
+
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control {
+  height: 44px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--pa-border-strong) !important;
+  border-top-right-radius: 10px !important;
+  border-bottom-right-radius: 10px !important;
+  border-top-left-radius: 0 !important;
+  border-bottom-left-radius: 0 !important;
+  background: var(--pa-surface) !important;
+  color: var(--pa-text-muted) !important;
+  --pf-v5-c-button--after--BorderWidth: 0px;
+}
+
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control::after {
+  display: none !important;
+}
+
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control:hover {
+  color: var(--pa-primary) !important;
+  background: var(--pa-canvas) !important;
+}
+
+/* Khắc phục nền vàng autofill của Chrome/Edge/Firefox */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
+  -webkit-text-fill-color: #171b18 !important;
+  caret-color: #171b18 !important;
+  transition: background-color 9999s ease-in-out 0s;
+}
+
+input:autofill {
+  box-shadow: 0 0 0 1000px #ffffff inset !important;
+  color: #171b18 !important;
+}
+
+/* Nút đăng nhập / gửi form đồng nhất 44px */
+.pf-v5-c-form__actions {
+  margin-top: 8px;
+}
+
+.pf-v5-c-button.pf-m-primary,
+#kc-login,
+#kc-register-form input[type='submit'] {
+  min-height: 44px;
+  height: 44px;
+  width: 100%;
+  border-radius: 10px;
+  font-family: var(--pa-font);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Focus indicator rõ ràng cho bàn phím */
+.pa-topbar-brand:focus-visible,
+.pa-topbar-home:focus-visible,
+.pa-btn-outline:focus-visible,
+.pf-v5-c-button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--pa-focus);
+  outline-offset: 2px;
+}
+
+a {
+  color: var(--pa-primary);
+}
+
+a:hover {
+  color: var(--pa-primary-hover);
+}
+
+.pf-v5-c-alert.pf-m-inline {
+  border-radius: 10px;
+  margin-bottom: 20px;
+}
+
+/* Gợi ý chính sách mật khẩu hiện hành */
+.pa-password-policy {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--pa-border);
+  border-radius: 10px;
+  background: var(--pa-canvas);
+  font-size: 13.5px;
+  color: var(--pa-text-muted);
+}
+
+.pa-password-policy-title {
+  margin: 0 0 6px;
+  font-weight: 600;
+  color: var(--pa-text);
+}
+
+.pa-password-policy ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+/* Ẩn block đăng ký inline mặc định của keycloak.v2 (đã thay bằng .pa-register-box sạch hơn) */
+#kc-registration-container {
+  display: none !important;
+}
+
+/* Ẩn link quay lại đăng nhập trùng trên trang đăng ký */
+body[data-page-id='login-register.ftl'] #kc-register-form .pf-v5-c-login__main-footer-band,
+body[data-page-id='login-register'] #kc-register-form .pf-v5-c-login__main-footer-band {
+  display: none !important;
+}
+
+/* Chân thẻ card: padding và khoảng cách đồng nhất */
+.pa-card-footer {
+  margin-top: 24px !important;
+}
+
+.pa-register-box {
+  padding-top: 20px;
+  border-top: 1px solid var(--pa-border);
+  text-align: center;
+}
+
+.pa-register-prompt {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--pa-text-muted);
+}
+
+.pa-btn-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 10px;
+  border: 1px solid var(--pa-primary);
+  background: transparent;
+  font-family: var(--pa-font);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--pa-primary);
+  text-decoration: none;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.pa-btn-outline:hover {
+  background: rgba(69, 106, 86, 0.08);
+  border-color: var(--pa-primary-hover);
+  color: var(--pa-primary-hover);
+}
+
+.pa-register-unavailable {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--pa-canvas);
+  border: 1px solid var(--pa-border);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--pa-text-muted);
+}
+
+.pa-footer-switch {
+  padding-top: 20px;
+  border-top: 1px solid var(--pa-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--pa-text-muted);
+}
+
+.pa-footer-switch a {
+  font-weight: 600;
+  color: var(--pa-primary);
+  text-decoration: none;
+}
+
+.pa-footer-switch a:hover {
+  text-decoration: underline;
+}
+
+/* Tablet & Mobile (<= 1023px): ẩn phần giới thiệu, ưu tiên form căn giữa */
+@media (max-width: 1023px) {
+  .pa-main-stage {
+    padding: 36px 20px 48px;
+  }
+
+  .pa-stage-grid,
+  body[data-page-id='login-register.ftl'] .pa-stage-grid,
+  body[data-page-id='login-register'] .pa-stage-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'form';
+    gap: 0;
+    max-width: 500px;
+  }
+
+  .pa-intro-col {
+    display: none;
+  }
+}
+
+/* Mobile (<= 480px): tối ưu toàn chiều rộng gọn gàng */
+@media (max-width: 480px) {
+  .pa-topbar-inner {
+    padding: 0 16px;
+    min-height: 64px;
+  }
+
+  .pa-topbar-logo {
+    height: 34px;
+  }
+
+  .pa-topbar-home {
+    padding: 7px 12px;
+    font-size: 13px;
+  }
+
+  .pa-main-stage {
+    padding: 24px 16px 40px;
+    align-items: flex-start;
+  }
+
+  .pf-v5-c-login__main {
+    padding: 24px !important;
+    border-radius: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

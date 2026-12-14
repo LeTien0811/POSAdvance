@@ -55,16 +55,14 @@
 }
 
 // ------------------------------------------------------------------------------
-// 4. CARD HOVER ELEVATION (SUBTLE, ANTI-SLOP)
+// 4. CARD HOVER ELEVATION (MINIMAL ENTERPRISE - KHÔNG NHẢY BỐ CỤC)
 // ------------------------------------------------------------------------------
 @mixin card-hover {
-  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
-              box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1),
-              border-color 0.22s ease;
+  transition: box-shadow 0.15s ease,
+              border-color 0.15s ease;
 
   &:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-elevation-2);
+    box-shadow: var(--shadow-elevation-1);
     border-color: var(--color-greyScale-200, #cbd2ca);
   }
 }

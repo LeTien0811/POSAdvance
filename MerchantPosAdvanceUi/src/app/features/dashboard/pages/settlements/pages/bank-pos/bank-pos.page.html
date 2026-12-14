@@ -33,59 +33,47 @@
                 Vui lòng thêm tài khoản để nhận thanh toán PayOS.
               </p>
               <button *hasPermission="permissions.FINANCE.PAYMENT_CONFIGURATION"
-                class="btn-sm bg-primary-100 text-white hover:bg-primary-200"
+                type="button"
+                class="btn-sm btn-primary"
                 (click)="openBankModal()"
               >
-                <i class="pi pi-plus mr-2"></i> Thêm tài khoản
+                <i class="pi pi-plus text-xs" aria-hidden="true"></i>
+                <span>Thêm tài khoản</span>
               </button>
             </div>
           } @else {
-            <!-- Thẻ ATM -->
-            <div
-              class="relative bg-gradient-to-br from-slate-800 to-slate-900 rounded-2xl h-[220px] p-6 shadow-xl text-white overflow-hidden flex flex-col justify-between"
-            >
-              <!-- Decorative elements -->
-              <div
-                class="absolute -right-10 -top-10 w-40 h-40 bg-white opacity-5 rounded-full blur-2xl"
-              ></div>
-              <div
-                class="absolute -left-10 -bottom-10 w-32 h-32 bg-primary-100 opacity-10 rounded-full blur-2xl"
-              ></div>
-
-              <div class="flex justify-between items-start relative z-10">
+            <!-- Thẻ tài khoản nhận tiền (Nền phẳng trung tính, không gradient/blur trang trí) -->
+            <div class="pos-surface p-5 min-h-[210px] flex flex-col justify-between gap-5">
+              <div class="flex justify-between items-start gap-3">
                 <div>
-                  <p class="text-slate-400 font-medium text-sm mb-1 uppercase tracking-wider">
-                    {{ bankAccount()?.bankCode }}
+                  <p class="text-xs font-medium text-greyScale-500 m-0">
+                    Ngân hàng: <strong class="text-greyScale-900">{{ bankAccount()?.bankCode }}</strong>
                   </p>
-                  <p class="text-2xl font-bold tracking-[0.2em] font-mono mt-2 drop-shadow-md">
+                  <p class="text-xl font-bold font-mono tabular-nums tracking-wider text-greyScale-900 mt-2 mb-0">
                     {{ bankAccount()?.bankAccountNumber || '' | slice: 0 : 4 }} **** ****
                     {{ bankAccount()?.bankAccountNumber || '' | slice: -4 }}
                   </p>
                 </div>
-                <i class="pi pi-credit-card text-3xl opacity-70"></i>
+                <i class="pi pi-credit-card text-xl text-greyScale-400" aria-hidden="true"></i>
               </div>
 
-              <div class="flex justify-between items-end relative z-10 mt-auto">
+              <div class="flex flex-wrap justify-between items-end gap-3 pt-4 border-t border-greyScale-100">
                 <div>
-                  <p class="text-[10px] text-slate-400 uppercase tracking-widest mb-1">
-                    Tên chủ tài khoản
-                  </p>
-                  <p class="font-bold text-lg truncate max-w-[200px] tracking-wide uppercase">
-                    CHỦ TÀI KHOẢN PAYOS
+                  <p class="text-xs text-greyScale-500 m-0">Chủ tài khoản</p>
+                  <p class="font-semibold text-sm text-greyScale-900 truncate max-w-[200px] mt-0.5 mb-0">
+                    Chủ tài khoản PayOS
                   </p>
                 </div>
 
                 @if (bankAccount()?.payosStatus === 'VERIFIED') {
-                  <span
-                    class="bg-alertSuccess-0 text-alertSuccess-200 border border-alertSuccess-200 text-[10px] font-bold px-2 py-1 rounded flex items-center gap-1 shadow-sm"
-                  >
-                    <i class="pi pi-check-circle"></i> ĐÃ XÁC THỰC
+                  <span class="pos-status pos-status--success">
+                    <i class="pi pi-check-circle text-xs" aria-hidden="true"></i>
+                    <span>Đã xác thực</span>
                   </span>
                 } @else {
-                  <span
-                    class="bg-alertWarning-0 text-alertWarning-200 border border-alertWarning-200 text-[10px] font-bold px-2 py-1 rounded flex items-center gap-1 shadow-sm animate-pulse"
-                  >
-                    <i class="pi pi-spin pi-spinner"></i> ĐANG CHỜ KÍCH HOẠT
+                  <span class="pos-status pos-status--warning">
+                    <i class="pi pi-clock text-xs" aria-hidden="true"></i>
+                    <span>Đang chờ kích hoạt</span>
                   </span>
                 }
               </div>

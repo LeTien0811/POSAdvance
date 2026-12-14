@@ -1,5 +1,7 @@
 package com.posadvance.platform.finance.internal.controller;
 
+import com.posadvance.platform.accounting.api.tax.TaxPermissions;
+import com.posadvance.platform.common.security.RequirePermission;
 import com.posadvance.platform.common.security.SecurityUtils;
 import com.posadvance.platform.finance.internal.entity.MerchantBankAccount;
 import com.posadvance.platform.finance.internal.service.BankConfigurationService;
@@ -64,7 +66,13 @@ public class FinanceController {
     }
 
     @GetMapping("/taxes/{storeID}")
+    @RequirePermission(action = TaxPermissions.TAX_REPORT, resourceType = "FINANCE", storeIdParam = "storeID")
     public ResponseEntity<?> getTaxes(@PathVariable String storeID) {
+        String merchantId = SecurityUtils.getCurrentMerchantId();
+        if (storeID == null || storeID.isBlank() || !merchantQueryApi.isStoreActive(merchantId, storeID)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Cửa hàng không tồn tại hoặc không thuộc quyền quản trị của Merchant: " + storeID));
+        }
         return ResponseEntity.ok(taxAndDashboardService.getTaxHistory(storeID));
     }
 

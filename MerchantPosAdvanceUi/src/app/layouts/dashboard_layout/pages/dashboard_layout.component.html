@@ -34,13 +34,16 @@
   <main class="flex-1 flex flex-col p-2 sm:p-3 min-h-0 min-w-0 relative">
     <layout-dashboard-nav (closeRequested)="toggleSidebar()" />
 
-    <div class="flex-1 min-h-0 min-w-0 flex flex-col mt-2 sm:mt-3 relative z-0 overflow-scroll">
+    <div class="flex-1 min-h-0 min-w-0 flex flex-col mt-2 sm:mt-3 relative z-0 overflow-y-auto overflow-x-hidden">
       @if (!auth.isBusiness() && !auth.activeMerchantId() && auth.merchantChoices().length) {
-        <section class="bg-greyScale-0 p-5 rounded-lg border border-greyScale-200 space-y-3">
-          <h2 class="title-h3">Chọn doanh nghiệp làm việc</h2>
+        <section class="pos-surface mx-auto my-6 w-full max-w-xl p-6 space-y-4">
+          <div>
+            <h2 class="title-h3">Chọn doanh nghiệp làm việc</h2>
+            <p class="body-small mt-1">Chọn một doanh nghiệp trong phạm vi được cấp quyền để tiếp tục.</p>
+          </div>
           <select
             aria-label="Doanh nghiệp làm việc"
-            class="border rounded p-3 w-full"
+            class="border border-greyScale-200 rounded-lg px-3 py-2.5 text-sm w-full"
             (change)="selectMerchant($event)"
           >
             <option value="">Chọn doanh nghiệp</option>
@@ -51,23 +54,28 @@
         </section>
       }
       @if (authorization.loading()) {
-        <p role="status" class="p-4">Đang xác minh quyền truy cập...</p>
+        <div role="status" aria-live="polite" class="pos-surface mx-auto my-6 w-full max-w-xl p-5 flex items-center gap-3 text-sm text-greyScale-600">
+          <i class="pi pi-spin pi-spinner text-primary-300" aria-hidden="true"></i>
+          <span>Đang xác minh quyền truy cập...</span>
+        </div>
       }
       @if (authorization.errorMessage()) {
-        <div role="alert" class="p-4">
-          {{ authorization.errorMessage() }}
-          <button class="btn-md" (click)="authorization.refresh().subscribe()">
+        <div role="alert" class="pos-alert pos-alert--error mx-auto my-4 w-full max-w-3xl items-center">
+          <span>{{ authorization.errorMessage() }}</span>
+          <button type="button" class="btn-sm btn-secondary shrink-0" (click)="authorization.refresh().subscribe()">
             Tải lại quyền
           </button>
         </div>
       }
       @if (authorization.hasContext() && !context.isMerchantScope() && !context.currentStoreId()) {
-        <section class="bg-greyScale-0 p-5 rounded-lg border border-greyScale-200 space-y-3">
-          <h2 class="title-h3">Chọn cửa hàng làm việc</h2>
-          <p>Chỉ hiển thị cửa hàng đang hoạt động và được backend xác minh.</p>
+        <section class="pos-surface mx-auto my-6 w-full max-w-xl p-6 space-y-4">
+          <div>
+            <h2 class="title-h3">Chọn cửa hàng làm việc</h2>
+            <p class="body-small mt-1">Chỉ hiển thị cửa hàng đang hoạt động và được hệ thống xác minh.</p>
+          </div>
           <select
             aria-label="Cửa hàng làm việc"
-            class="border border-greyScale-600 rounded p-3 w-full"
+            class="border border-greyScale-200 rounded-lg px-3 py-2.5 text-sm w-full"
             (change)="selectStore($event)"
           >
             <option value="">Chọn cửa hàng</option>
@@ -76,7 +84,7 @@
             }
           </select>
           @if (!context.stores().length) {
-            <p>Bạn chưa được phân công cửa hàng đang hoạt động.</p>
+            <p class="body-small">Bạn chưa được phân công cửa hàng đang hoạt động.</p>
           }
         </section>
       }

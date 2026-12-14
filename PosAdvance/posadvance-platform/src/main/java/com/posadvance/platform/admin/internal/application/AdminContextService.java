@@ -1,11 +1,13 @@
 package com.posadvance.platform.admin.internal.application;
 
 import com.posadvance.platform.admin.api.AdminContracts.*;
-import com.posadvance.platform.admin.api.SystemMembershipQueryApi;
 import com.posadvance.platform.admin.api.AdminPorts.*;
+import com.posadvance.platform.admin.api.SystemMembershipQueryApi;
 import com.posadvance.platform.admin.internal.web.ApiProblem;
-import org.springframework.stereotype.Service;
+import com.posadvance.platform.common.security.SecurityUtils;
 import java.util.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
 
 @Service
 public class AdminContextService {
@@ -31,13 +33,29 @@ public class AdminContextService {
                 authorization.effectiveSystemPermissions(actor.keycloakUserId(), actor.membershipId()));
     }
 
+    /**
+     * Chỉ actor đã xác thực mang đúng Keycloak role "System" và có SystemMembership ACTIVE
+     * mới được đọc /api/v1/admin/available-contexts; Business User hoặc tài khoản không đủ điều kiện
+     * bị từ chối 403 FORBIDDEN (không rơi sang 503 của MerchantPort stub).
+     */
     public AvailableContexts available() {
         String user = identity.userId();
+        var jwt = SecurityUtils.requireAuthenticatedJwt();
+        if (!SecurityUtils.hasExactKeycloakRole(jwt, SecurityUtils.SYSTEM_KEYCLOAK_ROLE)) {
+            throw ApiProblem.denied();
+        }
+        var systemMembership = memberships.activeByKeycloakUserId(user).orElseThrow(ApiProblem::denied);
+
         List<Context> results = new ArrayList<>();
-        memberships.activeByKeycloakUserId(user)
-                .ifPresent(x -> results.add(new Context(x.id(), "SYSTEM", x.membershipType(), null)));
-        // Must use Merchant public API, never merchant membership repository.
-        results.addAll(merchant.availableMerchantContexts(user));
+        results.add(new Context(systemMembership.id(), "SYSTEM", systemMembership.membershipType(), null));
+        try {
+            // Chỉ gắn thêm Merchant contexts nếu adapter MerchantPort thực tế được cấu hình.
+            results.addAll(merchant.availableMerchantContexts(user));
+        } catch (ApiProblem ex) {
+            if (ex.status() != HttpStatus.SERVICE_UNAVAILABLE) {
+                throw ex;
+            }
+        }
         return new AvailableContexts(user, List.copyOf(results));
     }
 

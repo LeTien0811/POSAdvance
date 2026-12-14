@@ -1,6 +1,7 @@
 import { AuthorizationInvalidationService } from '../../authorization/authorization-invalidation.service';
+import { SILENT_AUTH_CHECK } from '../../auth-http-context';
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpErrorResponse, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { Observable, throwError } from 'rxjs';
 import { catchError, tap } from 'rxjs/operators';
@@ -14,7 +15,7 @@ export class ApiService {
   private readonly logger = inject(NGXLogger);
   private readonly router = inject(Router);
 
-  private readonly baseUrl = import.meta.env['NG_APP_BACKEND_URL'];
+  private readonly baseUrl = import.meta.env?.['NG_APP_BACKEND_URL'] || '';
 
   /**
    * Phương thức GET để lấy dữ liệu từ server.
@@ -32,6 +33,7 @@ export class ApiService {
           [param: string]: any;
         },
     headers?: HttpHeaders,
+    options?: { context?: HttpContext; silent?: boolean },
   ): Observable<T> {
     const url = this.buildUrl(path);
 
@@ -48,12 +50,32 @@ export class ApiService {
       });
     }
 
-    this.logger.debug(`ApiService.get: Bắt đầu gọi API tới ${url}`, params);
+    const silent = options?.silent === true;
+    const context =
+      options?.context ?? (silent ? new HttpContext().set(SILENT_AUTH_CHECK, true) : undefined);
 
-    return this.http.get<T>(url, { params: httpParams, headers }).pipe(
-      tap((response) => this.logger.debug(`ApiService.get: Thành công từ ${url}`, /\/(staff|store)-invitations(?:[/?]|$)/.test(path) ? "[redacted]" : response)),
-      catchError((error) => this.handleError(error, `GET ${url}`)),
+    if (!silent) {
+      this.logger.debug(`ApiService.get: Bắt đầu gọi API tới ${url}`);
+    }
+
+    return this.http.get<T>(url, { params: httpParams, headers, context }).pipe(
+      tap((response) => {
+        if (!silent) {
+          this.logger.debug(
+            `ApiService.get: Thành công từ ${url}`,
+            this.shouldRedact(path) ? '[redacted]' : response,
+          );
+        }
+      }),
+      catchError((error) =>
+        silent ? throwError(() => error) : this.handleError(error, `GET ${url}`),
+      ),
     );
+  }
+
+  /** Che dữ liệu PII/nhạy cảm khỏi console debug logs. */
+  private shouldRedact(path: string): boolean {
+    return /\/(me|merchants\/setup-wizard|memberships|staff|store-invitations|staff-invitations|auth)(?:[/?]|$)/.test(path);
   }
 
   /** Private evidence bytes use the same interceptor/session/error handling as JSON. */
@@ -72,10 +94,10 @@ export class ApiService {
    */
   post<T>(path: string, body: unknown, headers?: HttpHeaders): Observable<T> {
     const url = this.buildUrl(path);
-    this.logger.debug(`ApiService.post: Bắt đầu gọi API tới ${url}`, /\/(staff|store)-invitations(?:[/?]|$)/.test(path) ? "[redacted]" : body);
+    this.logger.debug(`ApiService.post: Bắt đầu gọi API tới ${url}`, this.shouldRedact(path) ? '[redacted]' : body);
 
     return this.http.post<T>(url, body, { headers }).pipe(
-      tap((response) => this.logger.debug(`ApiService.post: Thành công từ ${url}`, /\/(staff|store)-invitations(?:[/?]|$)/.test(path) ? "[redacted]" : response)),
+      tap((response) => this.logger.debug(`ApiService.post: Thành công từ ${url}`, this.shouldRedact(path) ? '[redacted]' : response)),
       catchError((error) => this.handleError(error, `POST ${url}`)),
     );
   }
@@ -135,17 +157,18 @@ export class ApiService {
    * @param path Đường dẫn tương đối hoặc tuyệt đối.
    */
   private buildUrl(path: string): string {
-    if (
-      path.startsWith('http://') ||
-      path.startsWith('https://') ||
-      path.startsWith('http://localhost:8083')
-    ) {
-      const clean = path.trim().replace('http://localhost:8083', '');
-      const cleanPath = clean.startsWith('/') ? clean : `/${clean}`;
-      return `${cleanPath.trim()}`;
+    const trimmed = path.trim();
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      try {
+        // Chuẩn hóa mọi URL tuyệt đối cũ về relative path cùng origin BFF (không hard-code localhost).
+        const parsed = new URL(trimmed);
+        const normalized = `${parsed.pathname}${parsed.search}`;
+        return normalized.startsWith('/') ? normalized : `/${normalized}`;
+      } catch {
+        return trimmed;
+      }
     }
-    const cleanPath = path.startsWith('/') ? path : `/${path}`;
-    return `${cleanPath.trim()}`;
+    return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
   }
 
   /**
@@ -161,7 +184,7 @@ export class ApiService {
       }
       return throwError(() => error);
     }
-    if ((error.status === 401 || error.status === 403) && !action.includes("/authorization/context")) this.invalidation.denied.next(error.status);
+    if ((error.status === 401 || error.status === 403) && !action.includes("/authorization/views")) this.invalidation.denied.next(error.status);
 
     const isPublicPage =
       this.router.url === '/' ||

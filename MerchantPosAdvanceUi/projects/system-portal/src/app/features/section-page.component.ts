@@ -111,10 +111,57 @@ function toWhitelistedRows(
   });
 }
 
+const SUMMARY_LOADERS: ReadonlySet<SystemLoaderName> = new Set([
+  'jobSummary',
+  'aiPipelineObservability',
+  'gpuQueueSummary',
+  'aiAvailability',
+]);
+
+const NUMERIC_FIELD_KEYS: ReadonlySet<string> = new Set([
+  'queued',
+  'running',
+  'failed',
+  'completed',
+  'failedJobs',
+  'queuedJobs',
+  'outboxLag',
+  'consumerLag',
+  'gpuQueueDepth',
+  'p95LatencyMs',
+  'sortOrder',
+  'peakVramMb',
+  'activeLeases',
+  'attemptNo',
+  'progressPercent',
+  'cpuPercent',
+  'gpuPercent',
+  'vramUsedMb',
+  'latestRevisionNo',
+  'revisionNo',
+]);
+
+const STATUS_FIELD_KEYS: ReadonlySet<string> = new Set(['status', 'state', 'latestStatus']);
+
+/** Trả về class ngữ nghĩa cho nhãn trạng thái (luôn kèm văn bản, không chỉ màu sắc). */
+function statusClassForValue(value: string | undefined): string {
+  const normalized = (value ?? '').toUpperCase();
+  if (['ACTIVE', 'READY', 'ONLINE', 'RUNNING', 'COMPLETED', 'APPROVED', 'HEALTHY', 'PUBLISHED'].includes(normalized)) {
+    return 'pos-status pos-status--success';
+  }
+  if (['PENDING', 'QUEUED', 'BUSY', 'SLEEPING', 'DEGRADED', 'DRAFT', 'MAINTENANCE'].includes(normalized)) {
+    return 'pos-status pos-status--warning';
+  }
+  if (['FAILED', 'ERROR', 'OFFLINE', 'REVOKED', 'CANCELLED', 'REJECTED', 'INACTIVE'].includes(normalized)) {
+    return 'pos-status pos-status--error';
+  }
+  return 'pos-status';
+}
+
 /**
  * Trang khu vực dùng chung cho System Portal.
- * Mỗi panel gọi một contract GET thật và hiển thị bảng theo whitelist
- * trường; khu vực chưa có contract hiển thị BLOCKED_BACKEND_ENDPOINT.
+ * Mỗi panel gọi một contract GET thật và hiển thị bảng hoặc thẻ tổng hợp
+ * theo whitelist trường; khu vực chưa có contract hiển thị BLOCKED_BACKEND_ENDPOINT.
  * Empty-check đúng envelope data/meta và Spring Page content.
  */
 @Component({
@@ -122,79 +169,254 @@ function toWhitelistedRows(
   standalone: true,
   imports: [PortalStateComponent],
   template: `
-    <h1>{{ section.title }}</h1>
-    <p>{{ section.description }}</p>
+    <header class="section-header">
+      <div>
+        <h1 class="section-header__title">{{ section.title }}</h1>
+        <p class="section-header__description">{{ section.description }}</p>
+      </div>
+      @if (section.panels?.length) {
+        <button type="button" class="btn-sm btn-secondary" (click)="reloadAll()">
+          <i class="pi pi-refresh" aria-hidden="true"></i>
+          <span>Tải lại dữ liệu</span>
+        </button>
+      }
+    </header>
+
     @if (!section.panels?.length) {
-      <pos-portal-state
-        kind="blocked"
-        title="Chưa có contract Backend"
-        description="Chức năng này chờ Backend/Machine Service công bố contract đọc thật; giao diện không hiển thị dữ liệu giả."
-      />
+      <div class="section-panel">
+        <pos-portal-state
+          kind="blocked"
+          title="Chưa có contract Backend"
+          description="Chức năng này chờ Backend/Machine Service công bố contract đọc thật; giao diện không hiển thị dữ liệu giả."
+        />
+      </div>
     }
-    @for (view of panelViews(); track view.panel.loader) {
-      <section class="section-panel">
-        <h2>{{ view.panel.title }}</h2>
-        @switch (view.state) {
-          @case ('loading') {
-            <pos-portal-state kind="loading" title="Đang tải" description="Đang gọi Backend." />
-          }
-          @case ('blocked') {
-            <pos-portal-state
-              kind="blocked"
-              title="Chưa có contract Backend"
-              description="Machine Service chưa được Gateway map route cho System Portal."
-            />
-          }
-          @case ('denied') {
-            <pos-portal-state kind="error" title="Không có quyền truy cập" description="Backend từ chối quyền cho khu vực này trong ngữ cảnh hiện tại." />
-          }
-          @case ('error') {
-            <pos-portal-state kind="error" title="Không tải được dữ liệu" [description]="view.errorMessage" />
-          }
-          @case ('empty') {
-            <pos-portal-state kind="empty" title="Chưa có dữ liệu" description="Backend trả về danh sách rỗng." />
-          }
-          @default {
-            <table class="section-table">
-              <thead>
-                <tr>
+
+    @for (view of panelViews(); track view.panel.loader; let i = $index) {
+      <section class="section-panel pos-surface">
+        <div class="section-panel__header">
+          <div class="section-panel__heading">
+            <h2 class="section-panel__title">{{ view.panel.title }}</h2>
+            @if (view.state === 'ready' && !isSummaryPanel(view)) {
+              <span class="section-panel__count">{{ view.rows.length }} bản ghi</span>
+            }
+          </div>
+          <button
+            type="button"
+            class="btn-sm btn-tertiary"
+            [disabled]="view.state === 'loading'"
+            (click)="reloadPanel(i)"
+          >
+            Làm mới
+          </button>
+        </div>
+
+        <div class="section-panel__body">
+          @switch (view.state) {
+            @case ('loading') {
+              <pos-portal-state kind="loading" title="Đang tải dữ liệu" description="Đang truy vấn Backend theo hợp đồng hiện hành." />
+            }
+            @case ('blocked') {
+              <pos-portal-state
+                kind="blocked"
+                title="Chưa có contract Backend"
+                description="Machine Service chưa được Gateway map route cho System Portal."
+              />
+            }
+            @case ('denied') {
+              <pos-portal-state
+                kind="error"
+                title="Không có quyền truy cập"
+                description="Backend từ chối quyền cho khu vực này trong ngữ cảnh hiện tại."
+                code="ACCESS_DENIED"
+              />
+            }
+            @case ('error') {
+              <pos-portal-state kind="error" title="Không tải được dữ liệu" [description]="view.errorMessage" />
+            }
+            @case ('empty') {
+              <pos-portal-state kind="empty" title="Chưa có dữ liệu" description="Backend trả về danh sách rỗng." />
+            }
+            @default {
+              @if (isSummaryPanel(view)) {
+                <dl class="summary-grid">
                   @for (field of view.panel.fields; track field.key) {
-                    <th scope="col">{{ field.label }}</th>
+                    <div class="summary-card">
+                      <dt class="pos-kpi-label">{{ field.label }}</dt>
+                      <dd class="summary-card__value" [class.summary-card__value--numeric]="isNumericField(field.key)">
+                        @if (isStatusField(field.key) && view.rows[0]?.[field.key]) {
+                          <span [class]="statusClass(view.rows[0]?.[field.key])">{{ view.rows[0]?.[field.key] }}</span>
+                        } @else {
+                          {{ view.rows[0]?.[field.key] ?? '-' }}
+                        }
+                      </dd>
+                    </div>
                   }
-                </tr>
-              </thead>
-              <tbody>
-                @for (row of view.rows; track $index) {
-                  <tr>
-                    @for (field of view.panel.fields; track field.key) {
-                      <td>{{ row[field.key] ?? '—' }}</td>
-                    }
-                  </tr>
-                }
-              </tbody>
-            </table>
+                </dl>
+              } @else {
+                <div class="section-table-scroll">
+                  <table class="section-table">
+                    <thead>
+                      <tr>
+                        @for (field of view.panel.fields; track field.key) {
+                          <th scope="col" [class.is-numeric]="isNumericField(field.key)">{{ field.label }}</th>
+                        }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of view.rows; track $index) {
+                        <tr>
+                          @for (field of view.panel.fields; track field.key) {
+                            <td [class.is-numeric]="isNumericField(field.key)">
+                              @if (isStatusField(field.key) && row[field.key]) {
+                                <span [class]="statusClass(row[field.key])">{{ row[field.key] }}</span>
+                              } @else {
+                                {{ row[field.key] ?? '-' }}
+                              }
+                            </td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            }
           }
-        }
+        </div>
       </section>
     }
   `,
   styles: [`
-    .section-panel { margin-top: 1.5rem; }
+    .section-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 1rem;
+      padding-bottom: 1.25rem;
+      border-bottom: 1px solid var(--border-subtle, var(--color-border-subtle));
+    }
+    .section-header__title {
+      margin: 0;
+      font-size: var(--text-h2, 1.5rem);
+      font-weight: 700;
+      line-height: 1.3;
+      color: var(--text-primary, var(--color-text-primary));
+    }
+    .section-header__description {
+      margin: 0.375rem 0 0 0;
+      font-size: var(--text-small, 0.875rem);
+      line-height: 1.5;
+      color: var(--text-muted, var(--color-text-secondary));
+      max-width: 68ch;
+    }
+    .section-panel {
+      margin-top: 1.25rem;
+      overflow: hidden;
+    }
+    .section-panel__header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.875rem 1.25rem;
+      border-bottom: 1px solid var(--border-subtle, var(--color-border-subtle));
+      background: var(--surface-card, var(--color-surface));
+    }
+    .section-panel__heading {
+      display: flex;
+      align-items: baseline;
+      gap: 0.625rem;
+      min-width: 0;
+    }
+    .section-panel__title {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--text-primary, var(--color-text-primary));
+    }
+    .section-panel__count {
+      font-size: var(--text-xs, 0.75rem);
+      font-family: var(--font-mono, monospace);
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted, var(--color-text-secondary));
+    }
+    .section-panel__body {
+      padding: 1.25rem;
+    }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+      gap: 0.875rem;
+      margin: 0;
+    }
+    .summary-card {
+      padding: 1rem;
+      border: 1px solid var(--border-subtle, var(--color-border-subtle));
+      border-radius: var(--radius-btn, 0.5rem);
+      background: var(--surface-ground, var(--color-canvas));
+      display: flex;
+      flex-direction: column;
+      gap: 0.375rem;
+      min-width: 0;
+    }
+    .summary-card__value {
+      margin: 0;
+      font-size: 1.125rem;
+      font-weight: 600;
+      color: var(--text-primary, var(--color-text-primary));
+      overflow-wrap: anywhere;
+    }
+    .summary-card__value--numeric {
+      font-size: 1.5rem;
+      font-weight: 700;
+      font-family: var(--font-mono, monospace);
+      font-variant-numeric: tabular-nums;
+    }
+    .section-table-scroll {
+      width: 100%;
+      overflow-x: auto;
+      border: 1px solid var(--border-subtle, var(--color-border-subtle));
+      border-radius: var(--radius-btn, 0.5rem);
+    }
     .section-table {
       width: 100%;
+      min-width: 36rem;
       border-collapse: collapse;
-      border: 1px solid var(--color-border-subtle);
-      background: var(--color-surface);
-      color: var(--color-text-primary);
+      background: var(--finpos-table-row-bg, var(--color-surface));
+      color: var(--finpos-table-row-text, var(--color-text-primary));
+      font-size: var(--text-small, 0.875rem);
     }
     .section-table th,
     .section-table td {
-      padding: 0.5rem 0.75rem;
-      border-bottom: 1px solid var(--color-border-subtle);
+      padding: 0.6875rem 0.875rem;
+      border-bottom: 1px solid var(--finpos-table-row-border, var(--color-border-subtle));
       text-align: left;
       overflow-wrap: anywhere;
+      vertical-align: middle;
     }
-    .section-table th { color: var(--color-text-secondary); }
+    .section-table th {
+      background: var(--finpos-table-header-bg, var(--color-surface-subtle));
+      color: var(--finpos-table-header-text, var(--color-text-primary));
+      font-size: 0.8125rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .section-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+    .section-table tbody tr:hover {
+      background: var(--finpos-table-row-hover-bg, var(--color-surface-subtle));
+    }
+    .section-table th.is-numeric,
+    .section-table td.is-numeric {
+      text-align: right;
+      font-family: var(--font-mono, monospace);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
   `],
 })
 export class SystemSectionPageComponent implements OnInit {
@@ -205,11 +427,41 @@ export class SystemSectionPageComponent implements OnInit {
   readonly panelViews = signal<readonly PanelView[]>([]);
 
   ngOnInit(): void {
+    this.reloadAll();
+  }
+
+  /** Tải lại toàn bộ panel trong trang hiện tại. */
+  reloadAll(): void {
     const panels = this.section.panels ?? [];
     this.panelViews.set(
       panels.map((panel) => ({ panel, state: 'loading', errorMessage: '', rows: [] })),
     );
     panels.forEach((panel, index) => this.loadPanel(panel, index));
+  }
+
+  /** Tải lại độc lập một panel theo vị trí. */
+  reloadPanel(index: number): void {
+    const panels = this.section.panels ?? [];
+    const panel = panels[index];
+    if (!panel) return;
+    this.updatePanel(index, { panel, state: 'loading', errorMessage: '', rows: [] });
+    this.loadPanel(panel, index);
+  }
+
+  isSummaryPanel(view: PanelView): boolean {
+    return SUMMARY_LOADERS.has(view.panel.loader) && view.rows.length === 1;
+  }
+
+  isNumericField(key: string): boolean {
+    return NUMERIC_FIELD_KEYS.has(key);
+  }
+
+  isStatusField(key: string): boolean {
+    return STATUS_FIELD_KEYS.has(key);
+  }
+
+  statusClass(value: string | undefined): string {
+    return statusClassForValue(value);
   }
 
   /** Tải một panel độc lập; lỗi một panel không che dữ liệu panel khác. */

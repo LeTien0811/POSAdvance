@@ -1,44 +1,34 @@
-<section class="flex min-h-screen flex-col items-center justify-center bg-greyScale-0 px-4 py-12">
-  <div class="w-full max-w-md text-center">
-    <!-- Icon hiển thị lỗi kết nối -->
-    <div class="mx-auto mb-8 flex h-24 w-24 items-center justify-center rounded-3xl bg-red-50 text-red-500 shadow-inner">
-      <ng-icon name="matCloudOffOutline" class="text-5xl" />
+<main class="flex min-h-screen flex-col items-center justify-center bg-greyScale-25 px-4 py-12">
+  <section class="pos-surface w-full max-w-lg p-6 sm:p-8 space-y-5" role="alert">
+    <div class="flex items-center gap-3">
+      <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-alertError-0 border border-greyScale-100 text-alertError-200">
+        <ng-icon name="matCloudOffOutline" class="text-2xl" />
+      </div>
+      <div>
+        <p class="text-xs font-medium text-greyScale-500">POS Advance</p>
+        <h1 class="title-h3">Mất kết nối hệ thống</h1>
+      </div>
     </div>
 
-    <!-- Tiêu đề lỗi -->
-    <h1 class="font-sans text-3xl font-extrabold tracking-tight text-greyScale-900 sm:text-4xl">
-      Mất Kết Nối Hệ Thống
-    </h1>
-    <p class="mt-4 font-sans text-base leading-relaxed text-greyScale-400">
-      Không thể kết nối đến máy chủ API của <strong>Fintech Platform</strong>. 
-      Vui lòng kiểm tra lại kết nối mạng hoặc thử khởi động lại Backend.
+    <p class="body-small leading-relaxed">
+      Hệ thống <strong>POS Advance</strong> hiện chưa thể hoàn tất yêu cầu hoặc kết nối máy chủ đang gián đoạn.
+      Vui lòng kiểm tra kết nối mạng và thử lại sau ít phút.
     </p>
 
-    <!-- Box trạng thái lỗi chi tiết -->
-    <div class="mt-6 rounded-2xl border border-greyScale-100 bg-greyScale-50 p-4 text-left">
-      <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-greyScale-500 font-sans">
-        <span class="h-2 w-2 rounded-full bg-red-500 animate-ping"></span>
-        Trạng thái kết nối
-      </div>
-      <p class="mt-1 font-mono text-xs text-red-600">
-        HttpErrorResponse: status 0 (Unknown Error)
+    <div class="pos-alert pos-alert--info flex-col items-start gap-1">
+      <span class="text-xs font-semibold">Hướng dẫn xử lý</span>
+      <p class="text-xs m-0 leading-relaxed">
+        Dữ liệu đã lưu trên hệ thống không bị ảnh hưởng. Nếu sự cố kéo dài, hãy quay lại trang chủ hoặc liên hệ quản trị viên.
       </p>
     </div>
 
-    <!-- Nút hành động thử lại hoặc quay lại -->
-    <div class="mt-10 flex flex-col gap-3 sm:flex-row sm:justify-center">
-      <button
-        (click)="retryConnection()"
-        class="inline-flex items-center justify-center rounded-xl bg-primary-200 px-6 py-3.5 text-sm font-semibold text-white transition-all hover:bg-primary-300 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary-100 font-sans shadow-md"
-      >
-        Thử Kết Nối Lại
+    <div class="pt-3 border-t border-greyScale-100 flex flex-wrap gap-3">
+      <button type="button" (click)="retryConnection()" class="btn-md btn-primary">
+        Thử kết nối lại
       </button>
-      <a
-        href="/"
-        class="inline-flex items-center justify-center rounded-xl border border-greyScale-200 bg-white px-6 py-3.5 text-sm font-semibold text-greyScale-700 transition-all hover:bg-greyScale-50 active:scale-95 focus:outline-none font-sans"
-      >
-        Về Trang Chủ
+      <a href="/" class="btn-md btn-secondary no-underline">
+        Về trang chủ
       </a>
     </div>
-  </div>
-</section>
+  </section>
+</main>

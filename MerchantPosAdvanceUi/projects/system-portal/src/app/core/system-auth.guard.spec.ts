@@ -54,7 +54,9 @@ describe('systemAuthGuard', () => {
     expect(resolvedPath()).toBe('/blocked-authorization');
   });
 
-  it('403 thì ACCESS_DENIED, lỗi máy chủ thì server-error', () => {
+  it('tách biệt 401 sang login-required, 403 sang ACCESS_DENIED và 500 sang server-error', () => {
+    evidence = throwError(() => ({ status: 401 }));
+    expect(resolvedPath()).toBe('/login-required');
     evidence = throwError(() => ({ status: 403 }));
     expect(resolvedPath()).toBe('/forbidden');
     evidence = throwError(() => ({ status: 500 }));

@@ -1,0 +1,722 @@
+<div #landingRoot class="pa-landing-root">
+  <a href="#hero" class="pa-skip-link" (click)="$event.preventDefault(); jumpToSection('hero')">
+    Chuyển đến nội dung chính
+  </a>
+
+  <!-- Thanh điều hướng tối giản -->
+  <header class="pa-header" role="banner">
+    <div class="pa-container pa-header-inner">
+      <a
+        href="#hero"
+        class="pa-brand"
+        aria-label="POSAdvance — Quay về đầu trang"
+        (click)="$event.preventDefault(); jumpToSection('hero')"
+      >
+        <picture>
+          <source srcset="assets/brand/logo-lockup-light.webp" type="image/webp" />
+          <img
+            src="assets/brand/logo-lockup-light.png"
+            alt="POSAdvance"
+            width="162"
+            height="36"
+            class="pa-brand-logo"
+          />
+        </picture>
+      </a>
+
+      <nav class="pa-nav" aria-label="Điều hướng chính">
+        @for (item of navItems; track item.id) {
+          <a
+            [href]="'#' + item.id"
+            class="pa-nav-link"
+            [class.is-active]="scrollEngine.activeSectionId() === item.id"
+            (click)="$event.preventDefault(); jumpToSection(item.id)"
+          >
+            {{ item.label }}
+          </a>
+        }
+      </nav>
+
+      <div class="pa-header-actions">
+        @if (hasWorkspace()) {
+          <button type="button" class="pa-btn pa-btn-ghost" (click)="onLogoutCta()">
+            Đăng xuất
+          </button>
+        } @else {
+          <button type="button" class="pa-btn pa-btn-ghost" (click)="onWorkspaceCta()">
+            {{ secondaryCtaLabel() }}
+          </button>
+        }
+        <button type="button" class="pa-btn pa-btn-primary" (click)="onLoginCta()">
+          {{ primaryCtaLabel() }}
+        </button>
+        <button
+          type="button"
+          class="pa-menu-toggle"
+          [attr.aria-expanded]="mobileMenuOpen()"
+          aria-controls="pa-mobile-drawer"
+          aria-label="Mở hoặc đóng danh mục điều hướng"
+          (click)="toggleMobileMenu()"
+        >
+          <span class="pa-menu-bar"></span>
+          <span class="pa-menu-bar"></span>
+        </button>
+      </div>
+    </div>
+
+    @if (mobileMenuOpen()) {
+      <div id="pa-mobile-drawer" class="pa-mobile-drawer" role="region" aria-label="Danh mục di động">
+        <div class="pa-container pa-mobile-drawer-inner">
+          <div class="pa-mobile-links">
+            @for (item of navItems; track item.id) {
+              <a
+                [href]="'#' + item.id"
+                class="pa-mobile-link"
+                [class.is-active]="scrollEngine.activeSectionId() === item.id"
+                (click)="$event.preventDefault(); jumpToSection(item.id)"
+              >
+                {{ item.label }}
+              </a>
+            }
+          </div>
+          <div class="pa-mobile-actions">
+            <button type="button" class="pa-btn pa-btn-primary pa-btn-full" (click)="onLoginCta()">
+              {{ primaryCtaLabel() }}
+            </button>
+            <button type="button" class="pa-btn pa-btn-secondary pa-btn-full" (click)="onWorkspaceCta()">
+              {{ secondaryCtaLabel() }}
+            </button>
+            @if (hasWorkspace()) {
+              <button type="button" class="pa-btn pa-btn-ghost pa-btn-full" (click)="onLogoutCta()">
+                Đăng xuất
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+    }
+  </header>
+
+  <main id="main-content" class="pa-main">
+    <!-- 1. Hero: Text bên trái, hình ảnh sản phẩm minh họa bên phải -->
+    <section id="hero" class="pa-section pa-hero" data-section data-nav-id="hero">
+      <div class="pa-container pa-split pa-hero-grid">
+        <div class="pa-copy">
+          <p class="pa-eyebrow">Nền tảng quản lý bán hàng và vận hành</p>
+          <h1 class="pa-h1">
+            Bán hàng dễ dàng.<br />
+            Quản lý nhẹ nhàng.
+          </h1>
+          <p class="pa-lead">
+            Từ bán hàng, quản lý kho đến theo dõi thu chi và nhân viên. Mọi công việc kinh doanh
+            trên một nền tảng.
+          </p>
+
+          <div class="pa-cta-row">
+            <button type="button" class="pa-btn pa-btn-primary pa-btn-lg" (click)="onLoginCta()">
+              {{ primaryCtaLabel() }}
+            </button>
+            <button
+              type="button"
+              class="pa-btn pa-btn-secondary pa-btn-lg"
+              (click)="onWorkspaceCta()"
+            >
+              {{ secondaryCtaLabel() }}
+            </button>
+          </div>
+
+          <p class="pa-auth-note">
+            Dành cho chủ cửa hàng, hộ kinh doanh và đội ngũ đã có tài khoản hoặc lời mời tham gia.
+          </p>
+        </div>
+
+        <div class="pa-visual" aria-label="Minh họa tổng quan hoạt động bán hàng trên POSAdvance">
+          <div class="pa-surface-card pa-hero-preview">
+            <div class="pa-preview-top">
+              <div>
+                <span class="pa-preview-label">Nơi làm việc hiện tại</span>
+                <strong class="pa-preview-title">Cửa hàng An Nhiên · Điểm Quận 1</strong>
+              </div>
+              <span class="pa-demo-badge">Minh họa · Dữ liệu demo</span>
+            </div>
+
+            <div class="pa-metric-pair">
+              <div class="pa-metric-box">
+                <span class="pa-metric-label">Doanh thu ca sáng</span>
+                <strong class="pa-metric-value">14.250.000 đ</strong>
+                <span class="pa-metric-hint">48 đơn đã thanh toán</span>
+              </div>
+              <div class="pa-metric-box">
+                <span class="pa-metric-label">Hàng cần chú ý</span>
+                <strong class="pa-metric-value pa-metric-warn">2 mặt hàng</strong>
+                <span class="pa-metric-hint">Sắp chạm mức tồn tối thiểu</span>
+              </div>
+            </div>
+
+            <div class="pa-preview-section">
+              <div class="pa-preview-section-head">
+                <span>Hoạt động gần nhất</span>
+                <span class="pa-muted-sm">Hôm nay</span>
+              </div>
+              <ul class="pa-activity-list">
+                <li>
+                  <div>
+                    <strong>Đơn #HD-1048 · Tại quầy</strong>
+                    <span>Chuyển khoản · Ca sáng</span>
+                  </div>
+                  <strong>220.000 đ</strong>
+                </li>
+                <li>
+                  <div>
+                    <strong>Phiếu nhập hàng #PN-092</strong>
+                    <span>Điểm Quận 1 · Đã đối chiếu</span>
+                  </div>
+                  <span class="pa-status-pill is-ok">Hoàn tất</span>
+                </li>
+                <li>
+                  <div>
+                    <strong>Cà phê rang xay 250g</strong>
+                    <span>Còn 9 gói tại quầy</span>
+                  </div>
+                  <span class="pa-status-pill is-warn">Sắp hết</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Lợi ích kinh doanh -->
+    <section id="benefits" class="pa-section pa-section-white" data-section data-nav-id="benefits">
+      <div class="pa-container">
+        <div class="pa-section-intro" data-reveal>
+          <p class="pa-eyebrow">Tổng quan chức năng kinh doanh</p>
+          <h2 class="pa-h2">Mọi công việc trong tầm tay.</h2>
+          <p class="pa-body">
+            Bắt đầu gọn gàng với những chức năng kinh doanh thiết yếu nhất cho cửa hàng của bạn và
+            chủ động mở rộng thêm khi quy mô lớn hơn.
+          </p>
+        </div>
+
+        <div class="pa-benefits-grid" data-reveal>
+          @for (item of benefits; track item.id) {
+            <article class="pa-benefit-item">
+              <h3 class="pa-benefit-title">{{ item.title }}</h3>
+              <p class="pa-benefit-desc">{{ item.description }}</p>
+              <button
+                type="button"
+                class="pa-inline-link"
+                (click)="jumpToSection(item.targetSectionId)"
+              >
+                Xem chi tiết
+              </button>
+            </article>
+          }
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Bán hàng: Visual trái, Text phải -->
+    <section id="sales" class="pa-section" data-section data-nav-id="sales">
+      <div class="pa-container pa-split pa-split-visual-left">
+        <div class="pa-visual" data-reveal>
+          <div class="pa-surface-card">
+            <div class="pa-preview-top">
+              <div>
+                <span class="pa-preview-label">Màn hình bán hàng</span>
+                <strong class="pa-preview-title">Đơn hàng #HD-1049</strong>
+              </div>
+              <span class="pa-demo-badge">Minh họa</span>
+            </div>
+
+            <ul class="pa-order-list">
+              @for (line of orderLines; track line.name) {
+                <li>
+                  <span>{{ line.name }} × {{ line.quantity }}</span>
+                  <strong>{{ line.amount }}</strong>
+                </li>
+              }
+            </ul>
+
+            <div class="pa-order-total">
+              <span>Khách cần thanh toán</span>
+              <strong>220.000 đ</strong>
+            </div>
+
+            <div class="pa-tabs" role="tablist" aria-label="Hình thức thanh toán minh họa">
+              @for (method of paymentMethods; track method.id) {
+                <button
+                  type="button"
+                  role="tab"
+                  class="pa-tab"
+                  [class.is-active]="activePaymentMethod().id === method.id"
+                  [attr.aria-selected]="activePaymentMethod().id === method.id"
+                  (click)="selectPaymentMethod(method)"
+                >
+                  {{ method.label }}
+                </button>
+              }
+            </div>
+
+            <p class="pa-demo-caption">{{ activePaymentMethod().description }}</p>
+          </div>
+        </div>
+
+        <div class="pa-copy" data-reveal>
+          <p class="pa-eyebrow">Bán hàng tại quầy</p>
+          <h2 class="pa-h2">Tập trung phục vụ khách hàng.</h2>
+          <p class="pa-body">
+            Giảm thao tác rườm rà khi tính tiền giờ cao điểm. Nhân viên chọn món, ghi nhận phương
+            thức thanh toán và khép ca gọn gàng ngay trên một màn hình dễ đọc.
+          </p>
+          <ul class="pa-checklist">
+            <li>Tính tiền rõ ràng cho tiền mặt, chuyển khoản hoặc thẻ.</li>
+            <li>Lưu đầy đủ lịch sử đơn hàng theo từng điểm kinh doanh.</li>
+            <li>Thao tác bán hàng tuân thủ đúng quyền hạn được giao cho từng nhân viên.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Kho hàng: Text trái, Visual phải -->
+    <section
+      id="inventory"
+      class="pa-section pa-section-white"
+      data-section
+      data-nav-id="inventory"
+    >
+      <div class="pa-container pa-split">
+        <div class="pa-copy" data-reveal>
+          <p class="pa-eyebrow">Quản lý hàng hóa</p>
+          <h2 class="pa-h2">Nắm rõ từng mặt hàng.</h2>
+          <p class="pa-body">
+            Không còn cảnh cuối ngày mới phát hiện hết hàng bán chạy hoặc thất lạc số lượng giữa các
+            chi nhánh. Mọi phiếu nhập, phiếu xuất và lượng hàng tồn đều được theo dõi minh bạch.
+          </p>
+          <ul class="pa-checklist">
+            <li>Xem tồn kho rõ ràng theo từng điểm kinh doanh.</li>
+            <li>Lọc nhanh các mặt hàng sắp hết để chủ động đặt nhập thêm.</li>
+            <li>Dễ dàng đối chiếu phiếu nhập và phiếu xuất khi kiểm kê định kỳ.</li>
+          </ul>
+        </div>
+
+        <div class="pa-visual" data-reveal>
+          <div class="pa-surface-card">
+            <div class="pa-preview-top">
+              <div>
+                <span class="pa-preview-label">Sổ theo dõi tồn kho</span>
+                <strong class="pa-preview-title">Danh sách mặt hàng</strong>
+              </div>
+              <span class="pa-demo-badge">Dữ liệu demo</span>
+            </div>
+
+            <div class="pa-filter-row" role="group" aria-label="Lọc trạng thái hàng hóa">
+              <button
+                type="button"
+                class="pa-filter-chip"
+                [class.is-active]="inventoryFilter() === 'all'"
+                (click)="setInventoryFilter('all')"
+              >
+                Tất cả (4)
+              </button>
+              <button
+                type="button"
+                class="pa-filter-chip"
+                [class.is-active]="inventoryFilter() === 'low'"
+                (click)="setInventoryFilter('low')"
+              >
+                Sắp hết (2)
+              </button>
+              <button
+                type="button"
+                class="pa-filter-chip"
+                [class.is-active]="inventoryFilter() === 'ok'"
+                (click)="setInventoryFilter('ok')"
+              >
+                Ổn định (2)
+              </button>
+            </div>
+
+            <ul class="pa-inventory-list">
+              @for (row of visibleInventoryRows(); track row.code) {
+                <li class="pa-inventory-row">
+                  <div>
+                    <strong>{{ row.name }}</strong>
+                    <span>{{ row.code }} · {{ row.location }}</span>
+                  </div>
+                  <div class="pa-inventory-right">
+                    <strong>{{ row.quantity }}</strong>
+                    <span
+                      class="pa-status-pill"
+                      [class.is-ok]="row.status === 'ok'"
+                      [class.is-warn]="row.status === 'low'"
+                    >
+                      {{ row.statusLabel }}
+                    </span>
+                  </div>
+                </li>
+              }
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Tài chính: Visual trái, Text phải -->
+    <section id="finance" class="pa-section" data-section data-nav-id="inventory">
+      <div class="pa-container pa-split pa-split-visual-left">
+        <div class="pa-visual" data-reveal>
+          <div class="pa-surface-card">
+            <div class="pa-preview-top">
+              <div>
+                <span class="pa-preview-label">Tổng hợp thu chi</span>
+                <strong class="pa-preview-title">Theo dõi dòng tiền 6 tháng</strong>
+              </div>
+              <span class="pa-demo-badge">Dữ liệu demo</span>
+            </div>
+
+            <div class="pa-metric-pair pa-metric-pair-compact">
+              <div class="pa-metric-box">
+                <span class="pa-metric-label">Tổng thu minh họa</span>
+                <strong class="pa-metric-value">186,4 tr</strong>
+              </div>
+              <div class="pa-metric-box">
+                <span class="pa-metric-label">Tổng chi minh họa</span>
+                <strong class="pa-metric-value">112,8 tr</strong>
+              </div>
+            </div>
+
+            <div class="pa-chart-bars" aria-label="Biểu đồ minh họa thu và chi 6 tháng">
+              @for (month of financeMonths; track month.label) {
+                <div class="pa-bar-col">
+                  <div class="pa-bar-pair">
+                    <span
+                      class="pa-bar pa-bar-revenue"
+                      [style.height.%]="month.revenuePercent"
+                    ></span>
+                    <span
+                      class="pa-bar pa-bar-expense"
+                      [style.height.%]="month.expensePercent"
+                    ></span>
+                  </div>
+                  <span class="pa-bar-label">{{ month.label }}</span>
+                </div>
+              }
+            </div>
+
+            <div class="pa-chart-legend">
+              <span><i class="pa-dot pa-dot-revenue"></i> Khoản thu</span>
+              <span><i class="pa-dot pa-dot-expense"></i> Khoản chi</span>
+            </div>
+
+            <p class="pa-demo-caption">
+              Chức năng tài chính chỉ kích hoạt khi doanh nghiệp đã thiết lập tài khoản tiền mặt
+              hoặc ngân hàng đang hoạt động. Số liệu hỗ trợ quản trị; doanh nghiệp chủ động đối
+              chiếu chứng từ kế toán và thuế chính thức.
+            </p>
+          </div>
+        </div>
+
+        <div class="pa-copy" data-reveal>
+          <p class="pa-eyebrow">Quản lý thu chi</p>
+          <h2 class="pa-h2">Hiểu rõ dòng tiền của bạn.</h2>
+          <p class="pa-body">
+            Biết tiền vào từ đâu, chi cho hạng mục nào và cửa hàng đang còn lại bao nhiêu sau mỗi
+            tuần, mỗi tháng mà không cần cộng sổ thủ công cuối ngày.
+          </p>
+          <ul class="pa-checklist">
+            <li>Theo dõi thu chi tách bạch theo từng tài khoản đang sử dụng.</li>
+            <li>Tổng hợp doanh thu và chứng từ bán hàng giúp rà soát cuối kỳ thuận tiện hơn.</li>
+            <li>Bật chức năng tài chính đúng thời điểm cửa hàng đã sẵn sàng vận hành.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Tổ chức kinh doanh: Text trái, Visual phải -->
+    <section
+      id="organization"
+      class="pa-section pa-section-white"
+      data-section
+      data-nav-id="organization"
+    >
+      <div class="pa-container pa-split">
+        <div class="pa-copy" data-reveal>
+          <p class="pa-eyebrow">Cấu trúc quản lý rõ ràng</p>
+          <h2 class="pa-h2">Từ một cửa hàng đến nhiều điểm kinh doanh.</h2>
+          <p class="pa-body">
+            Dù bạn mới bắt đầu với một tiệm nhỏ hay đang điều hành nhiều chi nhánh cùng lúc,
+            POSAdvance tổ chức công việc theo ba cấp quen thuộc và dễ mở rộng.
+          </p>
+          <ul class="pa-checklist">
+            <li>
+              <strong>Hệ thống kinh doanh:</strong> Không gian quản lý chung toàn bộ hoạt động của
+              chủ kinh doanh.
+            </li>
+            <li>
+              <strong>Đơn vị kinh doanh:</strong> Tách riêng từng thương hiệu, mô hình bán lẻ hoặc
+              công ty thành viên.
+            </li>
+            <li>
+              <strong>Điểm kinh doanh:</strong> Mỗi cửa hàng, quán hoặc kho bán lẻ vận hành độc lập
+              nhưng đồng nhất.
+            </li>
+          </ul>
+        </div>
+
+        <div class="pa-visual" data-reveal>
+          <div class="pa-surface-card pa-org-card">
+            <div class="pa-preview-top">
+              <div>
+                <span class="pa-preview-label">Mô hình tổ chức</span>
+                <strong class="pa-preview-title">Sơ đồ mở rộng kinh doanh</strong>
+              </div>
+              <span class="pa-demo-badge">Minh họa</span>
+            </div>
+
+            <div class="pa-org-tier pa-org-tier-root">
+              <span class="pa-tier-tag">Cấp 1 · Hệ thống kinh doanh</span>
+              <strong>Hệ thống kinh doanh An Nhiên</strong>
+              <p>Quản lý danh mục đơn vị, chức năng kinh doanh và cấu trúc vận hành chung.</p>
+            </div>
+
+            <div class="pa-org-connector" aria-hidden="true"></div>
+
+            <div class="pa-org-tier">
+              <span class="pa-tier-tag">Cấp 2 · Đơn vị kinh doanh</span>
+              <div class="pa-org-row">
+                <div class="pa-org-box">
+                  <strong>Đơn vị Bán lẻ tiêu dùng</strong>
+                  <span>2 điểm kinh doanh</span>
+                </div>
+                <div class="pa-org-box">
+                  <strong>Đơn vị Tiệm cà phê</strong>
+                  <span>1 điểm kinh doanh</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="pa-org-connector" aria-hidden="true"></div>
+
+            <div class="pa-org-tier">
+              <span class="pa-tier-tag">Cấp 3 · Điểm kinh doanh</span>
+              <div class="pa-org-pills">
+                <span>Điểm Quận 1</span>
+                <span>Điểm Thủ Đức</span>
+                <span>Điểm Cầu Giấy</span>
+              </div>
+            </div>
+
+            <p class="pa-demo-caption">
+              Khi đăng nhập, mỗi thành viên chọn đúng <strong>nơi làm việc</strong> được phân công
+              để số liệu luôn tách bạch và an toàn.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. Nhân sự & Phân quyền: Visual trái, Text phải -->
+    <section id="staff" class="pa-section" data-section data-nav-id="organization">
+      <div class="pa-container pa-split pa-split-visual-left">
+        <div class="pa-visual" data-reveal>
+          <div class="pa-surface-card">
+            <div class="pa-preview-top">
+              <div>
+                <span class="pa-preview-label">Phân chia vai trò &amp; quyền hạn</span>
+                <strong class="pa-preview-title">{{ activeRole().title }}</strong>
+              </div>
+              <span class="pa-demo-badge">Minh họa</span>
+            </div>
+
+            <div class="pa-tabs" role="tablist" aria-label="Chọn vai trò minh họa">
+              @for (role of roleDefinitions; track role.key) {
+                <button
+                  type="button"
+                  role="tab"
+                  class="pa-tab"
+                  [class.is-active]="activeRoleKey() === role.key"
+                  [attr.aria-selected]="activeRoleKey() === role.key"
+                  (click)="selectRole(role.key)"
+                >
+                  {{ role.title }}
+                </button>
+              }
+            </div>
+
+            <div class="pa-role-meta">
+              <span class="pa-role-workplace">Nơi làm việc: {{ activeRole().workplace }}</span>
+              <p class="pa-role-summary">{{ activeRole().summary }}</p>
+            </div>
+
+            <ul class="pa-perm-list">
+              @for (perm of activeRole().permissions; track perm.name) {
+                <li class="pa-perm-row">
+                  <div>
+                    <strong>{{ perm.name }}</strong>
+                    <span>{{ perm.detail }}</span>
+                  </div>
+                  <span
+                    class="pa-status-pill"
+                    [class.is-ok]="perm.level === 'full'"
+                    [class.is-neutral]="perm.level === 'view'"
+                    [class.is-muted]="perm.level === 'none'"
+                  >
+                    {{ perm.badge }}
+                  </span>
+                </li>
+              }
+            </ul>
+          </div>
+        </div>
+
+        <div class="pa-copy" data-reveal>
+          <p class="pa-eyebrow">Đội ngũ &amp; Phân quyền</p>
+          <h2 class="pa-h2">Cùng đội ngũ vận hành hiệu quả.</h2>
+          <p class="pa-body">
+            Giao việc yên tâm hơn khi mỗi thành viên có vai trò rõ ràng, làm việc đúng tại điểm kinh
+            doanh được phân công và chỉ thao tác trong phạm vi quyền hạn cho phép.
+          </p>
+          <ul class="pa-checklist">
+            <li>Phân tách rạch ròi giữa chủ hệ thống, quản lý điểm bán, thu ngân và kế toán.</li>
+            <li>Thu ngân tập trung bán hàng, kế toán tập trung đối chiếu chứng từ.</li>
+            <li>Mọi thao tác hiển thị và thực thi đều theo đúng quyền hạn đã được xác nhận.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. Trợ lý AI: Text trái, Visual phải -->
+    <section
+      id="assistant"
+      class="pa-section pa-section-white"
+      data-section
+      data-nav-id="assistant"
+    >
+      <div class="pa-container pa-split">
+        <div class="pa-copy" data-reveal>
+          <p class="pa-eyebrow">Trợ lý AI</p>
+          <h2 class="pa-h2">Thêm một người đồng hành trong công việc.</h2>
+          <p class="pa-body">
+            Hỏi nhanh về hướng dẫn vận hành hoặc các đầu mục cần rà soát tại nơi làm việc hiện tại.
+            Trợ lý AI tổng hợp câu trả lời ngắn gọn kèm nguồn tham khảo để bạn kiểm chứng dễ dàng.
+          </p>
+          <ul class="pa-checklist">
+            <li>Đặt câu hỏi trực tiếp bằng tiếng Việt tự nhiên.</li>
+            <li>Hiển thị rõ nguồn trích dẫn để chủ cửa hàng đối chiếu nhanh.</li>
+            <li>Chỉ tra cứu trong phạm vi dữ liệu và quyền hạn của tài khoản đang đăng nhập.</li>
+          </ul>
+        </div>
+
+        <div class="pa-visual" data-reveal>
+          <div class="pa-surface-card">
+            <div class="pa-preview-top">
+              <div>
+                <span class="pa-preview-label">Hội thoại tham khảo</span>
+                <strong class="pa-preview-title">Trợ lý AI POSAdvance</strong>
+              </div>
+              <span class="pa-demo-badge">Minh họa</span>
+            </div>
+
+            <div class="pa-chat-user">
+              Cuối tuần này Điểm Quận 1 cần ưu tiên kiểm tra những mặt hàng nào?
+            </div>
+
+            <div class="pa-chat-reply">
+              <p>
+                Theo sổ tồn kho minh họa của Điểm Quận 1, có 2 mặt hàng đang ở mức sắp hết:
+                <strong>Cà phê rang xay 250g</strong> và <strong>Túi vải Canvas thương hiệu</strong>.
+                Bạn nên đối chiếu phiếu nhập xuất trước khi đặt hàng bổ sung.
+              </p>
+
+              <div class="pa-citation-row" role="tablist" aria-label="Nguồn tham khảo minh họa">
+                @for (citation of aiCitations; track citation.id) {
+                  <button
+                    type="button"
+                    role="tab"
+                    class="pa-filter-chip"
+                    [class.is-active]="activeCitation().id === citation.id"
+                    [attr.aria-selected]="activeCitation().id === citation.id"
+                    (click)="selectCitation(citation)"
+                  >
+                    {{ citation.label }}
+                  </button>
+                }
+              </div>
+
+              <p class="pa-citation-preview">{{ activeCitation().preview }}</p>
+            </div>
+
+            <p class="pa-demo-caption">
+              Trợ lý AI hỗ trợ tra cứu và gợi ý tham khảo; chủ cửa hàng luôn kiểm tra lại số liệu
+              thực tế trước khi đưa ra quyết định kinh doanh hoặc kế toán.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. CTA cuối trang & Footer tối giản -->
+    <section id="get-started" class="pa-cta-band" data-section data-nav-id="assistant">
+      <div class="pa-container pa-cta-inner">
+        <div class="pa-cta-copy">
+          <h2 class="pa-h2 pa-h2-light">Sẵn sàng cho bước phát triển tiếp theo.</h2>
+          <p class="pa-body pa-body-light">
+            Đăng nhập vào nơi làm việc hiện có hoặc bắt đầu thiết lập hệ thống kinh doanh của bạn
+            với những bước hướng dẫn rõ ràng, dễ hiểu.
+          </p>
+        </div>
+        <div class="pa-cta-actions">
+          <button type="button" class="pa-btn pa-btn-light pa-btn-lg" (click)="onLoginCta()">
+            {{ primaryCtaLabel() }}
+          </button>
+          <button
+            type="button"
+            class="pa-btn pa-btn-dark-outline pa-btn-lg"
+            (click)="onWorkspaceCta()"
+          >
+            {{ secondaryCtaLabel() }}
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="pa-footer" role="contentinfo">
+    <div class="pa-container pa-footer-inner">
+      <div class="pa-footer-brand">
+        <picture>
+          <source srcset="assets/brand/logo-lockup-dark.webp" type="image/webp" />
+          <img
+            src="assets/brand/logo-lockup-dark.png"
+            alt="POSAdvance"
+            width="156"
+            height="35"
+            class="pa-brand-logo"
+          />
+        </picture>
+        <p class="pa-footer-tagline">
+          Nền tảng quản lý bán hàng, kho hàng, thu chi và đội ngũ cho cửa hàng và doanh nghiệp Việt.
+        </p>
+      </div>
+
+      <nav class="pa-footer-links" aria-label="Liên kết cuối trang">
+        @for (item of navItems; track item.id) {
+          <a
+            [href]="'#' + item.id"
+            class="pa-footer-link"
+            (click)="$event.preventDefault(); jumpToSection(item.id)"
+          >
+            {{ item.label }}
+          </a>
+        }
+      </nav>
+    </div>
+
+    <div class="pa-container pa-footer-bottom">
+      <span>© 2026 POSAdvance</span>
+      <span>Một số giao diện và con số trên trang này là minh họa dữ liệu demo.</span>
+    </div>
+  </footer>
+</div>

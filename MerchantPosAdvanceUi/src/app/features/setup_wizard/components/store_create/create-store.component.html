@@ -1,22 +1,70 @@
-<section class="card-adaptive rounded-2xl border p-5 sm:p-6">
-  <h2 class="title-h2"><ng-icon name="matBusinessOutline" aria-hidden="true" /> Thiết lập cửa hàng</h2>
-  @if (showLoading()) { <app-pos-loading (completed)="onLoadingFinish()" /> } @else {
-  <div class="mt-5 grid gap-4 sm:grid-cols-2">
-    <label class="flex flex-col gap-2">Tên cửa hàng
-      <input pInputText required [(ngModel)]="storeName" (ngModelChange)="checkActiveView()" />
-    </label>
-    <label class="flex flex-col gap-2">Mã cửa hàng
-      <input pInputText required maxlength="255" [(ngModel)]="storeCode" (ngModelChange)="checkActiveView()" />
-    </label>
-    <label class="flex flex-col gap-2">Số điện thoại
-      <input pInputText type="tel" [(ngModel)]="storePhone" (ngModelChange)="checkActiveView()" />
-    </label>
-    <label class="flex flex-col gap-2">Loại cửa hàng
-      <p-select [options]="STORE_TYPES" optionLabel="name" optionValue="code"
-        [(ngModel)]="storeType" (ngModelChange)="checkActiveView()" placeholder="Chọn loại cửa hàng" />
-    </label>
-    <app-viet-nam-address-select [dataFirts]="storeAddress" (fullAddress)="setStoreAdress($event)" />
+<section class="space-y-5">
+  <div>
+    <h2 class="title-h2 flex items-center gap-2">
+      <ng-icon name="matBusinessOutline" aria-hidden="true" />
+      <span>Thiết lập cửa hàng đầu tiên (Store)</span>
+    </h2>
+    <p class="body-small mt-1.5 leading-relaxed">
+      Cửa hàng đầu tiên được liên kết trực tiếp với doanh nghiệp và Group để kích hoạt sẵn sàng chức năng bán hàng.
+    </p>
   </div>
-  <div class="mt-5"><app-store-activities-selector /></div>
+
+  @if (showLoading()) {
+    <app-pos-loading (completed)="onLoadingFinish()" />
+  } @else {
+    <div class="grid gap-4 sm:grid-cols-2">
+      <label class="flex flex-col gap-1.5 text-xs font-medium text-greyScale-700">
+        <span>Tên cửa hàng *</span>
+        <input pInputText required [(ngModel)]="storeName" (ngModelChange)="checkActiveView()" placeholder="Ví dụ: Cửa hàng Trung tâm" />
+        @if (wizardState.getError('store.storeName'); as err) {
+          <small class="text-xs text-red-600">{{ err }}</small>
+        }
+      </label>
+
+      <label class="flex flex-col gap-1.5 text-xs font-medium text-greyScale-700">
+        <span>Mã cửa hàng *</span>
+        <input pInputText required maxlength="255" [(ngModel)]="storeCode" (ngModelChange)="checkActiveView()" placeholder="Ví dụ: STORE-01" />
+        @if (wizardState.getError('store.storeCode'); as err) {
+          <small class="text-xs text-red-600">{{ err }}</small>
+        }
+      </label>
+
+      <label class="flex flex-col gap-1.5 text-xs font-medium text-greyScale-700">
+        <span>Số điện thoại (10 chữ số, tùy chọn)</span>
+        <input pInputText type="tel" [(ngModel)]="storePhone" (ngModelChange)="checkActiveView()" placeholder="0901234567" />
+        @if (wizardState.getError('store.storePhone'); as err) {
+          <small class="text-xs text-red-600">{{ err }}</small>
+        }
+      </label>
+
+      <label class="flex flex-col gap-1.5 text-xs font-medium text-greyScale-700">
+        <span>Loại cửa hàng *</span>
+        <p-select
+          [options]="STORE_TYPES"
+          optionLabel="name"
+          optionValue="code"
+          [(ngModel)]="storeType"
+          (ngModelChange)="checkActiveView()"
+          placeholder="Chọn loại cửa hàng"
+        />
+        @if (wizardState.getError('store.storeType'); as err) {
+          <small class="text-xs text-red-600">{{ err }}</small>
+        }
+      </label>
+
+      <div class="sm:col-span-2">
+        <app-viet-nam-address-select [dataFirts]="storeAddress" (fullAddress)="setStoreAdress($event)" />
+        @if (wizardState.getError('store.storeAddress'); as err) {
+          <small class="text-xs text-red-600 block mt-1">{{ err }}</small>
+        }
+      </div>
+    </div>
+
+    <div class="pt-2">
+      <app-store-activities-selector />
+      @if (wizardState.getError('storeBusinessActivities'); as err) {
+        <small class="text-xs text-red-600 block mt-1">{{ err }}</small>
+      }
+    </div>
   }
 </section>

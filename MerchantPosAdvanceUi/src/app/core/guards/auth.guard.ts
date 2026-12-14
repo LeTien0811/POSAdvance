@@ -29,6 +29,9 @@ export const authGuard: CanActivateFn = () => {
       return router.createUrlTree(['/workspace-start']);
     }),
     catchError((err) => {
+      if (err?.status === 401) {
+        return of(router.createUrlTree(['/workspace-start']));
+      }
       if (err?.status === 403 && (err?.error?.message === 'EMAIL_VERIFICATION_REQUIRED' || err?.error?.message === 'EMAIL_NOT_VERIFIED')) {
         return of(router.createUrlTree(['/verify-email']));
       }
@@ -59,6 +62,9 @@ export const wizardGuard: CanActivateFn = () => {
       return router.createUrlTree(['/workspace-start']);
     }),
     catchError((err) => {
+      if (err?.status === 401) {
+        return of(router.createUrlTree(['/workspace-start']));
+      }
       if (err?.status === 403 && (err?.error?.message === 'EMAIL_VERIFICATION_REQUIRED' || err?.error?.message === 'EMAIL_NOT_VERIFIED')) {
         return of(router.createUrlTree(['/verify-email']));
       }
@@ -107,21 +113,9 @@ export const permissionGuard: CanActivateChildFn = (route, state) => {
 
       const allowed = authz.canAccess(policy);
 
-      console.log('[PermissionGuard]', {
-        url: state.url,
-        contextType,
-        ready: authz.ready(),
-        policy,
-        allowed,
-      });
-
       return of(allowed ? true : router.createUrlTree(['/forbidden']));
     }),
 
-    catchError((error) => {
-      console.error('[PermissionGuard Error]', error);
-
-      return of(router.createUrlTree(['/forbidden']));
-    }),
+    catchError(() => of(router.createUrlTree(['/forbidden']))),
   );
 };

@@ -90,3 +90,42 @@ class WorkerClaimAndCancelTests(TestCase):
         self.assertTrue(consume_envelope_once(envelope, "group-a", "topic"))
         self.assertFalse(consume_envelope_once(envelope, "group-a", "topic"))
         self.assertTrue(consume_envelope_once(envelope, "group-b", "topic"))
+
+
+class HybridWorkerMvpTests(TestCase):
+    def test_ready_worker_claims_one_slot_and_expired_result_is_rejected(self):
+        from datetime import timedelta
+
+        from django.db import connection
+        from django.utils import timezone
+
+        from apps.ai_orchestration.models import AiRequest
+        from apps.ai_orchestration.services import claim_ai_request, commit_ai_result
+        from apps.common.errors import MachineServiceError
+        from apps.inference_runtime.models import WorkerNode
+
+        if connection.vendor != "postgresql":
+            self.skipTest("Slot MVP dùng PostgreSQL advisory lock")
+        now = timezone.now()
+        for name in ("worker-a", "worker-b"):
+            WorkerNode.objects.create(
+                worker_subject=name, client_id=name, last_heartbeat_at=now,
+                worker_health="HEALTHY", model_readiness="READY", capacity_total=1)
+        for _ in range(2):
+            AiRequest.objects.create(
+                owner_subject="actor-fixture", merchant_id="merchant-fixture",
+                request_type="CHAT", prompt="Fixture", status="GPU_READY")
+        self.assertIsNone(claim_ai_request("worker-a", lambda req: None,
+                                           worker_client_id="wrong-client"))
+        first = claim_ai_request("worker-a", lambda req: None, worker_client_id="worker-a")
+        self.assertIsNotNone(first)
+        self.assertIsNone(claim_ai_request("worker-b", lambda req: None,
+                                           worker_client_id="worker-b"))
+        AiRequest.objects.filter(id=first.id).update(lease_expires_at=now - timedelta(seconds=1))
+        with self.assertRaises(MachineServiceError) as error:
+            commit_ai_result(first.id, "worker-a", first.fencing_token, "Late",
+                             revalidator=lambda req: None)
+        self.assertEqual(error.exception.code, "LEASE_EXPIRED")
+        reassigned = claim_ai_request("worker-b", lambda req: None, worker_client_id="worker-b")
+        self.assertEqual(reassigned.id, first.id)
+        self.assertGreater(reassigned.fencing_token, first.fencing_token)

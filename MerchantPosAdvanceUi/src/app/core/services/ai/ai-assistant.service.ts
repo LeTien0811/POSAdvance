@@ -43,8 +43,13 @@ function unwrap<T>(payload: unknown): T {
 @Injectable({ providedIn: 'root' })
 export class AiAssistantService {
   private readonly http = inject(HttpClient);
-  private readonly baseUrl = import.meta.env['NG_APP_MACHINE_SERVICE_URL'] || '';
-  readonly configured = !!this.baseUrl;
+  private readonly rawMachineUrl = (import.meta.env?.['NG_APP_MACHINE_SERVICE_URL'] || '').trim();
+  readonly configured = !!this.rawMachineUrl;
+  // Hỗ trợ relative URL '/api/v1/...' theo Same-origin BFF contract khi cấu hình 'same-origin' hoặc '/'.
+  private readonly baseUrl =
+    this.rawMachineUrl === 'same-origin' || this.rawMachineUrl === '/'
+      ? ''
+      : this.rawMachineUrl.replace(/\/+$/, '');
   private generation = 0;
 
   readonly availability = signal<AiAvailability | null>(null);
@@ -53,9 +58,10 @@ export class AiAssistantService {
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
   readonly accessDenied = signal(false);
+  readonly unauthenticated = signal(false);
 
   private url(path: string): string {
-    if (!this.baseUrl) throw new MachineServiceNotConfiguredError();
+    if (!this.configured) throw new MachineServiceNotConfiguredError();
     return `${this.baseUrl}/api/v1/${path}`;
   }
 
@@ -76,7 +82,10 @@ export class AiAssistantService {
   /** Lịch sử hội thoại của chính actor; không phụ thuộc worker availability. */
   loadConversations(): Observable<readonly AiConversation[]> {
     const generation = ++this.generation;
-    this.loading.set(true); this.errorMessage.set(null); this.accessDenied.set(false);
+    this.loading.set(true);
+    this.errorMessage.set(null);
+    this.accessDenied.set(false);
+    this.unauthenticated.set(false);
     return this.guard(this.http.get<unknown>(this.url('conversations'),
       { withCredentials: true }).pipe(map((payload) => {
         const items = unwrap<AiConversation[]>(payload) ?? [];
@@ -126,14 +135,21 @@ export class AiAssistantService {
       { withCredentials: true }).pipe(map((payload) => unwrap<AiRequestState>(payload))));
   }
 
-  /** Ghi nhận lỗi hiển thị: 401/403 là access-denied, còn lại là lỗi tải. */
+  /** Phân tách rõ 401 (hết phiên), 403 (thiếu quyền/VerifiedScope) và lỗi dịch vụ (5xx/mạng). */
   noteError(error: { status?: number }): void {
     this.loading.set(false);
-    this.accessDenied.set(error?.status === 401 || error?.status === 403);
-    this.errorMessage.set(error instanceof MachineServiceNotConfiguredError
-      ? 'AI Assistant chưa được kết nối tới Machine Service.'
-      : this.accessDenied()
-        ? 'Bạn không có quyền dùng AI Assistant trong ngữ cảnh hiện tại.'
-        : 'Không thể kết nối AI Assistant. Lịch sử đã lưu vẫn giữ nguyên phía hệ thống.');
+    const isUnauth = error?.status === 401;
+    const isForbidden = error?.status === 403;
+    this.unauthenticated.set(isUnauth);
+    this.accessDenied.set(isForbidden);
+    if (error instanceof MachineServiceNotConfiguredError) {
+      this.errorMessage.set('AI Assistant chưa được kết nối tới Machine Service (thiếu NG_APP_MACHINE_SERVICE_URL).');
+    } else if (isUnauth) {
+      this.errorMessage.set('Phiên đăng nhập chưa được xác thực hoặc token chưa đáp ứng audience Machine Service (401).');
+    } else if (isForbidden) {
+      this.errorMessage.set('Bạn chưa có quyền hoặc phạm vi xác minh (VerifiedScope) để sử dụng AI Assistant trong ngữ cảnh hiện tại (403).');
+    } else {
+      this.errorMessage.set('Dịch vụ AI tạm thời không khả dụng. Lịch sử đã lưu vẫn được bảo toàn; bạn có thể thử tải lại.');
+    }
   }
 }

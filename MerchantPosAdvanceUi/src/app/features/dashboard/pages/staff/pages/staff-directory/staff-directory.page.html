@@ -33,17 +33,17 @@
   </header>
 
   <!-- Inline Metrics Strip: Dữ liệu là trọng tâm, không cồng kềnh -->
-  <div class="flex flex-wrap items-center gap-x-6 gap-y-2 py-2 px-1 text-sm text-greyScale-600 border-b border-greyScale-100 shrink-0">
+  <div class="flex flex-wrap items-center gap-x-6 gap-y-2 py-2 px-1 text-sm text-greyScale-600 border-b border-greyScale-100 shrink-0 tabular-nums">
     <span class="font-medium text-greyScale-800">
       Tổng cộng: <strong class="font-mono text-greyScale-900">{{ totalStaffCount() }}</strong> nhân sự
     </span>
-    <span class="inline-flex items-center gap-1.5 text-xs text-greyScale-500">
-      <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
-      Đang làm việc: <strong class="font-mono text-greyScale-800">{{ activeStaffCount() }}</strong>
+    <span class="inline-flex items-center gap-1.5 text-xs text-greyScale-600">
+      <span class="w-2 h-2 rounded-full bg-alertSuccess-200"></span>
+      Đang làm việc: <strong class="font-mono text-greyScale-900">{{ activeStaffCount() }}</strong>
     </span>
-    <span class="inline-flex items-center gap-1.5 text-xs text-greyScale-500">
-      <span class="w-2 h-2 rounded-full bg-amber-600"></span>
-      Chờ duyệt: <strong class="font-mono text-greyScale-800">{{ pendingRequestsCount() }}</strong>
+    <span class="inline-flex items-center gap-1.5 text-xs text-greyScale-600">
+      <span class="w-2 h-2 rounded-full bg-alertWarning-200"></span>
+      Chờ duyệt: <strong class="font-mono text-greyScale-900">{{ pendingRequestsCount() }}</strong>
     </span>
   </div>
 
@@ -65,7 +65,7 @@
     >
       <span>Yêu cầu nhân sự</span>
       @if (pendingRequestsCount() > 0) {
-        <span class="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+        <span class="pos-status pos-status--warning">
           {{ pendingRequestsCount() }}
         </span>
       }

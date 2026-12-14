@@ -1,9 +1,15 @@
 package com.posadvance.platform.finance.internal.controller;
 
+import com.posadvance.platform.authorization.api.AuthorizationApi;
+import com.posadvance.platform.authorization.api.dto.authorization.AuthorizationDecisionDto;
+import com.posadvance.platform.common.security.RequirePermission;
 import com.posadvance.platform.common.security.SecurityUtils;
+import com.posadvance.platform.finance.api.FinancePermissions;
 import com.posadvance.platform.finance.internal.dto.PaymentSearchRequest;
 import com.posadvance.platform.finance.internal.dto.PaymentSearchResponse;
+import com.posadvance.platform.finance.internal.exception.PaymentForbiddenException;
 import com.posadvance.platform.finance.internal.service.PaymentSearchService;
+import com.posadvance.platform.merchant.api.merchant.MerchantQueryApi;
 import jakarta.validation.Valid;
 import com.posadvance.platform.finance.internal.exception.TransactionNotFoundException;
 import com.posadvance.platform.finance.internal.service.PaymentService;
@@ -27,6 +33,8 @@ public class PaymentController {
     private final PaymentService paymentService;
     private final WebhookService webhookService;
     private final PaymentSearchService paymentSearchService;
+    private final MerchantQueryApi merchantQueryApi;
+    private final AuthorizationApi authorizationApi;
 
     @GetMapping
     public Page<PaymentSearchResponse> getListTransaction(@Valid @ModelAttribute PaymentSearchRequest request) {
@@ -34,13 +42,23 @@ public class PaymentController {
     }
 
     @PostMapping("/qr-code")
+    @RequirePermission(action = FinancePermissions.PAYMENT_OPERATION, resourceType = "FINANCE")
     public ResponseEntity<Map<String, String>> generateQrCode(@RequestBody Map<String, Object> payload) {
+        String merchantId = SecurityUtils.getCurrentMerchantId();
+        String keycloakUserId = SecurityUtils.getCurrentKeycloakUserId();
         String storeId = (String) payload.get("storeID");
         if (storeId == null || storeId.isBlank()) {
             storeId = (String) payload.get("storeId");
         }
         if (storeId == null || storeId.isBlank()) {
             storeId = SecurityUtils.getCurrentStoreId();
+        }
+        if (storeId == null || storeId.isBlank() || !merchantQueryApi.isStoreActive(merchantId, storeId)) {
+            throw new PaymentForbiddenException("Cửa hàng không tồn tại hoặc không thuộc quyền quản trị của Merchant");
+        }
+        AuthorizationDecisionDto storeAccess = authorizationApi.checkStoreAccess(keycloakUserId, storeId);
+        if (storeAccess == null || !storeAccess.allowed() || !merchantId.equals(storeAccess.merchantId())) {
+            throw new PaymentForbiddenException("Không có quyền khởi tạo QR thanh toán cho cửa hàng này");
         }
         String orderId = (String) payload.get("orderId");
         BigDecimal amount = new BigDecimal(payload.get("amount").toString());

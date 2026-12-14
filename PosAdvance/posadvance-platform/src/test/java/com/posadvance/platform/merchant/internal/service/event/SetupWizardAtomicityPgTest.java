@@ -1,5 +1,6 @@
 package com.posadvance.platform.merchant.internal.service.event;
 
+import com.posadvance.platform.authorization.api.AuthorizationApi;
 import com.posadvance.platform.common.context.AuthenticatedIdentity;
 import com.posadvance.platform.common.context.InvitationIdentityProvider;
 import com.posadvance.platform.common.exception.BusinessException;
@@ -10,6 +11,11 @@ import com.posadvance.platform.merchant.api.dto.CreateMerchantRequest;
 import com.posadvance.platform.merchant.internal.dto.GroupOrganizationSetupRequest;
 import com.posadvance.platform.merchant.internal.dto.GroupSetupWizardRequest;
 import com.posadvance.platform.store.api.StoreActivityApi;
+import com.posadvance.platform.store.api.StoreWriteApi;
+import com.posadvance.platform.store.api.dto.StoreCreateRequest;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.sql.Connection;
@@ -42,6 +48,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
@@ -75,13 +82,19 @@ class SetupWizardAtomicityPgTest {
     private static final String PG_URL = "jdbc:postgresql://127.0.0.1:55432/posadvance_bug_iam_001_test";
     private static final String PG_USER = "qa_core_user";
     private static final String PG_PASS = "qa_core_pass";
-    private static final String ISSUER = "https://auth.posadvance.local/realms/BanHangSo";
+    private static final String ISSUER = "http://127.0.0.1:18080/realms/posadvance-qa";
 
     @Autowired
     private MerchantOperatorRegistrationService registrationService;
 
     @Autowired
     private StoreActivityApi storeActivityApi;
+
+    @Autowired
+    private StoreWriteApi storeWriteApi;
+
+    @Autowired
+    private AuthorizationApi authorizationApi;
 
     @Autowired
     private MemberWorkingQueryApi workingQueryApi;
@@ -112,6 +125,7 @@ class SetupWizardAtomicityPgTest {
     @AfterEach
     void cleanup() {
         SecurityContextHolder.clearContext();
+        RequestContextHolder.resetRequestAttributes();
     }
 
     private void authenticate(String subject) {
@@ -576,5 +590,59 @@ class SetupWizardAtomicityPgTest {
                 pool.shutdownNow();
             }
         }
+    }
+
+    @Test
+    void groupOwnerCanCreateAdditionalStoreWithoutStoreScopeDenied() throws Exception {
+        List<String> actIds = fetchTwoActivityIds();
+        // Đảm bảo role GROUP_OWNER có permission STORE_MANAGEMENT (scope MERCHANT) như trên QA DB
+        jdbc.update("""
+                INSERT INTO authorization_schema.permissions
+                    (permission_id, code, action, description, resource, service_code, permission_scope, status, created_at, updated_at)
+                VALUES ('perm-store_management', 'STORE_MANAGEMENT', 'MANAGE', 'STORE_MANAGEMENT', 'STORE', 'POSADVANCE', 'MERCHANT', 'ACTIVE', now(), now())
+                ON CONFLICT (code) DO NOTHING
+                """);
+        String storeMgmtPermId = jdbc.queryForObject(
+                "SELECT permission_id FROM authorization_schema.permissions WHERE code = 'STORE_MANAGEMENT'",
+                String.class);
+        jdbc.update("""
+                INSERT INTO authorization_schema.role_permissions_assignment
+                    (role_permission_id, role_id, permission_id, active, created_by, created_at)
+                VALUES ('rpa-store_management', 'iam-rbac-04-group-owner', ?, true, 'test-seed', now())
+                ON CONFLICT (role_id, permission_id) DO NOTHING
+                """, storeMgmtPermId);
+
+        String suffix = "STCREATE-" + UUID.randomUUID();
+        String subject = "sub-" + suffix;
+        UUID key = UUID.randomUUID();
+        authenticate(subject);
+        var acts = List.of(new ActivitiesRequest(actIds.get(0), true));
+        var setupRes = registrationService.registerGroupOwner(validRequest(suffix, acts, acts), key);
+        track(subject, key, setupRes);
+
+        MockHttpServletRequest httpReq = new MockHttpServletRequest("POST", "/api/v1/stores");
+        httpReq.addHeader("X-Merchant-Id", setupRes.merchantId());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(httpReq));
+
+        var createReq = StoreCreateRequest.builder()
+                .storeCode("ST-" + suffix.substring(0, 12))
+                .storeName("Chi Nhanh 2 " + suffix)
+                .storeAddress("45 Le Loi, Q1")
+                .storePhone("0987654321")
+                .storeType("PHYSICAL_STORE")
+                .timeZoneId("Asia/Ho_Chi_Minh")
+                .build();
+
+        assertTrue(authorizationApi.author("STORE_MANAGEMENT", "STORE", null, null, subject).isAllowed());
+        String memberId = workingQueryApi.ownCurrentWorking().orElseThrow().memberId();
+        var created = storeWriteApi.createStore(createReq, setupRes.merchantId(), memberId);
+        assertNotNull(created);
+        String newStoreId = created.storeId();
+        assertNotNull(newStoreId);
+        assertEquals(1L, queryIndependentCount(
+                "SELECT count(*) FROM store_schema.store WHERE store_id = ?", newStoreId));
+        assertEquals(1L, queryIndependentCount(
+                "SELECT count(*) FROM merchants_schema.merchant_store_assignments WHERE merchant_id = ? AND store_id = ? AND status = 'ACTIVE'",
+                setupRes.merchantId(), newStoreId));
     }
 }

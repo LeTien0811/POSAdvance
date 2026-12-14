@@ -6,6 +6,7 @@ import com.posadvance.platform.common.spi.NativeIdentityFenceApi;
 import com.posadvance.platform.membership.api.membership.MemberWriteApi;
 import com.posadvance.platform.membership.api.working.MemberWorkingBootstrapApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantWriteApi;
+import com.posadvance.platform.merchant.internal.dto.GroupSetupWizardRequest;
 import com.posadvance.platform.merchant.internal.dto.SetupWizardRequest;
 import com.posadvance.platform.merchant.api.dto.MerchantSummaryDto;
 import com.posadvance.platform.store.api.StoreWriteApi;
@@ -14,6 +15,10 @@ import com.posadvance.platform.merchant.internal.service.activities.BusinessActi
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+
+import java.util.List;
+import java.util.UUID;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,27 +39,33 @@ public class MerchantOperatorRegistrationService {
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     private final com.fasterxml.jackson.databind.ObjectMapper mapper;
 
-    public record GroupSetupResult(String groupId, String merchantId, String storeId, String workingId) {}
-    private record Receipt(String requestHash, GroupSetupResult result) {}
+    public record GroupSetupResult(String groupId, String merchantId, String storeId, String workingId) {
+    }
+
+    private record Receipt(String requestHash, GroupSetupResult result) {
+    }
 
     @Transactional(rollbackFor = Exception.class)
     public GroupSetupResult registerGroupOwner(
-            com.posadvance.platform.merchant.internal.dto.GroupSetupWizardRequest request, java.util.UUID key) {
+            GroupSetupWizardRequest request, UUID key) {
+
         var jwt = SecurityUtils.requireAuthenticatedJwt();
         SecurityUtils.requireVerifiedEmail();
         String subject = jwt.getSubject();
+
         if (jwt.getIssuer() == null || subject == null || subject.isBlank() || key == null) {
             throw new BusinessException("OWNER_IDENTITY_REQUIRED", HttpStatus.UNAUTHORIZED);
         }
+
         String issuer = jwt.getIssuer().toString();
         String requestHash = fingerprint(request);
-        return identityFence.withinUsers(java.util.List.of(subject), () -> {
+        return identityFence.withinUsers(List.of(subject), () -> {
             var previous = jdbc.query("""
                     SELECT request_hash, group_id, merchant_id, store_id, working_id
                     FROM merchants_schema.group_setup_receipt
                     WHERE issuer = ? AND subject = ? AND request_key = ?
                     """, (row, index) -> new Receipt(row.getString(1), new GroupSetupResult(
-                            row.getString(2), row.getString(3), row.getString(4), row.getString(5))), issuer, subject, key);
+                    row.getString(2), row.getString(3), row.getString(4), row.getString(5))), issuer, subject, key);
             if (!previous.isEmpty()) {
                 var receipt = previous.getFirst();
                 if (!requestHash.equals(receipt.requestHash())) {
@@ -81,7 +92,8 @@ public class MerchantOperatorRegistrationService {
                         (issuer, subject, request_key, request_hash, group_id, merchant_id, store_id, working_id)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """, issuer, subject, key, requestHash, group.groupId(), merchantId, store.storeId(), workingId);
-            // Intent cùng transaction với receipt; worker phải đối chiếu lại trạng thái Core trước khi cấp IAM Role.
+            // Intent cùng transaction với receipt; worker phải đối chiếu lại trạng thái
+            // Core trước khi cấp IAM Role.
             jdbc.update("""
                     INSERT INTO merchants_schema.group_setup_iam_projection_intent (issuer, subject, request_key)
                     VALUES (?, ?, ?)
@@ -111,7 +123,8 @@ public class MerchantOperatorRegistrationService {
 
         identityFence.withinUsers(java.util.List.of(subject), () -> {
 
-            String canonicalMembershipId = membershipCommand.resolveVerifiedOwnerIdentity(subject); // Khởi tạo membership
+            String canonicalMembershipId = membershipCommand.resolveVerifiedOwnerIdentity(subject); // Khởi tạo
+                                                                                                    // membership
 
             registerOwner(request, canonicalMembershipId); // Tạo merchant mới
             return null;
@@ -141,10 +154,15 @@ public class MerchantOperatorRegistrationService {
         }
 
         assignActivities(request, savedMerchant.merchantId(), store.storeId());
-        // goi su kien gan role cho merchant owner ve identity de gan role nguoi dung o keycloak
+        // goi su kien gan role cho merchant owner ve identity de gan role nguoi dung o
+        // keycloak
         workingBootstrap.enqueueBootstrapIdentity(savedMerchant.merchantId(), ownerWorkingId);
     }
-    /** Chuyển đổi payload tổ chức tối giản sang hành vi gán ngành nghề dùng chung của Core. */
+
+    /**
+     * Chuyển đổi payload tổ chức tối giản sang hành vi gán ngành nghề dùng chung
+     * của Core.
+     */
     private void assignActivities(
             com.posadvance.platform.merchant.internal.dto.GroupOrganizationSetupRequest organization,
             String merchantId,
@@ -154,8 +172,8 @@ public class MerchantOperatorRegistrationService {
             legacyView.setMerchantProfile(organization.getMerchantProfile());
             var effectiveStoreActivities = (organization.getStoreBusinessActivities() != null
                     && !organization.getStoreBusinessActivities().isEmpty())
-                    ? organization.getStoreBusinessActivities()
-                    : organization.getBusinessActivities();
+                            ? organization.getStoreBusinessActivities()
+                            : organization.getBusinessActivities();
             legacyView.setBusinessActivities(organization.getBusinessActivities());
             legacyView.setStoreBusinessActivities(effectiveStoreActivities);
             legacyView.setBankAccountProfileRequest(organization.getBankAccountProfileRequest());
@@ -163,7 +181,10 @@ public class MerchantOperatorRegistrationService {
         assignActivities(legacyView, merchantId, storeId);
     }
 
-    /** Tạo StoreCreateRequest đầu tiên từ hồ sơ Doanh nghiệp nếu người dùng bỏ qua bước nhập Store riêng. */
+    /**
+     * Tạo StoreCreateRequest đầu tiên từ hồ sơ Doanh nghiệp nếu người dùng bỏ qua
+     * bước nhập Store riêng.
+     */
     private com.posadvance.platform.store.api.dto.StoreCreateRequest resolveInitialStoreRequest(
             com.posadvance.platform.merchant.internal.dto.GroupOrganizationSetupRequest organization,
             String groupTimeZoneId) {

@@ -1,8 +1,8 @@
 package com.posadvance.platform.merchant.internal.controller;
 
 import com.posadvance.platform.common.ratelimit.RateLimit;
-import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.security.SecurityUtils;
+import com.posadvance.platform.merchant.internal.dto.GroupSetupWizardRequest;
 import com.posadvance.platform.merchant.internal.dto.SetupWizardRequest;
 import com.posadvance.platform.merchant.internal.service.TaxLookupService;
 import com.posadvance.platform.merchant.internal.service.event.MerchantOperatorRegistrationService;
@@ -16,11 +16,13 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/merchants")
@@ -44,9 +46,10 @@ public class OnboardingController {
     @PostMapping("/setup-wizard/group")
     @RateLimit(value = "merchant-register", limit = 3, period = 60)
     public ResponseEntity<MerchantOperatorRegistrationService.GroupSetupResult> registerGroup(
-            @Valid @RequestBody com.posadvance.platform.merchant.internal.dto.GroupSetupWizardRequest request,
-            @org.springframework.web.bind.annotation.RequestHeader("Idempotency-Key") java.util.UUID key) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(merchantRegistrationService.registerGroupOwner(request, key));
+            @Valid @RequestBody GroupSetupWizardRequest request,
+            @RequestHeader("Idempotency-Key") UUID key) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(merchantRegistrationService.registerGroupOwner(request, key));
     }
 
     @PostMapping("/setup-wizard")

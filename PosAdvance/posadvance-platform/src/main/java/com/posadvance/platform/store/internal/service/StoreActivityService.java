@@ -12,7 +12,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import java.util.*;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -22,12 +21,28 @@ class StoreActivityService implements StoreActivityApi {
 
     @Transactional
     public boolean matchStoreWithActivities(List<ActivitiesRequest> request, String storeId) {
-        Set<String> requestedIds = request.stream()
-                .map(ActivitiesRequest::getActivitiesId)
-                .collect(Collectors.toSet());
+        if (storeId == null || storeId.isBlank()) {
+            throw new BusinessException("Thiếu mã cửa hàng để gán hoạt động kinh doanh", HttpStatus.BAD_REQUEST);
+        }
+        if (request == null || request.isEmpty()) {
+            throw new BusinessException("Danh sách hoạt động kinh doanh không được để trống", HttpStatus.BAD_REQUEST);
+        }
 
-        if (requestedIds.size() < request.size()) {
-            throw new BusinessException("Danh sách hoạt động kinh doanh có dữ liệu trùng lặp", HttpStatus.CONFLICT);
+        // Chuẩn hóa và kiểm tra từng phần tử trước khi truy vấn DB để tránh NPE hoặc dữ liệu rỗng.
+        Set<String> requestedIds = new LinkedHashSet<>();
+        long primaryCountInRequest = 0;
+        for (ActivitiesRequest item : request) {
+            if (item == null || item.getActivitiesId() == null || item.getActivitiesId().isBlank()
+                    || item.getIsPrimary() == null) {
+                throw new BusinessException("Dữ liệu hoạt động kinh doanh không hợp lệ", HttpStatus.BAD_REQUEST);
+            }
+            String normalizedId = item.getActivitiesId().trim();
+            if (!requestedIds.add(normalizedId)) {
+                throw new BusinessException("Danh sách hoạt động kinh doanh có dữ liệu trùng lặp", HttpStatus.CONFLICT);
+            }
+            if (Boolean.TRUE.equals(item.getIsPrimary())) {
+                primaryCountInRequest++;
+            }
         }
 
         var activities = activityCatalog.existingIds(requestedIds);
@@ -35,7 +50,6 @@ class StoreActivityService implements StoreActivityApi {
             throw new BusinessException("Hoạt động bạn vừa chọn không tồn tại", HttpStatus.BAD_REQUEST);
         }
 
-        long primaryCountInRequest = request.stream().filter(ActivitiesRequest::getIsPrimary).count();
         if (primaryCountInRequest > 1) {
             throw new BusinessException("Chỉ được phép chọn 1 hoạt động kinh doanh chính", HttpStatus.CONFLICT);
         }
@@ -47,19 +61,19 @@ class StoreActivityService implements StoreActivityApi {
             }
         }
 
-        List<String> alreadyMappedIds = storeBusinessActivitiesRepository.findActivitiesIdByStoreId(storeId);
+        Set<String> alreadyMappedIds = new HashSet<>(storeBusinessActivitiesRepository.findActivitiesIdByStoreId(storeId));
 
         List<StoreBusinessActivities> storeBusinessActivities = request.stream()
-                .filter(act -> !alreadyMappedIds.contains(act.getActivitiesId()))
+                .filter(act -> !alreadyMappedIds.contains(act.getActivitiesId().trim()))
                 .map(activity -> StoreBusinessActivities.builder()
                         .storeId(storeId)
-                        .activitiesId(activity.getActivitiesId())
+                        .activitiesId(activity.getActivitiesId().trim())
                         .isPrimary(activity.getIsPrimary())
                         .build())
                 .toList();
 
         if (!storeBusinessActivities.isEmpty()) {
-            storeBusinessActivitiesRepository.saveAll(storeBusinessActivities);
+            storeBusinessActivitiesRepository.saveAllAndFlush(storeBusinessActivities);
         }
         return true;
     }

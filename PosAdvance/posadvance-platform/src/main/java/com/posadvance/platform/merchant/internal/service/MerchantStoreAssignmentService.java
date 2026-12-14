@@ -1,9 +1,9 @@
 package com.posadvance.platform.merchant.internal.service;
 
+import com.posadvance.platform.authorization.api.AuthorizationApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantQueryApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantStoreAssignmentApi;
 import com.posadvance.platform.merchant.internal.entity.MerchantStoreAssignment;
-import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.security.SecurityUtils;
 import com.posadvance.platform.common.security.RequirePermission;
 import com.posadvance.platform.store.api.StoreQueryApi;
@@ -21,7 +21,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.Optional;
 
-// Dang check
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -33,6 +32,7 @@ public class MerchantStoreAssignmentService implements MerchantStoreAssignmentAp
     private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.membership.api.working.MemberWorkingBootstrapApi> bootstrap;
     private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.common.context.CurrentActorContextProvider> actors;
     private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.membership.api.MemberContextApi> contexts;
+    private final org.springframework.beans.factory.ObjectProvider<AuthorizationApi> authorization;
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -77,12 +77,20 @@ public class MerchantStoreAssignmentService implements MerchantStoreAssignmentAp
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    @RequirePermission(action = "STORE_MANAGEMENT", resourceType = "STORE")
     public Binding createAssignment(String merchantId, String storeId, String membershipId) {
         Jwt jwt = SecurityUtils.requireAuthenticatedJwt();
         SecurityUtils.requireVerifiedEmail();
         if (merchantId == null || storeId == null || membershipId == null) {
             throw new BusinessException("STORE_BINDING_ACTOR_REQUIRED", HttpStatus.FORBIDDEN);
+        }
+        // Kiểm tra và khóa quyền STORE_MANAGEMENT ở cấp Merchant/Group (storeId = null)
+        // vì binding cho Store mới chưa tồn tại.
+        AuthorizationApi auth = authorization.getIfAvailable();
+        var decision = auth == null ? null : auth.lockAndAuthorize("STORE_MANAGEMENT", null, jwt.getSubject());
+        if (decision == null || !decision.isAllowed()
+                || !merchantId.equals(decision.merchantId())
+                || !membershipId.equals(decision.membershipId())) {
+            throw new BusinessException("STORE_BINDING_SCOPE_DENIED", HttpStatus.FORBIDDEN);
         }
         merchants.lockActiveMerchant(merchantId);
         var member = members.lockAuthenticatedMember();
@@ -148,7 +156,8 @@ public class MerchantStoreAssignmentService implements MerchantStoreAssignmentAp
 
     @Override
     public java.util.List<Binding> findActiveAssignmentsForMerchants(java.util.Collection<String> merchantIds) {
-        if (merchantIds == null || merchantIds.isEmpty()) return java.util.List.of();
+        if (merchantIds == null || merchantIds.isEmpty())
+            return java.util.List.of();
         var rows = bindings.findByMerchantIdInAndStatusOrderByStoreId(merchantIds, "ACTIVE");
         var verified = findActiveAssignmentsByStoreIds(rows.stream().map(MerchantStoreAssignment::getStoreId).toList());
         var result = new java.util.ArrayList<Binding>();

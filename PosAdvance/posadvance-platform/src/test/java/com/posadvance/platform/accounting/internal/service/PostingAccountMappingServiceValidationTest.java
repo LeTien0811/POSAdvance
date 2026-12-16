@@ -28,6 +28,11 @@ class PostingAccountMappingServiceValidationTest {
                 LocalDate.of(2027, 1, 1), null);
         assertThrows(ResponseStatusException.class,
                 () -> PostingAccountMappingService.validate(badCode));
+        var badReceivable = new PostingAccountMappingService.CreateMapping(
+                "v2", "1111", "1121", "5111", "33311", null, null, "131;DROP",
+                LocalDate.of(2027, 1, 1), null);
+        assertThrows(ResponseStatusException.class,
+                () -> PostingAccountMappingService.validate(badReceivable));
         var badPeriod = new PostingAccountMappingService.CreateMapping(
                 "v2", "1111", "1121", "5111", "33311", null, null,
                 LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 1));

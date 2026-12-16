@@ -555,6 +555,17 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         keywords: 'ke toan doi soat nghia vu ghi so posting obligation thu lai retry snapshot',
       },
       {
+        id: 'posting-mappings',
+        label: 'Mapping tài khoản ghi sổ',
+        icon: 'heroBookOpenMini',
+        route: '/dashboard/accounting/posting-mappings',
+        access: {
+          contexts: CONTEXTS.MANAGEMENT,
+          allOf: [P.ACCOUNTING.ACCOUNTING_LEDGER_MANAGEMENT],
+        },
+        keywords: 'ke toan mapping tai khoan ghi so phien ban duyet thu hoi phai thu 131',
+      },
+      {
         id: 'tax-aggregation',
         label: 'Tổng hợp dữ liệu hỗ trợ khai thuế',
         icon: 'heroClipboardDocumentListMini',

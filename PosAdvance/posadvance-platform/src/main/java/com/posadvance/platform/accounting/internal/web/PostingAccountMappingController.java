@@ -52,6 +52,13 @@ public class PostingAccountMappingController {
         return mappings.approve(actor.merchantId(), id, actor.membershipId());
     }
 
+    @PostMapping("/{id}/retire")
+    @RequirePermission(action = TaxPermissions.ACCOUNTING_LEDGER_MANAGEMENT, resourceType = "ACCOUNTING")
+    public PostingAccountMappingService.MappingView retire(@PathVariable UUID id) {
+        var actor = requireMerchantScope();
+        return mappings.retire(actor.merchantId(), id, actor.membershipId());
+    }
+
     /** Mapping là cấu hình cấp Merchant: STORE scope không tạo/duyệt/xem thay Merchant. */
     private com.posadvance.platform.common.context.CurrentActorContext requireMerchantScope() {
         var actor = actors.current();

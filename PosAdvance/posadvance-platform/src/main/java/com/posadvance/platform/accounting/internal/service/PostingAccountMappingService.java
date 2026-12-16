@@ -32,6 +32,7 @@ public class PostingAccountMappingService {
                               String cashAccountCode, String bankAccountCode,
                               String revenueAccountCode, String vatOutputAccountCode,
                               String cogsAccountCode, String inventoryAccountCode,
+                              String receivableAccountCode,
                               String status, LocalDate effectiveFrom, LocalDate effectiveTo,
                               String approvedBy, String approvedAt) {
     }
@@ -39,8 +40,17 @@ public class PostingAccountMappingService {
     public record CreateMapping(String policyVersion, String cashAccountCode,
                                 String bankAccountCode, String revenueAccountCode,
                                 String vatOutputAccountCode, String cogsAccountCode,
-                                String inventoryAccountCode, LocalDate effectiveFrom,
-                                LocalDate effectiveTo) {
+                                String inventoryAccountCode, String receivableAccountCode,
+                                LocalDate effectiveFrom, LocalDate effectiveTo) {
+        // Tương thích caller cũ chưa khai tài khoản phải thu (null = mặc định giới hạn 131).
+        public CreateMapping(String policyVersion, String cashAccountCode, String bankAccountCode,
+                             String revenueAccountCode, String vatOutputAccountCode,
+                             String cogsAccountCode, String inventoryAccountCode,
+                             LocalDate effectiveFrom, LocalDate effectiveTo) {
+            this(policyVersion, cashAccountCode, bankAccountCode, revenueAccountCode,
+                    vatOutputAccountCode, cogsAccountCode, inventoryAccountCode, null,
+                    effectiveFrom, effectiveTo);
+        }
     }
 
     private final JdbcTemplate jdbcTemplate;
@@ -51,7 +61,7 @@ public class PostingAccountMappingService {
         return jdbcTemplate.query("""
                 SELECT id, event_type, policy_version, cash_account_code, bank_account_code,
                        revenue_account_code, vat_output_account_code, cogs_account_code,
-                       inventory_account_code, status, effective_from, effective_to,
+                       inventory_account_code, receivable_account_code, status, effective_from, effective_to,
                        approved_by, approved_at
                 FROM accounting_schema.posting_account_mappings
                 WHERE merchant_id = ? AND event_type = 'SALE'
@@ -61,7 +71,8 @@ public class PostingAccountMappingService {
                 rs.getString("policy_version"), rs.getString("cash_account_code"),
                 rs.getString("bank_account_code"), rs.getString("revenue_account_code"),
                 rs.getString("vat_output_account_code"), rs.getString("cogs_account_code"),
-                rs.getString("inventory_account_code"), rs.getString("status"),
+                rs.getString("inventory_account_code"), rs.getString("receivable_account_code"),
+                rs.getString("status"),
                 rs.getObject("effective_from", LocalDate.class),
                 rs.getObject("effective_to", LocalDate.class),
                 rs.getString("approved_by"),
@@ -80,14 +91,15 @@ public class PostingAccountMappingService {
                 INSERT INTO accounting_schema.posting_account_mappings
                     (id, merchant_id, event_type, policy_version, cash_account_code,
                      bank_account_code, revenue_account_code, vat_output_account_code,
-                     cogs_account_code, inventory_account_code, status,
+                     cogs_account_code, inventory_account_code, receivable_account_code, status,
                      effective_from, effective_to)
-                VALUES (?, ?, 'SALE', ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?)
+                VALUES (?, ?, 'SALE', ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?)
                 ON CONFLICT (merchant_id, event_type, policy_version) DO NOTHING
                 """, id, merchantId, request.policyVersion().trim(),
                 request.cashAccountCode().trim(), request.bankAccountCode().trim(),
                 request.revenueAccountCode().trim(), request.vatOutputAccountCode().trim(),
                 blankToNull(request.cogsAccountCode()), blankToNull(request.inventoryAccountCode()),
+                blankToNull(request.receivableAccountCode()),
                 request.effectiveFrom(), request.effectiveTo());
         if (inserted == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -112,7 +124,7 @@ public class PostingAccountMappingService {
         validateAccountsExistActivePostable(merchantId, new CreateMapping(draft.policyVersion(),
                 draft.cashAccountCode(), draft.bankAccountCode(), draft.revenueAccountCode(),
                 draft.vatOutputAccountCode(), draft.cogsAccountCode(), draft.inventoryAccountCode(),
-                draft.effectiveFrom(), draft.effectiveTo()));
+                draft.receivableAccountCode(), draft.effectiveFrom(), draft.effectiveTo()));
         requireNoApprovedOverlap(merchantId, draft);
         int updated = jdbcTemplate.update("""
                 UPDATE accounting_schema.posting_account_mappings
@@ -130,6 +142,35 @@ public class PostingAccountMappingService {
         return find(merchantId, id);
     }
 
+
+    /**
+     * Thu hồi mapping đã duyệt: APPROVED -> RETIRED, giữ nguyên lịch sử và
+     * khoảng hiệu lực để nghĩa vụ cũ retry theo policyVersion vẫn truy vết được;
+     * ghi sổ mới không chọn bản RETIRED (resolver chỉ lấy APPROVED).
+     * Gọi lại khi đã RETIRED trả nguyên trạng (idempotent), DRAFT thì 409.
+     */
+    @Transactional
+    public MappingView retire(String merchantId, UUID id, String actorMembershipId) {
+        requireMerchantActor(merchantId, actorMembershipId);
+        requireAccountingCapabilitySelected(merchantId);
+        MappingView current = findForUpdate(merchantId, id);
+        if (current == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy mapping");
+        }
+        if ("RETIRED".equals(current.status())) {
+            return current;
+        }
+        if (!"APPROVED".equals(current.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Chỉ thu hồi được mapping APPROVED");
+        }
+        jdbcTemplate.update("""
+                UPDATE accounting_schema.posting_account_mappings
+                SET status = 'RETIRED', updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND merchant_id = ? AND event_type = 'SALE' AND status = 'APPROVED'
+                """, id, merchantId);
+        return find(merchantId, id);
+    }
 
     private static void requireMerchantActor(String merchantId, String actorMembershipId) {
         if (merchantId == null || merchantId.isBlank()
@@ -159,6 +200,11 @@ public class PostingAccountMappingService {
         requirePostable(merchantId, "bankAccountCode", r.bankAccountCode());
         requirePostable(merchantId, "revenueAccountCode", r.revenueAccountCode());
         requirePostable(merchantId, "vatOutputAccountCode", r.vatOutputAccountCode());
+        // Phải thu khai tường minh phải là tài khoản COA thật của Merchant như mọi mã khác;
+        // bỏ trống giữ mặc định giới hạn 131 ở resolver, không tự suy diễn khi duyệt.
+        if (r.receivableAccountCode() != null && !r.receivableAccountCode().isBlank()) {
+            requirePostable(merchantId, "receivableAccountCode", r.receivableAccountCode());
+        }
         if (r.cogsAccountCode() != null && !r.cogsAccountCode().isBlank()) {
             requirePostable(merchantId, "cogsAccountCode", r.cogsAccountCode());
             requirePostable(merchantId, "inventoryAccountCode", r.inventoryAccountCode());
@@ -196,7 +242,7 @@ public class PostingAccountMappingService {
         var rows = jdbcTemplate.query("""
                 SELECT id, event_type, policy_version, cash_account_code, bank_account_code,
                        revenue_account_code, vat_output_account_code, cogs_account_code,
-                       inventory_account_code, status, effective_from, effective_to,
+                       inventory_account_code, receivable_account_code, status, effective_from, effective_to,
                        approved_by, approved_at
                 FROM accounting_schema.posting_account_mappings
                 WHERE merchant_id = ? AND id = ? FOR UPDATE
@@ -205,7 +251,8 @@ public class PostingAccountMappingService {
                 rs.getString("policy_version"), rs.getString("cash_account_code"),
                 rs.getString("bank_account_code"), rs.getString("revenue_account_code"),
                 rs.getString("vat_output_account_code"), rs.getString("cogs_account_code"),
-                rs.getString("inventory_account_code"), rs.getString("status"),
+                rs.getString("inventory_account_code"), rs.getString("receivable_account_code"),
+                rs.getString("status"),
                 rs.getObject("effective_from", LocalDate.class),
                 rs.getObject("effective_to", LocalDate.class),
                 rs.getString("approved_by"),
@@ -226,6 +273,7 @@ public class PostingAccountMappingService {
         requireCode("vatOutputAccountCode", r.vatOutputAccountCode());
         optionalCode("cogsAccountCode", r.cogsAccountCode());
         optionalCode("inventoryAccountCode", r.inventoryAccountCode());
+        optionalCode("receivableAccountCode", r.receivableAccountCode());
         if ((r.cogsAccountCode() == null || r.cogsAccountCode().isBlank())
                 != (r.inventoryAccountCode() == null || r.inventoryAccountCode().isBlank())) {
             throw bad("cogsAccountCode và inventoryAccountCode phải khai báo cùng nhau");
@@ -270,7 +318,7 @@ public class PostingAccountMappingService {
         var rows = jdbcTemplate.query("""
                 SELECT id, event_type, policy_version, cash_account_code, bank_account_code,
                        revenue_account_code, vat_output_account_code, cogs_account_code,
-                       inventory_account_code, status, effective_from, effective_to,
+                       inventory_account_code, receivable_account_code, status, effective_from, effective_to,
                        approved_by, approved_at
                 FROM accounting_schema.posting_account_mappings
                 WHERE merchant_id = ? AND id = ?
@@ -279,7 +327,8 @@ public class PostingAccountMappingService {
                 rs.getString("policy_version"), rs.getString("cash_account_code"),
                 rs.getString("bank_account_code"), rs.getString("revenue_account_code"),
                 rs.getString("vat_output_account_code"), rs.getString("cogs_account_code"),
-                rs.getString("inventory_account_code"), rs.getString("status"),
+                rs.getString("inventory_account_code"), rs.getString("receivable_account_code"),
+                rs.getString("status"),
                 rs.getObject("effective_from", LocalDate.class),
                 rs.getObject("effective_to", LocalDate.class),
                 rs.getString("approved_by"),

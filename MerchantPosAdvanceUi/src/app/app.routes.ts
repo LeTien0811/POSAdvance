@@ -343,6 +343,13 @@ export const routes: Routes = [
           ).then((m) => m.PostingObligationsPage),
       },
       {
+        path: 'accounting/posting-mappings',
+        loadComponent: () =>
+          import(
+            './features/dashboard/pages/accounting/pages/posting-mappings/posting-mappings.page'
+          ).then((m) => m.PostingMappingsPage),
+      },
+      {
         path: 'accounting/tax-aggregation',
         loadComponent: () =>
           import('./features/dashboard/pages/accounting/pages/tax-aggregation/tax-aggregation.page').then(

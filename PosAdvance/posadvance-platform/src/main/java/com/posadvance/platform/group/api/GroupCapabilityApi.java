@@ -7,6 +7,7 @@ public interface GroupCapabilityApi {
         public static final Capability FINANCE = new Capability("FINANCE");
         public static final Capability SALES = new Capability("SALES");
         public static final Capability INVENTORY = new Capability("INVENTORY");
+        public static final Capability ACCOUNTING = new Capability("ACCOUNTING");
 
         public Capability {
             if (code == null || !code.matches("[A-Z][A-Z0-9_]{0,31}")) {

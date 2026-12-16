@@ -100,13 +100,6 @@ export const routes: Routes = [
         pathMatch: 'full',
       },
       {
-        path: 'workspace',
-        loadComponent: () =>
-          import('./features/dashboard/pages/workspace-home/workspace-home.page').then(
-            (m) => m.WorkspaceHomePage,
-          ),
-      },
-      {
         path: 'business',
         loadComponent: () =>
           import('./features/dashboard/pages/business/business.page').then((m) => m.BusinessPage),
@@ -278,6 +271,20 @@ export const routes: Routes = [
       {
         path: 'merchant_settings',
         component: MerchantSettingsPage,
+      },
+      {
+        path: 'accounting/journal',
+        loadComponent: () =>
+          import('./features/dashboard/pages/accounting/pages/journal/journal.page').then(
+            (m) => m.JournalPage,
+          ),
+      },
+      {
+        path: 'accounting/tax-aggregation',
+        loadComponent: () =>
+          import('./features/dashboard/pages/accounting/pages/tax-aggregation/tax-aggregation.page').then(
+            (m) => m.TaxAggregationPage,
+          ),
       },
       {
         path: 'tax-profiles',

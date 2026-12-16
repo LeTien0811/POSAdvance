@@ -1,0 +1,69 @@
+<section class="p-4 md:p-6 space-y-4">
+  <h1 class="title-h2">Sổ nhật ký kế toán</h1>
+  <p>Bút toán do hệ thống ghi từ giao dịch nguồn; màn hình chỉ đọc, không sửa/xóa bút toán đã ghi.</p>
+  @if (!allowed()) {
+    <p role="alert">Bạn chưa có quyền xem báo cáo kế toán trong ngữ cảnh hiện tại.</p>
+  } @else {
+    <form (ngSubmit)="filter()" class="flex flex-wrap gap-3">
+      <label>Trạng thái
+        <select name="status" [(ngModel)]="status">
+          <option value="">Tất cả</option><option value="DRAFT">Nháp</option>
+          <option value="POSTED">Đã ghi sổ</option><option value="REVERSED">Đã đảo</option>
+        </select></label>
+      <label>Từ ngày <input name="fromDate" type="date" [(ngModel)]="fromDate" /></label>
+      <label>Đến ngày <input name="toDate" type="date" [(ngModel)]="toDate" /></label>
+      <button [disabled]="loading()">Lọc</button>
+    </form>
+    @if (error()) { <p role="alert">{{ error() }} <button (click)="load()">Thử lại</button></p> }
+    <p-table [value]="rows()" [loading]="loading()" [lazy]="true" (onLazyLoad)="lazy($event)"
+      [paginator]="true" [rows]="size" [totalRecords]="total()" [rowHover]="true" [scrollable]="true">
+      <ng-template pTemplate="header"><tr>
+        <th>Số bút toán</th><th>Ngày ghi</th><th>Loại</th><th>Trạng thái</th><th>Cửa hàng</th><th></th>
+      </tr></ng-template>
+      <ng-template pTemplate="body" let-r><tr>
+        <td>{{ r.entryNumber || r.id }}</td><td>{{ r.entryDate }}</td><td>{{ r.entryType }}</td>
+        <td>{{ statusLabel(r.status) }}</td><td>{{ r.storeId || 'Toàn Merchant' }}</td>
+        <td><button (click)="open(r)">Chi tiết</button></td>
+      </tr></ng-template>
+      <ng-template pTemplate="emptymessage"><tr><td colspan="6">
+        {{ loading() ? 'Đang tải…' : 'Chưa có bút toán theo bộ lọc. Nếu vừa bán hàng, kiểm tra capability Kế toán đã kích hoạt và giao dịch đã ghi sổ chưa.' }}
+      </td></tr></ng-template>
+    </p-table>
+
+    @if (detail(); as d) {
+      <section class="space-y-3">
+        <h2 class="title-h3">Bút toán {{ d.entryNumber || d.id }} · {{ statusLabel(d.status) }}</h2>
+        <p>Tổng Nợ {{ d.totalDebit | currency:'VND':'symbol':'1.0-0':'vi' }} ·
+           Tổng Có {{ d.totalCredit | currency:'VND':'symbol':'1.0-0':'vi' }}
+           @if (d.totalDebit !== d.totalCredit) { <strong role="alert">Chênh lệch Nợ/Có — cần đối soát.</strong> }</p>
+        <p-table [value]="d.lines" [scrollable]="true">
+          <ng-template pTemplate="header"><tr>
+            <th>Dòng</th><th>Tài khoản</th><th>Nợ</th><th>Có</th><th>Diễn giải</th>
+          </tr></ng-template>
+          <ng-template pTemplate="body" let-l><tr>
+            <td>{{ l.lineNumber }}</td><td>{{ l.accountCode }} — {{ l.accountName }}</td>
+            <td>{{ l.debitAmount | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
+            <td>{{ l.creditAmount | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
+            <td>{{ l.description || '' }}</td>
+          </tr></ng-template>
+          <ng-template pTemplate="emptymessage"><tr><td colspan="5">Bút toán chưa có dòng chi tiết.</td></tr></ng-template>
+        </p-table>
+      </section>
+    }
+
+    <section class="space-y-3">
+      <h2 class="title-h3">Hệ thống tài khoản</h2>
+      @if (chart(); as c) {
+        @if (!c.configured) {
+          <p role="alert">Merchant chưa thiết lập hệ thống tài khoản — đây là điều kiện tiên quyết để kích hoạt capability Kế toán.</p>
+        } @else {
+          <p-table [value]="c.accounts" [scrollable]="true">
+            <ng-template pTemplate="header"><tr><th>Mã tài khoản</th><th>Tên tài khoản</th></tr></ng-template>
+            <ng-template pTemplate="body" let-a><tr><td>{{ a.code }}</td><td>{{ a.name }}</td></tr></ng-template>
+            <ng-template pTemplate="emptymessage"><tr><td colspan="2">Hệ thống tài khoản chưa có tài khoản nào.</td></tr></ng-template>
+          </p-table>
+        }
+      } @else { <p>Đang tải hệ thống tài khoản…</p> }
+    </section>
+  }
+</section>

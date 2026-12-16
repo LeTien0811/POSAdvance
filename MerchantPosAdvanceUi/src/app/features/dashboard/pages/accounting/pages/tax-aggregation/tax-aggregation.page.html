@@ -1,0 +1,77 @@
+<section class="p-4 md:p-6 space-y-4">
+  <h1 class="title-h2">Tổng hợp dữ liệu hỗ trợ khai thuế</h1>
+  <p>Số liệu tổng hợp từ snapshot thuế đã ghi trên đơn hàng tại thời điểm giao dịch, theo Merchant và kỳ báo cáo.
+     Đây là dữ liệu hỗ trợ đối soát/khai thuế — <strong>không phải tờ khai chính thức</strong>, không khẳng định số thuế phải nộp cuối cùng và không nộp cơ quan thuế.</p>
+  @if (!allowed()) {
+    <p role="alert">Bạn chưa có quyền xem báo cáo thuế trong ngữ cảnh hiện tại.</p>
+  } @else {
+    <form (ngSubmit)="load()" class="flex flex-wrap gap-3">
+      <label>Kỳ báo cáo <input name="period" type="month" [(ngModel)]="period" required /></label>
+      <button [disabled]="loading()">{{ loading() ? 'Đang tổng hợp…' : 'Tổng hợp' }}</button>
+      <button type="button" [disabled]="exporting() || !data()" (click)="exportCsv()">
+        {{ exporting() ? 'Đang xuất…' : 'Xuất CSV hỗ trợ khai thuế' }}</button>
+    </form>
+    @if (error()) { <p role="alert">{{ error() }} <button (click)="load()">Thử lại</button></p> }
+    @if (notice()) { <p role="status">{{ notice() }}</p> }
+
+    @if (data(); as d) {
+      <p>Kỳ {{ d.period }} ({{ d.periodFrom }} đến trước {{ d.periodToExclusive }}) · Trạng thái: {{ d.status }} ·
+         {{ d.totals.orderCount }} đơn đủ điều kiện tổng hợp.</p>
+
+      @if (d.completeness.warnings.length || d.completeness.unclassifiedOrderCount || d.completeness.missingTaxPointCount) {
+        <section role="alert" class="space-y-2">
+          <h2 class="title-h3">Cảnh báo đầy đủ dữ liệu</h2>
+          <ul>
+            @for (w of d.completeness.warnings; track w) { <li>{{ w }}</li> }
+            @if (d.completeness.unclassifiedOrderCount) {
+              <li>{{ d.completeness.unclassifiedOrderCount }} đơn chưa phân loại thuế — không cộng vào tổng, không suy diễn miễn thuế:
+                @for (id of d.completeness.unclassifiedOrderIds; track id) {
+                  <a [routerLink]="['/dashboard/orders/detail', id]">{{ id }}</a>
+                }</li>
+            }
+            @if (d.completeness.missingTaxPointCount) {
+              <li>{{ d.completeness.missingTaxPointCount }} đơn thiếu thời điểm tính thuế (tax point).</li>
+            }
+            @if (d.completeness.returnedOrAdjustedOrderCount) {
+              <li>{{ d.completeness.returnedOrAdjustedOrderCount }} đơn có trả hàng/điều chỉnh trong kỳ — đối soát riêng trước khi khai.</li>
+            }
+          </ul>
+        </section>
+      }
+
+      <p-table [value]="d.classifications" [loading]="loading()" [scrollable]="true">
+        <ng-template pTemplate="header"><tr>
+          <th>Phân loại thuế</th><th>Thuế suất</th><th>Doanh thu chịu thuế</th><th>Thuế GTGT đầu ra</th>
+          <th>Không chịu thuế</th><th>Ngoài phạm vi</th><th>Đơn nguồn</th>
+        </tr></ng-template>
+        <ng-template pTemplate="body" let-c><tr>
+          <td>{{ categoryLabel(c.taxCategory) }} ({{ c.taxRateCode }})</td>
+          <td>{{ c.vatRate === null ? '—' : (c.vatRate + '%') }}</td>
+          <td>{{ c.taxableRevenue | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
+          <td>{{ c.vatAmount | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
+          <td>{{ c.nonTaxableAmount | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
+          <td>{{ c.outsideScopeAmount | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
+          <td>{{ c.orderCount }} đơn / {{ c.lineCount }} dòng
+            <details><summary>Chứng từ nguồn</summary>
+              @for (id of c.sourceOrderIds; track id) {
+                <a [routerLink]="['/dashboard/orders/detail', id]">{{ id }}</a><br />
+              }
+            </details></td>
+        </tr></ng-template>
+        <ng-template pTemplate="emptymessage"><tr><td colspan="7">
+          Kỳ này chưa có giao dịch đủ điều kiện tổng hợp. Không diễn giải là không có nghĩa vụ thuế.
+        </td></tr></ng-template>
+        <ng-template pTemplate="footer"><tr>
+          <td>Tổng kỳ (đối soát)</td><td></td>
+          <td>{{ d.totals.taxableRevenue | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
+          <td>{{ d.totals.vatAmount | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
+          <td>{{ d.totals.nonTaxableAmount | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
+          <td>{{ d.totals.outsideScopeAmount | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
+          <td>Khách phải trả: {{ d.totals.customerPayable | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
+        </tr></ng-template>
+      </p-table>
+    } @else if (!loading()) {
+      <p>Chọn kỳ báo cáo rồi bấm “Tổng hợp” để xem doanh thu, thuế GTGT theo phân loại và chứng từ nguồn.</p>
+    }
+  }
+</section>

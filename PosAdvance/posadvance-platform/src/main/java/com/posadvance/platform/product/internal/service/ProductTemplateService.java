@@ -1,14 +1,18 @@
 package com.posadvance.platform.product.internal.service;
 
 import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.common.security.SecurityUtils;
 import com.posadvance.platform.product.api.AtomicProductCreateApi;
 import com.posadvance.platform.product.api.dto.AdoptProductTemplateRequest;
 import com.posadvance.platform.product.api.dto.ProductTemplateDto;
 import com.posadvance.platform.product.api.enums.ProductKind;
 import com.posadvance.platform.product.internal.repository.ProductTemplateRepository;
 import java.util.List;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ProductTemplateService {
     private final ProductTemplateRepository templates;
     private final AtomicProductCreateApi atomicProductCreateApi;
+    private final JdbcTemplate jdbcTemplate;
 
     @Transactional(readOnly = true)
     public List<ProductTemplateDto> listPublished(String keyword, String categoryId, int page, int size) {
@@ -57,9 +62,22 @@ public class ProductTemplateService {
                 ? request.trackInventory()
                 : request.productKind() != ProductKind.SERVICE;
 
+        // DEC-GRAD-08: Merchant từ WorkingContext đã xác minh, không tin
+        // client khai. Kiểm tra adopt trùng trước để trả 409 rõ ràng;
+        // ràng buộc UNIQUE (merchant_id, template_id) là lớp bảo vệ cuối
+        // cho retry/đồng thời.
+        String merchantId = SecurityUtils.getCurrentMerchantId();
+        Integer adopted = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM product_schema.product_template_adoptions "
+                        + "WHERE merchant_id = ? AND template_id = ?",
+                Integer.class, merchantId, template.getTemplateId());
+        if (adopted != null && adopted > 0) {
+            throw new BusinessException("TEMPLATE_ALREADY_ADOPTED", HttpStatus.CONFLICT);
+        }
+
         // SKU để trống nếu Merchant không khai: templateCode không phải SKU
-        // của Merchant, tránh trùng SKU khi adopt nhiều lần.
-        return atomicProductCreateApi.create(new AtomicProductCreateApi.Command(
+        // của Merchant. Muốn thêm biến thể độc lập thì tạo Product thường.
+        var result = atomicProductCreateApi.create(new AtomicProductCreateApi.Command(
                 template.getName(),
                 null,
                 request.sku(),
@@ -72,5 +90,19 @@ public class ProductTemplateService {
                 request.priceTaxBasis(),
                 request.currencyCode(),
                 request.productKind()));
+
+        // Ghi quan hệ adopt trong cùng transaction với việc tạo Product:
+        // nếu request đồng thời đã adopt trước, UNIQUE sẽ chặn và toàn bộ
+        // transaction (gồm Product vừa tạo) rollback, không để lại dữ liệu thừa.
+        try {
+            jdbcTemplate.update(
+                    "INSERT INTO product_schema.product_template_adoptions "
+                            + "(id, merchant_id, template_id, product_id) VALUES (?, ?, ?, ?)",
+                    UUID.randomUUID().toString(), merchantId,
+                    template.getTemplateId(), result.productId());
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException("TEMPLATE_ALREADY_ADOPTED", HttpStatus.CONFLICT);
+        }
+        return result;
     }
 }

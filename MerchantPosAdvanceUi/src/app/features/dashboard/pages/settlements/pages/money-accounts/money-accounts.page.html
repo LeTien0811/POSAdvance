@@ -1,0 +1,66 @@
+<section class="p-4 md:p-6 space-y-4">
+  <h1 class="title-h2">Tài khoản tiền</h1>
+  <p>Quỹ tiền mặt, tài khoản ngân hàng và ví điện tử của Merchant. Số dư chỉ thay đổi qua
+     chứng từ thu/chi hoặc thanh toán đã xác nhận; không sửa số dư trực tiếp tại màn hình này.</p>
+  @if (!allowed()) {
+    <p role="alert">Bạn chưa có quyền xem tài khoản tiền (PAYMENT_DIRECTORY) trong ngữ cảnh hiện tại.</p>
+  } @else {
+    @if (notice()) { <p role="status">{{ notice() }}</p> }
+    @if (error()) { <p role="alert">{{ error() }} <button (click)="load()">Tải lại</button></p> }
+    <p-table [value]="rows()" [loading]="loading()" [rowHover]="true" [scrollable]="true">
+      <ng-template pTemplate="header"><tr>
+        <th>Tên tài khoản</th><th>Loại</th><th>Nhà cung cấp</th><th>Phạm vi</th>
+        <th>Trạng thái</th><th>Số dư</th>
+      </tr></ng-template>
+      <ng-template pTemplate="body" let-r><tr>
+        <td>{{ r.name }}</td>
+        <td>{{ typeLabel(r.accountType) }}</td>
+        <td>{{ r.provider || '—' }}</td>
+        <td>{{ r.storeId ? 'Cửa hàng' : 'Toàn Merchant' }}</td>
+        <td>{{ r.status }}</td>
+        <td>{{ r.balance | currency:(r.currency || 'VND'):'symbol':'1.0-0':'vi' }}</td>
+      </tr></ng-template>
+      <ng-template pTemplate="emptymessage"><tr><td colspan="6">
+        {{ loading() ? 'Đang tải…' : 'Chưa có tài khoản tiền. Tạo quỹ tiền mặt hoặc tài khoản ngân hàng để ghi thu/chi và đối soát.' }}
+      </td></tr></ng-template>
+    </p-table>
+
+    @if (canCreate()) {
+      <form (ngSubmit)="create()" class="flex flex-wrap gap-3">
+        <h2 class="title-h3">Tạo tài khoản tiền</h2>
+        <label>Loại
+          <select name="newType" [(ngModel)]="newType">
+            <option value="CASH">Tiền mặt</option><option value="BANK">Ngân hàng</option>
+            <option value="E_WALLET">Ví điện tử</option><option value="OTHER">Khác</option>
+          </select></label>
+        <label>Tên tài khoản <input name="newName" [(ngModel)]="newName" required
+          placeholder="Ví dụ: Quỹ tiền mặt cửa hàng" /></label>
+        <label>Nhà cung cấp <input name="newProvider" [(ngModel)]="newProvider"
+          placeholder="Ví dụ: Vietcombank, MoMo (không bắt buộc)" /></label>
+        <button [disabled]="saving() || !newName.trim()">Tạo tài khoản</button>
+      </form>
+    } @else {
+      <p>Tạo tài khoản tiền cần quyền PAYMENT_CONFIGURATION riêng.</p>
+    }
+
+    @if (canCashbook()) {
+      <form (ngSubmit)="cashbook()" class="flex flex-wrap gap-3">
+        <h2 class="title-h3">Ghi sổ quỹ thủ công</h2>
+        <label>Tài khoản
+          <select name="cashbookAccountId" [(ngModel)]="cashbookAccountId">
+            @for (r of rows(); track r.id) { <option [value]="r.id">{{ r.name }}</option> }
+          </select></label>
+        <label>Chiều
+          <select name="direction" [(ngModel)]="direction">
+            <option value="IN">Thu vào</option><option value="OUT">Chi ra</option>
+          </select></label>
+        <label>Số tiền (VND) <input name="amount" type="number" min="1" [(ngModel)]="amount" required /></label>
+        <label>Ghi chú <input name="note" [(ngModel)]="note"
+          placeholder="Ví dụ: Nộp tiền mặt vào ngân hàng" /></label>
+        <button [disabled]="saving() || !cashbookAccountId || amount == null || amount <= 0">Ghi sổ quỹ</button>
+      </form>
+    } @else {
+      <p>Ghi sổ quỹ thủ công cần quyền PAYMENT_OPERATION riêng.</p>
+    }
+  }
+</section>

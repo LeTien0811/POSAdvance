@@ -149,6 +149,13 @@ export const routes: Routes = [
             component: CategoryListPage,
           },
           {
+            path: 'templates',
+            loadComponent: () =>
+              import('./features/dashboard/pages/products/pages/product-templates/product-templates.page').then(
+                (m) => m.ProductTemplatesPage,
+              ),
+          },
+          {
             path: 'pricing',
             component: PricingHubPage,
           },
@@ -242,6 +249,13 @@ export const routes: Routes = [
           {
             path: 'overview',
             component: MoneyOverviewPage,
+          },
+          {
+            path: 'money-accounts',
+            loadComponent: () =>
+              import('./features/dashboard/pages/settlements/pages/money-accounts/money-accounts.page').then(
+                (m) => m.MoneyAccountsPage,
+              ),
           },
           {
             path: 'config',

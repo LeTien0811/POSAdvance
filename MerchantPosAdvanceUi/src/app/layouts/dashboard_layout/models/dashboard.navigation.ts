@@ -277,6 +277,17 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         keywords: 'san pham hang hoa bien the gia ban ton kho sku barcode',
       },
       {
+        id: 'product-templates',
+        label: 'Mẫu sản phẩm',
+        icon: 'heroSquaresPlusMini',
+        route: '/dashboard/products/templates',
+        access: {
+          contexts: CONTEXTS.ALL,
+          anyOf: [P.PRODUCT.CATALOG, P.PRODUCT.ADOPTION, P.PRODUCT.MANAGEMENT],
+        },
+        keywords: 'mau san pham tham chieu template adopt dung mau',
+      },
+      {
         id: 'product-pricing',
         label: 'Giá bán & Khuyến mãi',
         icon: 'heroReceiptPercentMini',
@@ -399,6 +410,18 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         },
         keywords: 'tai chinh dong tien doi soat ngan hang tien vao tien ra',
       },
+      {
+        id: 'money-accounts',
+        label: 'Tài khoản tiền',
+        icon: 'heroBanknotesMini',
+        route: '/dashboard/settlements/money-accounts',
+        access: {
+          contexts: CONTEXTS.MANAGEMENT,
+          allOf: [P.FINANCE.PAYMENT_DIRECTORY],
+        },
+        keywords: 'tai khoan tien quy tien mat ngan hang vi dien tu so quy thu chi',
+      },
+
       {
         id: 'payment-reconciliation',
         label: 'Đối soát thanh toán',

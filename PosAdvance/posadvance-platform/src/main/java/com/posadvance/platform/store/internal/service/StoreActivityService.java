@@ -1,6 +1,7 @@
 package com.posadvance.platform.store.internal.service;
 
 import com.posadvance.platform.store.api.StoreActivityApi;
+import com.posadvance.platform.store.api.StoreQueryApi;
 import com.posadvance.platform.store.internal.entity.StoreBusinessActivities;
 import com.posadvance.platform.store.internal.repository.StoreBusinessActivitiesRepository;
 import com.posadvance.platform.common.exception.BusinessException;
@@ -22,6 +23,7 @@ class StoreActivityService implements StoreActivityApi {
     private final MerchantActivityQueryApi activityCatalog;
     private final MerchantStoreAssignmentApi merchantStoreBindings;
     private final MerchantQueryApi merchants;
+    private final StoreQueryApi stores;
 
     @Transactional
     public boolean matchStoreWithActivities(List<ActivitiesRequest> request, String storeId) {
@@ -60,6 +62,9 @@ class StoreActivityService implements StoreActivityApi {
         // bao toan thu tu khoa merchant -> binding
         merchants.lockActiveMerchant(merchantId);
         merchantStoreBindings.lockActiveBinding(merchantId, storeId);
+        // Inactive/CLOSED Store must not receive new activities (lock order:
+        // merchant -> binding -> store, consistent with onboarding flow).
+        stores.lockActiveStore(storeId);
 
         if (!activityCatalog.existingIds(requestedIds).containsAll(requestedIds)) {
             throw new BusinessException("Hoạt động bạn vừa chọn không tồn tại", HttpStatus.BAD_REQUEST);

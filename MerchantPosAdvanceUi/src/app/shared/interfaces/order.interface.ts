@@ -53,6 +53,12 @@ export interface OrderItemResponse {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  /** Snapshot giá gốc trước khuyến mãi tại checkout; đơn cũ chưa có thì null/không có, không suy diễn 0. */
+  baseUnitPrice?: number | null;
+  /** Tổng giảm giá của dòng tại checkout; null/không có với đơn cũ. */
+  lineDiscountTotal?: number | null;
+  /** Bằng chứng khuyến mãi đã áp (JSON) tại checkout. */
+  promotionSnapshot?: string | null;
   productKind?: 'GOODS' | 'SERVICE' | null;
   inventoryTrackingMode?: string;
   costEvidenceStatus?: string;

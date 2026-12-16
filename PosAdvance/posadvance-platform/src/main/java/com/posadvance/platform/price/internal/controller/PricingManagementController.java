@@ -48,7 +48,9 @@ public class PricingManagementController {
      * Composite Read API cho Bảng giá (Merchant view hoặc Store view).
      */
     @GetMapping("/prices")
-    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    // Tra cứu sản phẩm/giá bán tại POS: thu ngân có POS_OPERATION được đọc,
+    // không mở matrix/history/scheduled hay bất kỳ thao tác ghi giá nào.
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",POS_OPERATION", resourceType = "PRICE")
     public ResponseEntity<ApiResponse<Page<PricingRowDto>>> getPrices(
             @RequestParam(defaultValue = "MERCHANT") PricingView view,
             @RequestParam(required = false) String storeId,

@@ -1,0 +1,90 @@
+<div class="h-full flex flex-col bg-greyScale-0 flex-1 min-h-0">
+  <header class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-4 border-b border-greyScale-100 flex-shrink-0">
+    <div>
+      <h1 class="title-h2">Lô Hàng</h1>
+      <p class="body-small mt-1 text-greyScale-500">
+        Tra cứu lô theo sản phẩm tại {{ storeContext.currentStoreName() }}, sắp xếp hạn gần nhất trước (FEFO).
+        Màn hình chỉ đọc; phân bổ lô khi bán/xuất do server quyết định.
+      </p>
+    </div>
+    <a routerLink="/dashboard/products/inventory"
+      class="px-3 py-2 rounded-lg border border-greyScale-300 hover:bg-greyScale-50 text-greyScale-700 text-xs font-medium transition cursor-pointer">
+      Tra cứu tồn kho
+    </a>
+  </header>
+
+  @if (error()) {
+    <div role="alert" class="m-4 mb-0 p-4 rounded-xl bg-alertError-25 border border-alertError-100 flex items-center justify-between">
+      <span class="text-xs sm:text-sm text-alertError-200 font-medium">{{ error() }}</span>
+      <button type="button" (click)="loadLots()" class="px-3 py-1.5 rounded-lg bg-alertError-200 text-white text-xs font-semibold hover:bg-alertError-300 transition">Tải lại</button>
+    </div>
+  }
+
+  <div class="p-4 flex flex-col gap-4 flex-1 min-h-0 overflow-auto">
+    @if (!canView()) {
+      <p class="text-xs sm:text-sm">Tra cứu lô hàng cần quyền INVENTORY_LOT_MANAGEMENT trong ngữ cảnh hiện tại.</p>
+    } @else {
+      <div class="rounded-xl bg-white border border-greyScale-100 shadow-xs p-4 flex flex-wrap gap-3 items-end">
+        @if (!storeContext.currentStoreId()) {
+          <p role="alert" class="text-xs sm:text-sm w-full">Hãy chọn cửa hàng cụ thể ở bộ chuyển ngữ cảnh trước khi tra cứu lô.</p>
+        }
+        <label class="text-xs">Tìm sản phẩm
+          <input name="keyword" [(ngModel)]="keyword" (ngModelChange)="search()" class="block mt-1 border rounded-lg px-2 py-1.5"
+            placeholder="Tên hoặc SKU" /></label>
+        <label class="text-xs flex-1 min-w-48">Sản phẩm
+          <select name="productId" [(ngModel)]="productId" (ngModelChange)="loadLots()" class="block mt-1 w-full border rounded-lg px-2 py-1.5">
+            <option value="">— Chọn sản phẩm để xem lô —</option>
+            @for (p of products(); track p.productId) {
+              <option [value]="p.productId">{{ p.name }} ({{ p.sku }})</option>
+            }
+          </select></label>
+      </div>
+
+      <div class="rounded-xl bg-white border border-greyScale-100 overflow-hidden shadow-xs">
+        <p-table [value]="lots()" [loading]="loading()" [rowHover]="true" [scrollable]="true"
+          responsiveLayout="scroll" styleClass="p-datatable-sm w-full bg-white text-slate-800">
+          <ng-template pTemplate="header"><tr class="bg-greyScale-50 border-b border-greyScale-100">
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">Mã lô</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">Nhà cung cấp</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">Ngày nhập</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">Hạn sử dụng</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap text-right">Nhập ban đầu</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap text-right">Tồn thực tế</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap text-right">Đã giữ chỗ</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap text-right">Khả dụng</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap text-right">Giá vốn</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">Trạng thái</th>
+          </tr></ng-template>
+          <ng-template pTemplate="body" let-lot><tr class="border-b border-greyScale-100 hover:bg-greyScale-25 transition-colors">
+            <td class="p-3 font-mono font-semibold text-primary-300">{{ lot.lotCode || '—' }}</td>
+            <td class="p-3 text-greyScale-600 text-xs whitespace-nowrap">{{ lot.supplierName || '—' }}</td>
+            <td class="p-3 text-greyScale-600 text-xs whitespace-nowrap">{{ lot.receivedAt ? (lot.receivedAt | date:'dd/MM/yyyy') : '—' }}</td>
+            <td class="p-3 whitespace-nowrap">
+              @if (lot.expiryAt) {
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                  [ngClass]="{ 'bg-alertError-25 text-alertError-200': expiryState(lot) === 'expired',
+                    'bg-alertWarning-25 text-alertWarning-200': expiryState(lot) === 'near',
+                    'bg-alertSuccess-25 text-alertSuccess-200': expiryState(lot) === 'ok' }">
+                  {{ lot.expiryAt | date:'dd/MM/yyyy' }}{{ expiryState(lot) === 'expired' ? ' · đã hết hạn' : expiryState(lot) === 'near' ? ' · sắp hết hạn' : '' }}
+                </span>
+              } @else { <span class="text-greyScale-400 text-xs">Không hạn</span> }
+            </td>
+            <td class="p-3 text-right whitespace-nowrap">{{ lot.initialQty ?? '—' }}</td>
+            <td class="p-3 text-right whitespace-nowrap font-semibold">{{ lot.onHandQty ?? '—' }}</td>
+            <td class="p-3 text-right whitespace-nowrap">{{ lot.reservedQty ?? '—' }}</td>
+            <td class="p-3 text-right whitespace-nowrap">{{ availableQty(lot) ?? '—' }}</td>
+            <td class="p-3 text-right whitespace-nowrap">{{ lot.unitCost != null ? (lot.unitCost | number:'1.0-0') + ' ₫' : '—' }}</td>
+            <td class="p-3 whitespace-nowrap text-xs">{{ statusLabel(lot.status) }}</td>
+          </tr></ng-template>
+          <ng-template pTemplate="emptymessage"><tr><td colspan="10" class="text-center py-12 text-greyScale-400">
+            <p class="text-sm font-medium text-greyScale-600">
+              {{ loading() ? 'Đang tải…'
+                : !selectedProduct() ? 'Chọn sản phẩm để xem các lô của sản phẩm tại cửa hàng đang chọn'
+                : 'Sản phẩm này chưa có lô nào tại cửa hàng đang chọn' }}
+            </p>
+          </td></tr></ng-template>
+        </p-table>
+      </div>
+    }
+  </div>
+</div>

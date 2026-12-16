@@ -381,6 +381,17 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         keywords: 'kiem ke kho phieu kiem ke chenh lech ton kho thuc te',
       },
       {
+        id: 'inventory-lots',
+        label: 'Lô hàng',
+        icon: 'heroDocumentChartBarMini',
+        route: '/dashboard/products/lots',
+        access: {
+          contexts: CONTEXTS.OPERATION,
+          anyOf: [P.INVENTORY.LOT_MANAGEMENT],
+        },
+        keywords: 'lo hang batch han su dung fefo ton theo lo nha cung cap',
+      },
+      {
         id: 'import-reports',
         label: 'Lịch sử & Báo cáo nhập',
         icon: 'heroDocumentChartBarMini',

@@ -185,6 +185,13 @@ export const routes: Routes = [
               ),
           },
           {
+            path: 'lots',
+            loadComponent: () =>
+              import('./features/dashboard/pages/products/pages/stock-lots/stock-lots.page').then(
+                (m) => m.StockLotsPage,
+              ),
+          },
+          {
             path: 'transfer',
             loadComponent: () =>
               import('./features/dashboard/pages/products/pages/stock-transfer/stock-transfer.page').then(

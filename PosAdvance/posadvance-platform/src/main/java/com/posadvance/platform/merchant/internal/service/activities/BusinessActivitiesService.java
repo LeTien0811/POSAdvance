@@ -2,6 +2,7 @@ package com.posadvance.platform.merchant.internal.service.activities;
 
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.merchant.api.dto.ActivitiesRequest;
+import com.posadvance.platform.merchant.api.merchant.MerchantQueryApi;
 import com.posadvance.platform.merchant.internal.dto.BusinessActivitiesRequest;
 import com.posadvance.platform.merchant.internal.entity.BusinessActivities;
 import com.posadvance.platform.merchant.internal.entity.MerchantBusinessActivities;
@@ -27,6 +28,7 @@ public class BusinessActivitiesService {
     private final BusinessActivitiesRepository businessActivitiesRepository;
     private final MerchantBusinessActivitiesRepository merchantBusinessActivitiesRepository;
     private final com.posadvance.platform.store.api.StoreActivityApi storeActivities;
+    private final MerchantQueryApi merchants;
 
     public BusinessActivities createNewActivities(BusinessActivitiesRequest request) {
         BusinessActivities newActivity = BusinessActivities.builder()
@@ -53,7 +55,8 @@ public class BusinessActivitiesService {
             throw new BusinessException("Danh sách hoạt động kinh doanh không được để trống", HttpStatus.BAD_REQUEST);
         }
 
-        // Chuẩn hóa và kiểm tra từng phần tử trước khi truy vấn DB để tránh NPE hoặc dữ liệu rỗng.
+        // Chuẩn hóa và kiểm tra từng phần tử trước khi truy vấn DB để tránh NPE hoặc dữ
+        // liệu rỗng.
         Set<String> requestedIds = new LinkedHashSet<>();
         long primaryCountInRequest = 0;
         for (ActivitiesRequest item : request) {
@@ -70,9 +73,18 @@ public class BusinessActivitiesService {
             }
         }
 
+        // ARCH-01A FIX-03/04: lock Merchant row (also enforces ACTIVE) before
+        // primary check/insert so concurrent assignments serialize on Merchant,
+        // same lock order as Store path (merchant -> binding).
+        merchants.lockActiveMerchant(merchantID);
+
         List<BusinessActivities> activities = businessActivitiesRepository.findAllById(requestedIds);
         if (activities.size() != requestedIds.size()) {
             throw new BusinessException("Hoạt động bạn vừa chọn không tồn tại", HttpStatus.BAD_REQUEST);
+        }
+
+        if (activities.stream().anyMatch(activity -> !"ACTIVE".equals(activity.getStatus()))) {
+            throw new BusinessException("BUSINESS_ACTIVITY_INACTIVE", HttpStatus.CONFLICT);
         }
 
         if (primaryCountInRequest > 1) {
@@ -88,7 +100,8 @@ public class BusinessActivitiesService {
             }
         }
 
-        Set<String> alreadyMappedIds = new HashSet<>(merchantBusinessActivitiesRepository.findActivitiesIdByMerchantId(merchantID));
+        Set<String> alreadyMappedIds = new HashSet<>(
+                merchantBusinessActivitiesRepository.findActivitiesIdByMerchantId(merchantID));
 
         List<MerchantBusinessActivities> merchantBusinessActivities = request.stream()
                 .filter(act -> !alreadyMappedIds.contains(act.getActivitiesId().trim()))

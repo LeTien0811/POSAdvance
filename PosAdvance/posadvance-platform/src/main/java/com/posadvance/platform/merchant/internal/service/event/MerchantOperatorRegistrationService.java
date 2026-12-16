@@ -6,6 +6,7 @@ import com.posadvance.platform.common.spi.NativeIdentityFenceApi;
 import com.posadvance.platform.membership.api.membership.MemberWriteApi;
 import com.posadvance.platform.membership.api.working.MemberWorkingBootstrapApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantWriteApi;
+import com.posadvance.platform.merchant.internal.dto.GroupOrganizationSetupRequest;
 import com.posadvance.platform.merchant.internal.dto.GroupSetupWizardRequest;
 import com.posadvance.platform.merchant.internal.dto.SetupWizardRequest;
 import com.posadvance.platform.merchant.api.dto.MerchantSummaryDto;
@@ -105,7 +106,8 @@ public class MerchantOperatorRegistrationService {
     private String fingerprint(com.posadvance.platform.merchant.internal.dto.GroupSetupWizardRequest request) {
         try {
             var content = java.util.List.of(request.groupName(), request.groupTimeZoneId(),
-                    request.selected().stream().map(capability -> capability.name()).sorted().toList(), request.organization());
+                    request.selected().stream().map(capability -> capability.name()).sorted().toList(),
+                    request.organization());
             return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
                     .digest(mapper.writeValueAsBytes(content)));
         } catch (java.security.NoSuchAlgorithmException | com.fasterxml.jackson.core.JsonProcessingException ex) {
@@ -164,17 +166,20 @@ public class MerchantOperatorRegistrationService {
      * của Core.
      */
     private void assignActivities(
-            com.posadvance.platform.merchant.internal.dto.GroupOrganizationSetupRequest organization,
+            GroupOrganizationSetupRequest organization,
             String merchantId,
             String storeId) {
+
         SetupWizardRequest legacyView = new SetupWizardRequest();
         if (organization != null) {
             legacyView.setMerchantProfile(organization.getMerchantProfile());
+            legacyView.setBusinessActivities(organization.getBusinessActivities());
+
             var effectiveStoreActivities = (organization.getStoreBusinessActivities() != null
                     && !organization.getStoreBusinessActivities().isEmpty())
                             ? organization.getStoreBusinessActivities()
                             : organization.getBusinessActivities();
-            legacyView.setBusinessActivities(organization.getBusinessActivities());
+
             legacyView.setStoreBusinessActivities(effectiveStoreActivities);
             legacyView.setBankAccountProfileRequest(organization.getBankAccountProfileRequest());
         }
@@ -239,22 +244,23 @@ public class MerchantOperatorRegistrationService {
     }
 
     private void assignActivities(SetupWizardRequest request, String merchantId, String storeId) {
-        // gan hoat dong doanh nghiep
-        boolean isActivityStoreSuccess = this.businessActivitiesService.matchStoreWithActivities(
-                request.getStoreBusinessActivities(),
-                storeId);
-
-        if (!isActivityStoreSuccess) {
-            throw new BusinessException("Thêm Ngành Hàng Cho Cửa Hàng Không Thành Công",
-                    HttpStatus.SERVICE_UNAVAILABLE);
-        }
-
+        // ARCH-01A FIX-02: Merchant activities first, Store subset validation
+        // depends on the Merchant assignment already existing in this transaction.
         boolean isActivityMerchantSuccess = this.businessActivitiesService.matchMerchantWithActivities(
                 request.getBusinessActivities(),
                 merchantId);
 
         if (!isActivityMerchantSuccess) {
             throw new BusinessException("Thêm Ngành Hàng Cho Thương Gia Không Thành Công",
+                    HttpStatus.SERVICE_UNAVAILABLE);
+        }
+
+        boolean isActivityStoreSuccess = this.businessActivitiesService.matchStoreWithActivities(
+                request.getStoreBusinessActivities(),
+                storeId);
+
+        if (!isActivityStoreSuccess) {
+            throw new BusinessException("Thêm Ngành Hàng Cho Cửa Hàng Không Thành Công",
                     HttpStatus.SERVICE_UNAVAILABLE);
         }
 

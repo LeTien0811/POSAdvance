@@ -1,0 +1,54 @@
+<section>
+  <h2 class="title-h2">Mẫu sản phẩm tham chiếu</h2>
+  <p>Chọn mẫu có sẵn để tạo nhanh sản phẩm cho doanh nghiệp. Giá bán và thuế VAT do bạn khai khi tạo; mẫu không kèm tồn kho.</p>
+
+  <div class="flex gap-2">
+    <input pInputText [(ngModel)]="keyword" placeholder="Tìm theo tên mẫu…" (keyup.enter)="search()" />
+    <input pInputText [(ngModel)]="categoryId" placeholder="Mã danh mục (không bắt buộc)" />
+    <p-button label="Tìm kiếm" (onClick)="search()" />
+  </div>
+
+  @if (notice()) { <p role="status">{{ notice() }}</p> }
+  @if (error()) { <p role="alert">{{ error() }}</p> }
+
+  <p-table [value]="templates()" [loading]="loading()">
+    <ng-template pTemplate="header">
+      <tr><th>Tên mẫu</th><th>Mã mẫu</th><th>Danh mục</th><th>Trạng thái</th><th></th></tr>
+    </ng-template>
+    <ng-template pTemplate="body" let-t>
+      <tr>
+        <td>{{ t.name }}</td><td>{{ t.templateCode }}</td>
+        <td>{{ t.categoryId || '—' }}</td><td>{{ t.status }}</td>
+        <td><p-button label="Dùng mẫu này" size="small" (onClick)="openAdopt(t)" /></td>
+      </tr>
+    </ng-template>
+    <ng-template pTemplate="emptymessage">
+      <tr><td colspan="5">Chưa có mẫu phù hợp. Bạn có thể tạo sản phẩm thủ công ở danh sách Sản phẩm.</td></tr>
+    </ng-template>
+  </p-table>
+
+  <div class="flex gap-2">
+    <p-button label="Trang trước" [disabled]="page === 0" (onClick)="prevPage()" />
+    <p-button label="Trang sau" [disabled]="templates().length < size" (onClick)="nextPage()" />
+  </div>
+
+  <p-dialog header="Tạo sản phẩm từ mẫu" [visible]="!!adoptTarget()" (visibleChange)="!$event && adoptTarget.set(null)" [modal]="true">
+    @if (adoptTarget(); as t) {
+      <p>Mẫu: <strong>{{ t.name }}</strong></p>
+      <label>Giá bán (đã gồm VAT) *
+        <p-inputNumber [(ngModel)]="form.initialPrice" mode="currency" currency="VND" locale="vi-VN" />
+      </label>
+      <label>Thuế VAT *
+        <p-select [options]="vatOptions" [(ngModel)]="form.vatClassification" optionLabel="label" optionValue="value" />
+      </label>
+      <label>Đơn vị tính <input pInputText [(ngModel)]="form.unitCode" placeholder="VD: cái, hộp, kg" /></label>
+      <label>SKU <input pInputText [(ngModel)]="form.sku" placeholder="Để trống để hệ thống tự sinh" /></label>
+      <label>Mã vạch <input pInputText [(ngModel)]="form.barcode" /></label>
+      <label><p-checkbox [(ngModel)]="form.trackInventory" [binary]="true" /> Theo dõi tồn kho</label>
+      <div class="flex gap-2">
+        <p-button label="Tạo sản phẩm" [loading]="adopting()" (onClick)="submitAdopt()" />
+        <p-button label="Hủy" severity="secondary" (onClick)="adoptTarget.set(null)" />
+      </div>
+    }
+  </p-dialog>
+</section>

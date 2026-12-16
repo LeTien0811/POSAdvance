@@ -11,6 +11,7 @@ import { AuthorizationFacade } from '../../../../../../core/authorization/author
 import { HasPermissionDirective } from '../../../../../../core/authorization/has-permission.directive';
 import { PERMISSIONS } from '../../../../../../core/authorization/permissions';
 import { BusinessRoleDefinition, SystemPermission, RoleAudit, permissionGroups } from '../../../../../../core/models/staff-access.model';
+import { PERMISSION_RESOURCE_LABELS, permissionLabel } from '../../../../../../core/models/permission-labels';
 import { SearchBarComponent } from '../../../../../../shared/components/search-bar/search-bar.component';
 import { ROLE_AUDIT_LABELS } from '../../models/role-audit.labels';
 @Component({selector: 'app-role-management', standalone: true, imports: [CommonModule, FormsModule, TableModule, DialogModule, SkeletonModule, HasPermissionDirective, SearchBarComponent], templateUrl: './role-management.page.html', changeDetection: ChangeDetectionStrategy.OnPush})
@@ -28,30 +29,15 @@ export class RoleManagementPage {
   readonly catalog = signal<SystemPermission[]>([]); readonly selectedIds = signal<string[]>([]);
   readonly permSearch = signal('');
   readonly collapsedGroups = signal<Record<string, boolean>>({});
-  readonly resourceLabels: Record<string, string> = {
-    WORKSPACE: 'Không gian làm việc & Tổng quan',
-    MERCHANT: 'Doanh nghiệp (Merchant)',
-    STORE: 'Cửa hàng (Store)',
-    MEMBERSHIP: 'Thành viên & Nhân sự',
-    AUTHORIZATION: 'Phân quyền & Vai trò',
-    CATEGORY: 'Danh mục ngành hàng',
-    PRODUCT: 'Sản phẩm & Hàng hóa',
-    PRICING: 'Giá bán & Khuyến mãi',
-    INVENTORY: 'Kho hàng & Tồn kho',
-    STOCK: 'Nhập xuất & Điều chuyển kho',
-    ORDER: 'Bán hàng & Đơn hàng',
-    FINANCE: 'Tài chính & Thanh toán',
-    ACCOUNTING: 'Kế toán & Hồ sơ thuế',
-    POLICY: 'Chính sách vận hành',
-    KPI: 'Chỉ tiêu & Hiệu suất (KPI)',
-  };
+  readonly resourceLabels = PERMISSION_RESOURCE_LABELS;
+  readonly permissionLabel = permissionLabel;
   readonly matrix = computed(() => {
     const list = this.catalog();
     const q = this.permSearch().trim().toLowerCase();
     const filtered = q
       ? list.filter(
           p =>
-            p.code.toLowerCase().includes(q) ||
+            p.code.toLowerCase().includes(q) || permissionLabel(p).toLowerCase().includes(q) ||
             p.action.toLowerCase().includes(q) ||
             (p.description && p.description.toLowerCase().includes(q)) ||
             (this.resourceLabels[p.resource] && this.resourceLabels[p.resource].toLowerCase().includes(q))

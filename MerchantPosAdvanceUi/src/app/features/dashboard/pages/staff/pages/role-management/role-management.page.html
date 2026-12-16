@@ -99,7 +99,7 @@
                       (change)="togglePermission(permission.permissionId, $any($event.target).checked)"
                     />
                     <span class="flex-1">
-                      <span class="font-medium text-greyScale-800">{{ permission.action }}</span>
+                      <span class="font-medium text-greyScale-800">{{ permissionLabel(permission) }}</span>
                       <span class="block text-xs font-mono text-greyScale-500">{{ permission.code }}</span>
                       @if (permission.description) {
                         <span class="block text-xs text-greyScale-600 mt-0.5">{{ permission.description }}</span>

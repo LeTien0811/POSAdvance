@@ -94,6 +94,8 @@ export const PERMISSIONS = {
     RETURN_INSPECTION: 'ORDER_RETURN_INSPECTION',
     PAYMENT_EXCEPTION: 'ORDER_PAYMENT_EXCEPTION',
     // Thu ngân chỉ xác nhận thanh toán cho đơn do chính mình tạo; không thay thế quyền rộng PAYMENT_OPERATION.
+    // Quyền rộng xác nhận thanh toán mọi đơn trong phạm vi cửa hàng (quản lý), tách khỏi quyền OWN của thu ngân.
+    PAYMENT_CONFIRM: 'ORDER_PAYMENT_CONFIRM',
     PAYMENT_CONFIRM_OWN: 'ORDER_PAYMENT_CONFIRM_OWN',
     RECEIPT: 'ORDER_RECEIPT',
     SALES_REPORT: 'SALES_REPORT',

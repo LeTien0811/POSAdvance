@@ -15,4 +15,8 @@ public interface SalesPostingApi {
     void postPaidSale(String merchantId, String storeId, String orderId,
                       BigDecimal totalAmount, BigDecimal taxableBase, BigDecimal vatAmount,
                       boolean cashPayment, String actorId, LocalDate recognitionDate);
+
+    /** DEC-AUTH-11: thử lại nghĩa vụ theo id, chỉ từ snapshot đã persist;
+     *  trả trạng thái sau retry (POSTED/FAILED), null nếu không thuộc Merchant. */
+    String retryObligation(String merchantId, java.util.UUID obligationId, String actorId);
 }

@@ -90,6 +90,39 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
         }
     }
 
+
+    @Override
+    public String retryObligation(String merchantId, UUID obligationId, String actorId) {
+        // Merchant-scoped: nghĩa vụ của Merchant khác coi như không tồn tại.
+        var rows = jdbcTemplate.query("""
+                SELECT event_key, store_id, source_id, status FROM accounting_schema.posting_obligations
+                WHERE id = ? AND merchant_id = ?
+                """, (rs, i) -> new String[]{rs.getString("event_key"), rs.getString("store_id"),
+                rs.getString("source_id"), rs.getString("status")}, obligationId, merchantId);
+        if (rows.isEmpty()) return null;
+        String[] r = rows.get(0);
+        if ("POSTED".equals(r[3])) return "POSTED"; // trạng thái cuối, idempotent
+        // Audit tối thiểu trên chính nghĩa vụ: ai retry, tăng retry_count.
+        // (Chưa verify audit service dùng chung nên không invent contract.)
+        requiresNew().executeWithoutResult(tx -> jdbcTemplate.update("""
+                UPDATE accounting_schema.posting_obligations
+                SET retry_count = retry_count + 1,
+                    failure_reason = 'Retry bởi ' || ?, updated_at = now()
+                WHERE id = ? AND status <> 'POSTED'
+                """, actorId, obligationId));
+        ObligationSnapshot snap = loadPersistedSnapshot(r[0]);
+        if (snap == null || snap.totalAmount() == null || snap.cashPayment() == null
+                || snap.recognitionDate() == null) {
+            // Thiếu snapshot: từ chối dựng lại từ Order mutable.
+            markFailed(r[0], "Thiếu snapshot bất biến, không retry tự động; cần đối soát thủ công");
+            return "FAILED";
+        }
+        executePosting(merchantId, r[1], r[2], r[0], snap.totalAmount(), snap.vatAmount(),
+                snap.cashPayment(), actorId, snap.recognitionDate());
+        ObligationSnapshot after = loadPersistedSnapshot(r[0]);
+        return after == null ? "FAILED" : after.status();
+    }
+
     /** Snapshot bất biến đọc từ posting_obligations — nguồn sự thật khi ghi sổ. */
     private record ObligationSnapshot(String status, LocalDate recognitionDate,
                                       BigDecimal totalAmount, BigDecimal vatAmount,

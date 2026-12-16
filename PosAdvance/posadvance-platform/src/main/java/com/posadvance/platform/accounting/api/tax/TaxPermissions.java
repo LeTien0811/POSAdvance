@@ -23,6 +23,8 @@ public final class TaxPermissions {
     public static final String ACCOUNTING_LEDGER_MANAGEMENT = "ACCOUNTING_LEDGER_MANAGEMENT";
     public static final String ACCOUNTING_RECONCILIATION = "ACCOUNTING_RECONCILIATION";
     public static final String ACCOUNTING_REPORT = "ACCOUNTING_REPORT";
+    // DEC-AUTH-11: quyền mutation thử lại ghi sổ, tách khỏi ACCOUNTING_REPORT.
+    public static final String ACCOUNTING_POSTING_RETRY = "ACCOUNTING_POSTING_RETRY";
     public static final String INVOICE_DIRECTORY = "INVOICE_DIRECTORY";
     public static final String INVOICE_MANAGEMENT = "INVOICE_MANAGEMENT";
     public static final String TAX_CLASSIFICATION_MANAGEMENT = "TAX_CLASSIFICATION_MANAGEMENT";

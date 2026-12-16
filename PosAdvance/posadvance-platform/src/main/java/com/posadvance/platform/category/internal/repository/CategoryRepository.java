@@ -4,7 +4,9 @@ import com.posadvance.platform.category.api.dto.CategoryResponse;
 import com.posadvance.platform.category.internal.entity.Category;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -42,6 +44,12 @@ public interface CategoryRepository extends JpaRepository<Category, String>,
                Pageable pageable);
 
      Optional<Category> findByCategoryId(String categoryId);
+
+     // Khóa hàng danh mục trong transaction ghi để tuần tự hóa
+     // replacement/inactivation với các thao tác ghi danh mục đồng thời.
+     @Lock(LockModeType.PESSIMISTIC_WRITE)
+     @Query("select c from Category c where c.categoryId = :categoryId")
+     Optional<Category> findByCategoryIdForUpdate(@Param("categoryId") String categoryId);
 
      // CAT-01/CAT-02: code unique within SYSTEM, and within one Merchant's
      // owned categories (not globally across tenants).

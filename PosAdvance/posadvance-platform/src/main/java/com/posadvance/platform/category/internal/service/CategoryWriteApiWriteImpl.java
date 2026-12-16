@@ -101,8 +101,7 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
         CurrentActorContext actor = requireMerchantActor();
-        Category category = categoryRepository.findByCategoryId(categoryId)
-                .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
+        Category category = lockCategory(categoryId);
 
         if (category.isInitialCategory()) {
             throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
@@ -168,14 +167,18 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
         CurrentActorContext actor = requireMerchantActor();
-        Category category = categoryRepository.findByCategoryId(categoryId)
-                .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
+        // Khóa cả hai hàng theo thứ tự categoryId để tránh deadlock khi
+        // hai replacement ngược chiều chạy đồng thời.
+        String firstId = categoryId.compareTo(replacementCategoryId) < 0 ? categoryId : replacementCategoryId;
+        String secondId = firstId.equals(categoryId) ? replacementCategoryId : categoryId;
+        Category first = lockCategory(firstId);
+        Category second = lockCategory(secondId);
+        Category category = firstId.equals(categoryId) ? first : second;
+        Category replacement = firstId.equals(categoryId) ? second : first;
         if (category.isInitialCategory()) {
             throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
         }
         requireOwned(actor, categoryId);
-        Category replacement = categoryRepository.findByCategoryId(replacementCategoryId)
-                .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
         // Danh mục thay thế phải thuộc Merchant (hoặc SYSTEM đã adopt) và đang ACTIVE.
         requireOwned(actor, replacementCategoryId);
         if (!"ACTIVE".equals(replacement.getStatus())) {
@@ -189,13 +192,17 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         return moved;
     }
 
+    private Category lockCategory(String categoryId) {
+        return categoryRepository.findByCategoryIdForUpdate(categoryId)
+                .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
+    }
+
     private void updateStatus(String categoryId, String status) {
         if (isNullOrBlank(categoryId)) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
         CurrentActorContext actor = requireMerchantActor();
-        Category category = categoryRepository.findByCategoryId(categoryId)
-                .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
+        Category category = lockCategory(categoryId);
         if (category.isInitialCategory()) {
             throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
         }

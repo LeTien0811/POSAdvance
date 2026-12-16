@@ -42,36 +42,54 @@ class RbacScopeDelegationTest {
     }
 
     @Test
-    void redelegateReadsDelegableColumnFailClosed() {
-        // Cột delegable null/false = không redelegate, dù scope hợp lệ.
-        assertFalse(policy.isRedelegable(null, PermissionScope.MERCHANT));
+    void nullClassificationNeverRedelegableRegardlessDelegable() {
+        // REVIEW-05: chưa phân loại (classification null) không redelegate
+        // được, bất kể cột delegable true/false/null — không còn fallback.
+        assertFalse(policy.isRedelegable(null, true, PermissionScope.MERCHANT));
+        assertFalse(policy.isRedelegable(null, false, PermissionScope.MERCHANT));
+        assertFalse(policy.isRedelegable(null, null, PermissionScope.MERCHANT));
+        // Overload không classification cũng luôn fail-closed.
+        assertFalse(policy.isRedelegable(true, PermissionScope.MERCHANT));
         assertFalse(policy.isRedelegable(false, PermissionScope.MERCHANT));
-        assertTrue(policy.isRedelegable(true, PermissionScope.MERCHANT));
-        // Scope SYSTEM/chưa phân loại không bao giờ redelegate.
-        assertFalse(policy.isRedelegable(true, PermissionScope.SYSTEM));
-        assertFalse(policy.isRedelegable(true, null));
+        assertFalse(policy.isRedelegable(null, PermissionScope.MERCHANT));
+        // Chỉ REDELEGABLE mới redelegate; scope SYSTEM/null luôn chặn.
+        assertTrue(policy.isRedelegable(RbacPolicy.REDELEGABLE, false, PermissionScope.MERCHANT));
+        assertFalse(policy.isRedelegable(RbacPolicy.REDELEGABLE, true, PermissionScope.SYSTEM));
+        assertFalse(policy.isRedelegable(RbacPolicy.REDELEGABLE, true, null));
     }
 
     @Test
     void protectedGrantRequiresVerifiedOwner() {
-        // REVIEW-03: delegable=false chỉ Owner đã xác minh mới cấp được;
+        // PROTECTED đã phân loại: chỉ Owner đã xác minh mới cấp mới được;
         // role manager thường bị chặn kể cả gọi API trực tiếp.
         assertTrue(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
-                RoleScope.MERCHANT, PermissionScope.MERCHANT, false));
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, false, RbacPolicy.PROTECTED));
         assertFalse(policy.canGrantPermission(true, false, MembershipScope.MERCHANT,
-                RoleScope.MERCHANT, PermissionScope.MERCHANT, false));
-        assertFalse(policy.isRedelegable(false, PermissionScope.MERCHANT));
-        // delegable=true: role manager cấp được, không cần Owner.
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, false, RbacPolicy.PROTECTED));
+        assertFalse(policy.isRedelegable(RbacPolicy.PROTECTED, false, PermissionScope.MERCHANT));
+        // REDELEGABLE: role manager cấp được, không cần Owner.
         assertTrue(policy.canGrantPermission(true, false, MembershipScope.MERCHANT,
-                RoleScope.MERCHANT, PermissionScope.MERCHANT, true));
-        // null chưa phân loại: không ai cấp được, kể cả Owner.
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, true, RbacPolicy.REDELEGABLE));
+        // REVIEW-05: classification null không ai cấp mới được — kể cả
+        // Owner, bất kể delegable true hay false (không fallback cột).
         assertFalse(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
-                RoleScope.MERCHANT, PermissionScope.MERCHANT, null));
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, true, null));
+        assertFalse(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, false, null));
+        assertFalse(policy.canGrantPermission(true, false, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, true, null));
+        assertFalse(policy.canGrantPermission(true, false, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, false, null));
+        // Overload không classification cũng fail-closed với cả hai giá trị.
+        assertFalse(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, true));
+        assertFalse(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, false));
         // SYSTEM luôn bị chặn; không có ROLE_MANAGEMENT luôn bị chặn.
         assertFalse(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
-                RoleScope.MERCHANT, PermissionScope.SYSTEM, true));
+                RoleScope.MERCHANT, PermissionScope.SYSTEM, true, RbacPolicy.REDELEGABLE));
         assertFalse(policy.canGrantPermission(false, true, MembershipScope.MERCHANT,
-                RoleScope.MERCHANT, PermissionScope.MERCHANT, true));
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, true, RbacPolicy.REDELEGABLE));
     }
 
     @Test
@@ -115,14 +133,21 @@ class RbacScopeDelegationTest {
                 RoleScope.MERCHANT, PermissionScope.MERCHANT, false, RbacPolicy.PROTECTED));
         assertTrue(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
                 RoleScope.MERCHANT, PermissionScope.MERCHANT, false, RbacPolicy.PROTECTED));
-        // SERVICE_ONLY/SYSTEM_ONLY/chưa phân loại (null classification +
-        // delegable null): không ai cấp mới được, kể cả Owner.
+        // SERVICE_ONLY/SYSTEM_ONLY/chưa phân loại (null classification,
+        // delegable true/false/null): không ai cấp mới được, kể cả Owner.
         assertFalse(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
                 RoleScope.MERCHANT, PermissionScope.MERCHANT, true, RbacPolicy.SERVICE_ONLY));
         assertFalse(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
                 RoleScope.MERCHANT, PermissionScope.MERCHANT, true, RbacPolicy.SYSTEM_ONLY));
         assertFalse(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
                 RoleScope.MERCHANT, PermissionScope.MERCHANT, null, null));
+        assertFalse(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, true, null));
+        assertFalse(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, false, null));
+        // Grantable cho actor cũng fail-closed khi chưa phân loại.
+        assertFalse(policy.isGrantableForActor(null, true, PermissionScope.MERCHANT, true));
+        assertFalse(policy.isGrantableForActor(null, false, PermissionScope.MERCHANT, true));
         // Classification thắng delegable lệch: PROTECTED không redelegate.
         assertFalse(policy.isRedelegable(RbacPolicy.PROTECTED, true, PermissionScope.MERCHANT));
         assertTrue(policy.isRedelegable(RbacPolicy.REDELEGABLE, false, PermissionScope.MERCHANT));

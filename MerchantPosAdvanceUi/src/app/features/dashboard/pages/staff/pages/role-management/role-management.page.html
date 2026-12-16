@@ -95,7 +95,7 @@
                       type="checkbox"
                       class="mt-1 rounded text-primary-300 focus:ring-primary-300 cursor-pointer"
                       [checked]="selectedIds().includes(permission.permissionId)"
-                      [disabled]="!canEdit() || (!canSelectPermission(permission) && !selectedIds().includes(permission.permissionId))"
+                      [disabled]="!canEdit() || !canSelectPermission(permission)"
                       (change)="togglePermission(permission.permissionId, $any($event.target).checked)"
                     />
                     <span class="flex-1">
@@ -104,8 +104,8 @@
                       @if (permission.description) {
                         <span class="block text-xs text-greyScale-600 mt-0.5">{{ permission.description }}</span>
                       }
-                      @if (permission.grantable === false) {
-                        <span class="pos-status pos-status--warning mt-1">Quyền được bảo vệ hoặc chưa phân loại — bạn không cấp mới được{{ selectedIds().includes(permission.permissionId) ? ', quyền đã gán được giữ nguyên' : '' }}</span>
+                      @if (permission.grantable !== true) {
+                        <span class="pos-status pos-status--warning mt-1">Quyền được bảo vệ hoặc chưa phân loại — bạn không cấp mới được{{ selectedIds().includes(permission.permissionId) ? ', quyền đã gán được giữ nguyên (chỉ đọc)' : '' }}</span>
                       } @else if (!canSelectPermission(permission)) {
                         <span class="pos-status pos-status--warning mt-1">Không phù hợp phạm vi hoặc chưa hoạt động</span>
                       }

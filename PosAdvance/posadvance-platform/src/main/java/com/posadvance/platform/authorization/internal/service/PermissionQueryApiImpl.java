@@ -63,7 +63,8 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
                 .permissionScope(permission.getPermissionScope())
                 .description(permission.getDescription())
                 .status(permission.getStatus().name())
-                // Cờ delegable đọc cột tường minh V5_77, fail-closed null/false.
+                // Cờ delegable/redelegable chỉ theo grant_classification;
+                // chưa phân loại (null) luôn false, không fallback cột delegable.
                 .delegable(permission.getStatus() == RoleStatus.ACTIVE
                         && policy.isRedelegable(permission.getGrantClassification(),
                                 permission.getDelegable(), permission.getPermissionScope()))
@@ -161,8 +162,8 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
         // System Portal dùng cùng endpoint làm directory hệ thống: actor SYSTEM giữ contract cũ
         // (chỉ scope SYSTEM), không áp bộ lọc delegable của nghiệp vụ.
         boolean systemDirectory = "SYSTEM".equals(actor.membershipScope());
-        // Scope eligible của actor; tính delegable lọc ở query bằng cột
-        // delegable (xem delegableOnly bên dưới), không suy từ scope nữa.
+        // Scope eligible của actor; tính redelegable lọc ở query bằng
+        // grant_classification (xem redelegableOnly bên dưới).
         List<PermissionScope> scopes = new ArrayList<>(allowedScopes(actor.membershipScope()));
         if (roleScope != null && !roleScope.isBlank()) {
             com.posadvance.platform.common.enums.RoleScope target;
@@ -187,11 +188,10 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
             pattern = keyword.trim().toLowerCase(Locale.ROOT);
         }
 
-        // Catalog nghiệp vụ chỉ hiện permission delegable=true; directory hệ
-        // thống giữ contract cũ (không lọc delegable).
-        // Catalog theo actor (REVIEW-03): Owner thấy cả protected
-        // (delegable=false đã phân loại) kèm cờ grantable/redelegable;
-        // non-owner chỉ thấy delegable=true. SYSTEM giữ directory cũ.
+        // Catalog theo actor (REVIEW-03/05): Owner thấy cả protected đã
+        // phân loại kèm cờ grantable/redelegable; non-owner chỉ thấy
+        // REDELEGABLE. Chưa phân loại grantable=false với mọi actor.
+        // SYSTEM giữ directory cũ (không lọc classification).
         boolean verifiedOwner = "MERCHANT_OWNER".equals(actor.membershipType())
                 || "GROUP_OWNER".equals(actor.membershipType())
                 || "BUSINESS_OWNER".equals(actor.membershipType());

@@ -75,9 +75,10 @@ export class RoleManagementPage {
   }
   canSelectPermission(permission: SystemPermission): boolean {
     if (permission.status !== 'ACTIVE') return false;
-    // grantable do backend tính theo actor (REVIEW-03/04); undefined là
-    // contract cũ, không tự suy diễn thành được cấp khi đã có cờ.
-    if (permission.grantable === false) return false;
+    // Fail-closed (REVIEW-05): chỉ grantable === true mới chọn mới được.
+    // grantable vắng mặt (contract cũ/thiếu dữ liệu) không suy diễn thành
+    // được cấp; quyền đã gán sẵn được bảo toàn read-only, không qua đây.
+    if (permission.grantable !== true) return false;
     if (this.roleScope() === 'STORE') return permission.permissionScope === 'STORE';
     return permission.permissionScope === 'MERCHANT' || permission.permissionScope === 'STORE';
   }
@@ -105,7 +106,11 @@ export class RoleManagementPage {
     this.service.catalog().pipe(finalize(() => this.editorLoading.set(false)), takeUntilDestroyed(this.destroy)).subscribe({next: list => this.catalog.set(list), error: () => this.editorError.set('Không thể tải Permission Catalog. Không thể lưu khi chưa xác minh quyền. Nhà quản trị hệ thống quản lý các định nghĩa này.')});
   }
   togglePermission(id: string, checked: boolean) {
-    // Không cho chọn mới quyền không grantable; bỏ chọn quyền đã gán vẫn được.
+    // Quyền đã gán mà actor không cấp mới được: bảo toàn read-only, không
+    // bỏ chọn/chọn lại qua editor (backend cũng chặn thay đổi tập quyền).
+    const existing = this.catalog().find(p => p.permissionId === id);
+    if (this.isExistingPermission(id) && (!existing || !this.canSelectPermission(existing))) return;
+    // Không cho chọn mới quyền không grantable (kể cả grantable vắng mặt).
     if (checked && !this.isExistingPermission(id)
         && !this.catalog().some(p => p.permissionId === id && this.canSelectPermission(p))) return;
     this.selectedIds.update(ids => checked ? [...new Set([...ids, id])] : ids.filter(value => value !== id));

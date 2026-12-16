@@ -58,11 +58,10 @@ public class Permissions {
     @Column(name = "permission_scope", length = 20)
     private PermissionScope permissionScope;
 
-    // Phân loại ủy quyền tường minh (cột delegable, V5_77): scope KHÔNG tương
-    // đương delegable. null/false = chưa phân loại hoặc không được ủy quyền
-    // lại (fail-closed); chỉ true mới xuất hiện trong catalog chọn quyền và
-    // được redelegate. Quyền nhạy cảm delegable=false vẫn cấp được qua đường
-    // protected grant của Owner (DEC-AUTH-03/07), xem RbacPolicy.
+    // Cột delegable legacy (V5_77): KHÔNG còn là căn cứ cấp/ủy quyền lại
+    // từ REVIEW-05. Quyết định grant/redelegate chỉ theo grantClassification
+    // bên dưới; delegable true/false đều không mở quyền khi chưa phân loại.
+    // Giữ cột cho tương thích dữ liệu, xem RbacPolicy.
     @Column(name = "delegable")
     private Boolean delegable;
 

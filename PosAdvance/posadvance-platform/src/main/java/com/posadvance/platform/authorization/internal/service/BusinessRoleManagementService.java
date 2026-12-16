@@ -134,7 +134,8 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
      * existingIds: assignment đang active của Role khi cập nhật. Quyền đã
      * gán từ trước được bảo toàn nguyên trạng kể cả khi actor hiện tại
      * không cấp mới được (vd protected do Owner cấp, nay quản lý sửa tên
-     * Role): không phải grant mới nên không qua canGrantPermission. Tập
+     * Role): không phải grant mới nên không qua canGrantPermission, nhưng
+     * vẫn phải ACTIVE và không thuộc scope SYSTEM. Tập
      * quyền thay đổi vẫn bị chặn ở caller (ROLE_PERMISSION_COPY_REQUIRED)
      * nên đường này không mở rộng quyền âm thầm.
      */
@@ -153,15 +154,22 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         for (String id : ids) {
             Permissions permission = permissions.lockById(id).orElseThrow(() -> invalid("PERMISSION_NOT_FOUND"));
             entityManager.refresh(permission, LockModeType.PESSIMISTIC_WRITE);
-            // Grant đọc cột delegable fail-closed cho redelegate/catalog, nhưng
-            // đường protected grant vẫn mở cho quyền nhạy cảm đã phân loại
-            // scope (DEC-AUTH-03/07): actor đã qua lockActor (ROLE_MANAGEMENT
-            // + tenant match) ở caller. SYSTEM/chưa phân loại luôn bị chặn,
-            // kể cả gọi API trực tiếp bỏ qua frontend.
+            // Assignment hiện hữu được bảo toàn nhưng không bypass kiểm tra
+            // trạng thái/phạm vi (REVIEW-05): permission đã INACTIVE hoặc
+            // scope SYSTEM không được giữ lại qua đường cập nhật Role.
             if (existingIds.contains(id)) {
+                if (permission.getStatus() != RoleStatus.ACTIVE
+                        || permission.getPermissionScope()
+                                == com.posadvance.platform.authorization.api.permission.PermissionScope.SYSTEM) {
+                    throw new BusinessException("ROLE_PERMISSION_NOT_DELEGABLE", HttpStatus.FORBIDDEN);
+                }
                 selected.add(permission);
                 continue;
             }
+            // Grant mới chỉ theo grant_classification (REVIEW-05): chưa phân
+            // loại (null) bị chặn với mọi actor kể cả Owner, bất kể cột
+            // delegable; SYSTEM/chưa phân loại scope cũng luôn bị chặn, kể
+            // cả gọi API trực tiếp bỏ qua frontend.
             if (!policy.isClassifiedBusinessScope(permission.getPermissionScope())) {
                 throw new BusinessException("ROLE_PERMISSION_NOT_DELEGABLE", HttpStatus.FORBIDDEN);
             }

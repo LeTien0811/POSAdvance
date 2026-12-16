@@ -100,42 +100,39 @@ public class RbacPolicy {
     }
 
     /**
-     * Ủy quyền lại (redelegate) đọc cột delegable tường minh (V5_77):
-     * chỉ true mới được redelegate và xuất hiện trong catalog chọn quyền.
-     * null (chưa phân loại/legacy) hoặc false đều fail-closed. Scope SYSTEM
-     * hoặc chưa phân loại không bao giờ redelegate được dù cột có true.
+     * Không có grant_classification thì không bao giờ redelegate được
+     * (REVIEW-05): cột delegable V5_77 không còn là căn cứ ủy quyền, kể
+     * cả khi true. Overload này giữ lại cho tương thích chữ ký và luôn
+     * fail-closed; caller phải truyền classification tường minh.
      */
     public boolean isRedelegable(Boolean delegable, PermissionScope permissionScope) {
         return isRedelegable(null, delegable, permissionScope);
     }
 
     /**
-     * Redelegate theo grant_classification khi đã phân loại; chỉ khi
-     * classification null mới fallback cột delegable V5_77 (chuyển tiếp,
-     * chờ backfill đầy đủ). PROTECTED/SERVICE_ONLY/SYSTEM_ONLY không bao
-     * giờ redelegate được dù delegable có true do dữ liệu lệch.
+     * Redelegate chỉ theo grant_classification (V5_82): duy nhất
+     * REDELEGABLE mới redelegate được. Classification null (chưa phân
+     * loại) bị chặn với mọi actor và mọi giá trị delegable true/false —
+     * không còn fallback cột delegable. Tham số delegable giữ lại cho
+     * tương thích chữ ký, không tham gia quyết định. PROTECTED/
+     * SERVICE_ONLY/SYSTEM_ONLY không bao giờ redelegate được.
      */
     public boolean isRedelegable(String grantClassification, Boolean delegable,
             PermissionScope permissionScope) {
         if (!isClassifiedBusinessScope(permissionScope)) return false;
-        if (grantClassification != null) return REDELEGABLE.equals(grantClassification);
-        return Boolean.TRUE.equals(delegable);
+        return REDELEGABLE.equals(grantClassification);
     }
 
-    /** Actor hiện tại có cấp mới được permission này không (chưa xét scope Role đích). */
+    /** Actor hiện tại có cấp mới được permission này không (chưa xét scope Role đích).
+     *  Chỉ classification quyết định; delegable không còn là căn cứ. */
     public boolean isGrantableForActor(String grantClassification, Boolean delegable,
             PermissionScope permissionScope, boolean verifiedOwner) {
         if (!isClassifiedBusinessScope(permissionScope)) return false;
-        if (grantClassification != null) {
-            return REDELEGABLE.equals(grantClassification)
-                    || (PROTECTED.equals(grantClassification) && verifiedOwner);
-        }
-        // Fallback chuyển tiếp khi chưa có classification: delegable=true
-        // quản lý cấp được; false chỉ Owner (hành vi REVIEW-03). Sau khi
-        // backfill xong, false chưa phân loại sẽ thành NULL classification
-        // và bị chặn ở nhánh trên thay vì mặc định protected.
-        return Boolean.TRUE.equals(delegable)
-                || (Boolean.FALSE.equals(delegable) && verifiedOwner);
+        // REVIEW-05: classification null = chưa phân loại, không ai cấp
+        // mới được — kể cả Owner, bất kể delegable true hay false. Không
+        // fallback cột delegable; muốn cấp phải phân loại tường minh trước.
+        return REDELEGABLE.equals(grantClassification)
+                || (PROTECTED.equals(grantClassification) && verifiedOwner);
     }
 
     /** Danh sách scope eligible cho Role đích trong phạm vi của actor. */
@@ -152,17 +149,9 @@ public class RbacPolicy {
     }
 
     /**
-     * Điều kiện cấp quyền (grant) vào Role nghiệp vụ, tách khỏi redelegate:
-     * - Quyền delegable=true: cấp được trong scope eligible.
-     * - Quyền nhạy cảm delegable=false/null nhưng scope đã phân loại, không
-     *   SYSTEM: vẫn cấp được qua đường protected grant (DEC-AUTH-03/07 —
-     *   non-delegable không có nghĩa Owner-only vĩnh viễn), nhưng KHÔNG tự
-     *   trở thành redelegable và không hiện trong catalog chọn quyền.
-     * Đường protected grant được bảo vệ bởi kiểm tra actor hiện hữu ở caller
-     * (BusinessRoleManagementService.lockActor: ROLE_MANAGEMENT + tenant
-     * match); CurrentActorContext hiện chưa có cờ Owner riêng nên policy
-     * không tự suy diễn danh tính Owner — caller chịu trách nhiệm xác minh
-     * actor được phép grant trước khi gọi. SYSTEM/chưa phân loại luôn bị chặn.
+     * Overload không có grant_classification: luôn fail-closed (REVIEW-05).
+     * Cột delegable đơn thuần không đủ căn cứ cấp mới cho bất kỳ actor nào,
+     * kể cả Owner; caller phải dùng overload có classification tường minh.
      */
     public boolean canGrantPermission(
             boolean canManageRoles,
@@ -178,9 +167,9 @@ public class RbacPolicy {
     /**
      * Grant mới theo grant_classification (REVIEW-04): REDELEGABLE quản lý
      * Role cấp được; PROTECTED chỉ Owner đã xác minh; SERVICE_ONLY,
-     * SYSTEM_ONLY và null (chưa phân loại) không ai cấp được cho Role
-     * nghiệp vụ. Classification null mới fallback delegable như
-     * isGrantableForActor. Assignment hiện hữu không đổi khi cập nhật Role
+     * SYSTEM_ONLY và null (chưa phân loại) không ai cấp mới được cho Role
+     * nghiệp vụ, bất kể delegable true/false và kể cả Owner. Assignment
+     * hiện hữu không đổi khi cập nhật Role
      * được bảo toàn ở BusinessRoleManagementService, không qua đường này.
      */
     public boolean canGrantPermission(

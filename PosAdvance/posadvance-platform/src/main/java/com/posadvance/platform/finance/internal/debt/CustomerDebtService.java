@@ -3,6 +3,7 @@ package com.posadvance.platform.finance.internal.debt;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
+import com.posadvance.platform.customer.api.CustomerApi;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,7 +12,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class CustomerDebtService {
     private final JdbcTemplate jdbc;
-    public CustomerDebtService(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    private final CustomerApi customers;
+    public CustomerDebtService(JdbcTemplate jdbc, CustomerApi customers) {
+        this.jdbc = jdbc; this.customers = customers;
+    }
 
     public record Entry(UUID id, UUID customerId, UUID orderId, String entryType, BigDecimal amount,
                         String currency, String note, String createdAt) { }
@@ -22,6 +26,9 @@ public class CustomerDebtService {
     public RecordResult record(UUID merchantId, UUID actorMembershipId, UUID customerId, UUID orderId,
                                String entryType, BigDecimal amount, String idempotencyKey, String note) {
         if (merchantId == null || customerId == null) throw new IllegalArgumentException("Thiếu Merchant/khách hàng");
+        // Không tin customerId client gửi: khách phải thuộc Merchant của WorkingContext.
+        if (!customers.existsForMerchant(merchantId.toString(), customerId))
+            throw new IllegalArgumentException("Khách hàng không thuộc Merchant hiện tại");
         if (amount == null || amount.signum() <= 0) throw new IllegalArgumentException("Số tiền phải > 0");
         if (!"CHARGE".equals(entryType) && !"REPAYMENT".equals(entryType))
             throw new IllegalArgumentException("Loại bút toán nợ không hợp lệ");

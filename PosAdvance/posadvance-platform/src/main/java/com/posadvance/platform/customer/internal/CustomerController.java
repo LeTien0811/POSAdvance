@@ -20,19 +20,15 @@ public class CustomerController {
      * Tra cứu khách hàng chỉ đọc, phạm vi Merchant của WorkingContext.
      * Thu ngân STORE có quyền bán hàng (POS_OPERATION/ORDER_CREATE) được tra cứu
      * khách của Merchant mình để gắn vào đơn, không cần quyền quản trị
-     * CUSTOMER_DIRECTORY cấp Merchant và không mở quyền tạo/sửa khách.
+     * CUSTOMER_DIRECTORY cấp Merchant và không mở quyền tạo/sửa khách. PAYMENT_DIRECTORY phục vụ sổ nợ FIN-07.
      */
     @PostMapping("/lookup")
     public CustomerApi.LookupResult lookup(@RequestBody ResolveRequest r){
         var actor=actors.current();
-        // Fail-closed khi WorkingContext thiếu Merchant/actor: không tra cứu
-        // với tenant rỗng và không tin merchantId client gửi.
-        if(actor==null||actor.merchantId()==null||actor.merchantId().isBlank()
-            ||actor.keycloakUserId()==null||actor.keycloakUserId().isBlank())
-            throw new BusinessException("Không có quyền tra cứu khách hàng",HttpStatus.FORBIDDEN);
         boolean allowed=allowed(actor.merchantId(),actor.keycloakUserId(),"CUSTOMER_DIRECTORY")
             || allowed(actor.merchantId(),actor.keycloakUserId(),"POS_OPERATION")
-            || allowed(actor.merchantId(),actor.keycloakUserId(),"ORDER_CREATE");
+            || allowed(actor.merchantId(),actor.keycloakUserId(),"ORDER_CREATE")
+            || allowed(actor.merchantId(),actor.keycloakUserId(),"PAYMENT_DIRECTORY");
         if(!allowed) throw new BusinessException("Không có quyền tra cứu khách hàng",HttpStatus.FORBIDDEN);
         return customers.lookup(actor.merchantId(),r.name(),r.phone());
     }

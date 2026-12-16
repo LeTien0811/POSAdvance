@@ -34,6 +34,10 @@ public class CustomerService implements CustomerApi {
         return new LookupResult(exact.stream().map(c->view(c,amb)).toList(),
                                 samePhone.stream().map(c->view(c,true)).toList());
     }
+    @Override @Transactional(readOnly=true)
+    public boolean existsForMerchant(String merchantId,UUID customerId){
+        return merchantId!=null && customerId!=null && repo.existsByIdAndMerchantId(customerId,merchantId);
+    }
     @Override @Transactional
     public CustomerView resolveOrCreate(String merchantId,String name,String phone,boolean confirmed){
         String n=normalizeName(name), p=normalizePhone(phone);

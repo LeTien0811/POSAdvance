@@ -1,6 +1,7 @@
 <section>
   <h1>Sổ nợ khách hàng</h1>
   @if (error()) { <p role="alert">{{ error() }}</p> }
+  @if (notice()) { <p>{{ notice() }}</p> }
   <table>
     <thead><tr><th>Khách hàng</th><th>Số dư nợ</th><th>Số bút toán</th><th></th></tr></thead>
     <tbody>
@@ -11,7 +12,13 @@
     </tbody>
   </table>
   <form (ngSubmit)="record()">
-    <label>Mã khách <input [(ngModel)]="customerId" name="customerId" required /></label>
+    <label>Tên khách <input [(ngModel)]="lookupName" name="lookupName" /></label>
+    <label>Số điện thoại <input [(ngModel)]="lookupPhone" name="lookupPhone" /></label>
+    <button type="button" (click)="lookup()">Tra cứu khách</button>
+    @for (c of candidates(); track c.id) {
+      <button type="button" (click)="pick(c)">{{ c.name }} — {{ c.phone }}</button>
+    }
+    @if (selected()) { <p>Khách đã chọn: {{ selected()!.name }} — {{ selected()!.phone }}</p> }
     <label>Loại
       <select [(ngModel)]="entryType" name="entryType">
         <option value="CHARGE">Ghi nợ</option><option value="REPAYMENT">Khách trả</option>

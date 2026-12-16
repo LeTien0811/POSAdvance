@@ -475,6 +475,17 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
       },
 
       {
+        id: 'customer-debt',
+        label: 'Sổ nợ khách hàng',
+        icon: 'heroBookOpenMini',
+        route: '/dashboard/settlements/customer-debt',
+        access: {
+          contexts: CONTEXTS.MANAGEMENT,
+          allOf: [P.FINANCE.PAYMENT_DIRECTORY],
+        },
+        keywords: 'so no khach hang ghi no tra no cong no fin07',
+      },
+      {
         id: 'payment-reconciliation',
         label: 'Đối soát thanh toán',
         icon: 'heroBanknotesMini',

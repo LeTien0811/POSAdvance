@@ -293,6 +293,13 @@ export const routes: Routes = [
               ),
           },
           {
+            path: 'customer-debt',
+            loadComponent: () =>
+              import('./features/dashboard/pages/settlements/pages/customer-debt/customer-debt.page').then(
+                (m) => m.CustomerDebtPage,
+              ),
+          },
+          {
             path: 'config',
             component: PayOsConfigPage,
           },

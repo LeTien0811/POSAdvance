@@ -132,15 +132,17 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         for (String id : ids) {
             Permissions permission = permissions.lockById(id).orElseThrow(() -> invalid("PERMISSION_NOT_FOUND"));
             entityManager.refresh(permission, LockModeType.PESSIMISTIC_WRITE);
-            // Chặn grant trực tiếp qua API: permission system-only (SYSTEM) hoặc
-            // chưa phân loại scope không bao giờ được cấp cho Role nghiệp vụ,
-            // kể cả khi frontend đã ẩn khỏi danh sách chọn.
-            if (!policy.isDelegablePermissionScope(permission.getPermissionScope())) {
+            // Grant đọc cột delegable fail-closed cho redelegate/catalog, nhưng
+            // đường protected grant vẫn mở cho quyền nhạy cảm đã phân loại
+            // scope (DEC-AUTH-03/07): actor đã qua lockActor (ROLE_MANAGEMENT
+            // + tenant match) ở caller. SYSTEM/chưa phân loại luôn bị chặn,
+            // kể cả gọi API trực tiếp bỏ qua frontend.
+            if (!policy.isClassifiedBusinessScope(permission.getPermissionScope())) {
                 throw new BusinessException("ROLE_PERMISSION_NOT_DELEGABLE", HttpStatus.FORBIDDEN);
             }
             if (permission.getStatus() != RoleStatus.ACTIVE
-                    || !policy.canIncludePermissionInRole(true, memberScope, roleScope,
-                            permission.getPermissionScope())) {
+                    || !policy.canGrantPermission(true, memberScope, roleScope,
+                            permission.getPermissionScope(), permission.getDelegable())) {
                 throw new BusinessException("ROLE_PERMISSION_SCOPE_DENIED", HttpStatus.FORBIDDEN);
             }
             selected.add(permission);
@@ -154,7 +156,7 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
                 .permissionScope(permission.getPermissionScope()).description(permission.getDescription())
                 .status(permission.getStatus().name())
                 .delegable(permission.getStatus() == RoleStatus.ACTIVE
-                        && policy.isDelegablePermissionScope(permission.getPermissionScope()))
+                        && policy.isRedelegable(permission.getDelegable(), permission.getPermissionScope()))
                 .systemOnly(permission.getPermissionScope()
                         == com.posadvance.platform.authorization.api.permission.PermissionScope.SYSTEM)
                 .build();

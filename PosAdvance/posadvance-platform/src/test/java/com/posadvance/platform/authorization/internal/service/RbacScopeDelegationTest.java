@@ -36,9 +36,34 @@ class RbacScopeDelegationTest {
     @Test
     void systemOnlyAndUnclassifiedPermissionsAreNotDelegable() {
         // Quyền SYSTEM là system-only; scope null là dữ liệu chưa phân loại.
-        assertFalse(policy.isDelegablePermissionScope(PermissionScope.SYSTEM));
-        assertFalse(policy.isDelegablePermissionScope(null));
-        assertTrue(policy.isDelegablePermissionScope(PermissionScope.MERCHANT));
+        assertFalse(policy.isClassifiedBusinessScope(PermissionScope.SYSTEM));
+        assertFalse(policy.isClassifiedBusinessScope(null));
+        assertTrue(policy.isClassifiedBusinessScope(PermissionScope.MERCHANT));
+    }
+
+    @Test
+    void redelegateReadsDelegableColumnFailClosed() {
+        // Cột delegable null/false = không redelegate, dù scope hợp lệ.
+        assertFalse(policy.isRedelegable(null, PermissionScope.MERCHANT));
+        assertFalse(policy.isRedelegable(false, PermissionScope.MERCHANT));
+        assertTrue(policy.isRedelegable(true, PermissionScope.MERCHANT));
+        // Scope SYSTEM/chưa phân loại không bao giờ redelegate.
+        assertFalse(policy.isRedelegable(true, PermissionScope.SYSTEM));
+        assertFalse(policy.isRedelegable(true, null));
+    }
+
+    @Test
+    void protectedGrantAllowsSensitivePermissionButNotSystem() {
+        // Quyền nhạy cảm delegable=false vẫn cấp được qua protected grant
+        // (actor đã qua lockActor ROLE_MANAGEMENT ở caller), nhưng không
+        // redelegate được.
+        assertTrue(policy.canGrantPermission(true, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, false));
+        assertFalse(policy.isRedelegable(false, PermissionScope.MERCHANT));
+        assertFalse(policy.canGrantPermission(true, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.SYSTEM, true));
+        assertFalse(policy.canGrantPermission(false, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, true));
     }
 
     @Test
@@ -52,16 +77,16 @@ class RbacScopeDelegationTest {
     }
 
     @Test
-    void delegableScopesAreLimitedToActorAndTargetRole() {
+    void eligibleScopesAreLimitedToActorAndTargetRole() {
         // Actor Merchant tạo Role Store: chỉ chọn được quyền STORE.
         org.junit.jupiter.api.Assertions.assertEquals(
                 java.util.List.of(PermissionScope.STORE),
-                policy.delegablePermissionScopes(MembershipScope.MERCHANT, RoleScope.STORE));
+                policy.eligiblePermissionScopes(MembershipScope.MERCHANT, RoleScope.STORE));
         // Actor Store không tạo được Role Merchant nên không có quyền nào eligible.
-        assertTrue(policy.delegablePermissionScopes(MembershipScope.STORE, RoleScope.MERCHANT)
+        assertTrue(policy.eligiblePermissionScopes(MembershipScope.STORE, RoleScope.MERCHANT)
                 .isEmpty());
         // Actor hệ thống không ủy quyền được permission nghiệp vụ qua catalog này.
-        assertTrue(policy.delegablePermissionScopes(MembershipScope.SYSTEM, RoleScope.MERCHANT)
+        assertTrue(policy.eligiblePermissionScopes(MembershipScope.SYSTEM, RoleScope.MERCHANT)
                 .isEmpty());
     }
 

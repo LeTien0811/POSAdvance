@@ -84,26 +84,63 @@ public class RbacPolicy {
     }
 
     /**
-     * Permission chỉ được ủy quyền (delegable) khi đã phân loại scope và không
-     * thuộc phạm vi hệ thống. Hệ thống chưa có cột delegable riêng trong DB nên
-     * suy ra fail-closed từ permissionScope: SYSTEM là system-only, null là dữ
-     * liệu cũ chưa phân loại nên không được cấp cho Role nghiệp vụ.
+     * Scope đã phân loại và không thuộc hệ thống. Đây chỉ là điều kiện phạm
+     * vi, KHÔNG còn là tiêu chí delegable: permissionScope không tương đương
+     * delegable (DEC-AUTH-02). SYSTEM là system-only, null là dữ liệu cũ
+     * chưa phân loại — cả hai fail-closed, không cấp cho Role nghiệp vụ.
      */
-    public boolean isDelegablePermissionScope(PermissionScope permissionScope) {
+    public boolean isClassifiedBusinessScope(PermissionScope permissionScope) {
         return permissionScope != null && permissionScope != PermissionScope.SYSTEM;
     }
 
-    /** Danh sách scope được phép chọn cho Role đích trong phạm vi ủy quyền của actor. */
-    public java.util.List<PermissionScope> delegablePermissionScopes(
+    /**
+     * Ủy quyền lại (redelegate) đọc cột delegable tường minh (V5_77):
+     * chỉ true mới được redelegate và xuất hiện trong catalog chọn quyền.
+     * null (chưa phân loại/legacy) hoặc false đều fail-closed. Scope SYSTEM
+     * hoặc chưa phân loại không bao giờ redelegate được dù cột có true.
+     */
+    public boolean isRedelegable(Boolean delegable, PermissionScope permissionScope) {
+        return Boolean.TRUE.equals(delegable) && isClassifiedBusinessScope(permissionScope);
+    }
+
+    /** Danh sách scope eligible cho Role đích trong phạm vi của actor. */
+    public java.util.List<PermissionScope> eligiblePermissionScopes(
             MembershipScope memberScope, RoleScope roleScope) {
         java.util.List<PermissionScope> eligible = new java.util.ArrayList<>();
         for (PermissionScope scope : PermissionScope.values()) {
-            if (isDelegablePermissionScope(scope)
+            if (isClassifiedBusinessScope(scope)
                     && isPermissionScopeAllowed(memberScope, roleScope, scope)) {
                 eligible.add(scope);
             }
         }
         return java.util.List.copyOf(eligible);
+    }
+
+    /**
+     * Điều kiện cấp quyền (grant) vào Role nghiệp vụ, tách khỏi redelegate:
+     * - Quyền delegable=true: cấp được trong scope eligible.
+     * - Quyền nhạy cảm delegable=false/null nhưng scope đã phân loại, không
+     *   SYSTEM: vẫn cấp được qua đường protected grant (DEC-AUTH-03/07 —
+     *   non-delegable không có nghĩa Owner-only vĩnh viễn), nhưng KHÔNG tự
+     *   trở thành redelegable và không hiện trong catalog chọn quyền.
+     * Đường protected grant được bảo vệ bởi kiểm tra actor hiện hữu ở caller
+     * (BusinessRoleManagementService.lockActor: ROLE_MANAGEMENT + tenant
+     * match); CurrentActorContext hiện chưa có cờ Owner riêng nên policy
+     * không tự suy diễn danh tính Owner — caller chịu trách nhiệm xác minh
+     * actor được phép grant trước khi gọi. SYSTEM/chưa phân loại luôn bị chặn.
+     */
+    public boolean canGrantPermission(
+            boolean canManageRoles,
+            MembershipScope memberScope,
+            RoleScope roleScope,
+            PermissionScope permissionScope,
+            Boolean delegable) {
+        if (!canManageRoles || !isClassifiedBusinessScope(permissionScope)) {
+            return false;
+        }
+        // delegable chỉ quyết định redelegate/catalog; protected grant ở trên
+        // không nới scope: vẫn phải nằm trong phạm vi actor + Role đích.
+        return isPermissionScopeAllowed(memberScope, roleScope, permissionScope);
     }
 
     /** Caller phải xác minh quyền quản lý Role, actor và tenant trước khi gọi. */

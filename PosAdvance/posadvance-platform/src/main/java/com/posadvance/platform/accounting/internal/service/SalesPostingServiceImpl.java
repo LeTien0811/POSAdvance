@@ -102,14 +102,21 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
         if (rows.isEmpty()) return null;
         String[] r = rows.get(0);
         if ("POSTED".equals(r[3])) return "POSTED"; // trạng thái cuối, idempotent
-        // Audit tối thiểu trên chính nghĩa vụ: ai retry, tăng retry_count.
-        // (Chưa verify audit service dùng chung nên không invent contract.)
+        // Mỗi lần retry chỉ tăng retry_count ĐÚNG MỘT lần tại đây; markFailed
+        // không tăng nữa (trước đây retry thất bại bị đếm hai lần). Audit ai
+        // retry được NỐI vào failure_reason, giữ nguyên lý do lỗi gốc để đối
+        // soát — không ghi đè. (Chưa verify audit service dùng chung nên
+        // không invent contract.)
         requiresNew().executeWithoutResult(tx -> jdbcTemplate.update("""
                 UPDATE accounting_schema.posting_obligations
                 SET retry_count = retry_count + 1,
-                    failure_reason = 'Retry bởi ' || ?, updated_at = now()
+                    failure_reason = CASE
+                        WHEN failure_reason IS NULL OR failure_reason = ''
+                            THEN 'Retry bởi ' || ?
+                        ELSE failure_reason || ' | Retry bởi ' || ? END,
+                    updated_at = now()
                 WHERE id = ? AND status <> 'POSTED'
-                """, actorId, obligationId));
+                """, actorId, actorId, obligationId));
         ObligationSnapshot snap = loadPersistedSnapshot(r[0]);
         if (snap == null || snap.totalAmount() == null || snap.cashPayment() == null
                 || snap.recognitionDate() == null) {
@@ -171,7 +178,10 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
             log.warn("Payload xung đột snapshot nghĩa vụ eventKey={}: dùng snapshot đã lưu", eventKey);
             requiresNew().executeWithoutResult(tx -> jdbcTemplate.update("""
                     UPDATE accounting_schema.posting_obligations
-                    SET failure_reason = 'Payload xung đột snapshot đầu tiên; ghi sổ theo snapshot đã lưu',
+                    SET failure_reason = CASE
+                            WHEN failure_reason IS NULL OR failure_reason = ''
+                                THEN 'Payload xung đột snapshot đầu tiên; ghi sổ theo snapshot đã lưu'
+                            ELSE failure_reason || ' | Payload xung đột snapshot đầu tiên; ghi sổ theo snapshot đã lưu' END,
                         updated_at = now()
                     WHERE event_key = ? AND status <> 'POSTED'
                     """, eventKey));
@@ -246,19 +256,27 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
 
     /** Cập nhật ở transaction riêng; không hạ POSTED, POSTED phải có journal. */
     private void markPosted(String eventKey, UUID journalId) {
+        // Giữ failure_reason lịch sử (lỗi/retry trước đó) để đối soát, không xóa.
         requiresNew().executeWithoutResult(tx -> jdbcTemplate.update("""
                 UPDATE accounting_schema.posting_obligations
-                SET status = 'POSTED', journal_id = ?, failure_reason = NULL, updated_at = now()
+                SET status = 'POSTED', journal_id = ?, updated_at = now()
                 WHERE event_key = ? AND status <> 'POSTED'
                 """, journalId, eventKey));
     }
 
     private void markFailed(String eventKey, String reason) {
+        // Không tăng retry_count ở đây: lần ghi sổ đầu thất bại không phải
+        // retry, và retry đã đếm một lần ở retryObligation. Lý do mới nối
+        // vào lịch sử thay vì ghi đè lý do gốc.
         requiresNew().executeWithoutResult(tx -> jdbcTemplate.update("""
                 UPDATE accounting_schema.posting_obligations
-                SET status = 'FAILED', failure_reason = ?, retry_count = retry_count + 1, updated_at = now()
+                SET status = 'FAILED',
+                    failure_reason = CASE
+                        WHEN failure_reason IS NULL OR failure_reason = '' THEN ?
+                        ELSE failure_reason || ' | ' || ? END,
+                    updated_at = now()
                 WHERE event_key = ? AND status <> 'POSTED'
-                """, reason, eventKey));
+                """, reason, reason, eventKey));
     }
 
     private TransactionTemplate requiresNew() {

@@ -63,8 +63,9 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
                 .permissionScope(permission.getPermissionScope())
                 .description(permission.getDescription())
                 .status(permission.getStatus().name())
+                // Cờ delegable đọc cột tường minh V5_77, fail-closed null/false.
                 .delegable(permission.getStatus() == RoleStatus.ACTIVE
-                        && policy.isDelegablePermissionScope(permission.getPermissionScope()))
+                        && policy.isRedelegable(permission.getDelegable(), permission.getPermissionScope()))
                 .systemOnly(permission.getPermissionScope() == PermissionScope.SYSTEM)
                 .build();
     }
@@ -148,11 +149,9 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
         // System Portal dùng cùng endpoint làm directory hệ thống: actor SYSTEM giữ contract cũ
         // (chỉ scope SYSTEM), không áp bộ lọc delegable của nghiệp vụ.
         boolean systemDirectory = "SYSTEM".equals(actor.membershipScope());
-        // Chỉ permission delegable, không system-only, trong phạm vi của actor.
-        List<PermissionScope> scopes = new ArrayList<>();
-        for (PermissionScope scope : allowedScopes(actor.membershipScope())) {
-            if (systemDirectory || policy.isDelegablePermissionScope(scope)) scopes.add(scope);
-        }
+        // Scope eligible của actor; tính delegable lọc ở query bằng cột
+        // delegable (xem delegableOnly bên dưới), không suy từ scope nữa.
+        List<PermissionScope> scopes = new ArrayList<>(allowedScopes(actor.membershipScope()));
         if (roleScope != null && !roleScope.isBlank()) {
             com.posadvance.platform.common.enums.RoleScope target;
             com.posadvance.platform.common.enums.MembershipScope member;
@@ -165,7 +164,7 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
                 throw new BusinessException("ROLE_SCOPE_INVALID", HttpStatus.BAD_REQUEST);
             }
             // Lọc tiếp theo Role đích: quyền không gắn được vào Role đó không hiển thị.
-            scopes.retainAll(policy.delegablePermissionScopes(member, target));
+            scopes.retainAll(policy.eligiblePermissionScopes(member, target));
         }
         if (scopes.isEmpty()) {
             return org.springframework.data.domain.Page.empty(pageable);
@@ -176,7 +175,10 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
             pattern = keyword.trim().toLowerCase(Locale.ROOT);
         }
 
-        return permissions.searchActiveByScopes(pattern, scopes, RoleStatus.ACTIVE, pageable).map(this::toResponse);
+        // Catalog nghiệp vụ chỉ hiện permission delegable=true; directory hệ
+        // thống giữ contract cũ (không lọc delegable).
+        return permissions.searchActiveByScopes(pattern, scopes, RoleStatus.ACTIVE,
+                !systemDirectory, pageable).map(this::toResponse);
     }
 
 }

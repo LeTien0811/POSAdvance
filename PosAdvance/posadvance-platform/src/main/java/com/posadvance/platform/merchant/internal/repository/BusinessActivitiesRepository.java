@@ -11,5 +11,6 @@ import java.util.Optional;
 @Repository
 public interface BusinessActivitiesRepository extends JpaRepository<BusinessActivities, String> {
     Optional<BusinessActivities> findByCode(String code);
+
     Page<BusinessActivities> findAll(Pageable pageable);
 }

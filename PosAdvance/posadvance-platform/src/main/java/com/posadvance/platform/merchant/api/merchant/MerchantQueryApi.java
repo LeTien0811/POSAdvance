@@ -17,7 +17,8 @@ import com.posadvance.platform.merchant.api.dto.StoreReceiptPresentationDto;
 /**
  * Contract truy vấn Merchant và các liên kết tổ chức Merchant sở hữu.
  *
- * <p>Merchant module sở hữu binding Merchant–Store và Merchant–Group; dữ liệu
+ * <p>
+ * Merchant module sở hữu binding Merchant–Store và Merchant–Group; dữ liệu
  * Store/Membership được đọc qua public API của module sở hữu tương ứng, không
  * truy cập internal/repository của module khác. Các method có tham số
  * {@code merchantId} tường minh kiểm tra ownership theo binding ACTIVE và

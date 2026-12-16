@@ -53,7 +53,8 @@ public class BusinessActivitiesService {
             throw new BusinessException("Danh sách hoạt động kinh doanh không được để trống", HttpStatus.BAD_REQUEST);
         }
 
-        // Chuẩn hóa và kiểm tra từng phần tử trước khi truy vấn DB để tránh NPE hoặc dữ liệu rỗng.
+        // Chuẩn hóa và kiểm tra từng phần tử trước khi truy vấn DB để tránh NPE hoặc dữ
+        // liệu rỗng.
         Set<String> requestedIds = new LinkedHashSet<>();
         long primaryCountInRequest = 0;
         for (ActivitiesRequest item : request) {
@@ -75,6 +76,10 @@ public class BusinessActivitiesService {
             throw new BusinessException("Hoạt động bạn vừa chọn không tồn tại", HttpStatus.BAD_REQUEST);
         }
 
+        if (activities.stream().anyMatch(activity -> !"ACTIVE".equals(activity.getStatus()))) {
+            throw new BusinessException("BUSINESS_ACTIVITY_INACTIVE", HttpStatus.CONFLICT);
+        }
+
         if (primaryCountInRequest > 1) {
             throw new BusinessException("Chỉ được phép chọn 1 hoạt động kinh doanh chính", HttpStatus.CONFLICT);
         }
@@ -88,7 +93,8 @@ public class BusinessActivitiesService {
             }
         }
 
-        Set<String> alreadyMappedIds = new HashSet<>(merchantBusinessActivitiesRepository.findActivitiesIdByMerchantId(merchantID));
+        Set<String> alreadyMappedIds = new HashSet<>(
+                merchantBusinessActivitiesRepository.findActivitiesIdByMerchantId(merchantID));
 
         List<MerchantBusinessActivities> merchantBusinessActivities = request.stream()
                 .filter(act -> !alreadyMappedIds.contains(act.getActivitiesId().trim()))

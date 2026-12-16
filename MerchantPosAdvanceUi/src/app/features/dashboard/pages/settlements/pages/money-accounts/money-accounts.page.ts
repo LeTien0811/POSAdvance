@@ -215,7 +215,7 @@ export class MoneyAccountsPage {
           if (definitiveRejection && !needsAck && this.cashbookIntent === intent) this.clearCashbookIntent();
           if (needsAck) this.cashbookNeedsAcknowledge.set(true);
           this.error.set(needsAck
-            ? 'Lần thử lại bị từ chối, nhưng lần thử trước chưa rõ kết quả nên chưa thể kết luận chưa ghi. Kiểm tra số dư/lịch sử tài khoản. Việc bỏ chứng từ đang chờ quyết định của Owner.'
+            ? 'Lần thử lại bị từ chối, nhưng lần thử trước chưa rõ kết quả nên chưa thể kết luận chưa ghi. Kiểm tra số dư/lịch sử tài khoản. Bấm Kiểm tra kết quả trên máy chủ để xác nhận.'
             : definitiveRejection
             ? 'Không ghi được sổ quỹ. Kiểm tra quyền PAYMENT_OPERATION, số dư và số tiền rồi thử lại.'
             : 'Chưa rõ kết quả ghi sổ quỹ do lỗi kết nối hoặc máy chủ. Bấm ghi lại với nguyên nội dung để kiểm tra trùng, không đổi số tiền/ghi chú trước khi rõ kết quả.');
@@ -283,7 +283,7 @@ export class MoneyAccountsPage {
           if (definitive && !needsAck && this.transferIntent === intent) this.clearTransferIntent();
           if (needsAck) this.transferNeedsAcknowledge.set(true);
           this.error.set(needsAck
-            ? 'Lần thử lại bị từ chối, nhưng lần thử trước chưa rõ kết quả nên chưa thể kết luận chưa chuyển. Kiểm tra số dư/lịch sử hai tài khoản. Việc bỏ lệnh đang chờ quyết định của Owner.'
+            ? 'Lần thử lại bị từ chối, nhưng lần thử trước chưa rõ kết quả nên chưa thể kết luận chưa chuyển. Kiểm tra số dư/lịch sử hai tài khoản. Bấm Kiểm tra kết quả trên máy chủ để xác nhận.'
             : definitive
             ? 'Không chuyển được tiền. Kiểm tra quyền PAYMENT_OPERATION, số dư tài khoản nguồn và số tiền/phí.'
             : 'Chưa rõ kết quả chuyển tiền do lỗi kết nối hoặc máy chủ. Gửi lại nguyên nội dung để kiểm tra trùng, không đổi số tiền trước khi rõ kết quả.');
@@ -291,26 +291,49 @@ export class MoneyAccountsPage {
       });
   }
 
-  acknowledgeCashbookIntent(): void {
-    // OWNER_DECISION_PENDING: chưa được phép bỏ bằng chứng chứng từ chưa rõ kết quả.
-    return;
-    // eslint-disable-next-line no-unreachable
-    if (!this.cashbookNeedsAcknowledge()) return;
-    this.clearCashbookIntent();
-    this.error.set(null);
-    this.notice.set('Đã xác nhận kiểm tra chứng từ sổ quỹ chưa rõ kết quả. Có thể ghi chứng từ mới.');
-    this.load();
+  /** BCR-01 Option A: tra cứu kết quả authoritative theo idempotencyKey thay vì bỏ intent. */
+  checkCashbookOutcome(): void {
+    const intent = this.cashbookIntent
+      ?? (() => { const m=this.auth.merchantId(), u=this.auth.membershipId();
+        return m && u ? this.restoreCashbookIntent(m,u) : null; })();
+    if (!intent || this.saving()) return;
+    this.cashbookIntent = intent; this.saving.set(true); this.error.set(null);
+    this.api.outcome(intent.idempotencyKey)
+      .pipe(finalize(() => this.saving.set(false)), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: r => {
+          if (r.status === 'COMMITTED') {
+            this.clearCashbookIntent();
+            this.notice.set('Máy chủ xác nhận chứng từ sổ quỹ đã được ghi. Có thể ghi chứng từ mới.');
+            this.load();
+          } else {
+            this.error.set('Máy chủ chưa tìm thấy chứng từ theo khóa này; điều này không chứng minh chưa ghi. Ghi lại nguyên nội dung cũ với cùng khóa là an toàn (trùng sẽ báo duplicate), không ghi chứng từ khác.');
+          }
+        },
+        error: () => this.error.set('Chưa tra cứu được kết quả chứng từ. Giữ nguyên nội dung và thử tra cứu lại.'),
+      });
   }
 
-  acknowledgeTransferIntent(): void {
-    // OWNER_DECISION_PENDING: chưa được phép bỏ bằng chứng lệnh chưa rõ kết quả.
-    return;
-    // eslint-disable-next-line no-unreachable
-    if (!this.transferNeedsAcknowledge()) return;
-    this.clearTransferIntent();
-    this.error.set(null);
-    this.notice.set('Đã xác nhận kiểm tra lệnh chuyển tiền chưa rõ kết quả. Có thể chuyển chứng từ mới.');
-    this.load();
+  checkTransferOutcome(): void {
+    const intent = this.transferIntent
+      ?? (() => { const m=this.auth.merchantId(), u=this.auth.membershipId();
+        return m && u ? this.restoreIntent(TRANSFER_INTENT_STORAGE_PREFIX,'transfer-',m,u) : null; })();
+    if (!intent || this.saving()) return;
+    this.transferIntent = intent; this.saving.set(true); this.error.set(null);
+    this.api.outcome(intent.idempotencyKey)
+      .pipe(finalize(() => this.saving.set(false)), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: r => {
+          if (r.status === 'COMMITTED') {
+            this.clearTransferIntent();
+            this.notice.set('Máy chủ xác nhận lệnh chuyển tiền đã được ghi. Có thể chuyển chứng từ mới.');
+            this.load();
+          } else {
+            this.error.set('Máy chủ chưa tìm thấy lệnh theo khóa này; điều này không chứng minh chưa chuyển. Gửi lại nguyên nội dung cũ với cùng khóa là an toàn, không chuyển chứng từ khác.');
+          }
+        },
+        error: () => this.error.set('Chưa tra cứu được kết quả lệnh chuyển tiền. Giữ nguyên nội dung và thử tra cứu lại.'),
+      });
   }
 
   private restoreIntent(prefix: string, keyPrefix: string, merchantId: string, membershipId: string): CashbookIntent | null {

@@ -286,4 +286,33 @@ public class MoneyMovementConfirmService implements MoneyMovementApi {
         accounts.save(account);
         return new ConfirmResult(pending.getId(), pending.getStatus(), BigDecimal.ZERO, BigDecimal.ZERO, false);
     }
+
+    /** Kết quả tra cứu theo khóa idempotency (BCR-01 Option A). */
+    public record Outcome(String status, UUID movementId, String movementStatus, String detail) { }
+
+    /**
+     * Tra cứu chứng từ theo idempotencyKey trong đúng Merchant.
+     * COMMITTED khi movement đã ghi (cashbook: sourceKey = key; transfer:
+     * key:out) hoặc bằng chứng thủ công đang chờ đối soát. Không tìm thấy
+     * trả NOT_FOUND_UNKNOWN — vắng mặt KHÔNG chứng minh chưa ghi (lần thử
+     * trước có thể chưa tới server hoặc đang xử lý), nên không được suy diễn
+     * non-commit; retry nguyên payload với cùng key vẫn an toàn nhờ duplicate.
+     */
+    @Transactional(readOnly = true)
+    public Outcome outcome(String merchantId, String idempotencyKey) {
+        if (merchantId == null || merchantId.isBlank() || idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw bad("IDEMPOTENCY_KEY_REQUIRED");
+        }
+        var movement = movements.findByMerchantIdAndSourceKey(merchantId, idempotencyKey)
+                .or(() -> movements.findByMerchantIdAndSourceKey(merchantId, idempotencyKey + ":out"));
+        if (movement.isPresent()) {
+            var m = movement.get();
+            return new Outcome("COMMITTED", m.getId(), m.getStatus(), m.getSourceKey());
+        }
+        if (reconcileItems.findByMerchantIdAndManualSourceKey(merchantId, idempotencyKey).isPresent()) {
+            return new Outcome("COMMITTED", null, "RECONCILIATION_REQUIRED", idempotencyKey);
+        }
+        return new Outcome("NOT_FOUND_UNKNOWN", null, null,
+                "Không tìm thấy movement theo khóa; vắng mặt không chứng minh chưa ghi.");
+    }
 }

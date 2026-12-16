@@ -171,6 +171,20 @@ export const routes: Routes = [
               ),
           },
           {
+            path: 'issue',
+            loadComponent: () =>
+              import('./features/dashboard/pages/products/pages/stock-issue/stock-issue.page').then(
+                (m) => m.StockIssuePage,
+              ),
+          },
+          {
+            path: 'stocktake',
+            loadComponent: () =>
+              import('./features/dashboard/pages/products/pages/stock-take/stock-take.page').then(
+                (m) => m.StockTakePage,
+              ),
+          },
+          {
             path: 'transfer',
             loadComponent: () =>
               import('./features/dashboard/pages/products/pages/stock-transfer/stock-transfer.page').then(

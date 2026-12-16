@@ -47,15 +47,15 @@
       <form (ngSubmit)="cashbook()" class="flex flex-wrap gap-3">
         <h2 class="title-h3">Ghi sổ quỹ thủ công</h2>
         <label>Tài khoản
-          <select name="cashbookAccountId" [(ngModel)]="cashbookAccountId">
+          <select name="cashbookAccountId" [(ngModel)]="cashbookAccountId" [disabled]="saving()">
             @for (r of rows(); track r.id) { <option [value]="r.id">{{ r.name }}</option> }
           </select></label>
         <label>Chiều
-          <select name="direction" [(ngModel)]="direction">
+          <select name="direction" [(ngModel)]="direction" [disabled]="saving()">
             <option value="IN">Thu vào</option><option value="OUT">Chi ra</option>
           </select></label>
-        <label>Số tiền (VND) <input name="amount" type="number" min="1" [(ngModel)]="amount" required /></label>
-        <label>Ghi chú <input name="note" [(ngModel)]="note"
+        <label>Số tiền (VND) <input name="amount" type="number" min="1" [(ngModel)]="amount" required [disabled]="saving()" /></label>
+        <label>Ghi chú <input name="note" [(ngModel)]="note" [disabled]="saving()"
           placeholder="Ví dụ: Nộp tiền mặt vào ngân hàng" /></label>
         <button [disabled]="saving() || !cashbookAccountId || amount == null || amount <= 0">Ghi sổ quỹ</button>
       </form>

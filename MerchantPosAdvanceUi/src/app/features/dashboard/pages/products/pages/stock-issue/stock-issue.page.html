@@ -1,0 +1,122 @@
+<div class="h-full flex flex-col bg-greyScale-0 flex-1 min-h-0">
+  <header class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-4 border-b border-greyScale-100 flex-shrink-0">
+    <div>
+      <h1 class="title-h2">Xuất Kho</h1>
+      <p class="body-small mt-1 text-greyScale-500">
+        Phiếu xuất hư hỏng, sử dụng nội bộ hoặc trả nhà cung cấp tại {{ storeContext.currentStoreName() }}.
+        Phiếu nháp chưa trừ tồn; ghi sổ mới trừ tồn kho.
+      </p>
+    </div>
+    <a routerLink="/dashboard/products/inventory"
+      class="px-3 py-2 rounded-lg border border-greyScale-300 hover:bg-greyScale-50 text-greyScale-700 text-xs font-medium transition cursor-pointer">
+      Tra cứu tồn kho
+    </a>
+  </header>
+
+  @if (notice()) { <p role="status" class="m-4 mb-0 text-xs sm:text-sm font-medium">{{ notice() }}</p> }
+  @if (error()) {
+    <div role="alert" class="m-4 mb-0 p-4 rounded-xl bg-alertError-25 border border-alertError-100 flex items-center justify-between">
+      <span class="text-xs sm:text-sm text-alertError-200 font-medium">{{ error() }}</span>
+      <button type="button" (click)="load()" class="px-3 py-1.5 rounded-lg bg-alertError-200 text-white text-xs font-semibold hover:bg-alertError-300 transition">Tải lại</button>
+    </div>
+  }
+
+  <div class="p-4 flex flex-col gap-4 flex-1 min-h-0 overflow-auto">
+    <div class="rounded-xl bg-white border border-greyScale-100 overflow-hidden shadow-xs">
+      <p-table [value]="rows()" [paginator]="true" [lazy]="true" (onLazyLoad)="onLazyLoad($event)"
+        [rows]="15" [totalRecords]="totalRecords()" [rowsPerPageOptions]="[10, 15, 25, 50]"
+        [loading]="loading()" [rowHover]="true" [scrollable]="true" responsiveLayout="scroll"
+        styleClass="p-datatable-sm w-full bg-white text-slate-800">
+        <ng-template pTemplate="header"><tr class="bg-greyScale-50 border-b border-greyScale-100">
+          <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">Số phiếu</th>
+          <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">Loại xuất</th>
+          <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">Trạng thái</th>
+          <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">Ngày tạo</th>
+          <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">Ngày ghi sổ</th>
+          <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm text-center whitespace-nowrap">Thao tác</th>
+        </tr></ng-template>
+        <ng-template pTemplate="body" let-r><tr class="border-b border-greyScale-100 hover:bg-greyScale-25 transition-colors">
+          <td class="p-3 font-mono font-semibold text-primary-300">{{ r.voucherNo }}</td>
+          <td class="p-3 text-xs sm:text-sm">{{ typeLabel(r.issueType) }}</td>
+          <td class="p-3 whitespace-nowrap">
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase"
+              [ngClass]="{ 'bg-alertSuccess-25 text-alertSuccess-200': r.status === 'POSTED',
+                'bg-alertWarning-25 text-alertWarning-200': r.status === 'DRAFT',
+                'bg-alertError-25 text-alertError-200': r.status === 'CANCELLED' }">{{ statusLabel(r.status) }}</span>
+          </td>
+          <td class="p-3 text-greyScale-600 text-xs whitespace-nowrap">{{ r.createdAt | date:'dd/MM/yyyy HH:mm' }}</td>
+          <td class="p-3 text-greyScale-600 text-xs whitespace-nowrap">{{ r.postedAt ? (r.postedAt | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
+          <td class="p-3 text-center whitespace-nowrap">
+            @if (r.status === 'DRAFT' && canManage()) {
+              <button type="button" [disabled]="!!actionId()" (click)="changeDraft(r, 'post')"
+                class="px-2.5 py-1 text-xs font-medium rounded-md border border-greyScale-200 hover:bg-greyScale-50 text-greyScale-700 transition cursor-pointer">Ghi sổ</button>
+              <button type="button" [disabled]="!!actionId()" (click)="changeDraft(r, 'cancel')"
+                class="ml-2 px-2.5 py-1 text-xs font-medium rounded-md border border-greyScale-200 hover:bg-greyScale-50 text-greyScale-700 transition cursor-pointer">Hủy phiếu</button>
+            }
+          </td>
+        </tr></ng-template>
+        <ng-template pTemplate="emptymessage"><tr><td colspan="6" class="text-center py-12 text-greyScale-400">
+          <p class="text-sm font-medium text-greyScale-600">{{ loading() ? 'Đang tải…' : 'Chưa có phiếu xuất kho nào tại cửa hàng đang chọn' }}</p>
+        </td></tr></ng-template>
+      </p-table>
+    </div>
+
+    @if (canManage()) {
+      <form (ngSubmit)="create()" class="rounded-xl bg-white border border-greyScale-100 shadow-xs p-4 flex flex-col gap-3">
+        <h2 class="title-h3">Tạo phiếu xuất kho</h2>
+        @if (!storeContext.currentStoreId()) {
+          <p role="alert" class="text-xs sm:text-sm">Hãy chọn cửa hàng cụ thể ở bộ chuyển ngữ cảnh trước khi tạo phiếu xuất.</p>
+        }
+        <div class="flex flex-wrap gap-3">
+          <label class="text-xs">Loại xuất
+            <select name="issueType" [(ngModel)]="issueType" class="block mt-1 border rounded-lg px-2 py-1.5">
+              <option value="DAMAGE">Hư hỏng</option>
+              <option value="INTERNAL_USE">Sử dụng nội bộ</option>
+              <option value="SUPPLIER_RETURN">Trả nhà cung cấp</option>
+              <option value="OTHER">Khác</option>
+            </select></label>
+          <label class="text-xs flex-1 min-w-48">Ghi chú phiếu
+            <input name="notes" [(ngModel)]="notes" class="block mt-1 w-full border rounded-lg px-2 py-1.5"
+              placeholder="Ví dụ: Hàng vỡ khi vận chuyển nội bộ" /></label>
+        </div>
+        <div class="flex flex-wrap gap-3 items-end">
+          <label class="text-xs">Tìm sản phẩm
+            <input name="keyword" [(ngModel)]="keyword" (ngModelChange)="search()" class="block mt-1 border rounded-lg px-2 py-1.5"
+              placeholder="Tên hoặc SKU" /></label>
+          <label class="text-xs flex-1 min-w-48">Sản phẩm
+            <select name="productId" [(ngModel)]="productId" class="block mt-1 w-full border rounded-lg px-2 py-1.5">
+              <option value="">— Chọn sản phẩm —</option>
+              @for (p of products(); track p.productId) {
+                <option [value]="p.productId">{{ p.name }} ({{ p.sku }})</option>
+              }
+            </select></label>
+          <label class="text-xs">Số lượng xuất
+            <input name="quantity" type="number" min="0" step="any" [(ngModel)]="quantity" class="block mt-1 border rounded-lg px-2 py-1.5" /></label>
+          <label class="text-xs flex-1 min-w-40">Lý do dòng
+            <input name="reason" [(ngModel)]="reason" class="block mt-1 w-full border rounded-lg px-2 py-1.5"
+              placeholder="Không bắt buộc" /></label>
+          <button type="button" (click)="addItem()"
+            class="px-3 py-2 rounded-lg border border-greyScale-300 hover:bg-greyScale-50 text-xs font-medium cursor-pointer">Thêm dòng</button>
+        </div>
+        @if (items().length) {
+          <ul class="text-xs sm:text-sm flex flex-col gap-1">
+            @for (item of items(); track item.merchantProductId; let i = $index) {
+              <li class="flex justify-between gap-3 border-b border-greyScale-100 py-1">
+                <span>{{ item.name }} — xuất {{ item.quantityIssued }}{{ item.reason ? ' (' + item.reason + ')' : '' }}</span>
+                <button type="button" (click)="removeItem(i)" class="text-alertError-200 font-medium cursor-pointer">Xóa</button>
+              </li>
+            }
+          </ul>
+        }
+        <div>
+          <button [disabled]="saving() || !items().length || !storeContext.currentStoreId()"
+            class="px-4 py-2 rounded-lg bg-primary-100 hover:bg-primary-200 text-white text-xs font-semibold transition cursor-pointer shadow-xs disabled:opacity-50">
+            Tạo phiếu nháp
+          </button>
+        </div>
+      </form>
+    } @else {
+      <p class="text-xs sm:text-sm">Tạo và ghi sổ phiếu xuất cần quyền STOCK_ISSUE_MANAGEMENT trong ngữ cảnh hiện tại.</p>
+    }
+  </div>
+</div>

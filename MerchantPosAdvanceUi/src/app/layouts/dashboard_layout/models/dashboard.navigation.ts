@@ -359,6 +359,28 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         keywords: 'xuat kho chuyen kho dieu chuyen hang giua cac store',
       },
       {
+        id: 'inventory-issue',
+        label: 'Xuất kho',
+        icon: 'heroArrowUpOnSquareStackMini',
+        route: '/dashboard/products/issue',
+        access: {
+          contexts: CONTEXTS.OPERATION,
+          anyOf: [P.STOCK.ISSUE_MANAGEMENT, P.STOCK.DOCUMENT_HISTORY],
+        },
+        keywords: 'xuat kho phieu xuat hu hong su dung noi bo tra nha cung cap',
+      },
+      {
+        id: 'inventory-stocktake',
+        label: 'Kiểm kê kho',
+        icon: 'heroDocumentChartBarMini',
+        route: '/dashboard/products/stocktake',
+        access: {
+          contexts: CONTEXTS.OPERATION,
+          anyOf: [P.STOCK.STOCKTAKE_MANAGEMENT, P.STOCK.DOCUMENT_HISTORY],
+        },
+        keywords: 'kiem ke kho phieu kiem ke chenh lech ton kho thuc te',
+      },
+      {
         id: 'import-reports',
         label: 'Lịch sử & Báo cáo nhập',
         icon: 'heroDocumentChartBarMini',

@@ -20,6 +20,8 @@ import java.sql.Date;
 public class JournalAccountBalanceService implements JournalAccountBalanceApi {
 
     private final JdbcTemplate jdbc;
+    // Mapping tài khoản versioned (DEC-ACC-03) trong cùng module Accounting.
+    private final SalesPostingAccountMappingResolver mappings;
 
     @Override
     @Transactional(readOnly = true)
@@ -40,5 +42,12 @@ public class JournalAccountBalanceService implements JournalAccountBalanceApi {
         BigDecimal netCredit = (BigDecimal) row.get("net_credit");
         long entries = ((Number) row.get("entry_count")).longValue();
         return new AccountMovement(netCredit == null ? BigDecimal.ZERO : netCredit, entries);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public VatOutputAccount vatOutputAccount(String merchantId, java.time.LocalDate asOf) {
+        var mapping = mappings.resolve(merchantId, asOf);
+        return new VatOutputAccount(mapping.vatOutputAccount(), mapping.policyVersion());
     }
 }

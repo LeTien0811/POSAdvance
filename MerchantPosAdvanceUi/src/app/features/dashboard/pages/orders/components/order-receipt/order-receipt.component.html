@@ -26,6 +26,7 @@
       @for (item of r.items; track item.orderItemId) {
         <div class="receipt-line"><strong>{{ item.name }}</strong><p>{{ item.sku }}</p>
           <p>{{ item.quantity }} {{ item.unit }} × {{ item.unitPrice }} = {{ item.lineTotal }}</p>
+          @if (item.lineDiscountTotal && item.lineDiscountTotal !== '0' && item.lineDiscountTotal !== '0.00') { <p>Giá gốc: {{ item.baseUnitPrice ?? item.unitPrice }} · Giảm giá: -{{ item.lineDiscountTotal }} (đã phản ánh trong tiền hàng)</p> }
           @if (item.allocatedDiscount !== null) { <p>Giảm giá phân bổ (đã phản ánh trong tiền hàng): {{ item.allocatedDiscount }}</p> }
         </div>
       }

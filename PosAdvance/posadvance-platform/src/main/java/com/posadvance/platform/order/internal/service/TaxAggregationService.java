@@ -183,15 +183,21 @@ public class TaxAggregationService {
     }
 
 
-    /** Kết quả đối soát VAT tổng hợp với sổ kế toán TK 33311 trong kỳ. */
+    /**
+     * Kết quả đối soát VAT tổng hợp với sổ kế toán trong kỳ.
+     * journal33311NetCredit giữ tên cũ để tương thích API/FE hiện có nhưng là
+     * phát sinh Có ròng của tài khoản VAT đầu ra theo mapping (vatAccountCodes),
+     * không còn cố định 33311.
+     */
     public record TaxReconciliation(String merchantId, String period, String status,
             BigDecimal aggregationVatAmount, BigDecimal journal33311NetCredit,
             BigDecimal difference, boolean matched, long journalEntryCount,
-            List<String> warnings) {}
+            List<String> vatAccountCodes, List<String> warnings) {}
 
     /**
      * Đối soát chỉ đọc: VAT đầu ra từ snapshot đơn (cùng tiêu chí aggregate)
-     * so với phát sinh Có ròng TK 33311 của bút toán POSTED, entry_date trong kỳ.
+     * so với phát sinh Có ròng tài khoản VAT đầu ra theo mapping versioned
+     * (DEC-ACC-03) của bút toán POSTED, entry_date trong kỳ.
      * Hai căn cứ kỳ khác nhau (created_at đơn vs entry_date bút toán) nên chênh
      * lệch là tín hiệu rà soát, không tự điều chỉnh và không khẳng định thuế phải nộp.
      */
@@ -199,23 +205,34 @@ public class TaxAggregationService {
     public TaxReconciliation reconcile(String period) {
         TaxAggregationResponse agg = aggregate(period);
         PeriodRange range = parsePeriod(period);
-        // TK 33311 vẫn là mapping hiện tại (chưa versioned mapping DEC-ACC-03);
-        // việc đọc sổ thuộc Accounting qua JournalAccountBalanceApi.
-        var movement = journalBalances.netCredit(agg.merchantId(), "33311",
-                range.from().toLocalDate(), range.toExclusive().toLocalDate());
-        BigDecimal journal = movement.netCredit();
-        long entries = movement.journalEntryCount();
+        // Tài khoản VAT đầu ra lấy từ mapping versioned qua hợp đồng Accounting,
+        // không cố định 33311. Mapping có thể đổi giữa kỳ: tra đầu kỳ và ngày
+        // cuối kỳ, cộng phát sinh của mọi mã phân biệt để không sót bút toán
+        // ghi theo mapping cũ/mới trong cùng kỳ.
+        var fromDate = range.from().toLocalDate();
+        var lastDate = range.toExclusive().toLocalDate().minusDays(1);
+        var vatAccounts = new java.util.LinkedHashSet<String>();
+        vatAccounts.add(journalBalances.vatOutputAccount(agg.merchantId(), fromDate).accountCode());
+        vatAccounts.add(journalBalances.vatOutputAccount(agg.merchantId(), lastDate).accountCode());
+        BigDecimal journal = BigDecimal.ZERO;
+        long entries = 0;
+        for (String accountCode : vatAccounts) {
+            var movement = journalBalances.netCredit(agg.merchantId(), accountCode,
+                    fromDate, range.toExclusive().toLocalDate());
+            journal = journal.add(movement.netCredit());
+            entries += movement.journalEntryCount();
+        }
         BigDecimal vat = agg.totals().vatAmount();
         BigDecimal diff = vat.subtract(journal);
         List<String> warnings = new ArrayList<>(List.of(
                 "RECONCILIATION_ONLY_NOT_OFFICIAL_TAX_DECLARATION",
                 "PERIOD_BASIS_DIFFERS_ORDER_CREATED_AT_VS_JOURNAL_ENTRY_DATE",
-                "ACCOUNT_33311_CURRENT_HARDCODED_MAPPING"));
-        if (diff.signum() != 0) warnings.add("VAT_AGGREGATION_JOURNAL_33311_DIFFERENCE_REQUIRES_REVIEW");
-        // Thiếu nguồn sổ: có đơn/VAT trong kỳ nhưng không bút toán 33311 nào.
+                "VAT_ACCOUNT_FROM_VERSIONED_POSTING_MAPPING"));
+        if (diff.signum() != 0) warnings.add("VAT_AGGREGATION_JOURNAL_VAT_ACCOUNT_DIFFERENCE_REQUIRES_REVIEW");
+        // Thiếu nguồn sổ: có đơn/VAT trong kỳ nhưng không bút toán VAT đầu ra nào.
         boolean missingJournalSource = entries == 0
                 && (vat.signum() != 0 || agg.totals().orderCount() > 0);
-        if (missingJournalSource) warnings.add("NO_POSTED_33311_JOURNAL_IN_PERIOD");
+        if (missingJournalSource) warnings.add("NO_POSTED_VAT_ACCOUNT_JOURNAL_IN_PERIOD");
         // Cảnh báo độ phủ từ aggregate: tổng bằng nhau (kể cả cùng bằng 0) không
         // đủ kết luận khớp khi còn đơn bị loại/thiếu tax point/trả hàng chưa cấn trừ.
         var completeness = agg.completeness();
@@ -231,8 +248,12 @@ public class TaxAggregationService {
                     .forEach(warnings::add);
         }
         boolean matched = diff.signum() == 0 && !missingJournalSource && !coverageIncomplete;
+        if (vatAccounts.size() > 1) {
+            warnings.add("VAT_ACCOUNT_MAPPING_CHANGED_WITHIN_PERIOD");
+        }
         return new TaxReconciliation(agg.merchantId(), agg.period(), agg.status(),
-                vat, journal, diff, matched, entries, List.copyOf(warnings));
+                vat, journal, diff, matched, entries,
+                List.copyOf(vatAccounts), List.copyOf(warnings));
     }
 
     /** CSV dữ liệu hỗ trợ khai thuế; ghi rõ không phải tờ khai chính thức ở mọi dòng. */

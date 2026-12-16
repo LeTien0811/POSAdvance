@@ -47,6 +47,6 @@ export interface TaxAggregation {
 
 export interface TaxReconciliation {
   merchantId: string; period: string; status: string;
-  aggregationVatAmount: number; journal33311NetCredit: number;
+  aggregationVatAmount: number; journal33311NetCredit: number; vatAccountCodes?: string[];
   difference: number; matched: boolean; journalEntryCount: number; warnings: string[];
 }

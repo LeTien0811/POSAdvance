@@ -39,7 +39,9 @@ export function decodeOwnReceiptResponse(value: unknown, expectedOrderId: string
         !i.name ||
         !isDecimal(i.unitPrice) ||
         !isDecimal(i.lineTotal) ||
-        !isDecimal(i.quantity),
+        !isDecimal(i.quantity) ||
+        (i.baseUnitPrice != null && !isDecimal(i.baseUnitPrice)) ||
+        (i.lineDiscountTotal != null && !isDecimal(i.lineDiscountTotal)),
     ) ||
     !Array.isArray(val.warnings)
   ) {
@@ -72,7 +74,9 @@ export function decodeManagerReceiptResponse(value: unknown, expectedOrderId: st
         !i.name ||
         !isDecimal(i.unitPrice) ||
         !isDecimal(i.lineTotal) ||
-        !isDecimal(i.quantity),
+        !isDecimal(i.quantity) ||
+        (i.baseUnitPrice != null && !isDecimal(i.baseUnitPrice)) ||
+        (i.lineDiscountTotal != null && !isDecimal(i.lineDiscountTotal)),
     ) ||
     !Array.isArray(val.warnings)
   ) {

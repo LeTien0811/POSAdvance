@@ -6,5 +6,7 @@ export interface OrderReceipt {
   totalAmount: string; orderDiscount: string | null; vatAmount: string | null;
   taxDisclosure: 'RECORDED_SNAPSHOT' | 'NOT_VERIFIED'; warnings: string[];
   items: {orderItemId: string; name: string; sku: string | null; unit: string | null;
-    quantity: string; unitPrice: string; lineTotal: string; allocatedDiscount: string | null; vatAmount: string | null}[];
+    quantity: string; unitPrice: string; lineTotal: string; allocatedDiscount: string | null; vatAmount: string | null;
+    // Snapshot giá gốc/giảm giá lúc bán (V5_89); đơn cũ chưa có thì null/thiếu, không suy diễn 0.
+    baseUnitPrice?: string | null; lineDiscountTotal?: string | null}[];
 }

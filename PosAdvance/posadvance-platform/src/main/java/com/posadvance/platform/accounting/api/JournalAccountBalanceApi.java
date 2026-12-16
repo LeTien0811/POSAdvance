@@ -21,4 +21,15 @@ public interface JournalAccountBalanceApi {
      */
     AccountMovement netCredit(String merchantId, String accountCode,
                               LocalDate from, LocalDate toExclusive);
+
+    /** Tài khoản VAT đầu ra theo mapping ghi sổ đã APPROVED tại ngày tra cứu. */
+    record VatOutputAccount(String accountCode, String policyVersion) {}
+
+    /**
+     * Tài khoản VAT đầu ra hiệu lực tại {@code asOf} theo mapping versioned
+     * (DEC-ACC-03) do Accounting sở hữu; chưa cấu hình mapping APPROVED thì
+     * trả mapping giới hạn hiện tại và policyVersion null. Caller đối soát
+     * thuế dùng mã này thay vì cố định 33311.
+     */
+    VatOutputAccount vatOutputAccount(String merchantId, LocalDate asOf);
 }

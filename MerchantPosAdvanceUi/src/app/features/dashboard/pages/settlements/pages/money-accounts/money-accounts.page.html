@@ -46,6 +46,10 @@
     @if (canCashbook()) {
       <form (ngSubmit)="cashbook()" class="flex flex-wrap gap-3">
         <h2 class="title-h3">Ghi sổ quỹ thủ công</h2>
+        @if (hasUnresolvedCashbookIntent()) {
+          <p role="alert">Còn chứng từ sổ quỹ chưa rõ kết quả trong Merchant/người dùng hiện tại.
+             Ghi lại nguyên nội dung cũ để xác nhận; chứng từ khác nội dung sẽ bị chặn.</p>
+        }
         <label>Tài khoản
           <select name="cashbookAccountId" [(ngModel)]="cashbookAccountId" [disabled]="saving()">
             @for (r of rows(); track r.id) { <option [value]="r.id">{{ r.name }}</option> }

@@ -14,7 +14,17 @@ registerLocaleData(localeVi);
 // Khóa sessionStorage của intent sổ quỹ chưa rõ kết quả, theo pattern
 // PosService checkout attempt: lưu trước khi gọi HTTP để mất response,
 // chuyển trang lỗi kết nối hay tải lại trang vẫn giữ đúng key cũ.
-const CASHBOOK_INTENT_STORAGE_KEY = 'posadvance_cashbook_intent';
+const CASHBOOK_INTENT_STORAGE_PREFIX = 'posadvance_cashbook_intent:';
+// Khóa cũ không gắn actor/Merchant (trước REVIEW-17): không được dùng lại
+// dưới ngữ cảnh khác, xử lý riêng trong cashbook().
+const LEGACY_CASHBOOK_INTENT_STORAGE_KEY = 'posadvance_cashbook_intent';
+
+interface CashbookIntent {
+  merchantId: string;
+  membershipId: string;
+  fingerprint: string;
+  idempotencyKey: string;
+}
 
 /**
  * Tài khoản tiền (DEC-11): MoneyService/MoneyController đã có nhưng chưa có
@@ -26,8 +36,10 @@ const CASHBOOK_INTENT_STORAGE_KEY = 'posadvance_cashbook_intent';
  * IdempotencyKey gắn với một ý định ghi sổ (intent) gồm toàn bộ payload:
  * giữ nguyên key khi retry cùng payload cho tới khi có kết quả dứt điểm
  * (thành công, kể cả duplicate, hoặc server từ chối 4xx), để lỗi mạng/timeout
- * không làm ghi trùng movement. Đổi bất kỳ trường payload nào là intent mới
- * và phải sinh key mới, tránh server coi là trùng của chứng từ khác nội dung.
+ * không làm ghi trùng movement. Intent gắn merchantId + membershipId của
+ * WorkingContext và lưu theo scope đó, nên đổi Merchant/người dùng không
+ * dùng nhầm key của ngữ cảnh khác. Khi intent chưa dứt điểm, chứng từ khác
+ * nội dung bị chặn thay vì ghi đè intent cũ làm mất key.
  */
 @Component({
   standalone: true,
@@ -65,12 +77,26 @@ export class MoneyAccountsPage {
   // Intent sổ quỹ đang chờ kết quả dứt điểm: fingerprint của payload và key
   // tương ứng. Chỉ xóa khi server đã trả lời dứt điểm; lỗi mơ hồ (mạng,
   // timeout, 5xx) giữ nguyên để lần bấm lại dùng đúng key cũ.
-  private cashbookIntent: { fingerprint: string; idempotencyKey: string } | null = null;
+  private cashbookIntent: CashbookIntent | null = null;
+  // Có intent chưa rõ kết quả trong đúng scope hiện tại: UI cảnh báo và
+  // chặn ghi chứng từ khác nội dung cho tới khi intent được giải quyết.
+  readonly hasUnresolvedCashbookIntent = signal(false);
 
   constructor() { queueMicrotask(() => this.load()); }
 
   load(): void {
     if (!this.allowed()) return;
+    // Khôi phục cảnh báo intent chưa dứt điểm của đúng scope hiện tại;
+    // intent của Merchant/người dùng khác vẫn nằm riêng trong storage.
+    const merchantId = this.auth.merchantId();
+    const membershipId = this.auth.membershipId();
+    if (merchantId && membershipId
+        && !(this.cashbookIntent?.merchantId === merchantId
+          && this.cashbookIntent?.membershipId === membershipId)) {
+      // Không ghi đè intent trong bộ nhớ (storage có thể không khả dụng).
+      this.cashbookIntent = this.restoreCashbookIntent(merchantId, membershipId);
+      this.hasUnresolvedCashbookIntent.set(!!this.cashbookIntent);
+    }
     this.error.set(null); this.loading.set(true);
     this.api.listAccounts()
       .pipe(finalize(() => this.loading.set(false)), takeUntilDestroyed(this.destroyRef))
@@ -112,11 +138,37 @@ export class MoneyAccountsPage {
       note: this.note.trim() || undefined,
     };
     const fingerprint = JSON.stringify(payload);
-    if (!this.cashbookIntent) this.cashbookIntent = this.restoreCashbookIntent();
-    if (this.cashbookIntent?.fingerprint !== fingerprint) {
-      this.cashbookIntent = { fingerprint, idempotencyKey: `cashbook-${crypto.randomUUID()}` };
+    // Intent phải gắn actor + Merchant của WorkingContext hiện tại; thiếu
+    // scope thì fail-closed, không ghi sổ với intent không rõ chủ.
+    const merchantId = this.auth.merchantId();
+    const membershipId = this.auth.membershipId();
+    if (!merchantId || !membershipId) {
+      this.error.set('Chưa xác định được Merchant/người dùng của ngữ cảnh hiện tại nên chưa ghi sổ quỹ. Tải lại trang hoặc chọn lại ngữ cảnh rồi thử lại.');
+      return;
     }
+    if (this.discardLegacyCashbookIntent()) {
+      this.error.set('Có chứng từ sổ quỹ cũ chưa rõ kết quả và không gắn Merchant/người dùng. Kiểm tra số dư/lịch sử tài khoản trước, rồi bấm ghi lại nếu chưa được ghi.');
+      return;
+    }
+    const existing = this.cashbookIntent?.merchantId === merchantId
+        && this.cashbookIntent?.membershipId === membershipId
+      ? this.cashbookIntent
+      : this.restoreCashbookIntent(merchantId, membershipId);
+    if (existing && existing.fingerprint !== fingerprint) {
+      // Không ghi đè intent chưa dứt điểm bằng chứng từ khác: key cũ sẽ mất
+      // và retry chứng từ cũ sau đó có thể ghi trùng. Chỉ retry nguyên nội
+      // dung cũ để nhận kết quả dứt điểm (duplicate hoặc từ chối 4xx).
+      this.cashbookIntent = existing;
+      this.hasUnresolvedCashbookIntent.set(true);
+      this.error.set('Còn chứng từ sổ quỹ trước chưa rõ kết quả. Ghi lại nguyên nội dung cũ (tài khoản, chiều, số tiền, ghi chú) để xác nhận, không ghi chứng từ khác trước khi rõ kết quả.');
+      return;
+    }
+    this.cashbookIntent = existing ?? {
+      merchantId, membershipId, fingerprint,
+      idempotencyKey: `cashbook-${crypto.randomUUID()}`,
+    };
     const intent = this.cashbookIntent;
+    this.hasUnresolvedCashbookIntent.set(true);
     this.persistCashbookIntent(intent);
     this.error.set(null); this.notice.set(null); this.saving.set(true);
     this.api.cashbook({ ...payload, idempotencyKey: intent.idempotencyKey })
@@ -137,7 +189,7 @@ export class MoneyAccountsPage {
           // chưa ghi movement: bỏ intent để sửa thông tin rồi ghi lại.
           // Lỗi mạng (0), 408/429 và 5xx là mơ hồ — server có thể đã ghi —
           // nên giữ key; bấm lại cùng nội dung sẽ nhận duplicate thay vì
-          // ghi trùng, còn đổi nội dung thì fingerprint khác và key mới.
+          // ghi trùng, chứng từ khác nội dung bị chặn cho tới khi intent này rõ kết quả.
           const status = err?.status ?? 0;
           const definitiveRejection = status >= 400 && status < 500 && status !== 408 && status !== 429;
           if (definitiveRejection && this.cashbookIntent === intent) this.clearCashbookIntent();
@@ -148,25 +200,50 @@ export class MoneyAccountsPage {
       });
   }
 
-  private persistCashbookIntent(intent: { fingerprint: string; idempotencyKey: string }): void {
-    try { sessionStorage.setItem(CASHBOOK_INTENT_STORAGE_KEY, JSON.stringify(intent)); }
-    catch { /* Storage không khả dụng: intent trong bộ nhớ vẫn giữ key cho retry cùng phiên trang. */ }
+  private cashbookIntentStorageKey(merchantId: string, membershipId: string): string {
+    return `${CASHBOOK_INTENT_STORAGE_PREFIX}${merchantId}:${membershipId}`;
   }
 
-  private restoreCashbookIntent(): { fingerprint: string; idempotencyKey: string } | null {
+  private persistCashbookIntent(intent: CashbookIntent): void {
     try {
-      const raw = sessionStorage.getItem(CASHBOOK_INTENT_STORAGE_KEY);
+      sessionStorage.setItem(
+        this.cashbookIntentStorageKey(intent.merchantId, intent.membershipId),
+        JSON.stringify(intent));
+    } catch { /* Storage không khả dụng: intent trong bộ nhớ vẫn giữ key cho retry cùng phiên trang. */ }
+  }
+
+  private restoreCashbookIntent(merchantId: string, membershipId: string): CashbookIntent | null {
+    try {
+      const raw = sessionStorage.getItem(this.cashbookIntentStorageKey(merchantId, membershipId));
       if (!raw) return null;
-      const intent = JSON.parse(raw) as { fingerprint?: unknown; idempotencyKey?: unknown };
-      return typeof intent.fingerprint === 'string' && typeof intent.idempotencyKey === 'string'
+      const intent = JSON.parse(raw) as Partial<CashbookIntent>;
+      // Scope trong bản lưu phải khớp đúng actor/Merchant hiện tại; lệch
+      // scope coi như không có intent của ngữ cảnh này, không dùng key lạ.
+      return intent.merchantId === merchantId && intent.membershipId === membershipId
+        && typeof intent.fingerprint === 'string'
+        && typeof intent.idempotencyKey === 'string'
         && intent.idempotencyKey.startsWith('cashbook-')
-        ? { fingerprint: intent.fingerprint, idempotencyKey: intent.idempotencyKey } : null;
+        ? intent as CashbookIntent : null;
     } catch { return null; }
   }
 
+  private discardLegacyCashbookIntent(): boolean {
+    try {
+      if (!sessionStorage.getItem(LEGACY_CASHBOOK_INTENT_STORAGE_KEY)) return false;
+      sessionStorage.removeItem(LEGACY_CASHBOOK_INTENT_STORAGE_KEY);
+      return true;
+    } catch { return false; }
+  }
+
   private clearCashbookIntent(): void {
+    const intent = this.cashbookIntent;
     this.cashbookIntent = null;
-    try { sessionStorage.removeItem(CASHBOOK_INTENT_STORAGE_KEY); } catch { /* Không chặn luồng chính. */ }
+    this.hasUnresolvedCashbookIntent.set(false);
+    if (!intent) return;
+    try {
+      sessionStorage.removeItem(
+        this.cashbookIntentStorageKey(intent.merchantId, intent.membershipId));
+    } catch { /* Không chặn luồng chính. */ }
   }
 
   typeLabel(type: string): string {

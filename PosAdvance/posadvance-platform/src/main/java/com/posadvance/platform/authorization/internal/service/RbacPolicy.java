@@ -131,16 +131,20 @@ public class RbacPolicy {
      */
     public boolean canGrantPermission(
             boolean canManageRoles,
+            boolean verifiedOwner,
             MembershipScope memberScope,
             RoleScope roleScope,
             PermissionScope permissionScope,
             Boolean delegable) {
-        if (!canManageRoles || !isClassifiedBusinessScope(permissionScope)) {
+        if (!canManageRoles || !isClassifiedBusinessScope(permissionScope)
+                || !isPermissionScopeAllowed(memberScope, roleScope, permissionScope)) {
             return false;
         }
-        // delegable chỉ quyết định redelegate/catalog; protected grant ở trên
-        // không nới scope: vẫn phải nằm trong phạm vi actor + Role đích.
-        return isPermissionScopeAllowed(memberScope, roleScope, permissionScope);
+        // delegable quyết định đường cấp (REVIEW-03): true = role manager
+        // cấp được; false đã phân loại = protected, chỉ Owner đã xác minh;
+        // null chưa phân loại = không cấp được cho bất kỳ ai (fail-closed).
+        if (Boolean.TRUE.equals(delegable)) return true;
+        return Boolean.FALSE.equals(delegable) && verifiedOwner;
     }
 
     /** Caller phải xác minh quyền quản lý Role, actor và tenant trước khi gọi. */

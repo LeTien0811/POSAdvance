@@ -67,7 +67,18 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
                 .delegable(permission.getStatus() == RoleStatus.ACTIVE
                         && policy.isRedelegable(permission.getDelegable(), permission.getPermissionScope()))
                 .systemOnly(permission.getPermissionScope() == PermissionScope.SYSTEM)
+                .redelegable(permission.getStatus() == RoleStatus.ACTIVE
+                        && policy.isRedelegable(permission.getDelegable(), permission.getPermissionScope()))
                 .build();
+    }
+
+    private PermissionsResponse toResponse(Permissions permission, boolean verifiedOwner) {
+        PermissionsResponse response = toResponse(permission);
+        boolean classified = policy.isClassifiedBusinessScope(permission.getPermissionScope());
+        response.setGrantable(permission.getStatus() == RoleStatus.ACTIVE && classified
+                && (Boolean.TRUE.equals(permission.getDelegable())
+                        || (Boolean.FALSE.equals(permission.getDelegable()) && verifiedOwner)));
+        return response;
     }
 
     @Override
@@ -177,8 +188,15 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
 
         // Catalog nghiệp vụ chỉ hiện permission delegable=true; directory hệ
         // thống giữ contract cũ (không lọc delegable).
+        // Catalog theo actor (REVIEW-03): Owner thấy cả protected
+        // (delegable=false đã phân loại) kèm cờ grantable/redelegable;
+        // non-owner chỉ thấy delegable=true. SYSTEM giữ directory cũ.
+        boolean verifiedOwner = "MERCHANT_OWNER".equals(actor.membershipType())
+                || "GROUP_OWNER".equals(actor.membershipType())
+                || "BUSINESS_OWNER".equals(actor.membershipType());
         return permissions.searchActiveByScopes(pattern, scopes, RoleStatus.ACTIVE,
-                !systemDirectory, pageable).map(this::toResponse);
+                !systemDirectory && !verifiedOwner, pageable)
+                .map(permission -> toResponse(permission, verifiedOwner));
     }
 
 }

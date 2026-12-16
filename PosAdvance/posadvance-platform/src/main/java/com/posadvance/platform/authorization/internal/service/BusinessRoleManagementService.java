@@ -94,6 +94,14 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         return actor;
     }
 
+    /** Tín hiệu Owner thật: membershipType do provider phân giải (cùng
+     *  semantics SecurityUtils/MemberContextApiImpl), không suy từ ROLE_MANAGEMENT. */
+    private boolean isVerifiedOwner(CurrentActorContext actor) {
+        return actor != null && ("MERCHANT_OWNER".equals(actor.membershipType())
+                || "GROUP_OWNER".equals(actor.membershipType())
+                || "BUSINESS_OWNER".equals(actor.membershipType()));
+    }
+
     private String required(String value, String error) {
         if (value == null || value.isBlank()) throw invalid(error);
         return value.trim();
@@ -118,7 +126,7 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
     }
 
     private List<Permissions> lockPermissions(List<PermissionRequest> requested, MembershipScope memberScope,
-            RoleScope roleScope) {
+            RoleScope roleScope, boolean verifiedOwner) {
         if (requested == null || requested.isEmpty() || requested.size() > 200) {
             throw invalid("ROLE_PERMISSIONS_REQUIRED");
         }
@@ -141,7 +149,7 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
                 throw new BusinessException("ROLE_PERMISSION_NOT_DELEGABLE", HttpStatus.FORBIDDEN);
             }
             if (permission.getStatus() != RoleStatus.ACTIVE
-                    || !policy.canGrantPermission(true, memberScope, roleScope,
+                    || !policy.canGrantPermission(true, verifiedOwner, memberScope, roleScope,
                             permission.getPermissionScope(), permission.getDelegable())) {
                 throw new BusinessException("ROLE_PERMISSION_SCOPE_DENIED", HttpStatus.FORBIDDEN);
             }
@@ -235,7 +243,7 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         String name = required(request.getName(), "ROLE_NAME_REQUIRED");
         String description = required(request.getDescription(), "ROLE_DESCRIPTION_REQUIRED");
         if (roles.existsByCode(code)) throw new BusinessException("ROLE_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
-        List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope);
+        List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope, isVerifiedOwner(actor));
 
         BusinessRoles role = roles.saveAndFlush(BusinessRoles.builder().code(code).name(name).description(description)
                 .createdByDomain(actor.membershipScope()).roleScope(roleScope.name()).initialRole(false)
@@ -306,7 +314,7 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
             entityManager.refresh(link, LockModeType.PESSIMISTIC_WRITE);
             if (link.isActive()) beforeIds.add(link.getPermissionId());
         }
-        List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope);
+        List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope, isVerifiedOwner(actor));
         String before = roleState(role, beforeIds);
         java.util.Set<String> wanted = new java.util.HashSet<>();
         for (Permissions permission : selected) wanted.add(permission.getPermissionId());
@@ -434,7 +442,7 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
             if (roleScope != RoleScope.GROUP && roleScope != RoleScope.MERCHANT && roleScope != RoleScope.STORE) {
                 throw new BusinessException("ROLE_ACCESS_DENIED", HttpStatus.FORBIDDEN);
             }
-            List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope);
+            List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope, isVerifiedOwner(actor));
             String name = required(request.getName(), "ROLE_NAME_REQUIRED");
             String description = required(request.getDescription(), "ROLE_DESCRIPTION_REQUIRED");
             String code = "CUSTOM_" + UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT);

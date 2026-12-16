@@ -22,4 +22,8 @@ public class PermissionsResponse {
     // (null) thì không delegable. Frontend không tự suy diễn hai cờ này.
     private Boolean delegable;
     private Boolean systemOnly;
+    // Tách grant khỏi redelegate (DEC-AUTH-02/07): protected grantable cho
+    // Owner nhưng redelegable=false; frontend hiển thị cờ protected.
+    private Boolean grantable;
+    private Boolean redelegable;
 }

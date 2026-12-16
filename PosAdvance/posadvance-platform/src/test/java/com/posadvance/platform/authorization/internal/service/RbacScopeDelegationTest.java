@@ -53,16 +53,24 @@ class RbacScopeDelegationTest {
     }
 
     @Test
-    void protectedGrantAllowsSensitivePermissionButNotSystem() {
-        // Quyền nhạy cảm delegable=false vẫn cấp được qua protected grant
-        // (actor đã qua lockActor ROLE_MANAGEMENT ở caller), nhưng không
-        // redelegate được.
-        assertTrue(policy.canGrantPermission(true, MembershipScope.MERCHANT,
+    void protectedGrantRequiresVerifiedOwner() {
+        // REVIEW-03: delegable=false chỉ Owner đã xác minh mới cấp được;
+        // role manager thường bị chặn kể cả gọi API trực tiếp.
+        assertTrue(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, false));
+        assertFalse(policy.canGrantPermission(true, false, MembershipScope.MERCHANT,
                 RoleScope.MERCHANT, PermissionScope.MERCHANT, false));
         assertFalse(policy.isRedelegable(false, PermissionScope.MERCHANT));
-        assertFalse(policy.canGrantPermission(true, MembershipScope.MERCHANT,
+        // delegable=true: role manager cấp được, không cần Owner.
+        assertTrue(policy.canGrantPermission(true, false, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, true));
+        // null chưa phân loại: không ai cấp được, kể cả Owner.
+        assertFalse(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, null));
+        // SYSTEM luôn bị chặn; không có ROLE_MANAGEMENT luôn bị chặn.
+        assertFalse(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
                 RoleScope.MERCHANT, PermissionScope.SYSTEM, true));
-        assertFalse(policy.canGrantPermission(false, MembershipScope.MERCHANT,
+        assertFalse(policy.canGrantPermission(false, true, MembershipScope.MERCHANT,
                 RoleScope.MERCHANT, PermissionScope.MERCHANT, true));
     }
 

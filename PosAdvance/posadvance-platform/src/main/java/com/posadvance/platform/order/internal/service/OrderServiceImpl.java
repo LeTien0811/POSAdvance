@@ -61,7 +61,14 @@ public class OrderServiceImpl implements OrderService {
     public void reservationLifecycle(com.posadvance.platform.order.internal.service.checkout.ReservationOrderLifecycle lifecycle){this.reservationLifecycle=lifecycle;}
     private com.posadvance.platform.accounting.api.SalesPostingApi salesPostingApi;
     @org.springframework.beans.factory.annotation.Autowired(required=false) public void salesPostingApi(com.posadvance.platform.accounting.api.SalesPostingApi api){this.salesPostingApi=api;}
-    private void postSaleToAccounting(Order order,String actor){ if(salesPostingApi!=null) salesPostingApi.postPaidSale(order.getMerchantId(),order.getStoreId(),order.getId().toString(),order.getTotalAmount(),order.getTotalTaxableBase(),order.getTotalVatAmount(),order.getPaymentMethod()==PaymentMethod.CASH,actor,order.getTaxPointAt()!=null?java.time.LocalDate.ofInstant(order.getTaxPointAt(),java.time.ZoneId.of("Asia/Ho_Chi_Minh")):(order.getCreatedAt()!=null?order.getCreatedAt().toLocalDate():java.time.LocalDate.now())); }
+    private void postSaleToAccounting(Order order,String actor){ if(salesPostingApi==null) return;
+        // COGS snapshot: cộng lineCogs bất biến; hàng hóa thiếu lineCogs thì null (chưa đủ bằng chứng).
+        java.math.BigDecimal cogs = java.math.BigDecimal.ZERO; boolean cogsKnown = order.getItems()!=null;
+        if (cogsKnown) for (OrderItem i : order.getItems()) {
+            if (i.getLineCogs()!=null) cogs=cogs.add(i.getLineCogs());
+            else if (!"SERVICE".equals(i.getProductKind())) { cogsKnown=false; break; }
+        }
+        salesPostingApi.postPaidSale(order.getMerchantId(),order.getStoreId(),order.getId().toString(),order.getTotalAmount(),order.getTotalTaxableBase(),order.getTotalVatAmount(),order.getPaymentMethod()==PaymentMethod.CASH,actor,order.getTaxPointAt()!=null?java.time.LocalDate.ofInstant(order.getTaxPointAt(),java.time.ZoneId.of("Asia/Ho_Chi_Minh")):(order.getCreatedAt()!=null?order.getCreatedAt().toLocalDate():java.time.LocalDate.now()), cogsKnown?cogs:null); }
 
     public OrderServiceImpl(OrderRepository orderRepository,PriceCalculationApi priceCalculationApi,org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.catalog.api.CatalogApi> catalogApi,InventoryReservationApi inventoryReservationApi,PaymentInitializationApi paymentInitializationApi,FinanceApi financeApi,AuthorizationApi authorizationApi,OrderCodeGenerator orderCodeGenerator,ObjectMapper objectMapper,OrderCheckoutTransactionService orderCheckoutTransactionService,OrderIdempotencyService orderIdempotencyService,com.posadvance.platform.order.internal.repository.OrderLotAllocationRepository orderLotAllocationRepository){
         this.orderRepository=orderRepository;

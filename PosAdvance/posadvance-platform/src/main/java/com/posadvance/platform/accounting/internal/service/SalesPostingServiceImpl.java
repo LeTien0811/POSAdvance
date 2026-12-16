@@ -57,6 +57,15 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
     public void postPaidSale(String merchantId, String storeId, String orderId,
                              BigDecimal totalAmount, BigDecimal taxableBase, BigDecimal vatAmount,
                              boolean cashPayment, String actorId, LocalDate recognitionDate) {
+        postPaidSale(merchantId, storeId, orderId, totalAmount, taxableBase, vatAmount,
+                cashPayment, actorId, recognitionDate, null);
+    }
+
+    @Override
+    public void postPaidSale(String merchantId, String storeId, String orderId,
+                             BigDecimal totalAmount, BigDecimal taxableBase, BigDecimal vatAmount,
+                             boolean cashPayment, String actorId, LocalDate recognitionDate,
+                             BigDecimal cogsAmount) {
         if (totalAmount == null || totalAmount.signum() <= 0) return;
         if (!accountingEffective(merchantId, storeId)) {
             // ACCOUNTING chưa hiệu lực: bán hàng bình thường, không nghĩa vụ.
@@ -69,7 +78,7 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
         // Bước 1: nghĩa vụ PENDING nguyên tử cùng transaction thanh toán.
         // Không catch: lưu thất bại phải làm rollback cả giao dịch nguồn.
         insertPendingObligation(merchantId, storeId, orderId, eventKey, recognition,
-                totalAmount, vatAmount, cashPayment, actorId, policyVersion);
+                totalAmount, vatAmount, cashPayment, actorId, policyVersion, cogsAmount);
 
         // Bước 2 chạy SAU khi transaction thanh toán commit: nghĩa vụ PENDING
         // phải nhìn thấy được từ transaction riêng cập nhật POSTED/FAILED, và
@@ -81,7 +90,7 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
         // NOTHING giữ nguyên) và payload hiện tại có thể xung đột (đơn đã
         // trả hàng/điều chỉnh). Đọc lại dòng đã persist rồi mới ghi sổ.
         Runnable posting = () -> executeFromPersistedSnapshot(merchantId, storeId, orderId, eventKey,
-                totalAmount, vatAmount, cashPayment, recognition);
+                totalAmount, vatAmount, cashPayment, recognition, cogsAmount);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override public void afterCommit() { posting.run(); }
@@ -126,7 +135,7 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
             return "FAILED";
         }
         executePosting(merchantId, r[1], r[2], r[0], snap.totalAmount(), snap.vatAmount(),
-                snap.cashPayment(), actorId, snap.recognitionDate(), snap.policyVersion());
+                snap.cashPayment(), actorId, snap.recognitionDate(), snap.policyVersion(), snap.cogsAmount());
         ObligationSnapshot after = loadPersistedSnapshot(r[0]);
         return after == null ? "FAILED" : after.status();
     }
@@ -134,11 +143,11 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
     /** Snapshot bất biến đọc từ posting_obligations — nguồn sự thật khi ghi sổ. */
     private record ObligationSnapshot(String status, LocalDate recognitionDate,
                                       BigDecimal totalAmount, BigDecimal vatAmount,
-                                      Boolean cashPayment, String actorId, String policyVersion) {}
+                                      Boolean cashPayment, String actorId, String policyVersion, BigDecimal cogsAmount) {}
 
     private ObligationSnapshot loadPersistedSnapshot(String eventKey) {
         var rows = jdbcTemplate.query("""
-                SELECT status, recognition_date, total_amount, vat_amount, cash_payment, actor_id, policy_version
+                SELECT status, recognition_date, total_amount, vat_amount, cash_payment, actor_id, policy_version, cogs_amount
                 FROM accounting_schema.posting_obligations WHERE event_key = ?
                 """, (rs, i) -> new ObligationSnapshot(
                 rs.getString("status"),
@@ -146,14 +155,14 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
                 rs.getBigDecimal("total_amount"),
                 rs.getBigDecimal("vat_amount"),
                 (Boolean) rs.getObject("cash_payment"),
-                rs.getString("actor_id"), rs.getString("policy_version")), eventKey);
+                rs.getString("actor_id"), rs.getString("policy_version"), rs.getBigDecimal("cogs_amount")), eventKey);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
     private void executeFromPersistedSnapshot(String merchantId, String storeId, String orderId,
                                               String eventKey, BigDecimal requestTotal,
                                               BigDecimal requestVat, boolean requestCash,
-                                              LocalDate requestRecognition) {
+                                              LocalDate requestRecognition, BigDecimal requestCogs) {
         ObligationSnapshot snap = loadPersistedSnapshot(eventKey);
         if (snap == null) {
             // Không có nghĩa vụ đã persist thì không ghi sổ từ payload request.
@@ -189,12 +198,12 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
         }
         executePosting(merchantId, storeId, orderId, eventKey,
                 snap.totalAmount(), snap.vatAmount(), snap.cashPayment(),
-                snap.actorId(), snap.recognitionDate(), snap.policyVersion());
+                snap.actorId(), snap.recognitionDate(), snap.policyVersion(), snap.cogsAmount());
     }
 
     private void executePosting(String merchantId, String storeId, String orderId, String eventKey,
                                 BigDecimal totalAmount, BigDecimal vatAmount, boolean cashPayment,
-                                String actorId, LocalDate recognition, String policyVersion) {
+                                String actorId, LocalDate recognition, String policyVersion, BigDecimal cogsAmount) {
         BigDecimal vat = vatAmount == null ? BigDecimal.ZERO : vatAmount;
         BigDecimal revenue = totalAmount.subtract(vat);
         List<CreateJournalLineCommand> lines = new ArrayList<>();
@@ -203,6 +212,11 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
             lines.add(line(mapping.settlementAccount(cashPayment), totalAmount, BigDecimal.ZERO, "Thu tiền bán hàng"));
             lines.add(line(mapping.revenueAccount(), BigDecimal.ZERO, revenue, "Doanh thu bán lẻ hàng hóa"));
             if (vat.signum() > 0) lines.add(line(mapping.vatOutputAccount(), BigDecimal.ZERO, vat, "Thuế GTGT đầu ra phải nộp"));
+            // Giá vốn chỉ ghi khi có snapshot COGS dương; null là chưa đủ bằng chứng, không bịa 0.
+            if (cogsAmount != null && cogsAmount.signum() > 0) {
+                lines.add(line(mapping.cogsAccount(), cogsAmount, BigDecimal.ZERO, "Giá vốn hàng bán"));
+                lines.add(line(mapping.inventoryAccount(), BigDecimal.ZERO, cogsAmount, "Xuất kho hàng bán"));
+            }
             var journal = postingService.postJournal(CreateJournalEntryCommand.builder()
                     .merchantId(merchantId).storeId(storeId)
                     .postingDate(recognition).entryDate(recognition)
@@ -245,15 +259,15 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
     private void insertPendingObligation(String merchantId, String storeId, String orderId,
                                          String eventKey, LocalDate recognition,
                                          BigDecimal totalAmount, BigDecimal vatAmount,
-                                         boolean cashPayment, String actorId, String policyVersion) {
+                                         boolean cashPayment, String actorId, String policyVersion, BigDecimal cogsAmount) {
         jdbcTemplate.update("""
                 INSERT INTO accounting_schema.posting_obligations
                     (merchant_id, store_id, source_type, source_id, event_key, status,
-                     recognition_date, total_amount, vat_amount, cash_payment, actor_id, policy_version)
-                VALUES (?, ?, 'ORDER', ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?)
+                     recognition_date, total_amount, vat_amount, cash_payment, actor_id, policy_version, cogs_amount)
+                VALUES (?, ?, 'ORDER', ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (event_key) DO NOTHING
                 """, merchantId, storeId, orderId, eventKey, recognition,
-                totalAmount, vatAmount, cashPayment, actorId, policyVersion);
+                totalAmount, vatAmount, cashPayment, actorId, policyVersion, cogsAmount);
     }
 
     /** Cập nhật ở transaction riêng; không hạ POSTED, POSTED phải có journal. */

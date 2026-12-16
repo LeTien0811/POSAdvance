@@ -12,6 +12,8 @@ from datetime import date
 
 from django.db import models
 from rest_framework import serializers, status
+from rest_framework.permissions import AllowAny
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.views import APIView
 
@@ -490,6 +492,53 @@ class LegalSearchView(APIView):
             "citation": chunk.section.citation_label if chunk.section else "",
             "excerpt": chunk.verbatim_text[:500],
             "charStart": chunk.char_start, "charEnd": chunk.char_end,
+            "sourceUrl": chunk.revision.source_url,
+        } for chunk in chunks[:limit]]
+        return data_response(items)
+
+
+class _PublicLegalSearchThrottle(SimpleRateThrottle):
+    """Giới hạn tần suất cho endpoint anonymous, không cần cấu hình global."""
+
+    scope = "public_legal_search"
+    rate = "30/min"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {
+            "scope": self.scope, "ident": self.get_ident(request)}
+
+
+class PublicLegalSearchView(APIView):
+    """GET /api/v1/public/legal-search?q=&effectiveAt= (DEC-AUTH-09).
+
+    Anonymous landing AI chỉ được tra cứu kiến thức công khai: chunk
+    PUBLISHED thuộc index ACTIVE và scope hệ thống (merchant rỗng).
+    Không nhận merchantId/tenant từ client, không dữ liệu nghiệp vụ,
+    không mutation/tool. Endpoint authenticated legal-search giữ nguyên
+    kiểm quyền machine.legal.search và scope merchant đã xác minh.
+    """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [_PublicLegalSearchThrottle]
+
+    def get(self, request):
+        query = request.query_params.get("q", "").strip()
+        if not query:
+            raise MachineServiceError(
+                "VALIDATION_ERROR", "Thiếu từ khóa tra cứu q.",
+                http_status=400)
+        effective_at = _parse_date(request.query_params.get("effectiveAt"))
+        # merchant_id=None: service chỉ trả scope hệ thống, không merchant.
+        chunks = published_chunks_as_of(effective_at, None).filter(
+            verbatim_text__icontains=query)
+        limit = parse_limit(request, default=10, maximum=10)
+        items = [{
+            "documentRevisionId": str(chunk.revision_id),
+            "sectionId": str(chunk.section_id) if chunk.section_id else None,
+            "title": chunk.revision.document.title,
+            "citation": chunk.section.citation_label if chunk.section else "",
+            "excerpt": chunk.verbatim_text[:300],
             "sourceUrl": chunk.revision.source_url,
         } for chunk in chunks[:limit]]
         return data_response(items)

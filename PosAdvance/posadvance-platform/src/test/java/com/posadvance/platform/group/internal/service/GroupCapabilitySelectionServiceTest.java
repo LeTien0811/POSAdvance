@@ -10,7 +10,6 @@ import com.posadvance.platform.group.api.GroupCapabilityApi.Capability;
 import com.posadvance.platform.group.api.GroupQueryApi;
 import com.posadvance.platform.group.api.GroupSummary;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -20,9 +19,9 @@ import static org.mockito.Mockito.when;
 class GroupCapabilitySelectionServiceTest {
     private final CurrentActorContextProvider actors = mock(CurrentActorContextProvider.class);
     private final AuthorizationApi authorization = mock(AuthorizationApi.class);
-    private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    private final GroupCapabilityPersistence persistence = mock(GroupCapabilityPersistence.class);
     private final GroupQueryApi groups = mock(GroupQueryApi.class);
-    private final GroupCapabilitySelectionService service = new GroupCapabilitySelectionService(actors, authorization, jdbc, mock(GroupCapabilityLifecycle.class), groups);
+    private final GroupCapabilitySelectionService service = new GroupCapabilitySelectionService(actors, authorization, persistence, mock(GroupCapabilityLifecycle.class), groups);
 
     private final CurrentActorContext groupOwner = new CurrentActorContext("GROUP", "subject", "member", null,
             "GROUP_OWNER", MembershipDomain.GROUP, null, null, null, 1L, null, null,
@@ -35,7 +34,7 @@ class GroupCapabilitySelectionServiceTest {
         assertThrows(BusinessException.class, () -> service.read("other-group"));
         assertThrows(BusinessException.class, () -> service.update("other-group", Capability.FINANCE, true));
 
-        verifyNoInteractions(authorization, jdbc);
+        verifyNoInteractions(authorization, persistence);
     }
 
     @Test
@@ -48,7 +47,7 @@ class GroupCapabilitySelectionServiceTest {
 
         assertThrows(BusinessException.class, () -> service.update("own-group", Capability.FINANCE, true));
 
-        verifyNoInteractions(jdbc);
+        verifyNoInteractions(persistence);
     }
 
     @Test
@@ -57,6 +56,6 @@ class GroupCapabilitySelectionServiceTest {
 
         assertThrows(BusinessException.class, () -> service.update("own-group", Capability.INVENTORY, true));
 
-        verifyNoInteractions(jdbc);
+        verifyNoInteractions(persistence);
     }
 }

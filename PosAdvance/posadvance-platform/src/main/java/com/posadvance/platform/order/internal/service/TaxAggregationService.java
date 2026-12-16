@@ -1,5 +1,6 @@
 package com.posadvance.platform.order.internal.service;
 
+import com.posadvance.platform.accounting.api.JournalAccountBalanceApi;
 import com.posadvance.platform.accounting.api.tax.TaxPermissions;
 import com.posadvance.platform.authorization.api.AuthorizationApi;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
@@ -50,6 +51,8 @@ public class TaxAggregationService {
     private final CurrentActorContextProvider actors;
     private final AuthorizationApi authorization;
     private final JdbcTemplate jdbc;
+    // Đọc sổ kế toán qua hợp đồng Accounting sở hữu, không chạm accounting_schema.* trực tiếp.
+    private final JournalAccountBalanceApi journalBalances;
 
     @Transactional(readOnly = true)
     public TaxAggregationResponse aggregate(String period) {
@@ -196,21 +199,12 @@ public class TaxAggregationService {
     public TaxReconciliation reconcile(String period) {
         TaxAggregationResponse agg = aggregate(period);
         PeriodRange range = parsePeriod(period);
-        var row = jdbc.queryForMap("""
-                SELECT COALESCE(SUM(l.credit_amount - l.debit_amount), 0) AS net_credit,
-                       COUNT(DISTINCT e.id) AS entry_count
-                FROM accounting_schema.journal_entries e
-                JOIN accounting_schema.journal_lines l ON l.journal_entry_id = e.id
-                JOIN accounting_schema.accounts a ON a.id = l.account_id
-                WHERE e.merchant_id = ? AND l.merchant_id = ?
-                  AND a.code = '33311'
-                  AND e.status = 'POSTED'
-                  AND e.entry_date >= ? AND e.entry_date < ?
-                """, agg.merchantId(), agg.merchantId(),
-                java.sql.Date.valueOf(range.from().toLocalDate()),
-                java.sql.Date.valueOf(range.toExclusive().toLocalDate()));
-        BigDecimal journal = (BigDecimal) row.get("net_credit");
-        long entries = ((Number) row.get("entry_count")).longValue();
+        // TK 33311 vẫn là mapping hiện tại (chưa versioned mapping DEC-ACC-03);
+        // việc đọc sổ thuộc Accounting qua JournalAccountBalanceApi.
+        var movement = journalBalances.netCredit(agg.merchantId(), "33311",
+                range.from().toLocalDate(), range.toExclusive().toLocalDate());
+        BigDecimal journal = movement.netCredit();
+        long entries = movement.journalEntryCount();
         BigDecimal vat = agg.totals().vatAmount();
         BigDecimal diff = vat.subtract(journal);
         List<String> warnings = new ArrayList<>(List.of(

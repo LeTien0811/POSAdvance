@@ -14,7 +14,7 @@ import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.utils.CleanNewEntityUtils;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.posadvance.platform.product.api.MerchantProductCategoryApi;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,7 +26,7 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
     private final CategoryRepository categoryRepository;
     private final MerchantCategoryRepository assignmentRepository;
     private final CurrentActorContextProvider catProvider;
-    private final JdbcTemplate jdbcTemplate;
+    private final MerchantProductCategoryApi merchantProductCategoryApi;
 
     @Override
     @Transactional
@@ -181,12 +181,10 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         if (!"ACTIVE".equals(replacement.getStatus())) {
             throw new BusinessException("CATEGORY_INACTIVE", HttpStatus.BAD_REQUEST);
         }
-        // Chuyển sản phẩm trong cùng transaction; merchant chỉ từ WorkingContext.
-        int moved = jdbcTemplate.update(
-                "UPDATE catalog_schema.merchant_products SET category_id = ?, "
-                        + "updated_by_membership_id = ?, version = version + 1 "
-                        + "WHERE merchant_id = ? AND category_id = ?",
-                replacementCategoryId, actor.membershipId(), actor.merchantId(), categoryId);
+        // Chuyển sản phẩm qua contract của Product trong cùng transaction;
+        // merchant chỉ từ WorkingContext, Category không chạm bảng Catalog.
+        int moved = merchantProductCategoryApi.reassignCategory(
+                actor.merchantId(), categoryId, replacementCategoryId, actor.membershipId());
         category.setStatus("INACTIVE");
         return moved;
     }
@@ -211,11 +209,8 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
     }
 
     private long countAssignedProducts(CurrentActorContext actor, String categoryId) {
-        Long count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM catalog_schema.merchant_products "
-                        + "WHERE merchant_id = ? AND category_id = ?",
-                Long.class, actor.merchantId(), categoryId);
-        return count == null ? 0L : count;
+        return merchantProductCategoryApi.countByMerchantAndCategory(
+                actor.merchantId(), categoryId);
     }
 
     private void requireNoAssignedProducts(CurrentActorContext actor, String categoryId) {

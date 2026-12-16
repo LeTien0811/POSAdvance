@@ -8,10 +8,8 @@ import com.posadvance.platform.group.api.GroupCapabilityApi.Capability;
 import com.posadvance.platform.group.api.GroupQueryApi;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,7 +24,7 @@ public class GroupCapabilitySelectionService {
 
     private final CurrentActorContextProvider actors;
     private final AuthorizationApi authorization;
-    private final JdbcTemplate jdbc;
+    private final GroupCapabilityPersistence persistence;
     private final GroupCapabilityLifecycle lifecycle;
     private final GroupQueryApi groups;
 
@@ -50,20 +48,13 @@ public class GroupCapabilitySelectionService {
         var previous = selected(groupId);
         if (enabled != previous.contains(capability)) {
             if (enabled) {
-                jdbc.update("INSERT INTO group_schema.capability_selection (group_id, capability) VALUES (?, ?)",
-                        groupId, capability.name());
+                persistence.insertSelection(groupId, capability, actor.membershipId());
             } else {
                 if (lifecycle.enabled(groupId, capability)) {
                     throw new BusinessException("GROUP_CAPABILITY_DEACTIVATION_REQUIRED", HttpStatus.CONFLICT);
                 }
-                jdbc.update("DELETE FROM group_schema.capability_selection WHERE group_id = ? AND capability = ?",
-                        groupId, capability.name());
+                persistence.deleteSelection(groupId, capability, actor.membershipId());
             }
-            jdbc.update("""
-                    INSERT INTO group_schema.capability_selection_audit
-                        (audit_id, group_id, capability, selected, changed_by)
-                    VALUES (?, ?, ?, ?, ?)
-                    """, UUID.randomUUID(), groupId, capability.name(), enabled, actor.membershipId());
         }
         return view(actor, selected(groupId));
     }
@@ -84,14 +75,11 @@ public class GroupCapabilitySelectionService {
     }
 
     private List<Capability> selected(String groupId) {
-        return jdbc.query("""
-                SELECT capability FROM group_schema.capability_selection
-                WHERE group_id = ? ORDER BY capability
-                """, (row, index) -> Capability.valueOf(row.getString("capability")), groupId);
+        return persistence.selected(groupId);
     }
 
     private View view(CurrentActorContext actor, List<Capability> selection) {
-        var states = java.util.Arrays.stream(Capability.values())
+        var states = persistence.activeCatalogue().stream()
                 .map(capability -> lifecycle.state(actor.groupId(), actor.merchantId(), actor.storeId(), capability))
                 .toList();
         return new View(selection, selection.stream().filter(capability -> lifecycle.enabled(actor.groupId(), capability)).toList(),

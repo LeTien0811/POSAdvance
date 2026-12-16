@@ -1,9 +1,48 @@
 package com.posadvance.platform.group.api;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonValue;
+import java.util.List;
 import java.util.Set;
 
 public interface GroupCapabilityApi {
-    enum Capability { FINANCE, SALES, INVENTORY }
+    /**
+     * Mã capability dạng record thay enum đóng (ARCH-01A): catalogue trong DB
+     * quyết định capability nào tồn tại/đang hoạt động, còn hợp đồng JSON vẫn
+     * là chuỗi thuần ("FINANCE") như enum cũ. So sánh bằng equals theo code,
+     * không dùng identity (==) vì instance tạo từ JSON/DB không phải hằng số.
+     */
+    record Capability(String code) {
+        public static final Capability FINANCE = new Capability("FINANCE");
+        public static final Capability SALES = new Capability("SALES");
+        public static final Capability INVENTORY = new Capability("INVENTORY");
+
+        public Capability {
+            if (code == null || !code.matches("[A-Z][A-Z0-9_]{1,63}")) {
+                throw new IllegalArgumentException("CAPABILITY_CODE_INVALID");
+            }
+        }
+
+        @JsonCreator
+        public static Capability valueOf(String code) {
+            return new Capability(code == null ? null : code.trim());
+        }
+
+        @JsonValue
+        public String code() {
+            return code;
+        }
+
+        /** Tương thích code cũ dùng enum name() khi ghi DB/log. */
+        public String name() {
+            return code;
+        }
+
+        /** Ba capability nền tảng đã seed trong catalogue V5_73. */
+        public static List<Capability> values() {
+            return List.of(FINANCE, SALES, INVENTORY);
+        }
+    }
 
     /** Module caller verifies tenant and authorization before calling within its write transaction. */
     void requireOperational(String groupId, String merchantId, String storeId, Capability capability);

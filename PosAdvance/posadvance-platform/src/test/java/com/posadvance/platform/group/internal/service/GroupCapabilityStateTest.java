@@ -17,7 +17,6 @@ import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 /** BUG-002 phía lifecycle: provider thiếu/duplicate fail-closed, Effective tách bạch. NOT_RUN. */
 class GroupCapabilityStateTest {
@@ -36,11 +35,12 @@ class GroupCapabilityStateTest {
         when(groups.lockById("g1")).thenReturn(new GroupSummary("g1", "G", "Asia/Ho_Chi_Minh", "ACTIVE", 1L));
         ObjectProvider<CapabilityOperations> provider = mock(ObjectProvider.class);
         when(provider.stream()).thenAnswer(invocation -> Stream.of(providers));
-        var jdbc = mock(JdbcTemplate.class);
-        when(jdbc.queryForObject(anyString(), org.mockito.ArgumentMatchers.eq(Boolean.class),
-                org.mockito.ArgumentMatchers.<Object[]>any())).thenReturn(Boolean.TRUE);
+        var persistence = mock(GroupCapabilityPersistence.class);
+        when(persistence.definitionActive(org.mockito.ArgumentMatchers.any())).thenReturn(true);
+        when(persistence.isSelected(anyString(), org.mockito.ArgumentMatchers.any())).thenReturn(true);
+        when(persistence.isEnabled(anyString(), org.mockito.ArgumentMatchers.any())).thenReturn(true);
         return new GroupCapabilityLifecycle(mock(GroupWriteApi.class), groups,
-                mock(OrganizationBranchApi.class), provider, jdbc);
+                mock(OrganizationBranchApi.class), new CapabilityProviderRegistry(provider), persistence);
     }
 
     @Test

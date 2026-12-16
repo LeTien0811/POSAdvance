@@ -59,6 +59,9 @@ public class OrderServiceImpl implements OrderService {
     private com.posadvance.platform.order.internal.service.checkout.ReservationOrderLifecycle reservationLifecycle;
     @org.springframework.beans.factory.annotation.Autowired
     public void reservationLifecycle(com.posadvance.platform.order.internal.service.checkout.ReservationOrderLifecycle lifecycle){this.reservationLifecycle=lifecycle;}
+    private com.posadvance.platform.accounting.api.SalesPostingApi salesPostingApi;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) public void salesPostingApi(com.posadvance.platform.accounting.api.SalesPostingApi api){this.salesPostingApi=api;}
+    private void postSaleToAccounting(Order order,String actor){ if(salesPostingApi!=null) salesPostingApi.postPaidSale(order.getMerchantId(),order.getStoreId(),order.getId().toString(),order.getTotalAmount(),order.getTotalTaxableBase(),order.getTotalVatAmount(),order.getPaymentMethod()==PaymentMethod.CASH,actor); }
 
     public OrderServiceImpl(OrderRepository orderRepository,PriceCalculationApi priceCalculationApi,org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.catalog.api.CatalogApi> catalogApi,InventoryReservationApi inventoryReservationApi,PaymentInitializationApi paymentInitializationApi,FinanceApi financeApi,AuthorizationApi authorizationApi,OrderCodeGenerator orderCodeGenerator,ObjectMapper objectMapper,OrderCheckoutTransactionService orderCheckoutTransactionService,OrderIdempotencyService orderIdempotencyService,com.posadvance.platform.order.internal.repository.OrderLotAllocationRepository orderLotAllocationRepository){
         this.orderRepository=orderRepository;
@@ -713,6 +716,7 @@ public class OrderServiceImpl implements OrderService {
 
         if("RESERVATION".equals(order.getInventoryFulfillmentMode()))reservationLifecycle.paid(order);
         Order saved = orderRepository.save(order);
+        postSaleToAccounting(saved, keycloakUserId);
         log.info(
                 "Cash confirmation recorded: orderId={}, merchantId={}, storeId={}, actor={}, membership={}, scope={}, paymentMethod={}, recordedAt={}",
                 orderId, merchantId, order.getStoreId(), keycloakUserId, confirmation.membershipId(),
@@ -1201,3 +1205,4 @@ public class OrderServiceImpl implements OrderService {
                 .build();
     }
 }
+

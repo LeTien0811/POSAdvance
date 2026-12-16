@@ -18,25 +18,30 @@ public class CustomerDebtController {
         this.service = service; this.actors = actors;
     }
     public record RecordRequest(UUID customerId, UUID orderId, String entryType, BigDecimal amount,
-                                String idempotencyKey, String note) { }
+                                String idempotencyKey, String note, UUID moneyAccountId) { }
 
     @GetMapping("/balances")
     @RequirePermission(action = FinancePermissions.PAYMENT_DIRECTORY, resourceType = "FINANCE")
     public List<CustomerDebtService.Balance> balances() {
-        return service.balances(UUID.fromString(actors.current().merchantId()));
+        return service.balances(actors.current().merchantId());
     }
 
     @GetMapping("/{customerId}/entries")
     @RequirePermission(action = FinancePermissions.PAYMENT_DIRECTORY, resourceType = "FINANCE")
     public List<CustomerDebtService.Entry> entries(@PathVariable UUID customerId) {
-        return service.entries(UUID.fromString(actors.current().merchantId()), customerId);
+        return service.entries(actors.current().merchantId(), customerId);
     }
 
     @PostMapping("/entries")
     @RequirePermission(action = FinancePermissions.PAYMENT_OPERATION, resourceType = "FINANCE")
     public CustomerDebtService.RecordResult record(@RequestBody RecordRequest r) {
         var actor = actors.current();
-        return service.record(UUID.fromString(actor.merchantId()), UUID.fromString(actor.membershipId()), r.customerId(), r.orderId(),
+        if ("REPAYMENT".equals(r.entryType())) {
+            var result = service.repay(actor.merchantId(), actor.membershipId(), r.customerId(),
+                    r.moneyAccountId(), r.amount(), r.idempotencyKey(), r.note());
+            return new CustomerDebtService.RecordResult(result.entryId(), result.balance(), result.duplicate());
+        }
+        return service.record(actor.merchantId(), actor.membershipId(), r.customerId(), r.orderId(),
                 r.entryType(), r.amount(), r.idempotencyKey(), r.note());
     }
 }

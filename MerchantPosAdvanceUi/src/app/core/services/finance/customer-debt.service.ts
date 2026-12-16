@@ -16,7 +16,7 @@ export class CustomerDebtService {
     return this.api.get<DebtEntry[]>(`${this.base}/${customerId}/entries`);
   }
   record(payload: { customerId: string; orderId?: string; entryType: 'CHARGE' | 'REPAYMENT';
-    amount: number; idempotencyKey: string; note?: string }): Observable<{ entryId: string; balance: number; duplicate: boolean }> {
+    amount: number; idempotencyKey: string; note?: string; moneyAccountId?: string }): Observable<{ entryId: string; balance: number; duplicate: boolean }> {
     return this.api.post(`${this.base}/entries`, payload);
   }
 }

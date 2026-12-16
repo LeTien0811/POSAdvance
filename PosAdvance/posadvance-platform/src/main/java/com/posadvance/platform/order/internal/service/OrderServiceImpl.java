@@ -191,7 +191,7 @@ public class OrderServiceImpl implements OrderService {
             throw new IllegalArgumentException("Phương thức thanh toán không hợp lệ: " + request.getPaymentMethod());
         }
 
-        if (paymentMethod == PaymentMethod.CASH || paymentMethod == PaymentMethod.MANUAL_TRANSFER) {
+        if (paymentMethod == PaymentMethod.CASH || paymentMethod == PaymentMethod.MANUAL_TRANSFER || paymentMethod == PaymentMethod.DEBT) {
             // Thanh toán tại quầy: Toàn bộ quá trình là DB transaction local nguyên tử (kèm
             // bind idempotency key)
             try {
@@ -266,7 +266,7 @@ public class OrderServiceImpl implements OrderService {
 
         // 3. Xử lý thanh toán ngoài DB transaction (PayOS call is NEVER inside ACID DB
         // transaction)
-        if (paymentMethod == PaymentMethod.CASH || paymentMethod == PaymentMethod.MANUAL_TRANSFER) {
+        if (paymentMethod == PaymentMethod.CASH || paymentMethod == PaymentMethod.MANUAL_TRANSFER || paymentMethod == PaymentMethod.DEBT) {
             log.info("Đơn hàng thanh toán tại quầy (CASH/MANUAL_TRANSFER) hoàn tất bước tạo: orderId={}, orderCode={}",
                     savedOrder.getId(), savedOrder.getOrderCode());
             return mapToResponse(savedOrder);

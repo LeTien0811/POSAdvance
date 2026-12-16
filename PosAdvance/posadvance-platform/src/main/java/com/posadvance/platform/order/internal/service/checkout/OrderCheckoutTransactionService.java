@@ -53,6 +53,8 @@ public class OrderCheckoutTransactionService {
     private com.posadvance.platform.product.api.UnitOfMeasureApi unitOfMeasureApi;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.posadvance.platform.product.api.StoreSellingPolicyApi storeSellingPolicy;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.posadvance.platform.finance.api.CustomerDebtApi customerDebt;
 
 
     @jakarta.persistence.PersistenceContext
@@ -267,8 +269,11 @@ public class OrderCheckoutTransactionService {
         String orderCode = orderCodeGenerator.nextOrderCode();
         PaymentMethod paymentMethod = PaymentMethod.valueOf(request.getPaymentMethod().toUpperCase());
 
+        if (paymentMethod == PaymentMethod.DEBT && (request.getCustomerId() == null || request.getCustomerId().isBlank()))
+            throw new IllegalArgumentException("Ghi nợ yêu cầu khách hàng");
         OrderStatus initialStatus = (paymentMethod == PaymentMethod.CASH
-                || paymentMethod == PaymentMethod.MANUAL_TRANSFER)
+                || paymentMethod == PaymentMethod.MANUAL_TRANSFER
+                || paymentMethod == PaymentMethod.DEBT)
                         ? OrderStatus.AWAITING_PAYMENT
                         : OrderStatus.PENDING;
 
@@ -567,6 +572,12 @@ public class OrderCheckoutTransactionService {
             }
         }
         Order saved = orderRepository.saveAndFlush(order);
+        if (paymentMethod == PaymentMethod.DEBT) {
+            // Ghi nợ cùng transaction checkout: lỗi ghi nợ rollback cả đơn/trừ kho.
+            if (customerDebt == null) throw new BusinessException("CUSTOMER_DEBT_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+            customerDebt.chargeForOrder(UUID.fromString(merchantId), UUID.fromString(request.getCustomerId()),
+                    saved.getId(), saved.getTotalAmount(), "Ghi nợ đơn " + saved.getOrderCode());
+        }
         if (reservation && saved.getReservationId() != null) {
             cartEntityManager.lock(saved, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
             var stock = saved.getItems().stream().filter(i -> !"UNTRACKED".equals(i.getInventoryTrackingMode()))

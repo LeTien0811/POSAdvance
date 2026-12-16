@@ -7,12 +7,8 @@ import {
   computed,
   DestroyRef,
   effect,
-  ElementRef,
-  HostListener,
   inject,
   signal,
-  untracked,
-  viewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
@@ -28,10 +24,6 @@ import { StoreProductManagementItem } from '../../../../../../shared/interfaces/
 import { AppModalComponent } from '../../../../../../shared/components/app-modal/app-modal.component';
 import { OrderReceiptComponent } from '../../components/order-receipt/order-receipt.component';
 import { OrderResponse } from '../../../../../../shared/interfaces/order.interface';
-import {
-  badgeClasses,
-  decomposeOrderLifecycle,
-} from '../../../../../../shared/utils/order-status-presentation';
 
 export type ConfirmCapabilityStatus =
   | 'ALLOWED_STORE_WIDE'
@@ -85,7 +77,7 @@ export class OrderCreatePage {
   private readonly orders = inject(OrderService);
   private readonly destroyRef = inject(DestroyRef);
   readonly products = signal<StoreProductManagementItem[]>([]);
-  readonly cartItems = signal<{ product: StoreProductManagementItem; quantity: number; sellingUnitCode?: string }[]>([]);
+  readonly cartItems = signal<{ product: StoreProductManagementItem; quantity: number }[]>([]);
   readonly isLoading = signal(false);
   readonly submitting = signal(false);
   readonly errorMessage = signal<string | null>(null);
@@ -95,14 +87,8 @@ export class OrderCreatePage {
   readonly total = signal(0);
   private readonly refresh = signal(0);
 
-  /** Quản lý chuyển bước trên giao diện Mobile và Tablet (< xl): Sản phẩm -> Giỏ hàng -> Thanh toán */
-  readonly activeMobileTab = signal<'CATALOG' | 'CART' | 'PAYMENT'>('CATALOG');
-  readonly searchInputRef = viewChild<ElementRef<HTMLInputElement>>('searchInput');
-  private lastStoreId: string | null = this.storeContext.currentStoreId();
-
-  /** Phân rã trạng thái độc lập: Order, Payment, Fulfillment, Return. */
-  readonly lifecycle = computed(() => decomposeOrderLifecycle(this.order()));
-  readonly badgeClass = badgeClasses;
+  /** Quản lý chuyển tab trên giao diện Mobile và Tablet (< xl) */
+  readonly activeMobileTab = signal<'CATALOG' | 'CART'>('CATALOG');
 
   /** Quản lý danh sách đơn chờ thanh toán tạm giữ (Parked Orders) */
   readonly parkedOrders = signal<ParkedOrder[]>([]);
@@ -150,7 +136,7 @@ export class OrderCreatePage {
     }
 
     // 1. Kiểm tra quyền xác nhận toàn chi nhánh (Store-wide: Quản lý hoặc Chủ cửa hàng)
-    if (this.authorization.can(this.permissions.ORDER.PAYMENT_CONFIRM)) {
+    if (this.authorization.can(this.permissions.FINANCE.PAYMENT_OPERATION)) {
       return {
         canConfirm: true,
         status: 'ALLOWED_STORE_WIDE',
@@ -158,7 +144,7 @@ export class OrderCreatePage {
       };
     }
 
-    // 2. Thu ngân: Bắt buộc có capability ORDER_PAYMENT_CONFIRM_OWN
+    // 2. Thu ngân: Bắt buộc có capability ORDER_PAYMENT_CONFIRM_OWN; không dùng quyền rộng PAYMENT_OPERATION cho cổng OWN
     const hasOwnCapability = this.authorization.can(this.permissions.ORDER.PAYMENT_CONFIRM_OWN);
     if (!hasOwnCapability) {
       return {
@@ -169,9 +155,9 @@ export class OrderCreatePage {
       };
     }
 
-    // 3. Thu ngân: Đối chiếu định danh Keycloak subject tin cậy từ dữ liệu backend (cashierKeycloakUserId)
+    // 3. Thu ngân: Đối chiếu định danh người tạo tin cậy từ dữ liệu backend (cashierKeycloakUserId)
     const creatorUserId = ord.cashierKeycloakUserId;
-    const currentSubjectId = this.authorization.subjectId();
+    const currentUserId = this.authorization.membershipId();
 
     if (!creatorUserId) {
       // Backend chưa cung cấp định danh người tạo: TUYỆT ĐỐI không dùng ORDER_CREATE để tự suy đoán
@@ -183,8 +169,8 @@ export class OrderCreatePage {
       };
     }
 
-    // 4. Đối chiếu creator với actor hiện tại (Keycloak subject)
-    const isCreator = !!currentSubjectId && creatorUserId === currentSubjectId;
+    // 4. Đối chiếu creator với actor hiện tại
+    const isCreator = !!currentUserId && creatorUserId === currentUserId;
 
     if (isCreator) {
       return {
@@ -212,22 +198,20 @@ export class OrderCreatePage {
 
   readonly isOwnOrder = computed(() => {
     const ord = this.order();
-    const currentSubjectId = this.authorization.subjectId();
+    const currentUserId = this.authorization.membershipId();
     return (
-      !!ord?.cashierKeycloakUserId &&
-      !!currentSubjectId &&
-      ord.cashierKeycloakUserId === currentSubjectId
+      !!ord?.cashierKeycloakUserId && !!currentUserId && ord.cashierKeycloakUserId === currentUserId
     );
   });
 
   readonly canPrintReceipt = computed(() => {
     const ord = this.order();
     if (!ord) return false;
-    // 1. Quản lý có ORDER_RECEIPT: cho phép in phiếu theo chính sách quản lý (PAID, FULFILLED, COMPLETED)
-    if (this.authorization.can(this.permissions.ORDER.RECEIPT)) {
+    // 1. Quản lý có ORDER_DIRECTORY: cho phép in phiếu theo chính sách quản lý (hỗ trợ PAID, FULFILLED, COMPLETED)
+    if (this.authorization.can(this.permissions.ORDER.DIRECTORY)) {
       return ['PAID', 'FULFILLED', 'COMPLETED'].includes(ord.status);
     }
-    // 2. Thu ngân (chỉ có capability ORDER_PAYMENT_CONFIRM_OWN): Backend OWN receipt hiện chỉ chấp nhận Order PAID + CASH
+    // 2. Thu ngân (chỉ có capability CONFIRM_OWN): Backend OWN receipt hiện TẠM THỜI CHỈ CHẤP NHẬN Order PAID + CASH
     return (
       this.authorization.can(this.permissions.ORDER.PAYMENT_CONFIRM_OWN) &&
       this.isOwnOrder() &&
@@ -239,11 +223,11 @@ export class OrderCreatePage {
   readonly receiptNoticeMessage = computed(() => {
     const ord = this.order();
     if (!ord) return null;
-    const hasReceiptRead = this.authorization.can(this.permissions.ORDER.RECEIPT);
+    const hasOrderRead = this.authorization.can(this.permissions.ORDER.DIRECTORY);
     const hasOwn =
       this.authorization.can(this.permissions.ORDER.PAYMENT_CONFIRM_OWN) && this.isOwnOrder();
 
-    if (!hasReceiptRead && hasOwn && (ord.status === 'FULFILLED' || ord.status === 'COMPLETED')) {
+    if (!hasOrderRead && hasOwn && (ord.status === 'FULFILLED' || ord.status === 'COMPLETED')) {
       return `Đơn hàng ở trạng thái ${ord.status}. Tính năng in lại phiếu cho đơn FULFILLED/COMPLETED qua API Thu ngân đang chờ phê duyệt mở rộng từ Chủ sở hữu (Owner).`;
     }
     return null;
@@ -254,7 +238,7 @@ export class OrderCreatePage {
       this.pos.attempt()?.payload.storeId === this.storeContext.currentStoreId(),
   );
   readonly cartTotal = computed(() =>
-    this.cartItems().reduce((sum, i) => sum + i.quantity * this.lineUnitPrice(i), 0),
+    this.cartItems().reduce((sum, i) => sum + i.quantity * i.product.effectiveDisplayPrice!, 0),
   );
   readonly totalCartCount = computed(() =>
     this.cartItems().reduce((sum, item) => sum + item.quantity, 0),
@@ -262,39 +246,6 @@ export class OrderCreatePage {
   readonly validTotal = computed(
     () => Number.isSafeInteger(this.cartTotal()) && this.cartTotal() > 0,
   );
-
-  /** Danh sách đơn vị bán hợp lệ đã cấu hình giá (không tự nhân giá cơ sở trên UI). */
-  pricedSellingUnits(product: StoreProductManagementItem) {
-    return (product.sellingUnits ?? []).filter(
-      (u) => u.priceConfigured && typeof u.effectivePrice === 'number' && u.effectivePrice > 0,
-    );
-  }
-
-  cartItemUnitOption(item: { product: StoreProductManagementItem; sellingUnitCode?: string }) {
-    const code = item.sellingUnitCode || item.product.unitCode;
-    return this.pricedSellingUnits(item.product).find((u) => u.unitCode === code) ?? null;
-  }
-
-  lineUnitPrice(item: { product: StoreProductManagementItem; sellingUnitCode?: string }): number {
-    return this.cartItemUnitOption(item)?.effectivePrice ?? item.product.effectiveDisplayPrice!;
-  }
-
-  selectCartUnit(productId: string, unitCode: string): void {
-    if (this.locked()) return;
-    this.cartItems.update((items) =>
-      items.map((i) => (i.product.productId === productId ? { ...i, sellingUnitCode: unitCode } : i)),
-    );
-  }
-
-  isCartQtyValid(item: { product: StoreProductManagementItem; quantity: number; sellingUnitCode?: string }): boolean {
-    if (!Number.isFinite(item.quantity) || item.quantity <= 0) return false;
-    const opt = this.cartItemUnitOption(item);
-    if (!opt || !opt.allowFractional) {
-      return Number.isSafeInteger(item.quantity);
-    }
-    const parts = String(item.quantity).split('.');
-    return (parts[1]?.length ?? 0) <= opt.decimalPrecision;
-  }
   private readonly query = computed(() => ({
     storeId: this.storeContext.currentStoreId(),
     keyword: this.keyword(),
@@ -306,38 +257,14 @@ export class OrderCreatePage {
     this.restoreParkedOrders();
 
     effect(() => {
-      // Khi thay đổi store, domain, membership hoặc subject: xóa ngay giỏ hàng của Store cũ và nạp lại đơn tạm giữ đúng ngữ cảnh.
-      this.authorization.subjectId();
-      this.authorization.membershipDomain();
+      // Khi thay đổi store, user hoặc merchant: nạp lại danh sách đơn tạm giữ đúng ngữ cảnh và đóng modal
       this.authorization.membershipId();
       this.authorization.merchantId();
-      const storeId = this.storeContext.currentStoreId();
-      untracked(() => {
-        if (storeId !== this.lastStoreId) {
-          this.lastStoreId = storeId;
-          this.cartItems.set([]);
-          this.page.set(0);
-          if (!this.pos.attempt()) {
-            this.activeMobileTab.set('CATALOG');
-          }
-        }
-        this.closeReceiptModal();
-        this.closeParkedModal();
-        this.actionError.set(null);
-        this.restoreParkedOrders();
-      });
-    });
-
-    effect(() => {
-      // Khi có đơn hoặc phiên checkout đang xử lý trên quầy, tự động đưa Mobile sang bước Thanh toán.
-      const hasAttempt = !!this.pos.attempt();
-      untracked(() => {
-        if (hasAttempt) {
-          this.activeMobileTab.set('PAYMENT');
-        } else if (this.activeMobileTab() === 'PAYMENT') {
-          this.activeMobileTab.set('CATALOG');
-        }
-      });
+      this.storeContext.currentStoreId();
+      this.closeReceiptModal();
+      this.closeParkedModal();
+      this.actionError.set(null);
+      this.restoreParkedOrders();
     });
 
     effect(() => {
@@ -380,13 +307,11 @@ export class OrderCreatePage {
   }
 
   private getStorageKey(): string | null {
-    const subjectId = this.authorization.subjectId();
+    const userId = this.authorization.membershipId();
     const merchantId = this.authorization.merchantId();
-    const domain = this.authorization.membershipDomain();
-    const membershipId = this.authorization.membershipId();
     const storeId = this.storeContext.currentStoreId();
-    if (!subjectId || !storeId) return null;
-    return `${PARKED_ORDERS_STORAGE_PREFIX}_${merchantId || 'm'}_${domain || 'd'}_${membershipId || 'mem'}_${storeId}_${subjectId}`;
+    if (!userId || !storeId) return null;
+    return `${PARKED_ORDERS_STORAGE_PREFIX}_${merchantId || 'm'}_${storeId}_${userId}`;
   }
 
   private restoreParkedOrders() {
@@ -430,16 +355,7 @@ export class OrderCreatePage {
     } catch {}
   }
 
-  @HostListener('window:keydown', ['$event'])
-  onPosShortcut(event: KeyboardEvent): void {
-    const tag = (event.target as HTMLElement | null)?.tagName ?? '';
-    if (event.key === '/' && !event.ctrlKey && !event.metaKey && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) {
-      event.preventDefault();
-      this.searchInputRef()?.nativeElement?.focus();
-    }
-  }
-
-  setMobileTab(tab: 'CATALOG' | 'CART' | 'PAYMENT') {
+  setMobileTab(tab: 'CATALOG' | 'CART') {
     this.activeMobileTab.set(tab);
   }
 
@@ -483,11 +399,6 @@ export class OrderCreatePage {
   }
   addToCart(product: StoreProductManagementItem) {
     if (this.locked()) return;
-    if (!product.productKind) {
-      this.actionError.set('Cần phân loại sản phẩm trước khi bán.');
-      return;
-    }
-    this.actionError.set(null);
     this.cartItems.update((items) => {
       const existing = items.find((i) => i.product.productId === product.productId);
       if (existing) {
@@ -515,6 +426,7 @@ export class OrderCreatePage {
       !this.authorization.canAccess({
         allOf: [
           this.permissions.ORDER.POS_OPERATION,
+          this.permissions.PRODUCT.CATALOG,
           this.permissions.PRICING.CATALOG,
         ],
       })
@@ -528,7 +440,8 @@ export class OrderCreatePage {
       (!this.cartItems().length ||
         !this.validTotal() ||
         this.cartItems().some(
-          (i) => !this.isCartQtyValid(i) || i.product.storeId !== storeId,
+          (i) =>
+            !Number.isSafeInteger(i.quantity) || i.quantity <= 0 || i.product.storeId !== storeId,
         ))
     )
       return;
@@ -541,7 +454,6 @@ export class OrderCreatePage {
         items: this.cartItems().map((i) => ({
           variantId: i.product.productId,
           quantity: i.quantity,
-          ...(i.sellingUnitCode ? { sellingUnitCode: i.sellingUnitCode } : {}),
         })),
       })
       .pipe(
@@ -549,15 +461,10 @@ export class OrderCreatePage {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
-        next: () => {
-          this.activeMobileTab.set('PAYMENT');
-        },
-        error: () => {
-          this.activeMobileTab.set('PAYMENT');
+        error: () =>
           this.actionError.set(
             'Chưa xác định được kết quả tạo đơn. Thử lại sẽ gửi đúng nội dung và khóa ban đầu. Không tạo giao dịch mới.',
-          );
-        },
+          ),
       });
   }
 
@@ -818,6 +725,7 @@ export class OrderCreatePage {
   parkCurrentOrderAndContinue() {
     const current = this.order();
     if (current) {
+      const currentUserId = this.authorization.membershipId();
       const persona = this.authorization.personaLabel();
       const parked: ParkedOrder = {
         id: current.id,
@@ -874,8 +782,8 @@ export class OrderCreatePage {
   }
 
   isOwnParkedOrder(order: ParkedOrder): boolean {
-    const currentSubjectId = this.authorization.subjectId();
-    return !!order.createdByUserId && !!currentSubjectId && order.createdByUserId === currentSubjectId;
+    const currentUserId = this.authorization.membershipId();
+    return !!order.createdByUserId && !!currentUserId && order.createdByUserId === currentUserId;
   }
 
   resumeParkedOrder(parked: ParkedOrder) {

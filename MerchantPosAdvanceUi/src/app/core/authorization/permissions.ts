@@ -89,12 +89,12 @@ export const PERMISSIONS = {
     POS_OPERATION: 'POS_OPERATION',
     DIRECTORY: 'ORDER_DIRECTORY',
     CANCELLATION: 'ORDER_CANCELLATION',
-    PAYMENT_CONFIRM: 'ORDER_PAYMENT_CONFIRM',
-    PAYMENT_CONFIRM_OWN: 'ORDER_PAYMENT_CONFIRM_OWN',
     RETURN_REQUEST: 'ORDER_RETURN_REQUEST',
     RETURN_APPROVAL: 'ORDER_RETURN_APPROVAL',
     RETURN_INSPECTION: 'ORDER_RETURN_INSPECTION',
     PAYMENT_EXCEPTION: 'ORDER_PAYMENT_EXCEPTION',
+    // Thu ngân chỉ xác nhận thanh toán cho đơn do chính mình tạo; không thay thế quyền rộng PAYMENT_OPERATION.
+    PAYMENT_CONFIRM_OWN: 'ORDER_PAYMENT_CONFIRM_OWN',
     RECEIPT: 'ORDER_RECEIPT',
     SALES_REPORT: 'SALES_REPORT',
   },
@@ -185,18 +185,14 @@ export const ACTION_POLICIES = {
   UNIMPLEMENTED: { unsupported: true },
 } as const satisfies Record<string, AuthorizationPolicy>;
 
-// Phát hành và gửi lại cần quyền mời và gán vai trò.
+// Existing invite command assigns roles atomically; keep assignment and delegation requirements.
 export const STAFF_INVITE_POLICY = {
   contexts: ['MERCHANT', 'STORE'],
   allOf: [
     PERMISSIONS.MEMBERSHIP.INVITATION,
     PERMISSIONS.AUTHORIZATION.ROLE_ASSIGNMENT,
+    LEGACY_PERMISSION_CONSTRAINTS.DELEGATE,
   ],
-} as const satisfies AuthorizationPolicy;
-
-export const STAFF_INVITE_REVOKE_POLICY = {
-  contexts: ['MERCHANT', 'STORE'],
-  allOf: [PERMISSIONS.MEMBERSHIP.INVITATION],
 } as const satisfies AuthorizationPolicy;
 
 export const STAFF_ASSIGN_POLICY = {

@@ -2,7 +2,8 @@ import { Injectable, inject } from '@angular/core';
 import { timeout } from 'rxjs';
 import { ApiService } from '../systems/api.service';
 import {
-  ChartOfAccounts, JournalDetail, JournalPage, TaxAggregation,
+  ChartOfAccounts, JournalDetail, JournalPage, PostingObligationDetail,
+  PostingObligationPage, PostingObligationRetryResult, TaxAggregation,
 } from '../../../shared/interfaces/accounting-tax.interface';
 
 /** WP-08/10: client đọc sổ kế toán và tổng hợp thuế; không gửi merchantId từ client. */
@@ -19,6 +20,23 @@ export class AccountingTaxService {
   }
   journalEntry(id: string) {
     return this.api.get<JournalDetail>(`/api/v1/accounting/journal-entries/${id}`).pipe(timeout(20000));
+  }
+  /** Đối soát nghĩa vụ ghi sổ: đọc bằng ACCOUNTING_RECONCILIATION phía server. */
+  postingObligations(page: number, size: number, status?: string, sourceType?: string) {
+    const params: Record<string, string | number> = { page, size };
+    if (status) params['status'] = status;
+    if (sourceType) params['sourceType'] = sourceType;
+    return this.api.get<PostingObligationPage>('/api/v1/accounting/posting-obligations', params)
+      .pipe(timeout(20000));
+  }
+  postingObligation(id: string) {
+    return this.api.get<PostingObligationDetail>(`/api/v1/accounting/posting-obligations/${id}`)
+      .pipe(timeout(20000));
+  }
+  /** Thử lại ghi sổ từ snapshot đã persist; không gửi số tiền từ client. */
+  retryPostingObligation(id: string) {
+    return this.api.post<PostingObligationRetryResult>(
+      `/api/v1/accounting/posting-obligations/${id}/retry`, {}).pipe(timeout(30000));
   }
   chartOfAccounts() {
     return this.api.get<ChartOfAccounts>('/api/v1/accounting/chart-of-accounts').pipe(timeout(20000));

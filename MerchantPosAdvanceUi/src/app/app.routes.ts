@@ -149,13 +149,6 @@ export const routes: Routes = [
             component: CategoryListPage,
           },
           {
-            path: 'templates',
-            loadComponent: () =>
-              import('./features/dashboard/pages/products/pages/product-templates/product-templates.page').then(
-                (m) => m.ProductTemplatesPage,
-              ),
-          },
-          {
             path: 'pricing',
             component: PricingHubPage,
           },
@@ -285,6 +278,13 @@ export const routes: Routes = [
           import('./features/dashboard/pages/accounting/pages/journal/journal.page').then(
             (m) => m.JournalPage,
           ),
+      },
+      {
+        path: 'accounting/posting-obligations',
+        loadComponent: () =>
+          import(
+            './features/dashboard/pages/accounting/pages/posting-obligations/posting-obligations.page'
+          ).then((m) => m.PostingObligationsPage),
       },
       {
         path: 'accounting/tax-aggregation',

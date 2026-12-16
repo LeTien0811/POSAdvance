@@ -1,0 +1,80 @@
+<section class="p-4 md:p-6 space-y-4">
+  <h1 class="title-h2">Đối soát nghĩa vụ ghi sổ</h1>
+  <p>Nghĩa vụ ghi sổ phát sinh từ giao dịch nguồn (ví dụ bán hàng đã thanh toán). Thử lại chỉ ghi sổ
+     từ snapshot số tiền đã lưu tại thời điểm phát sinh; không sửa được snapshot tại màn hình này.</p>
+  @if (!allowed()) {
+    <p role="alert">Bạn chưa có quyền đối soát kế toán (ACCOUNTING_RECONCILIATION) trong ngữ cảnh hiện tại.</p>
+  } @else {
+    <form (ngSubmit)="filter()" class="flex flex-wrap gap-3">
+      <label>Trạng thái
+        <select name="status" [(ngModel)]="status">
+          <option value="">Tất cả</option><option value="PENDING">Chờ ghi sổ</option>
+          <option value="FAILED">Ghi sổ thất bại</option><option value="POSTED">Đã ghi sổ</option>
+        </select></label>
+      <label>Loại nguồn <input name="sourceType" [(ngModel)]="sourceType" placeholder="Ví dụ: SALE" /></label>
+      <button [disabled]="loading()">Lọc</button>
+    </form>
+    @if (!canRetry()) {
+      <p>Bạn chỉ có quyền xem đối soát; thử lại ghi sổ cần quyền ACCOUNTING_POSTING_RETRY riêng.</p>
+    }
+    @if (notice()) { <p role="status">{{ notice() }}</p> }
+    @if (error()) { <p role="alert">{{ error() }} <button (click)="load()">Tải lại</button></p> }
+    <p-table [value]="rows()" [loading]="loading()" [lazy]="true" (onLazyLoad)="lazy($event)"
+      [paginator]="true" [rows]="size" [totalRecords]="total()" [rowHover]="true" [scrollable]="true">
+      <ng-template pTemplate="header"><tr>
+        <th>Ngày ghi nhận</th><th>Nguồn</th><th>Trạng thái</th><th>Tổng tiền</th>
+        <th>VAT</th><th>Lần thử lại</th><th>Cửa hàng</th><th>Phát sinh lúc</th><th></th>
+      </tr></ng-template>
+      <ng-template pTemplate="body" let-r><tr>
+        <td>{{ r.recognitionDate || '—' }}</td>
+        <td>{{ r.sourceType }} · {{ r.sourceId }}</td>
+        <td>{{ statusLabel(r.status) }}</td>
+        <td>{{ r.totalAmount != null ? (r.totalAmount | currency:'VND':'symbol':'1.0-0':'vi') : 'Chưa có snapshot' }}</td>
+        <td>{{ r.vatAmount != null ? (r.vatAmount | currency:'VND':'symbol':'1.0-0':'vi') : '—' }}</td>
+        <td>{{ r.retryCount }}</td>
+        <td>{{ r.storeId || 'Toàn Merchant' }}</td>
+        <td>{{ r.createdAt | date:'dd/MM/yyyy HH:mm':'':'vi' }}</td>
+        <td class="flex gap-2">
+          <button (click)="open(r)">Chi tiết</button>
+          @if (canRetry() && r.status !== 'POSTED') {
+            <button [disabled]="retryingId() === r.id" (click)="retry(r)">
+              {{ retryingId() === r.id ? 'Đang thử lại…' : 'Thử lại ghi sổ' }}
+            </button>
+          }
+        </td>
+      </tr></ng-template>
+      <ng-template pTemplate="emptymessage"><tr><td colspan="9">
+        {{ loading() ? 'Đang tải…' : 'Chưa có nghĩa vụ ghi sổ theo bộ lọc. Nếu vừa bán hàng, kiểm tra capability Kế toán đã kích hoạt chưa.' }}
+      </td></tr></ng-template>
+    </p-table>
+
+    @if (detail(); as d) {
+      <section class="space-y-3">
+        <h2 class="title-h3">Nghĩa vụ {{ d.eventKey }} · {{ statusLabel(d.status) }}</h2>
+        @if (d.status === 'FAILED' && d.failureReason) {
+          <p role="alert">Lý do thất bại: {{ d.failureReason }}</p>
+        }
+        <dl class="grid gap-2 md:grid-cols-2">
+          <div><dt>Nguồn</dt><dd>{{ d.sourceType }} · {{ d.sourceId }}</dd></div>
+          <div><dt>Cửa hàng</dt><dd>{{ d.storeId || 'Toàn Merchant' }}</dd></div>
+          <div><dt>Ngày ghi nhận</dt><dd>{{ d.recognitionDate || '—' }}</dd></div>
+          <div><dt>Chính sách ghi sổ</dt><dd>{{ d.policyVersion || 'Chưa ghi nhận phiên bản' }}</dd></div>
+          <div><dt>Tổng tiền (snapshot)</dt>
+            <dd>{{ d.totalAmount != null ? (d.totalAmount | currency:'VND':'symbol':'1.0-0':'vi') : 'Chưa có snapshot — không tự suy diễn số tiền' }}</dd></div>
+          <div><dt>VAT (snapshot)</dt>
+            <dd>{{ d.vatAmount != null ? (d.vatAmount | currency:'VND':'symbol':'1.0-0':'vi') : '—' }}</dd></div>
+          <div><dt>Hình thức thu</dt>
+            <dd>{{ d.cashPayment == null ? 'Chưa ghi nhận' : (d.cashPayment ? 'Tiền mặt' : 'Không dùng tiền mặt') }}</dd></div>
+          <div><dt>Số lần thử lại</dt><dd>{{ d.retryCount }}</dd></div>
+          <div><dt>Bút toán đã ghi</dt><dd>{{ d.journalId || 'Chưa ghi sổ' }}</dd></div>
+          <div><dt>Cập nhật lúc</dt><dd>{{ d.updatedAt | date:'dd/MM/yyyy HH:mm':'':'vi' }}</dd></div>
+        </dl>
+        @if (canRetry() && d.status !== 'POSTED') {
+          <button [disabled]="retryingId() === d.id" (click)="retry(d)">
+            {{ retryingId() === d.id ? 'Đang thử lại…' : 'Thử lại ghi sổ từ snapshot' }}
+          </button>
+        }
+      </section>
+    }
+  }
+</section>

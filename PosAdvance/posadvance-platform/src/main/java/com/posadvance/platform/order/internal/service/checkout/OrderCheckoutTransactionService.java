@@ -337,6 +337,9 @@ public class OrderCheckoutTransactionService {
             // 3. Strict Server-Side Pricing (No silent 0 VND or catalog fallback)
             BigDecimal unitPrice;
             BigDecimal lineTotal;
+            BigDecimal snapshotBaseUnitPrice = null;
+            BigDecimal snapshotLineDiscount = null;
+            String snapshotPromotionJson = null;
             if (unitResolution != null && !unitResolution.isBaseUnit()) {
                 // Đơn vị quy cách khác đơn vị cơ sở dùng giá tường minh đã xác minh (không tự nhân giá cơ sở).
                 unitPrice = unitResolution.explicitSellingUnitPrice();
@@ -351,6 +354,9 @@ public class OrderCheckoutTransactionService {
                 currencyCode = explicitCurr;
                 lineTotal = unitPrice.multiply(quantity);
                 totalAmount = totalAmount.add(lineTotal);
+                // Giá tường minh theo đơn vị bán: không qua quote khuyến mãi.
+                snapshotBaseUnitPrice = unitPrice;
+                snapshotLineDiscount = BigDecimal.ZERO;
             } else {
                 PriceQuoteResponse quote;
                 try {
@@ -397,6 +403,17 @@ public class OrderCheckoutTransactionService {
                 lineTotal = frozen == null ? unitPrice.multiply(quantity) : quote.getLineTotal();
                 totalAmount = totalAmount.add(lineTotal);
                 collectPromotionDiscounts(quote, quantity, promotionDiscounts);
+                // Snapshot bằng chứng giá/khuyến mãi từ quote server lên dòng đơn.
+                snapshotBaseUnitPrice = quote.getBaseUnitPrice();
+                snapshotLineDiscount = quote.getLineDiscountTotal() != null
+                        ? quote.getLineDiscountTotal() : BigDecimal.ZERO;
+                if (quote.getAppliedPromotions() != null && !quote.getAppliedPromotions().isEmpty()) {
+                    try {
+                        snapshotPromotionJson = objectMapper.writeValueAsString(quote.getAppliedPromotions());
+                    } catch (Exception e) {
+                        throw new IllegalStateException("PROMOTION_SNAPSHOT_SERIALIZE_FAILED", e);
+                    }
+                }
             }
 
             String sku = (summary.sku() != null) ? summary.sku() : variantId;
@@ -417,6 +434,9 @@ public class OrderCheckoutTransactionService {
                     .productKind(productKind)
                     .quantity(quantity)
                     .unitPrice(unitPrice)
+                    .baseUnitPrice(snapshotBaseUnitPrice)
+                    .lineDiscountTotal(snapshotLineDiscount)
+                    .promotionSnapshot(snapshotPromotionJson)
                     .lineTotal(lineTotal)
                     .batchDeductionMetadata("[]")
                     .build();

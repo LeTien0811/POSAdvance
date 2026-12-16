@@ -25,6 +25,11 @@ public class CustomerController {
     @PostMapping("/lookup")
     public CustomerApi.LookupResult lookup(@RequestBody ResolveRequest r){
         var actor=actors.current();
+        // Fail-closed khi WorkingContext thiếu Merchant/actor: không tra cứu
+        // với tenant rỗng và không tin merchantId client gửi.
+        if(actor==null||actor.merchantId()==null||actor.merchantId().isBlank()
+            ||actor.keycloakUserId()==null||actor.keycloakUserId().isBlank())
+            throw new BusinessException("Không có quyền tra cứu khách hàng",HttpStatus.FORBIDDEN);
         boolean allowed=allowed(actor.merchantId(),actor.keycloakUserId(),"CUSTOMER_DIRECTORY")
             || allowed(actor.merchantId(),actor.keycloakUserId(),"POS_OPERATION")
             || allowed(actor.merchantId(),actor.keycloakUserId(),"ORDER_CREATE");

@@ -277,17 +277,6 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         keywords: 'san pham hang hoa bien the gia ban ton kho sku barcode',
       },
       {
-        id: 'product-templates',
-        label: 'Mẫu sản phẩm',
-        icon: 'heroSquaresPlusMini',
-        route: '/dashboard/products/templates',
-        access: {
-          contexts: CONTEXTS.ALL,
-          anyOf: [P.PRODUCT.CATALOG, P.PRODUCT.ADOPTION, P.PRODUCT.MANAGEMENT],
-        },
-        keywords: 'mau san pham tham chieu template adopt dung mau',
-      },
-      {
         id: 'product-pricing',
         label: 'Giá bán & Khuyến mãi',
         icon: 'heroReceiptPercentMini',
@@ -467,6 +456,17 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
           allOf: [P.ACCOUNTING.ACCOUNTING_REPORT],
         },
         keywords: 'ke toan nhat ky but toan so cai he thong tai khoan chart of accounts',
+      },
+      {
+        id: 'posting-obligations',
+        label: 'Đối soát nghĩa vụ ghi sổ',
+        icon: 'heroBookOpenMini',
+        route: '/dashboard/accounting/posting-obligations',
+        access: {
+          contexts: CONTEXTS.MANAGEMENT,
+          allOf: [P.ACCOUNTING.ACCOUNTING_RECONCILIATION],
+        },
+        keywords: 'ke toan doi soat nghia vu ghi so posting obligation thu lai retry snapshot',
       },
       {
         id: 'tax-aggregation',

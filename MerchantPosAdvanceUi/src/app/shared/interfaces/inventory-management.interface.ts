@@ -203,3 +203,38 @@ export interface StockTransferResponse {
   createdAt: string;
   items?: StockTransferItemResponse[];
 }
+
+// Phiếu xuất kho / kiểm kê / lô — khớp DTO backend StockIssue/StockTake/StockLot (batch2D)
+export type StockDocumentStatus = 'DRAFT' | 'POSTED' | 'CANCELLED';
+export type StockIssueType = 'DAMAGE' | 'INTERNAL_USE' | 'SUPPLIER_RETURN' | 'OTHER';
+
+export interface StockIssueRequest {
+  storeId: string;
+  voucherNo: string;
+  issueType: StockIssueType;
+  notes?: string;
+  items: { merchantProductId: string; quantityIssued: number; reason?: string }[];
+}
+export interface StockIssueResponse {
+  id: string; merchantId?: string; storeId: string; voucherNo: string;
+  issueType: StockIssueType; status: StockDocumentStatus; notes?: string;
+  postedAt?: string; createdAt: string;
+  items?: { id?: string; merchantProductId: string; productName?: string; sku?: string; unitCode?: string; quantityIssued: number; reason?: string }[];
+}
+export interface StockTakeRequest {
+  storeId: string;
+  adjustmentNo: string;
+  notes?: string;
+  items: { merchantProductId: string; actualQuantity: number; reason?: string }[];
+}
+export interface StockTakeResponse {
+  id: string; merchantId?: string; storeId: string; adjustmentNo: string;
+  status: StockDocumentStatus; notes?: string; postedAt?: string; createdAt: string;
+  items?: { id?: string; merchantProductId: string; productName?: string; sku?: string; unitCode?: string; systemQuantity?: number; actualQuantity: number; differenceQuantity?: number; reason?: string }[];
+}
+export interface StockLotItem {
+  lotId: string; storeId: string; merchantProductId: string; lotCode?: string;
+  supplierName?: string; receivedAt?: string; expiryAt?: string;
+  initialQty?: number; unitCost?: number; status?: string;
+  onHandQty?: number; reservedQty?: number; createdAt?: string;
+}

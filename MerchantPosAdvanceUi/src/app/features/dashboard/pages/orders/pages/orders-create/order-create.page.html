@@ -184,6 +184,14 @@
                 <span>Người tạo: <strong class="text-greyScale-800">{{ current.cashierName || current.cashierKeycloakUserId }}</strong></span>
               }
             </div>
+            @if (current.status === 'AWAITING_PAYMENT' && cashAccounts().length > 1) {
+              <select class="px-2 py-2 rounded-lg border border-greyScale-300 text-xs"
+                [ngModel]="cashAccountId()" (ngModelChange)="cashAccountId.set($event)"
+                aria-label="Quỹ tiền mặt nhận tiền">
+                <option value="">Chọn quỹ tiền mặt</option>
+                @for (a of cashAccounts(); track a.id) { <option [value]="a.id">{{ a.name }}</option> }
+              </select>
+            }
             @if (current.status === 'AWAITING_PAYMENT') {
               <div class="text-[11px] text-greyScale-500 mt-1 flex items-center gap-1">
                 <i class="pi pi-box text-[10px]"></i>

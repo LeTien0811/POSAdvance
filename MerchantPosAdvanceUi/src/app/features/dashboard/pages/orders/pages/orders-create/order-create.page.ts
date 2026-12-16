@@ -25,6 +25,7 @@ import { AppModalComponent } from '../../../../../../shared/components/app-modal
 import { OrderReceiptComponent } from '../../components/order-receipt/order-receipt.component';
 import { OrderResponse } from '../../../../../../shared/interfaces/order.interface';
 import { CustomersService, CustomerView } from '../../../../../../core/services/customers/customers.service';
+import { MoneyAccount, MoneyService } from '../../../../../../core/services/finance/money.service';
 
 export type ConfirmCapabilityStatus =
   | 'ALLOWED_STORE_WIDE'
@@ -77,6 +78,9 @@ export class OrderCreatePage {
   readonly pos = inject(PosService);
   private readonly orders = inject(OrderService);
   private readonly customers = inject(CustomersService);
+  private readonly money = inject(MoneyService);
+  readonly cashAccounts = signal<MoneyAccount[]>([]);
+  readonly cashAccountId = signal('');
   private readonly destroyRef = inject(DestroyRef);
   readonly products = signal<StoreProductManagementItem[]>([]);
   readonly cartItems = signal<{ product: StoreProductManagementItem; quantity: number }[]>([]);
@@ -267,6 +271,15 @@ export class OrderCreatePage {
 
   constructor() {
     this.restoreParkedOrders();
+    // Quỹ tiền mặt nhận tiền POS: chỉ ACTIVE/CASH; backend vẫn validate scope.
+    this.money.listAccounts().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (a) => {
+        const cash = (a ?? []).filter((x) => x.status === 'ACTIVE' && x.accountType === 'CASH');
+        this.cashAccounts.set(cash);
+        if (cash.length === 1) this.cashAccountId.set(cash[0].id);
+      },
+      error: () => this.cashAccounts.set([]),
+    });
 
     effect(() => {
       // Khi thay đổi store, user hoặc merchant: nạp lại danh sách đơn tạm giữ đúng ngữ cảnh và đóng modal
@@ -675,7 +688,7 @@ export class OrderCreatePage {
     this.submitting.set(true);
     this.actionError.set(null);
     this.orders
-      .confirmDirectPayment(order.id, 'CASH')
+      .confirmDirectPayment(order.id, 'CASH', this.cashAccountId() || undefined)
       .pipe(
         finalize(() => this.submitting.set(false)),
         takeUntilDestroyed(this.destroyRef),

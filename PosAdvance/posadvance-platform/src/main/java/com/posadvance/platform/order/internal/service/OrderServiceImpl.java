@@ -707,7 +707,9 @@ public class OrderServiceImpl implements OrderService {
                     merchantId,
                     order.getStoreId(),
                     order.getTotalAmount(),
-                    targetMethod);
+                    targetMethod,
+                    request != null ? request.getMoneyAccountId() : null,
+                    confirmation.membershipId());
         } catch (Exception ex) {
             log.error("Lỗi khi ghi nhận giao dịch tài chính sang Finance cho orderId={}: {}", orderId, ex.getMessage(),
                     ex);

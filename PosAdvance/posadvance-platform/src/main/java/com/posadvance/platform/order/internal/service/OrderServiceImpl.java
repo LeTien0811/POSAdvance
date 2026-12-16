@@ -835,6 +835,11 @@ public class OrderServiceImpl implements OrderService {
                 }
             }
             orderRepository.save(order);
+            // PayOS/webhook xác nhận thanh toán: ghi sổ như thanh toán trực tiếp
+            // (Nợ 1121 ngân hàng trừ khi phương thức là tiền mặt); idempotent theo
+            // event key nên callback lặp không tạo bút toán trùng, thất bại ghi sổ
+            // được lưu thành nghĩa vụ bền vững theo DEC-ACC-02.
+            postSaleToAccounting(order, "PAYMENT_CALLBACK");
             if("RESERVATION".equals(order.getInventoryFulfillmentMode())){
                 if(reservationLifecycle==null)throw new IllegalStateException("RESERVATION_LIFECYCLE_REQUIRED");reservationLifecycle.paid(order);
             }

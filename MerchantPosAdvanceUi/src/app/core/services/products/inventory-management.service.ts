@@ -9,8 +9,8 @@ import {
   StockTakeRequest,
   StockTakeResponse,
   StockLotItem,
-  StockDailyCloseRequest,
-  StockDailyCloseResponse,
+  StoreLotPriorityItem,
+  LotAllocationPreviewResult,
 } from '../../../shared/interfaces/inventory-management.interface';
 import { StoreProductManagementItem } from '../../../shared/interfaces/product-management.interface';
 import { inject, Injectable, signal } from '@angular/core';
@@ -271,14 +271,22 @@ export class InventoryManagementService {
     return this.apiService.get<{data: StockLotItem[]}>('/api/v1/inventory/lots', { storeId, merchantProductId }).pipe(timeout(20000), map(res => res.data ?? []));
   }
 
-  // Chốt sổ cuối ngày: tạo/lấy bản nháp theo ngày, ghi sổ chính thức khi xác nhận
-  createOrGetDailyClose(payload: StockDailyCloseRequest) {
-    return this.apiService.post<{data: StockDailyCloseResponse}>('/api/v1/catalog/stock-daily-closes', payload).pipe(timeout(20000), map(res => res.data));
+  // Thứ tự ưu tiên xuất lô thủ công (chỉ các bản active, rank tăng dần).
+  getLotPriorities(storeId: string, merchantProductId: string) {
+    return this.apiService.get<{data: StoreLotPriorityItem[]}>('/api/v1/inventory/lots/priorities', { storeId, merchantProductId })
+      .pipe(timeout(20000), map(res => res.data ?? []));
   }
-  postDailyClose(id: string) {
-    return this.apiService.post<{data: StockDailyCloseResponse}>(`/api/v1/catalog/stock-daily-closes/${encodeURIComponent(id)}/post`, {}).pipe(timeout(20000), map(res => res.data));
+  // Upsert một lô: isActive=false để gỡ khỏi thứ tự thủ công (không xóa lịch sử).
+  setLotPriority(payload: { storeId: string; merchantProductId: string; lotId: string;
+      priorityRank: number; isActive: boolean; reason?: string }) {
+    return this.apiService.post<{data: StoreLotPriorityItem}>('/api/v1/inventory/lots/priorities', payload)
+      .pipe(timeout(20000), map(res => res.data));
   }
-  getDailyClose(id: string) {
-    return this.apiService.get<{data: StockDailyCloseResponse}>(`/api/v1/catalog/stock-daily-closes/${encodeURIComponent(id)}`).pipe(timeout(20000), map(res => res.data));
+  // Mô phỏng phân bổ theo thứ tự ưu tiên thủ công + policy; không trừ kho.
+  // Tuyệt đối không dùng /allocate-smart (server khóa, trả 422).
+  previewLotAllocation(payload: { storeId: string; merchantProductId: string;
+      requestedQty: number; policy: 'FEFO' | 'FIFO' }) {
+    return this.apiService.post<{data: LotAllocationPreviewResult}>('/api/v1/inventory/lots/preview-allocation', payload)
+      .pipe(timeout(20000), map(res => res.data));
   }
 }

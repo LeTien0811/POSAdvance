@@ -238,13 +238,24 @@ export interface StockLotItem {
   initialQty?: number; unitCost?: number; status?: string;
   onHandQty?: number; reservedQty?: number; createdAt?: string;
 }
-
-// Chốt sổ kho cuối ngày (backend StockDailyCloseController, quyền INVENTORY_ADJUST;
-// duy nhất theo cửa hàng + ngày nghiệp vụ, create trả bản nháp hiện có nếu đã tạo)
-export interface StockDailyCloseRequest { storeId: string; businessDate: string; notes?: string; }
-export interface StockDailyCloseResponse {
-  id: string; merchantId?: string; storeId: string; businessDate: string;
-  status: StockDocumentStatus; notes?: string; postedAt?: string; createdAt?: string;
-  totalSoldQty?: number; movementCount?: number;
-  items?: { merchantProductId: string; productName?: string; soldQty?: number; closingQty?: number }[];
+// Phân bổ lô thủ công: thứ tự ưu tiên xuất lô theo cửa hàng + sản phẩm.
+// Khớp StoreLotPriorityRequest/Response (StockLotController /priorities);
+// SmartPickingService tiêu thụ các lô ưu tiên active theo priorityRank trước
+// khi tới thứ tự FEFO/FIFO còn lại. Không có API chọn lô theo từng đơn:
+// /allocate-smart bị khóa, phân bổ thật chỉ qua checkout phía server.
+export interface StoreLotPriorityItem {
+  priorityId: string; merchantId?: string; storeId: string;
+  merchantProductId: string; lotId: string; priorityRank: number;
+  isActive: boolean; reason?: string; createdBy?: string;
+  createdAt?: string; version?: number;
+}
+export interface LotAllocationPreviewItem {
+  lotId: string; lotCode?: string; allocatedQty: number;
+  unitCost?: number; expiryAt?: string; pickingPolicy?: string;
+  certaintyLevel?: string;
+}
+export interface LotAllocationPreviewResult {
+  merchantProductId: string; storeId: string; requestedQty: number;
+  totalAllocatedQty: number; shortageQty: number; isFullyAllocated: boolean;
+  pickingPolicy: string; allocatedLots: LotAllocationPreviewItem[];
 }

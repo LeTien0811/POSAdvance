@@ -153,6 +153,16 @@ public class StockLotService {
         var actor = actorContextProvider.current();
         StockLot lot = lotRepository.findById(request.getLotId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lô hàng: " + request.getLotId()));
+        // Phân bổ thủ công chỉ áp dụng cho lô thuộc đúng Merchant của actor,
+        // đúng cửa hàng và sản phẩm trong yêu cầu; lệch scope coi như không tồn tại.
+        if (!actor.merchantId().equals(lot.getMerchantId())
+                || !request.getStoreId().equals(lot.getStoreId())
+                || !request.getMerchantProductId().equals(lot.getMerchantProductId())) {
+            throw new ResourceNotFoundException("Không tìm thấy lô hàng: " + request.getLotId());
+        }
+        if (request.getPriorityRank() == null || request.getPriorityRank() < 1) {
+            throw new BusinessException("priorityRank phải từ 1 trở lên", HttpStatus.BAD_REQUEST);
+        }
 
         Optional<StoreLotPriority> existing = priorityRepository.findByStoreIdAndMerchantProductIdAndLotId(
                 request.getStoreId(), request.getMerchantProductId(), request.getLotId());
@@ -238,7 +248,7 @@ public class StockLotService {
 
             boolean matched;
             String status;
-            if (trackingMode == com.posadvance.platform.product.api.enums.InventoryTrackingMode.LOT_TRACKED) {
+            if (trackingMode == com.posadvance.platform.catalog.api.enums.InventoryTrackingMode.LOT_TRACKED) {
                 matched = (difference.compareTo(BigDecimal.ZERO) == 0);
                 status = matched ? "MATCHED" : "MISMATCHED";
                 if (!matched) allMatched = false;

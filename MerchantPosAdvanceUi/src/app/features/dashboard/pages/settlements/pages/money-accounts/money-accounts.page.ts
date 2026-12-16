@@ -25,6 +25,9 @@ interface CashbookIntent {
   membershipId: string;
   fingerprint: string;
   idempotencyKey: string;
+  // Đã từng có lần thử mơ hồ (mạng/timeout/5xx hoặc khôi phục sau tải lại trang):
+  // 4xx sau đó không chứng minh lần thử trước chưa ghi, nên không tự xóa bằng chứng.
+  ambiguousAttempt?: boolean;
 }
 
 /**
@@ -82,6 +85,7 @@ export class MoneyAccountsPage {
   // Có intent chưa rõ kết quả trong đúng scope hiện tại: UI cảnh báo và
   // chặn ghi chứng từ khác nội dung cho tới khi intent được giải quyết.
   readonly hasUnresolvedCashbookIntent = signal(false);
+  readonly cashbookNeedsAcknowledge = signal(false);
 
   // Form chuyển tiền giữa hai tài khoản của Merchant (MoneyService.transfer).
   transferFromId = '';
@@ -90,6 +94,7 @@ export class MoneyAccountsPage {
   transferFee: number | null = 0;
   private transferIntent: CashbookIntent | null = null;
   readonly hasUnresolvedTransferIntent = signal(false);
+  readonly transferNeedsAcknowledge = signal(false);
 
   constructor() { queueMicrotask(() => this.load()); }
 
@@ -203,8 +208,15 @@ export class MoneyAccountsPage {
           // ghi trùng, chứng từ khác nội dung bị chặn cho tới khi intent này rõ kết quả.
           const status = err?.status ?? 0;
           const definitiveRejection = status >= 400 && status < 500 && status !== 408 && status !== 429;
-          if (definitiveRejection && this.cashbookIntent === intent) this.clearCashbookIntent();
-          this.error.set(definitiveRejection
+          if (!definitiveRejection) { intent.ambiguousAttempt = true; this.persistCashbookIntent(intent); }
+          // 4xx chỉ dứt điểm khi chưa từng mơ hồ; nếu đã mơ hồ, lần thử trước
+          // có thể đã ghi nên giữ bằng chứng tới khi người dùng kiểm tra và xác nhận.
+          const needsAck = definitiveRejection && !!intent.ambiguousAttempt;
+          if (definitiveRejection && !needsAck && this.cashbookIntent === intent) this.clearCashbookIntent();
+          if (needsAck) this.cashbookNeedsAcknowledge.set(true);
+          this.error.set(needsAck
+            ? 'Lần thử lại bị từ chối, nhưng lần thử trước chưa rõ kết quả nên chưa thể kết luận chưa ghi. Kiểm tra số dư/lịch sử tài khoản, rồi bấm xác nhận đã kiểm tra để bỏ chứng từ này.'
+            : definitiveRejection
             ? 'Không ghi được sổ quỹ. Kiểm tra quyền PAYMENT_OPERATION, số dư và số tiền rồi thử lại.'
             : 'Chưa rõ kết quả ghi sổ quỹ do lỗi kết nối hoặc máy chủ. Bấm ghi lại với nguyên nội dung để kiểm tra trùng, không đổi số tiền/ghi chú trước khi rõ kết quả.');
         },
@@ -263,12 +275,37 @@ export class MoneyAccountsPage {
         error: (err: { status?: number }) => {
           const status = err?.status ?? 0;
           const definitive = status >= 400 && status < 500 && status !== 408 && status !== 429;
-          if (definitive && this.transferIntent === intent) this.clearTransferIntent();
-          this.error.set(definitive
+          if (!definitive) {
+            intent.ambiguousAttempt = true;
+            try { sessionStorage.setItem(`${TRANSFER_INTENT_STORAGE_PREFIX}${intent.merchantId}:${intent.membershipId}`, JSON.stringify(intent)); } catch { /* giữ trong bộ nhớ */ }
+          }
+          const needsAck = definitive && !!intent.ambiguousAttempt;
+          if (definitive && !needsAck && this.transferIntent === intent) this.clearTransferIntent();
+          if (needsAck) this.transferNeedsAcknowledge.set(true);
+          this.error.set(needsAck
+            ? 'Lần thử lại bị từ chối, nhưng lần thử trước chưa rõ kết quả nên chưa thể kết luận chưa chuyển. Kiểm tra số dư/lịch sử hai tài khoản, rồi bấm xác nhận đã kiểm tra để bỏ lệnh này.'
+            : definitive
             ? 'Không chuyển được tiền. Kiểm tra quyền PAYMENT_OPERATION, số dư tài khoản nguồn và số tiền/phí.'
             : 'Chưa rõ kết quả chuyển tiền do lỗi kết nối hoặc máy chủ. Gửi lại nguyên nội dung để kiểm tra trùng, không đổi số tiền trước khi rõ kết quả.');
         },
       });
+  }
+
+  acknowledgeCashbookIntent(): void {
+    // Chỉ bỏ bằng chứng khi người dùng tường minh xác nhận đã kiểm tra số dư/lịch sử.
+    if (!this.cashbookNeedsAcknowledge()) return;
+    this.clearCashbookIntent();
+    this.error.set(null);
+    this.notice.set('Đã xác nhận kiểm tra chứng từ sổ quỹ chưa rõ kết quả. Có thể ghi chứng từ mới.');
+    this.load();
+  }
+
+  acknowledgeTransferIntent(): void {
+    if (!this.transferNeedsAcknowledge()) return;
+    this.clearTransferIntent();
+    this.error.set(null);
+    this.notice.set('Đã xác nhận kiểm tra lệnh chuyển tiền chưa rõ kết quả. Có thể chuyển chứng từ mới.');
+    this.load();
   }
 
   private restoreIntent(prefix: string, keyPrefix: string, merchantId: string, membershipId: string): CashbookIntent | null {
@@ -280,7 +317,7 @@ export class MoneyAccountsPage {
         && typeof intent.fingerprint === 'string'
         && typeof intent.idempotencyKey === 'string'
         && intent.idempotencyKey.startsWith(keyPrefix)
-        ? intent as CashbookIntent : null;
+        ? { ...(intent as CashbookIntent), ambiguousAttempt: intent.ambiguousAttempt ?? true } : null;
     } catch { return null; }
   }
 
@@ -288,6 +325,7 @@ export class MoneyAccountsPage {
     const intent = this.transferIntent;
     this.transferIntent = null;
     this.hasUnresolvedTransferIntent.set(false);
+    this.transferNeedsAcknowledge.set(false);
     if (!intent) return;
     try {
       sessionStorage.removeItem(`${TRANSFER_INTENT_STORAGE_PREFIX}${intent.merchantId}:${intent.membershipId}`);
@@ -317,7 +355,7 @@ export class MoneyAccountsPage {
         && typeof intent.fingerprint === 'string'
         && typeof intent.idempotencyKey === 'string'
         && intent.idempotencyKey.startsWith('cashbook-')
-        ? intent as CashbookIntent : null;
+        ? { ...(intent as CashbookIntent), ambiguousAttempt: intent.ambiguousAttempt ?? true } : null;
     } catch { return null; }
   }
 
@@ -333,6 +371,7 @@ export class MoneyAccountsPage {
     const intent = this.cashbookIntent;
     this.cashbookIntent = null;
     this.hasUnresolvedCashbookIntent.set(false);
+    this.cashbookNeedsAcknowledge.set(false);
     if (!intent) return;
     try {
       sessionStorage.removeItem(

@@ -116,7 +116,12 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         category.setName(CleanNewEntityUtils.checkFieldUpdate(request.name(), category.getName()));
         category.setDescription(CleanNewEntityUtils.checkFieldUpdate(request.description(), category.getDescription()));
         if (!isNullOrBlank(request.status())) {
-            category.setStatus(normalizeStatus(request.status()));
+            String newStatus = normalizeStatus(request.status());
+            // Không cho tắt danh mục còn sản phẩm qua đường update; phải dùng thay thế.
+            if ("INACTIVE".equals(newStatus) && !"INACTIVE".equals(category.getStatus())) {
+                requireNoAssignedProducts(actor, categoryId);
+            }
+            category.setStatus(newStatus);
         }
         if (request.sortOrder() != null) {
             category.setSortOrder(request.sortOrder());
@@ -179,7 +184,23 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
             throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
         }
         requireOwned(actor, categoryId);
+        // Tắt danh mục còn sản phẩm bị chặn: dùng replace-and-inactivate để
+        // chuyển sản phẩm sang danh mục thay thế trong cùng transaction.
+        if ("INACTIVE".equals(status) && !"INACTIVE".equals(category.getStatus())) {
+            requireNoAssignedProducts(actor, categoryId);
+        }
         category.setStatus(status);
+    }
+
+    private void requireNoAssignedProducts(CurrentActorContext actor, String categoryId) {
+        Long count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM catalog_schema.merchant_products "
+                        + "WHERE merchant_id = ? AND category_id = ?",
+                Long.class, actor.merchantId(), categoryId);
+        if (count != null && count > 0) {
+            throw new BusinessException(
+                    "CATEGORY_HAS_PRODUCTS_USE_REPLACEMENT", HttpStatus.CONFLICT);
+        }
     }
 
     private CurrentActorContext requireMerchantActor() {

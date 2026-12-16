@@ -50,6 +50,11 @@
           <p role="alert">Còn chứng từ sổ quỹ chưa rõ kết quả trong Merchant/người dùng hiện tại.
              Ghi lại nguyên nội dung cũ để xác nhận; chứng từ khác nội dung sẽ bị chặn.</p>
         }
+        @if (cashbookNeedsAcknowledge()) {
+          <p role="alert">Lần thử trước chưa rõ kết quả và lần thử lại bị từ chối.
+             Kiểm tra số dư/lịch sử tài khoản trước khi bỏ chứng từ này.</p>
+          <button type="button" (click)="acknowledgeCashbookIntent()" [disabled]="saving()">Đã kiểm tra số dư/lịch sử — bỏ chứng từ chưa rõ</button>
+        }
         <label>Tài khoản
           <select name="cashbookAccountId" [(ngModel)]="cashbookAccountId" [disabled]="saving()">
             @for (r of rows(); track r.id) { <option [value]="r.id">{{ r.name }}</option> }
@@ -73,6 +78,11 @@
         @if (hasUnresolvedTransferIntent()) {
           <p role="alert">Còn lệnh chuyển tiền chưa rõ kết quả. Gửi lại nguyên nội dung cũ để xác nhận;
              chứng từ khác nội dung sẽ bị chặn.</p>
+        }
+        @if (transferNeedsAcknowledge()) {
+          <p role="alert">Lần thử trước chưa rõ kết quả và lần thử lại bị từ chối.
+             Kiểm tra số dư/lịch sử hai tài khoản trước khi bỏ lệnh này.</p>
+          <button type="button" (click)="acknowledgeTransferIntent()" [disabled]="saving()">Đã kiểm tra số dư/lịch sử — bỏ lệnh chưa rõ</button>
         }
         <label>Tài khoản nguồn
           <select name="transferFromId" [(ngModel)]="transferFromId" [disabled]="saving()">

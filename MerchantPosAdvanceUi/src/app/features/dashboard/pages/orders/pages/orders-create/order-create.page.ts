@@ -24,6 +24,7 @@ import { StoreProductManagementItem } from '../../../../../../shared/interfaces/
 import { AppModalComponent } from '../../../../../../shared/components/app-modal/app-modal.component';
 import { OrderReceiptComponent } from '../../components/order-receipt/order-receipt.component';
 import { OrderResponse } from '../../../../../../shared/interfaces/order.interface';
+import { CustomersService, CustomerView } from '../../../../../../core/services/customers/customers.service';
 
 export type ConfirmCapabilityStatus =
   | 'ALLOWED_STORE_WIDE'
@@ -75,6 +76,7 @@ export class OrderCreatePage {
   readonly storeContext = inject(StoreContextService);
   readonly pos = inject(PosService);
   private readonly orders = inject(OrderService);
+  private readonly customers = inject(CustomersService);
   private readonly destroyRef = inject(DestroyRef);
   readonly products = signal<StoreProductManagementItem[]>([]);
   readonly cartItems = signal<{ product: StoreProductManagementItem; quantity: number }[]>([]);
@@ -83,6 +85,16 @@ export class OrderCreatePage {
   readonly errorMessage = signal<string | null>(null);
   readonly actionError = signal<string | null>(null);
   readonly keyword = signal('');
+  /** FIN-07: phương thức thanh toán tại quầy; DEBT (ghi sổ nợ) bắt buộc chọn khách. */
+  readonly paymentMethod = signal<'CASH' | 'DEBT'>('CASH');
+  readonly debtCustomer = signal<CustomerView | null>(null);
+  readonly debtCandidates = signal<CustomerView[]>([]);
+  readonly debtLookupError = signal<string | null>(null);
+  debtLookupName = '';
+  debtLookupPhone = '';
+  readonly debtCustomerMissing = computed(
+    () => this.paymentMethod() === 'DEBT' && !this.debtCustomer(),
+  );
   readonly page = signal(0);
   readonly total = signal(0);
   private readonly refresh = signal(0);
@@ -421,6 +433,35 @@ export class OrderCreatePage {
     if (!this.locked())
       this.cartItems.update((items) => items.filter((i) => i.product.productId !== id));
   }
+  setPaymentMethod(method: 'CASH' | 'DEBT') {
+    if (this.locked()) return;
+    this.paymentMethod.set(method);
+    this.actionError.set(null);
+  }
+  lookupDebtCustomer() {
+    this.debtLookupError.set(null);
+    if (!this.debtLookupName.trim() || !this.debtLookupPhone.trim()) {
+      this.debtLookupError.set('Nhập tên và số điện thoại để tra cứu khách ghi nợ.');
+      return;
+    }
+    this.customers.lookup(this.debtLookupName.trim(), this.debtLookupPhone.trim()).subscribe({
+      next: (r) => {
+        const all = [...(r.exactMatches ?? []), ...(r.samePhoneDifferentName ?? [])];
+        this.debtCandidates.set(all);
+        if (!all.length) this.debtLookupError.set('Không tìm thấy khách trong doanh nghiệp hiện tại.');
+        else if (all.length === 1) this.pickDebtCustomer(all[0]);
+      },
+      error: (e) => this.debtLookupError.set(e?.error?.message ?? 'Tra cứu khách thất bại.'),
+    });
+  }
+  pickDebtCustomer(customer: CustomerView) {
+    this.debtCustomer.set(customer);
+    this.debtCandidates.set([]);
+    this.actionError.set(null);
+  }
+  clearDebtCustomer() {
+    if (!this.locked()) this.debtCustomer.set(null);
+  }
   onCheckout() {
     if (
       !this.authorization.canAccess({
@@ -434,6 +475,10 @@ export class OrderCreatePage {
       return;
     const storeId = this.storeContext.currentStoreId();
     if (this.submitting() || !storeId || !this.sameStore()) return;
+    if (!this.pos.attempt() && this.debtCustomerMissing()) {
+      this.actionError.set('Đơn ghi sổ nợ (DEBT) bắt buộc chọn khách hàng trước khi tạo đơn.');
+      return;
+    }
     if (this.order()) return;
     if (
       !this.pos.attempt() &&
@@ -450,7 +495,8 @@ export class OrderCreatePage {
     this.pos
       .checkout({
         storeId,
-        paymentMethod: 'CASH',
+        paymentMethod: this.paymentMethod(),
+        customerId: this.paymentMethod() === 'DEBT' ? this.debtCustomer()!.id : undefined,
         items: this.cartItems().map((i) => ({
           variantId: i.product.productId,
           quantity: i.quantity,
@@ -616,6 +662,8 @@ export class OrderCreatePage {
   discardFailed() {
     this.pos.discardFailed();
     this.cartItems.set([]);
+    this.paymentMethod.set('CASH');
+    this.debtCustomer.set(null);
     this.actionError.set(null);
   }
 

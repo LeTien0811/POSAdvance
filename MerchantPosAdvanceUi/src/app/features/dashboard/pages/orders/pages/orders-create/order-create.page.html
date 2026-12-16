@@ -1,52 +1,39 @@
-<div class="w-full h-full min-h-0 flex flex-col p-2.5 sm:p-4 lg:p-6 bg-greyScale-25 gap-3 overflow-x-hidden overflow-y-hidden">
+<div class="w-full h-full min-h-0 flex flex-col p-3 sm:p-4 lg:p-6 bg-greyScale-25 gap-3.5 overflow-hidden">
   <!-- 1. Header & Điều hướng -->
-  <header class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3 shrink-0 min-w-0">
-    <div class="min-w-0">
-      <h1 class="text-lg sm:text-2xl font-bold text-greyScale-800 tracking-tight truncate m-0">POS Thu ngân</h1>
-      <p class="text-xs sm:text-sm text-greyScale-600 mt-0.5 truncate m-0">
-        {{ storeContext.currentStoreName() || 'Chưa chọn cửa hàng' }} · Thanh toán tiền mặt tại quầy
+  <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+    <div>
+      <h1 class="text-xl sm:text-2xl font-bold text-greyScale-800 tracking-tight">POS Thu ngân</h1>
+      <p class="text-xs sm:text-sm text-greyScale-600 mt-0.5">
+        {{ storeContext.currentStoreName() || 'Chưa chọn cửa hàng' }} · Thanh toán tại quầy
       </p>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2 shrink-0 min-w-0">
-      <!-- Bước Mobile/Tablet (< xl): 1. Sản phẩm -> 2. Giỏ hàng -> 3. Thanh toán -->
-      <div class="xl:hidden w-full sm:w-auto grid grid-cols-3 sm:inline-flex items-center p-1 bg-greyScale-100 rounded-lg border border-greyScale-200 gap-1">
+    <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+      <!-- Nút chuyển tab trên Mobile/Tablet (< xl) -->
+      <div class="xl:hidden inline-flex items-center p-1 bg-greyScale-100 rounded-lg border border-greyScale-200">
         <button
           type="button"
           (click)="setMobileTab('CATALOG')"
-          class="min-h-[40px] inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-xs font-medium transition cursor-pointer"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition cursor-pointer"
           [ngClass]="activeMobileTab() === 'CATALOG' ? 'bg-white text-greyScale-900 font-semibold shadow-xs' : 'text-greyScale-600 hover:text-greyScale-900'"
           aria-label="Xem danh mục sản phẩm"
         >
-          <i class="pi pi-th-large text-xs" aria-hidden="true"></i>
-          <span class="truncate">1. Sản phẩm</span>
+          <i class="pi pi-th-large text-xs"></i>
+          <span>Sản phẩm</span>
         </button>
         <button
           type="button"
           (click)="setMobileTab('CART')"
-          class="min-h-[40px] inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-xs font-medium transition cursor-pointer relative"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition cursor-pointer relative"
           [ngClass]="activeMobileTab() === 'CART' ? 'bg-white text-greyScale-900 font-semibold shadow-xs' : 'text-greyScale-600 hover:text-greyScale-900'"
           aria-label="Xem giỏ hàng"
         >
-          <i class="pi pi-shopping-cart text-xs" aria-hidden="true"></i>
-          <span class="truncate">2. Giỏ</span>
+          <i class="pi pi-shopping-cart text-xs"></i>
+          <span>Giỏ hàng</span>
           @if (totalCartCount() > 0) {
             <span class="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold font-mono bg-primary-300 text-white">
               {{ totalCartCount() }}
             </span>
-          }
-        </button>
-        <button
-          type="button"
-          (click)="setMobileTab('PAYMENT')"
-          class="min-h-[40px] inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-xs font-medium transition cursor-pointer relative"
-          [ngClass]="activeMobileTab() === 'PAYMENT' ? 'bg-white text-greyScale-900 font-semibold shadow-xs' : 'text-greyScale-600 hover:text-greyScale-900'"
-          aria-label="Xem thanh toán đơn hàng"
-        >
-          <i class="pi pi-wallet text-xs" aria-hidden="true"></i>
-          <span class="truncate">3. Thu tiền</span>
-          @if (pos.attempt()) {
-            <span class="w-2 h-2 rounded-full bg-alertWarning-100 shrink-0" aria-hidden="true"></span>
           }
         </button>
       </div>
@@ -55,12 +42,11 @@
       <button
         type="button"
         (click)="toggleParkedModal()"
-        class="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-greyScale-300 bg-white hover:bg-greyScale-50 text-greyScale-700 text-xs sm:text-sm font-medium transition shadow-xs cursor-pointer relative"
+        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-greyScale-300 bg-white hover:bg-greyScale-50 text-greyScale-700 text-xs sm:text-sm font-medium transition shadow-xs cursor-pointer relative"
         aria-label="Xem đơn hàng chờ thanh toán"
       >
-        <i class="pi pi-inbox text-xs" aria-hidden="true"></i>
-        <span>Đơn chờ</span>
-        <span class="hidden sm:inline">thanh toán</span>
+        <i class="pi pi-inbox text-xs"></i>
+        <span>Đơn chờ thanh toán</span>
         @if (parkedOrders().length > 0) {
           <span class="inline-flex items-center justify-center min-w-[20px] h-[20px] px-1 rounded-full text-[10px] font-bold font-mono bg-amber-500 text-white">
             {{ parkedOrders().length }}
@@ -72,9 +58,9 @@
       <a
         *hasPermission="permissions.ORDER.DIRECTORY"
         routerLink="/dashboard/orders/list"
-        class="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-greyScale-300 bg-white hover:bg-greyScale-50 text-greyScale-700 text-xs sm:text-sm font-medium transition shadow-xs cursor-pointer no-underline"
+        class="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-greyScale-300 bg-white hover:bg-greyScale-50 text-greyScale-700 text-xs sm:text-sm font-medium transition shadow-xs cursor-pointer"
       >
-        <i class="pi pi-list text-xs" aria-hidden="true"></i>
+        <i class="pi pi-list text-xs"></i>
         <span>Danh sách đơn hàng</span>
       </a>
     </div>
@@ -137,16 +123,9 @@
     </div>
   }
 
-  <!-- 4. Quản lý trạng thái giao dịch POS đang diễn ra (pos.attempt): Luôn hiện ở Desktop >= xl, hoặc ở tab 3. Thu tiền trên Mobile -->
+  <!-- 4. Quản lý trạng thái giao dịch POS đang diễn ra (pos.attempt) -->
   @if (pos.attempt(); as attempt) {
-    <section
-      class="shrink-0 p-3.5 sm:p-5 bg-white border border-greyScale-200 rounded-xl space-y-3 shadow-xs overflow-y-auto max-h-full"
-      [ngClass]="{
-        'hidden xl:block': activeMobileTab() !== 'PAYMENT',
-        'block flex-1 min-h-0 xl:flex-none': activeMobileTab() === 'PAYMENT'
-      }"
-      aria-live="polite"
-    >
+    <section class="shrink-0 p-4 sm:p-5 bg-white border border-greyScale-200 rounded-xl space-y-3 shadow-xs" aria-live="polite">
       @if (!sameStore()) {
         <div class="flex items-start gap-2.5 text-alertWarning-200">
           <i class="pi pi-exclamation-triangle text-base mt-0.5"></i>
@@ -205,31 +184,6 @@
                 <span>Người tạo: <strong class="text-greyScale-800">{{ current.cashierName || current.cashierKeycloakUserId }}</strong></span>
               }
             </div>
-            @if (lifecycle(); as lc) {
-              <div class="flex flex-wrap items-center gap-1.5 mt-2">
-                <span class="px-2 py-0.5 rounded-md text-[11px] font-medium" [ngClass]="badgeClass(lc.order.tone)">
-                  Đơn: {{ lc.order.label }}
-                </span>
-                <span class="px-2 py-0.5 rounded-md text-[11px] font-medium" [ngClass]="badgeClass(lc.payment.tone)">
-                  Thanh toán: {{ lc.payment.label }}
-                </span>
-                @if (lc.fulfillment) {
-                  <span class="px-2 py-0.5 rounded-md text-[11px] font-medium" [ngClass]="badgeClass(lc.fulfillment.tone)">
-                    Kho/Thực hiện: {{ lc.fulfillment.label }}
-                  </span>
-                }
-                @if (lc.returnInfo) {
-                  <span class="px-2 py-0.5 rounded-md text-[11px] font-medium" [ngClass]="badgeClass(lc.returnInfo.tone)">
-                    {{ lc.returnInfo.label }}
-                  </span>
-                }
-              </div>
-              @if (lc.hasIncompleteFulfillmentWarning) {
-                <p role="status" class="mt-2 rounded-lg bg-alertWarning-0 border border-alertWarning-100 px-2.5 py-1.5 text-xs text-alertWarning-200 m-0">
-                  Đơn đã ghi nhận tiền nhưng phần xuất kho chưa hoàn tất ({{ current.inventoryFulfillmentStatus }}). Không coi là đã hoàn tất toàn bộ.
-                </p>
-              }
-            }
             @if (current.status === 'AWAITING_PAYMENT') {
               <div class="text-[11px] text-greyScale-500 mt-1 flex items-center gap-1">
                 <i class="pi pi-box text-[10px]"></i>
@@ -373,7 +327,7 @@
           </p>
           <div class="flex flex-wrap gap-2">
             <button
-              *hasPermission="{allOf: [permissions.ORDER.POS_OPERATION, permissions.PRICING.CATALOG]}"
+              *hasPermission="{allOf: [permissions.ORDER.POS_OPERATION, permissions.PRODUCT.CATALOG, permissions.PRICING.CATALOG]}"
               type="button"
               class="px-3.5 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white text-xs font-semibold transition disabled:opacity-50 cursor-pointer shadow-xs"
               [disabled]="submitting() || !sameStore()"
@@ -409,32 +363,10 @@
         </div>
       }
     </section>
-  } @else if (activeMobileTab() === 'PAYMENT') {
-    <!-- Mobile Empty State cho bước 3. Thanh toán khi chưa tạo đơn -->
-    <section class="xl:hidden flex-1 min-h-0 bg-white border border-greyScale-200 rounded-xl p-6 flex flex-col items-center justify-center text-center space-y-3">
-      <i class="pi pi-wallet text-3xl text-greyScale-300" aria-hidden="true"></i>
-      <h2 class="title-h3 m-0 text-greyScale-900">Chưa có đơn hàng chờ thu tiền</h2>
-      <p class="body-small m-0 text-greyScale-500 max-w-xs">
-        Vui lòng chọn sản phẩm và nhấn "Tạo đơn tiền mặt" từ giỏ hàng để bắt đầu xác nhận thanh toán.
-      </p>
-      <div class="flex flex-wrap items-center justify-center gap-2">
-        <button type="button" (click)="setMobileTab('CATALOG')" class="btn-sm btn-secondary min-h-[44px]">
-          1. Chọn sản phẩm
-        </button>
-        @if (totalCartCount() > 0) {
-          <button type="button" (click)="setMobileTab('CART')" class="btn-sm btn-primary min-h-[44px]">
-            2. Mở giỏ hàng ({{ totalCartCount() }})
-          </button>
-        }
-      </div>
-    </section>
   }
 
   <!-- 5. Khung làm việc chính: Split View Danh mục (Catalog) & Giỏ hàng (Cart) -->
-  <div
-    class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_400px] 2xl:grid-cols-[minmax(0,1fr)_440px] gap-4 flex-1 min-h-0 overflow-hidden"
-    [ngClass]="{ 'hidden xl:grid': activeMobileTab() === 'PAYMENT' }"
-  >
+  <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_400px] 2xl:grid-cols-[minmax(0,1fr)_440px] gap-4 flex-1 min-h-0 overflow-hidden">
 
     <!-- CỘT 1: Danh mục sản phẩm (Catalog Panel) -->
     <section
@@ -457,9 +389,9 @@
               #searchInput
               type="search"
               aria-label="Tìm sản phẩm"
-              placeholder="Tên sản phẩm, SKU hoặc barcode (nhấn /)..."
+              placeholder="Tên sản phẩm, SKU hoặc barcode..."
               (input)="search(searchInput.value)"
-              class="w-full min-h-[44px] pl-10 pr-9 py-2 sm:py-2.5 text-xs sm:text-sm border border-greyScale-300 rounded-lg bg-greyScale-25 text-greyScale-800 placeholder:text-greyScale-400 focus:outline-none focus:ring-2 focus:ring-primary-300 focus:bg-white transition"
+              class="w-full pl-10 pr-9 py-2 sm:py-2.5 text-xs sm:text-sm border border-greyScale-300 rounded-lg bg-greyScale-25 text-greyScale-800 placeholder:text-greyScale-400 focus:outline-none focus:ring-2 focus:ring-primary-300 focus:bg-white transition"
             />
             @if (searchInput.value) {
               <button
@@ -637,33 +569,11 @@
                   {{ item.product.name }}
                 </p>
                 <p class="text-xs text-greyScale-500 font-mono tabular-nums mt-0.5">
-                  {{ lineUnitPrice(item) | currency:'VND':'symbol':'1.0-0' }} / {{ item.sellingUnitCode || item.product.unitCode || 'đơn vị' }}
+                  {{ item.product.effectiveDisplayPrice | currency:'VND':'symbol':'1.0-0' }} / {{ item.product.unitCode || 'đơn vị' }}
                 </p>
-                @if (pricedSellingUnits(item.product).length > 1) {
-                  <select
-                    [disabled]="locked()"
-                    [ngModel]="item.sellingUnitCode || item.product.unitCode"
-                    (ngModelChange)="selectCartUnit(item.product.productId, $event)"
-                    class="mt-1 px-2 py-0.5 text-xs border border-greyScale-300 rounded bg-white text-greyScale-800"
-                    [attr.aria-label]="'Chọn đơn vị bán ' + item.product.name"
-                  >
-                    @for (u of pricedSellingUnits(item.product); track u.unitCode) {
-                      <option [value]="u.unitCode">
-                        {{ u.displayName }} ({{ u.conversionFactor === 1 ? 'ĐV cơ sở' : '×' + u.conversionFactor }})
-                      </option>
-                    }
-                  </select>
-                }
-                @if (cartItemUnitOption(item); as uOpt) {
-                  @if (!uOpt.isBaseUnit && uOpt.conversionFactor > 1) {
-                    <p class="text-[11px] text-greyScale-500 mt-0.5">
-                      Quy đổi: {{ item.quantity * uOpt.conversionFactor }} {{ item.product.unitCode }}
-                    </p>
-                  }
-                }
               </div>
               <p class="font-mono font-bold text-sm text-greyScale-900 tabular-nums shrink-0">
-                {{ (item.quantity * lineUnitPrice(item)) | currency:'VND':'symbol':'1.0-0' }}
+                {{ (item.quantity * item.product.effectiveDisplayPrice!) | currency:'VND':'symbol':'1.0-0' }}
               </p>
             </div>
 
@@ -675,7 +585,7 @@
                   [disabled]="locked()"
                   [attr.aria-label]="'Giảm số lượng ' + item.product.name"
                   (click)="changeQty(item.product.productId, -1)"
-                  class="w-11 h-11 sm:w-9 sm:h-9 flex items-center justify-center text-greyScale-700 hover:bg-greyScale-100 active:bg-greyScale-200 transition disabled:opacity-50 cursor-pointer"
+                  class="w-8 h-8 flex items-center justify-center text-greyScale-700 hover:bg-greyScale-100 active:bg-greyScale-200 transition disabled:opacity-50 cursor-pointer"
                 >
                   <i class="pi pi-minus text-xs"></i>
                 </button>
@@ -687,7 +597,7 @@
                   [disabled]="locked()"
                   [attr.aria-label]="'Tăng số lượng ' + item.product.name"
                   (click)="changeQty(item.product.productId, 1)"
-                  class="w-11 h-11 sm:w-9 sm:h-9 flex items-center justify-center text-greyScale-700 hover:bg-greyScale-100 active:bg-greyScale-200 transition disabled:opacity-50 cursor-pointer"
+                  class="w-8 h-8 flex items-center justify-center text-greyScale-700 hover:bg-greyScale-100 active:bg-greyScale-200 transition disabled:opacity-50 cursor-pointer"
                 >
                   <i class="pi pi-plus text-xs"></i>
                 </button>
@@ -698,7 +608,7 @@
                 [disabled]="locked()"
                 [attr.aria-label]="'Xóa ' + item.product.name + ' khỏi giỏ'"
                 (click)="remove(item.product.productId)"
-                class="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-xs text-greyScale-400 hover:text-alertError-200 p-2 rounded transition cursor-pointer disabled:opacity-50"
+                class="text-xs text-greyScale-400 hover:text-alertError-200 p-1.5 rounded transition cursor-pointer disabled:opacity-50"
               >
                 <i class="pi pi-trash text-sm"></i>
               </button>
@@ -743,10 +653,42 @@
           </span>
         </div>
 
+        <!-- FIN-07: chọn phương thức thanh toán; DEBT bắt buộc khách -->
+        <div class="space-y-2">
+          <label class="text-xs font-semibold text-greyScale-700">Phương thức thanh toán</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" [disabled]="locked()" (click)="setPaymentMethod('CASH')"
+              [class]="paymentMethod() === 'CASH' ? 'h-10 rounded-lg bg-primary-300 text-white text-sm font-semibold disabled:opacity-50' : 'h-10 rounded-lg border border-greyScale-200 text-sm font-semibold text-greyScale-700 disabled:opacity-50'">Tiền mặt</button>
+            <button type="button" [disabled]="locked()" (click)="setPaymentMethod('DEBT')"
+              [class]="paymentMethod() === 'DEBT' ? 'h-10 rounded-lg bg-primary-300 text-white text-sm font-semibold disabled:opacity-50' : 'h-10 rounded-lg border border-greyScale-200 text-sm font-semibold text-greyScale-700 disabled:opacity-50'">Ghi sổ nợ</button>
+          </div>
+          @if (paymentMethod() === 'DEBT') {
+            @if (debtCustomer(); as customer) {
+              <div class="flex items-center justify-between rounded-lg bg-greyScale-50 px-3 py-2 text-sm">
+                <span>Khách ghi nợ: <strong>{{ customer.name }}</strong> · {{ customer.phone }}</span>
+                <button type="button" [disabled]="locked()" (click)="clearDebtCustomer()" class="text-xs text-alertError-200 disabled:opacity-50">Đổi khách</button>
+              </div>
+            } @else {
+              <p class="text-xs text-alertError-200">Đơn ghi sổ nợ bắt buộc chọn khách hàng.</p>
+              <div class="grid grid-cols-2 gap-2">
+                <input [(ngModel)]="debtLookupName" [disabled]="locked()" placeholder="Tên khách" class="h-10 rounded-lg border border-greyScale-200 px-3 text-sm" />
+                <input [(ngModel)]="debtLookupPhone" [disabled]="locked()" placeholder="Số điện thoại" class="h-10 rounded-lg border border-greyScale-200 px-3 text-sm" />
+              </div>
+              <button type="button" [disabled]="locked()" (click)="lookupDebtCustomer()" class="w-full h-10 rounded-lg border border-greyScale-200 text-sm font-semibold text-greyScale-700 disabled:opacity-50">Tra cứu khách</button>
+              @for (candidate of debtCandidates(); track candidate.id) {
+                <button type="button" (click)="pickDebtCustomer(candidate)" class="w-full text-left rounded-lg bg-greyScale-50 px-3 py-2 text-sm">
+                  {{ candidate.name }} · {{ candidate.phone }}
+                </button>
+              }
+              @if (debtLookupError()) { <p class="text-xs text-alertError-200">{{ debtLookupError() }}</p> }
+            }
+          }
+        </div>
+
         <button
-          *hasPermission="{allOf: [permissions.ORDER.POS_OPERATION, permissions.PRICING.CATALOG]}"
+          *hasPermission="{allOf: [permissions.ORDER.POS_OPERATION, permissions.PRODUCT.CATALOG, permissions.PRICING.CATALOG]}"
           type="button"
-          [disabled]="locked() || !storeContext.currentStoreId() || !validTotal()"
+          [disabled]="locked() || !storeContext.currentStoreId() || !validTotal() || debtCustomerMissing()"
           (click)="onCheckout()"
           class="w-full h-[52px] rounded-xl bg-primary-300 hover:bg-primary-400 text-white font-semibold text-sm sm:text-base transition-colors flex items-center justify-center gap-2 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
         >
@@ -755,7 +697,7 @@
             <span>Đang tạo đơn...</span>
           } @else {
             <i class="pi pi-check-circle text-sm"></i>
-            <span>Tạo đơn tiền mặt</span>
+            <span>{{ paymentMethod() === 'DEBT' ? 'Tạo đơn ghi sổ nợ' : 'Tạo đơn tiền mặt' }}</span>
           }
         </button>
       </div>
@@ -803,63 +745,7 @@
           </p>
         </div>
       } @else {
-        <!-- Mobile Card List (< md) cho Đơn chờ thanh toán -->
-        <div class="md:hidden space-y-2.5 max-h-80 overflow-y-auto">
-          @for (order of parkedOrders(); track order.id) {
-            <div class="border border-greyScale-200 rounded-xl bg-white p-3 space-y-2">
-              <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="font-mono font-semibold text-sm text-primary-300 truncate">{{ order.orderCode }}</div>
-                  <div class="text-xs text-greyScale-500">{{ order.createdAt | date:'HH:mm dd/MM' }} · {{ isOwnParkedOrder(order) ? 'Đơn của tôi' : (order.creatorName || 'Nhân viên khác') }}</div>
-                </div>
-                <span
-                  class="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase shrink-0"
-                  [ngClass]="{
-                    'bg-amber-50 text-amber-700 border border-amber-200': order.status === 'AWAITING_PAYMENT',
-                    'bg-emerald-50 text-emerald-700 border border-emerald-200': order.status === 'PAID',
-                    'bg-rose-50 text-rose-700 border border-rose-200': order.status === 'CANCELLED'
-                  }"
-                >
-                  {{ order.status }}
-                </span>
-              </div>
-              <div class="flex items-center justify-between gap-2 pt-1 border-t border-greyScale-100">
-                <span class="font-mono font-bold text-sm text-greyScale-900 tabular-nums">
-                  {{ order.totalAmount | currency:'VND':'symbol':'1.0-0' }}
-                </span>
-                <div class="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    (click)="resumeParkedOrder(order)"
-                    [disabled]="order.status !== 'AWAITING_PAYMENT'"
-                    class="min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary-300 hover:bg-primary-400 text-white transition cursor-pointer disabled:opacity-40"
-                  >
-                    Mở lại
-                  </button>
-                  <button
-                    type="button"
-                    (click)="checkParkedOrderStatus(order)"
-                    class="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-greyScale-200 text-greyScale-600 cursor-pointer"
-                    aria-label="Kiểm tra trạng thái từ backend"
-                  >
-                    <i class="pi pi-refresh text-xs"></i>
-                  </button>
-                  <button
-                    type="button"
-                    (click)="removeParkedOrder(order.id)"
-                    class="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-greyScale-200 text-rose-600 cursor-pointer"
-                    aria-label="Xóa khỏi danh sách tạm giữ"
-                  >
-                    <i class="pi pi-trash text-xs"></i>
-                  </button>
-                </div>
-              </div>
-            </div>
-          }
-        </div>
-
-        <!-- Desktop Table (>= md) -->
-        <div class="hidden md:block border border-greyScale-200 rounded-xl overflow-hidden bg-white max-h-80 overflow-y-auto">
+        <div class="border border-greyScale-200 rounded-xl overflow-hidden bg-white max-h-80 overflow-y-auto">
           <table class="w-full text-xs text-left">
             <thead class="bg-greyScale-50 text-greyScale-700 border-b border-greyScale-200">
               <tr>

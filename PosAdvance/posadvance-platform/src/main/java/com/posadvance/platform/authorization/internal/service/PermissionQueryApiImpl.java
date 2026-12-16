@@ -20,6 +20,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.posadvance.platform.authorization.internal.service.StoreStaffBaseline;
 
 @Service
 @RequiredArgsConstructor
@@ -78,7 +79,17 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
             throw new BusinessException("USER_CONTEXT_NOT_FOUND", HttpStatus.FORBIDDEN);
         }
         var roleId = memberContext.findOwnActiveRoleId(actor);
-        return activePermissions(actor, roleId);
+        var active = activePermissions(actor, roleId);
+        // Khôi phục baseline nhân viên cửa hàng (StoreStaffBaseline): nhân viên STORE đủ điều kiện nhận bổ sung tập action tối thiểu theo quyết định IAM hiện hành.
+        if (roleId.isEmpty() || actor.storeId() == null || !"STORE".equals(actor.membershipScope())
+                || memberContext.findCurrentWorking(actor)
+                    .filter(work -> StoreStaffBaseline.eligible(actor, work, actor.storeId())).isEmpty()) return active;
+        var effective = new java.util.LinkedHashMap<String, PermissionsResponse>();
+        active.forEach(permission -> effective.put(permission.getCode(), permission));
+        StoreStaffBaseline.ACTIONS.stream().sorted().forEach(action ->
+                permissions.findByCode(action).filter(StoreStaffBaseline::configured)
+                        .ifPresent(permission -> effective.putIfAbsent(action, toResponse(permission))));
+        return List.copyOf(effective.values());
     }
 
     @Override
@@ -134,10 +145,13 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
     @Override
     public Page<PermissionsResponse> search(String keyword, String roleScope, Pageable pageable) {
         CurrentActorContext actor = actors.current();
+        // System Portal dùng cùng endpoint làm directory hệ thống: actor SYSTEM giữ contract cũ
+        // (chỉ scope SYSTEM), không áp bộ lọc delegable của nghiệp vụ.
+        boolean systemDirectory = "SYSTEM".equals(actor.membershipScope());
         // Chỉ permission delegable, không system-only, trong phạm vi của actor.
         List<PermissionScope> scopes = new ArrayList<>();
         for (PermissionScope scope : allowedScopes(actor.membershipScope())) {
-            if (policy.isDelegablePermissionScope(scope)) scopes.add(scope);
+            if (systemDirectory || policy.isDelegablePermissionScope(scope)) scopes.add(scope);
         }
         if (roleScope != null && !roleScope.isBlank()) {
             com.posadvance.platform.common.enums.RoleScope target;

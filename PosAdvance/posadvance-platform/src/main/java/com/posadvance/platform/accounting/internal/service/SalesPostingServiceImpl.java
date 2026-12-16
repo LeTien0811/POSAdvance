@@ -51,6 +51,7 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
     private final GroupCapabilityApi groupCapabilityApi;
     private final OrganizationBranchApi organizationBranchApi;
     private final PlatformTransactionManager transactionManager;
+    private final SalesPostingAccountMappingResolver mappingResolver;
 
     @Override
     public void postPaidSale(String merchantId, String storeId, String orderId,
@@ -68,7 +69,7 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
         // Bước 1: nghĩa vụ PENDING nguyên tử cùng transaction thanh toán.
         // Không catch: lưu thất bại phải làm rollback cả giao dịch nguồn.
         insertPendingObligation(merchantId, storeId, orderId, eventKey, recognition,
-                totalAmount, vatAmount, cashPayment, actorId);
+                totalAmount, vatAmount, cashPayment, actorId, policyVersion);
 
         // Bước 2 chạy SAU khi transaction thanh toán commit: nghĩa vụ PENDING
         // phải nhìn thấy được từ transaction riêng cập nhật POSTED/FAILED, và
@@ -125,7 +126,7 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
             return "FAILED";
         }
         executePosting(merchantId, r[1], r[2], r[0], snap.totalAmount(), snap.vatAmount(),
-                snap.cashPayment(), actorId, snap.recognitionDate());
+                snap.cashPayment(), actorId, snap.recognitionDate(), snap.policyVersion());
         ObligationSnapshot after = loadPersistedSnapshot(r[0]);
         return after == null ? "FAILED" : after.status();
     }
@@ -133,11 +134,11 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
     /** Snapshot bất biến đọc từ posting_obligations — nguồn sự thật khi ghi sổ. */
     private record ObligationSnapshot(String status, LocalDate recognitionDate,
                                       BigDecimal totalAmount, BigDecimal vatAmount,
-                                      Boolean cashPayment, String actorId) {}
+                                      Boolean cashPayment, String actorId, String policyVersion) {}
 
     private ObligationSnapshot loadPersistedSnapshot(String eventKey) {
         var rows = jdbcTemplate.query("""
-                SELECT status, recognition_date, total_amount, vat_amount, cash_payment, actor_id
+                SELECT status, recognition_date, total_amount, vat_amount, cash_payment, actor_id, policy_version
                 FROM accounting_schema.posting_obligations WHERE event_key = ?
                 """, (rs, i) -> new ObligationSnapshot(
                 rs.getString("status"),
@@ -145,7 +146,7 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
                 rs.getBigDecimal("total_amount"),
                 rs.getBigDecimal("vat_amount"),
                 (Boolean) rs.getObject("cash_payment"),
-                rs.getString("actor_id")), eventKey);
+                rs.getString("actor_id"), rs.getString("policy_version")), eventKey);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
@@ -188,19 +189,20 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
         }
         executePosting(merchantId, storeId, orderId, eventKey,
                 snap.totalAmount(), snap.vatAmount(), snap.cashPayment(),
-                snap.actorId(), snap.recognitionDate());
+                snap.actorId(), snap.recognitionDate(), snap.policyVersion());
     }
 
     private void executePosting(String merchantId, String storeId, String orderId, String eventKey,
                                 BigDecimal totalAmount, BigDecimal vatAmount, boolean cashPayment,
-                                String actorId, LocalDate recognition) {
+                                String actorId, LocalDate recognition, String policyVersion) {
         BigDecimal vat = vatAmount == null ? BigDecimal.ZERO : vatAmount;
         BigDecimal revenue = totalAmount.subtract(vat);
         List<CreateJournalLineCommand> lines = new ArrayList<>();
-        lines.add(line(cashPayment ? "1111" : "1121", totalAmount, BigDecimal.ZERO, "Thu tiền bán hàng"));
-        lines.add(line("5111", BigDecimal.ZERO, revenue, "Doanh thu bán lẻ hàng hóa"));
-        if (vat.signum() > 0) lines.add(line("33311", BigDecimal.ZERO, vat, "Thuế GTGT đầu ra phải nộp"));
         try {
+            var mapping = mappingResolver.resolveVersion(merchantId, policyVersion, recognition);
+            lines.add(line(mapping.settlementAccount(cashPayment), totalAmount, BigDecimal.ZERO, "Thu tiền bán hàng"));
+            lines.add(line(mapping.revenueAccount(), BigDecimal.ZERO, revenue, "Doanh thu bán lẻ hàng hóa"));
+            if (vat.signum() > 0) lines.add(line(mapping.vatOutputAccount(), BigDecimal.ZERO, vat, "Thuế GTGT đầu ra phải nộp"));
             var journal = postingService.postJournal(CreateJournalEntryCommand.builder()
                     .merchantId(merchantId).storeId(storeId)
                     .postingDate(recognition).entryDate(recognition)
@@ -243,15 +245,15 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
     private void insertPendingObligation(String merchantId, String storeId, String orderId,
                                          String eventKey, LocalDate recognition,
                                          BigDecimal totalAmount, BigDecimal vatAmount,
-                                         boolean cashPayment, String actorId) {
+                                         boolean cashPayment, String actorId, String policyVersion) {
         jdbcTemplate.update("""
                 INSERT INTO accounting_schema.posting_obligations
                     (merchant_id, store_id, source_type, source_id, event_key, status,
-                     recognition_date, total_amount, vat_amount, cash_payment, actor_id)
-                VALUES (?, ?, 'ORDER', ?, ?, 'PENDING', ?, ?, ?, ?, ?)
+                     recognition_date, total_amount, vat_amount, cash_payment, actor_id, policy_version)
+                VALUES (?, ?, 'ORDER', ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (event_key) DO NOTHING
                 """, merchantId, storeId, orderId, eventKey, recognition,
-                totalAmount, vatAmount, cashPayment, actorId);
+                totalAmount, vatAmount, cashPayment, actorId, policyVersion);
     }
 
     /** Cập nhật ở transaction riêng; không hạ POSTED, POSTED phải có journal. */

@@ -1,0 +1,314 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  EventEmitter,
+  Output,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { finalize } from 'rxjs';
+import { SkeletonModule } from 'primeng/skeleton';
+import { AuthService, MerchantWorkspace } from '../../../../core/services/merchants/auth.service';
+import { AuthorizationFacade } from '../../../../core/authorization/authorization.facade';
+import { WorkspaceAuthorization } from '../../../../core/authorization/authorization.model';
+import { AppModalComponent } from '../../../../shared/components/app-modal/app-modal.component';
+
+/** Khóa định danh composite cho mỗi Workspace nhằm phân biệt trường hợp trùng merchantId nhưng khác domain/membership. */
+export function workspaceCompositeKey(
+  workspace: Pick<MerchantWorkspace, 'merchantId' | 'membershipId' | 'membershipDomain' | 'storeId'>,
+): string {
+  return `${workspace.merchantId}|${workspace.membershipDomain ?? ''}|${workspace.membershipId}|${workspace.storeId ?? ''}`;
+}
+
+function normalizeSearch(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+}
+
+interface PendingSwitch {
+  choice: MerchantWorkspace;
+  storeId?: string;
+}
+
+@Component({
+  selector: 'app-sidebar-workspace-switcher',
+  standalone: true,
+  imports: [CommonModule, FormsModule, SkeletonModule, AppModalComponent],
+  templateUrl: './sidebar-workspace-switcher.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class SidebarWorkspaceSwitcherComponent {
+  readonly auth = inject(AuthService);
+  readonly authorization = inject(AuthorizationFacade);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
+
+  @Output() switched = new EventEmitter<void>();
+
+  readonly expanded = signal(false);
+  readonly query = signal('');
+  readonly expandedKeys = signal<Record<string, boolean>>({});
+  readonly directoryByKey = signal<Record<string, WorkspaceAuthorization>>({});
+  readonly loadingKey = signal<string | null>(null);
+  readonly switching = signal(false);
+  readonly error = signal<string | null>(null);
+  readonly pending = signal<PendingSwitch | null>(null);
+
+  private directoryRequestGen = 0;
+
+  readonly activeKey = computed(() => {
+    const active = this.auth.activeWorkspace();
+    return active ? workspaceCompositeKey(active) : '';
+  });
+
+  /** Xác định xem có nhiều Workspace dùng chung merchantId hay không để hiển thị nhãn phân biệt domain. */
+  readonly duplicateMerchantIds = computed(() => {
+    const counts = new Map<string, number>();
+    for (const choice of this.auth.merchantChoices()) {
+      counts.set(choice.merchantId, (counts.get(choice.merchantId) ?? 0) + 1);
+    }
+    const duplicates = new Set<string>();
+    counts.forEach((count, id) => {
+      if (count > 1) duplicates.add(id);
+    });
+    return duplicates;
+  });
+
+  /** Nhân viên chỉ có 1 Workspace và 1 Store cố định (không được xem Merchant scope) không phải chọn lại. */
+  readonly isSingleFixedStore = computed(
+    () =>
+      !this.auth.groupInfo?.() &&
+      this.auth.merchantChoices().length <= 1 &&
+      !this.authorization.context.merchantViewAllowed() &&
+      this.authorization.context.stores().length <= 1,
+  );
+
+  readonly filteredChoices = computed(() => {
+    const q = normalizeSearch(this.query());
+    const dir = this.directoryByKey();
+    const activeStores = this.authorization.context.stores();
+    const activeKey = this.activeKey();
+
+    return this.auth.merchantChoices().filter((choice) => {
+      if (!q) return true;
+      if (normalizeSearch(choice.displayName).includes(q)) return true;
+      const key = workspaceCompositeKey(choice);
+      const stores = key === activeKey ? activeStores : (dir[key]?.stores ?? []);
+      return stores.some((store) => normalizeSearch(store.storeName).includes(q));
+    });
+  });
+
+  readonly currentLocationLabel = computed(() => {
+    if (this.auth.isBusiness()) return 'Tổng quan hệ thống kinh doanh';
+    if (this.authorization.context.isMerchantScope()) {
+      return this.auth.merchantName() || 'Toàn bộ đơn vị kinh doanh';
+    }
+    return this.authorization.context.currentStoreName();
+  });
+
+  readonly currentScopeLabel = computed(() => {
+    if (this.auth.isBusiness()) return 'Hệ thống kinh doanh';
+    if (this.authorization.context.isMerchantScope()) return 'Toàn bộ đơn vị kinh doanh';
+    return 'Điểm kinh doanh';
+  });
+
+  workspaceKey(choice: MerchantWorkspace): string {
+    return workspaceCompositeKey(choice);
+  }
+
+  togglePanel(): void {
+    if (this.isSingleFixedStore()) return;
+    this.error.set(null);
+    const next = !this.expanded();
+    this.expanded.set(next);
+    if (next) {
+      const currentKey = this.activeKey();
+      if (currentKey) {
+        this.expandedKeys.update((state) => ({ ...state, [currentKey]: true }));
+      }
+    }
+  }
+
+  isChoiceActive(choice: MerchantWorkspace): boolean {
+    return this.activeKey() === workspaceCompositeKey(choice);
+  }
+
+  isChoiceMerchantScopeActive(choice: MerchantWorkspace): boolean {
+    return this.isChoiceActive(choice) && this.authorization.context.isMerchantScope();
+  }
+
+  isStoreActive(choice: MerchantWorkspace, storeId: string): boolean {
+    return this.isChoiceActive(choice) && this.authorization.context.currentStoreId() === storeId;
+  }
+
+  isNodeExpanded(choice: MerchantWorkspace): boolean {
+    return !!this.expandedKeys()[workspaceCompositeKey(choice)];
+  }
+
+  storesFor(choice: MerchantWorkspace): ReadonlyArray<{ storeId: string; storeName: string }> {
+    const key = workspaceCompositeKey(choice);
+    if (key === this.activeKey()) {
+      return this.authorization.context.stores();
+    }
+    return this.directoryByKey()[key]?.stores ?? [];
+  }
+
+  merchantViewAllowedFor(choice: MerchantWorkspace): boolean {
+    const key = workspaceCompositeKey(choice);
+    if (key === this.activeKey()) {
+      return this.authorization.context.merchantViewAllowed();
+    }
+    const cached = this.directoryByKey()[key];
+    return cached ? cached.merchantViewAllowed === true : false;
+  }
+
+  toggleMerchantStores(choice: MerchantWorkspace): void {
+    const key = workspaceCompositeKey(choice);
+    const currentlyExpanded = !!this.expandedKeys()[key];
+    if (currentlyExpanded) {
+      this.expandedKeys.update((state) => ({ ...state, [key]: false }));
+      return;
+    }
+
+    this.expandedKeys.update((state) => ({ ...state, [key]: true }));
+    if (key === this.activeKey() || this.directoryByKey()[key]) {
+      return;
+    }
+
+    if (this.switching()) return;
+    const reqGen = ++this.directoryRequestGen;
+    this.loadingKey.set(key);
+    this.error.set(null);
+
+    this.authorization
+      .directoryContext(choice.merchantId, {
+        membershipId: choice.membershipId,
+        membershipDomain: choice.membershipDomain ?? null,
+      })
+      .pipe(
+        finalize(() => {
+          if (reqGen === this.directoryRequestGen) {
+            this.loadingKey.set(null);
+          }
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (value) => {
+          if (reqGen !== this.directoryRequestGen) return;
+          if (
+            value.merchantId !== choice.merchantId ||
+            value.membershipId !== choice.membershipId ||
+            !Array.isArray(value.stores)
+          ) {
+            this.error.set('Không thể xác minh danh sách điểm kinh doanh.');
+            return;
+          }
+          this.directoryByKey.update((current) => ({ ...current, [key]: value }));
+        },
+        error: () => {
+          if (reqGen !== this.directoryRequestGen) return;
+          this.directoryByKey.update((current) => {
+            const next = { ...current };
+            delete next[key];
+            return next;
+          });
+          this.error.set('Không thể tải danh sách điểm kinh doanh. Vui lòng thử lại.');
+        },
+      });
+  }
+
+  chooseMerchantScope(choice: MerchantWorkspace): void {
+    if (this.switching()) return;
+    if (this.isChoiceMerchantScopeActive(choice)) {
+      this.expanded.set(false);
+      return;
+    }
+
+    if (this.isChoiceActive(choice)) {
+      if (!this.authorization.context.merchantViewAllowed()) return;
+      this.authorization.context.selectMerchantScope();
+      this.expanded.set(false);
+      this.switched.emit();
+      return;
+    }
+
+    this.requestWorkspaceSwitch({ choice });
+  }
+
+  chooseStore(choice: MerchantWorkspace, storeId: string): void {
+    if (this.switching()) return;
+    if (this.isStoreActive(choice, storeId)) {
+      this.expanded.set(false);
+      return;
+    }
+
+    if (this.isChoiceActive(choice)) {
+      if (this.authorization.context.setCurrentStore(storeId)) {
+        this.expanded.set(false);
+        this.switched.emit();
+      }
+      return;
+    }
+
+    this.requestWorkspaceSwitch({ choice, storeId });
+  }
+
+  enterGroupWorkspace(): void {
+    if (this.switching()) return;
+    this.auth.enterGroupSpace();
+    this.authorization.invalidate();
+    this.expanded.set(false);
+    this.switched.emit();
+    void this.router.navigateByUrl('/workspace-start');
+  }
+
+  confirmSwitch(): void {
+    const target = this.pending();
+    if (!target || this.switching()) return;
+    this.pending.set(null);
+    this.switching.set(true);
+    this.error.set(null);
+
+    this.authorization
+      .activateWorkspace(target.choice.merchantId, target.storeId, {
+        membershipId: target.choice.membershipId,
+        membershipDomain: target.choice.membershipDomain ?? null,
+        storeId: target.choice.storeId ?? null,
+      })
+      .pipe(
+        finalize(() => this.switching.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (snapshot) => {
+          if (!snapshot) {
+            this.error.set('Quyền truy cập đã thay đổi hoặc không thể xác minh. Hãy chọn lại.');
+            return;
+          }
+          this.expanded.set(false);
+          this.switched.emit();
+          void this.router.navigateByUrl(this.authorization.landingRoute());
+        },
+        error: () => {
+          this.error.set('Không thể chuyển không gian làm việc. Vui lòng thử lại.');
+        },
+      });
+  }
+
+  private requestWorkspaceSwitch(target: PendingSwitch): void {
+    // Luôn hiển thị hộp thoại xác nhận trước khi đổi Workspace khác để tránh mất dữ liệu đang nhập chưa lưu.
+    this.pending.set(target);
+  }
+}

@@ -94,16 +94,20 @@ public class CashShiftService {
     @Transactional
     public CashShiftView open(String storeId, LocalDate date, UUID requestId) {
         var a = scope(storeId, false);
+        return openCashPeriod(a.merchantId(), storeId, a.keycloakUserId(), date, requestId);
+    }
+
+    CashShiftView openCashPeriod(String merchant, String storeId, String cashier, LocalDate date, UUID requestId) {
         available();
         if (date == null || requestId == null)
             throw bad("Ngày và Idempotency-Key bắt buộc");
-        ZoneId zone = ZoneId.of(merchants.findStoreTimeZone(a.merchantId(), storeId)
+        ZoneId zone = ZoneId.of(merchants.findStoreTimeZone(merchant, storeId)
                 .orElseThrow(() -> conflict("Store chưa cấu hình múi giờ")));
         if (date.isAfter(LocalDate.now(zone)))
             throw bad("Không mở ca tương lai");
-        store.lock(a.merchantId(), storeId, a.keycloakUserId());
+        store.lock(merchant, storeId, cashier);
         UUID id = UUID.nameUUIDFromBytes(
-                (a.merchantId() + ":" + a.keycloakUserId() + ":" + requestId).getBytes(StandardCharsets.UTF_8));
+                (merchant + ":" + cashier + ":" + requestId).getBytes(StandardCharsets.UTF_8));
         var previous = store.get(id);
         if (previous.isPresent()) {
             var s = previous.get();
@@ -111,7 +115,7 @@ public class CashShiftService {
                 throw conflict("Idempotency key đã dùng cho yêu cầu khác");
             return s;
         }
-        var day = store.findDate(a.merchantId(), storeId, a.keycloakUserId(), date);
+        var day = store.findDate(merchant, storeId, cashier, date);
         if (day.isPresent()) {
             if ("LOCKED".equals(day.get().status()))
                 throw conflict("Ca ngày này đã LOCKED, không mở lại");
@@ -119,8 +123,8 @@ public class CashShiftService {
         }
         Instant from = date.atStartOfDay(zone).toInstant(), to = date.plusDays(1).atStartOfDay(zone).toInstant(),
                 now = Instant.now();
-        var rows = store.eligible(a.merchantId(), storeId, a.keycloakUserId(), from, min(to, now));
-        var s = new CashShiftView(id, a.merchantId(), storeId, a.keycloakUserId(), date, zone.getId(), from, to, "OPEN",
+        var rows = store.eligible(merchant, storeId, cashier, from, min(to, now));
+        var s = new CashShiftView(id, merchant, storeId, cashier, date, zone.getId(), from, to, "OPEN",
                 0, List.copyOf(rows), hash(rows), sum(rows), null, null, null, now, null, null);
         s = CashLedgerMath.snapshot(s, rows, List.of(), 0, true);
         store.insert(s);
@@ -129,10 +133,13 @@ public class CashShiftService {
 
     @Transactional
     public CashShiftView refresh(UUID id, long version) {
-        var s = mutable(id, version);
+        return refreshPeriod(mutable(id, version));
+    }
+
+    CashShiftView refreshPeriod(CashShiftView s) {
         var rows = store.eligible(s.merchantId(), s.storeId(), s.cashierId(), s.periodStart(),
                 min(s.periodEnd(), Instant.now()));
-        return save(s, CashLedgerMath.snapshot(s, rows, store.cashEntries(id), s.revision()+1, true));
+        return save(s, CashLedgerMath.snapshot(s, rows, store.cashEntries(s.id()), s.revision()+1, true));
     }
 
     @Transactional
@@ -146,7 +153,10 @@ public class CashShiftService {
     }
 
     private CashShiftView countAuthorized(UUID id, long version, BigDecimal amount, String reason, String permission) {
-        var s = mutable(id, version, permission);
+        return countPeriod(mutable(id, version, permission), amount, reason);
+    }
+
+    CashShiftView countPeriod(CashShiftView s, BigDecimal amount, String reason) {
         money(amount);
         if (reason == null || reason.isBlank() || reason.length() > 1000)
             throw bad("Lý do kiểm đếm bắt buộc");
@@ -162,6 +172,11 @@ public class CashShiftService {
         var actor = scope(original.storeId(), false);
         if (!original.cashierId().equals(actor.keycloakUserId()))
             throw denied();
+        return closeCashPeriod(original, version, requestId, lastCustomerHandled);
+    }
+
+    CashShiftView closeCashPeriod(CashShiftView original, long version, UUID requestId, boolean lastCustomerHandled) {
+        var id = original.id();
         store.lock(original.merchantId(), original.storeId(), original.cashierId());
         var s = store.get(id).orElseThrow(CashShiftService::denied);
         if ("LOCKED".equals(s.status())) {
@@ -267,10 +282,16 @@ public class CashShiftService {
         var a = actors.current();
         if (a == null || a.keycloakUserId() == null || a.membershipId() == null || a.merchantId() == null)
             throw denied();
-        if (!allowed(a, permission))
-            throw denied();
         if (storeId == null || !merchants.isStoreActive(a.merchantId(), storeId))
             throw denied();
+        var authDecision = authorization.authorize(permission, "STORE", storeId, a.merchantId(), storeId);
+        if (authDecision == null || !authDecision.allowed() || !a.merchantId().equals(authDecision.merchantId())
+                || !a.membershipId().equals(authDecision.membershipId())) {
+            if (authDecision != null && "OPERATIONAL_SHIFT_REQUIRED".equals(authDecision.reason())) {
+                throw new BusinessException("OPERATIONAL_SHIFT_REQUIRED", HttpStatus.FORBIDDEN);
+            }
+            throw denied();
+        }
         var d = authorization.checkStoreAccess(a.keycloakUserId(), storeId);
         if (d == null || !d.allowed() || !a.merchantId().equals(d.merchantId())
                 || !a.membershipId().equals(d.membershipId()))
@@ -280,6 +301,9 @@ public class CashShiftService {
 
     private boolean allowed(CurrentActorContext a, String permission) {
         var d = authorization.checkPermission(a.merchantId(), a.keycloakUserId(), permission);
+        if (d != null && !d.allowed() && "OPERATIONAL_SHIFT_REQUIRED".equals(d.reason())) {
+            throw new BusinessException("OPERATIONAL_SHIFT_REQUIRED", HttpStatus.FORBIDDEN);
+        }
         return d != null && d.allowed() && a.merchantId().equals(d.merchantId())
                 && a.membershipId().equals(d.membershipId());
     }

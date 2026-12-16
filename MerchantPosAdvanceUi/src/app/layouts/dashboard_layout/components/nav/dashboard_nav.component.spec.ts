@@ -16,6 +16,7 @@ describe('DashboardNavComponent - Global System Search & Command Palette', () =>
 
   const mockAuthService = {
     merchantChoices: signal([]), activeMerchantId: signal('merchant'), selectMerchant: vi.fn(),
+    pendingInvitations: signal([]),
     memberName: 'Trần Văn Quản Lý',
     memberNameFirstChar: 'T',
     logout: vi.fn(),

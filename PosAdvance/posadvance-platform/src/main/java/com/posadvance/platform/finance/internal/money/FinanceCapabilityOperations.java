@@ -30,6 +30,11 @@ public class FinanceCapabilityOperations implements CapabilityOperations {
     public Capability capability() { return Capability.FINANCE; }
 
     @Override
+    public java.util.Set<ReadinessScope> readinessScopes() {
+        return java.util.Set.of(ReadinessScope.GROUP, ReadinessScope.MERCHANT, ReadinessScope.STORE);
+    }
+
+    @Override
     public boolean readyUnderLock(String groupId, String merchantId, String storeId) {
         if (merchantId != null && !merchantId.isBlank()) {
             return accounts.existsByMerchantIdAndStatus(merchantId, "ACTIVE");

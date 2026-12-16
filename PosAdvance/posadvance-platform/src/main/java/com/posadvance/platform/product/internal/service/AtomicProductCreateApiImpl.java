@@ -9,6 +9,7 @@ import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.utils.CleanNewEntityUtils;
 import com.posadvance.platform.price.api.enums.PriceTaxBasis;
 import com.posadvance.platform.product.api.AtomicProductCreateApi;
+import com.posadvance.platform.product.api.enums.ProductKind;
 import com.posadvance.platform.product.api.enums.VatClassification;
 import com.posadvance.platform.product.internal.entity.MerchantProductAssignment;
 import com.posadvance.platform.product.internal.entity.Product;
@@ -37,6 +38,12 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
     private final ProductCategoryAssignmentQueryApi categoryAssignmentQueryApi;
     private final ProductPricingInitializationApi pricingInitializationApi;
     private final CurrentActorContextProvider actorProvider;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.posadvance.platform.product.api.UnitOfMeasureApi unitOfMeasureApi;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ProductCapabilityService capabilityService;
 
     // --- Hàm phụ trợ ---
 
@@ -87,6 +94,25 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
     public Result create(Command command) {
         validateCommand(command);
         CurrentActorContext actor = requireMerchantActor();
+        if (command.productKind() == null) {
+            throw new BusinessException("PRODUCT_KIND_REQUIRED", HttpStatus.BAD_REQUEST);
+        }
+        if (command.productKind() == ProductKind.SERVICE && command.trackInventory()) {
+            throw new BusinessException("SERVICE_INVENTORY_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
+        }
+        if (capabilityService != null) {
+            var cap = capabilityService.resolveForMerchant(actor.merchantId());
+            if (!cap.configured()) {
+                throw new BusinessException("BUSINESS_CAPABILITY_UNCONFIGURED", HttpStatus.CONFLICT);
+            }
+            if (!cap.supports(command.productKind())) {
+                throw new BusinessException("PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY", HttpStatus.BAD_REQUEST);
+            }
+        }
+        String canonicalUnitCode = CleanNewEntityUtils.cleanField(command.unitCode());
+        if (unitOfMeasureApi != null) {
+            canonicalUnitCode = unitOfMeasureApi.requireActiveCanonicalUnit(canonicalUnitCode).code();
+        }
         String sku = CleanNewEntityUtils.cleanField(command.sku());
         String barcode = CleanNewEntityUtils.cleanField(command.barcode());
         requireSkuBarcodeUnique(actor.merchantId(), sku, barcode);
@@ -96,9 +122,10 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
                 .description(CleanNewEntityUtils.cleanField(command.description()))
                 .sku(sku)
                 .barcode(barcode)
-                .unitCode(CleanNewEntityUtils.cleanField(command.unitCode()))
+                .unitCode(canonicalUnitCode)
                 .status("ACTIVE")
                 .vatClassification(command.vatClassification().name())
+                .productKind(command.productKind().name())
                 .build());
         assignmentRepository.save(MerchantProductAssignment.builder()
                 .merchantId(actor.merchantId())
@@ -114,8 +141,7 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
                 new ProductPricingInitializationApi.CreateInitialPriceCommand(
                         saved.getProductId(), null, command.initialPrice(),
                         isNullOrBlank(command.currencyCode()) ? "VND" : command.currencyCode().trim(),
-                        (command.priceTaxBasis() == null
-                                ? PriceTaxBasis.INCLUSIVE_TAX : command.priceTaxBasis()).name(),
+                        "MANUAL",
                         actor.membershipId()));
         return new Result(saved.getProductId(), command.categoryId().trim(), saved.getStatus());
     }
@@ -146,9 +172,11 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
         boolean trackInventory = assignmentRepository
                 .findByMerchantIdAndProductId(actor.merchantId(), sourceProductId)
                 .map(a -> Boolean.TRUE.equals(a.getTrackInventory())).orElse(true);
+        ProductKind kind = isNullOrBlank(source.getProductKind())
+                ? null : ProductKind.valueOf(source.getProductKind().trim().toUpperCase());
         Result created = create(new Command(source.getName(), source.getDescription(),
                 null, null, source.getUnitCode(), categories.get(0).categoryId(),
-                trackInventory, vat, initialPrice, priceTaxBasis, currencyCode));
+                trackInventory, vat, initialPrice, priceTaxBasis, currencyCode, kind));
         productRepository.findByProductId(created.productId())
                 .ifPresent(copy -> copy.setInitialProduct(sourceProductId));
         return created;

@@ -1,8 +1,13 @@
-import { Component, input, output, signal } from '@angular/core';
+import { Component, computed, effect, input, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AppModalComponent } from '../../../../../../shared/components/app-modal/app-modal.component';
 import { SearchSelectComponent } from '../../../../../../shared/components/search-select/search-select.component';
 import { Category } from '../../../../../../shared/interfaces/category.interface';
+import {
+  CanonicalUnit,
+  ProductKindCapability,
+  resolveDefaultProductKind,
+} from '../../../../../../core/services/products/unit-of-measure.service';
 
 export interface ProductDraft {
   baseSalePrice: number;
@@ -14,6 +19,7 @@ export interface ProductDraft {
   barcode?: string;
   taxProfileCode?: string;
   imageUrl?: string;
+  productKind: 'GOODS' | 'SERVICE';
   trackInventory: boolean;
   status: 'ACTIVE' | 'INACTIVE';
 }
@@ -26,6 +32,8 @@ export interface ProductDraft {
 export class ProductAddModalComponent {
   readonly isOpen = input(false);
   readonly categories = input<Category[]>([]);
+  readonly capability = input<ProductKindCapability | null>(null);
+  readonly canonicalUnits = input<CanonicalUnit[]>([]);
   readonly cancel = output<void>();
   readonly close = output<void>();
   readonly confirm = output<ProductDraft>();
@@ -38,8 +46,54 @@ export class ProductAddModalComponent {
   readonly barcode = signal('');
   readonly taxProfileCode = signal('');
   readonly imageUrl = signal('');
+  readonly productKind = signal<'GOODS' | 'SERVICE' | ''>('');
   readonly trackInventory = signal(true);
   readonly status = signal<'ACTIVE' | 'INACTIVE'>('ACTIVE');
+
+  readonly activeUnits = computed(() =>
+    this.canonicalUnits().filter((u) => u.status === 'ACTIVE'),
+  );
+
+  readonly isCapabilityBlocked = computed(() => {
+    const cap = this.capability();
+    return cap !== null && !cap.configured;
+  });
+
+  readonly isSingleKindLocked = computed(() => {
+    const cap = this.capability();
+    return cap !== null && cap.configured && (cap.mode === 'GOODS_ONLY' || cap.mode === 'SERVICE_ONLY');
+  });
+
+  readonly allowedKinds = computed<('GOODS' | 'SERVICE')[]>(() => {
+    const cap = this.capability();
+    if (!cap) return ['GOODS', 'SERVICE'];
+    return cap.allowedKinds;
+  });
+
+  constructor() {
+    effect(() => {
+      const open = this.isOpen();
+      const cap = this.capability();
+      if (open && cap) {
+        untracked(() => {
+          const autoKind = resolveDefaultProductKind(cap);
+          if (autoKind) {
+            this.productKind.set(autoKind);
+            if (autoKind === 'SERVICE') {
+              this.trackInventory.set(false);
+            }
+          }
+        });
+      }
+    });
+  }
+
+  onProductKindChange(kind: 'GOODS' | 'SERVICE' | ''): void {
+    this.productKind.set(kind);
+    if (kind === 'SERVICE') {
+      this.trackInventory.set(false);
+    }
+  }
 
   get hasValidPrice(): boolean {
     const price = this.baseSalePrice();
@@ -47,8 +101,9 @@ export class ProductAddModalComponent {
   }
 
   get isValid(): boolean {
+    if (this.isCapabilityBlocked()) return false;
     return this.categories().some(category => category.id === this.categoryId())
-      && !!this.name().trim() && !!this.baseUnit().trim() && this.hasValidPrice;
+      && !!this.name().trim() && !!this.baseUnit().trim() && this.hasValidPrice && !!this.productKind();
   }
 
   onCancel() {
@@ -57,7 +112,8 @@ export class ProductAddModalComponent {
 
   onConfirm() {
     const price = this.baseSalePrice();
-    if (!this.isValid || price === null) return;
+    const productKind = this.productKind();
+    if (!this.isValid || price === null || !productKind) return;
     const sku = this.sku().trim();
     const barcode = this.barcode().trim();
     const taxProfileCode = this.taxProfileCode().trim();
@@ -73,7 +129,8 @@ export class ProductAddModalComponent {
       ...(barcode ? { barcode } : {}),
       ...(taxProfileCode ? { taxProfileCode } : {}),
       ...(imageUrl ? { imageUrl } : {}),
-      trackInventory: this.trackInventory(),
+      productKind,
+      trackInventory: productKind === 'GOODS' && this.trackInventory(),
       status: this.status(),
     });
   }

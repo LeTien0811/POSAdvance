@@ -32,6 +32,11 @@ import { TemplateLibraryModalComponent } from '../../components/template-library
 import { LotManagementModalComponent } from '../../components/lot-management-modal/lot-management-modal.component';
 import { ProductAdoptModalComponent } from '../../components/product-adopt-modal/product-adopt-modal.component';
 import { ProductService } from '../../../../../../core/services/products/products.service';
+import {
+  CanonicalUnit,
+  ProductKindCapability,
+  UnitOfMeasureService,
+} from '../../../../../../core/services/products/unit-of-measure.service';
 import { CategoryService } from '../../../../../../core/services/products/category.service';
 import { ProductOnboardingService } from '../../../../../../core/services/products/product-onboarding.service';
 import { ProductManagementQueryService } from '../../../../../../core/services/products/product-management-query.service';
@@ -81,6 +86,7 @@ export class ProductListPage implements OnInit {
   public readonly queryService = inject(ProductManagementQueryService);
   public readonly storeContextService = inject(StoreContextService);
   public readonly productService = inject(ProductService);
+  private readonly uomService = inject(UnitOfMeasureService);
   public readonly categoryService = inject(CategoryService);
   public readonly onboardingService = inject(ProductOnboardingService);
   private readonly messageService = inject(MessageService);
@@ -94,6 +100,9 @@ export class ProductListPage implements OnInit {
   readonly selectedScopeFilter = signal<string>('ALL');
   readonly selectedCategoryFilter = signal<string>('ALL');
   readonly selectedStatusFilter = signal<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  readonly selectedKindFilter = signal<'ALL' | 'GOODS' | 'SERVICE' | 'UNCLASSIFIED'>('ALL');
+  readonly canonicalUnits = signal<CanonicalUnit[]>([]);
+  readonly productCapability = signal<ProductKindCapability | null>(null);
   readonly sellableOnlyFilter = signal<boolean>(false);
   readonly selectedMatrixStoreIds = signal<string[]>([]);
   readonly page = signal<number>(0);
@@ -117,12 +126,23 @@ export class ProductListPage implements OnInit {
   readonly isAdoptModalOpen = signal<boolean>(false);
   readonly selectedProductIdForAdopt = signal<string | null>(null);
 
-  // KPI Metrics Strip
+  // KPI Metrics Strip (có lọc Loại sản phẩm: GOODS / SERVICE / UNCLASSIFIED)
   readonly totalCount = computed(() => this.queryService.totalRecords());
-  readonly merchantProducts = computed(() => this.queryService.merchantProducts());
-  readonly storeProducts = computed(() => this.queryService.storeProducts());
+  readonly merchantProducts = computed(() => this.filterByKind(this.queryService.merchantProducts()));
+  readonly storeProducts = computed(() => this.filterByKind(this.queryService.storeProducts()));
   readonly matrixProducts = computed(() => this.queryService.matrixProducts());
   readonly isLoading = computed(() => this.queryService.isLoading());
+
+  private filterByKind<T extends { productKind?: string | null }>(rows: T[]): T[] {
+    const filter = this.selectedKindFilter();
+    if (filter === 'ALL') return rows;
+    if (filter === 'UNCLASSIFIED') return rows.filter((r) => !r.productKind);
+    return rows.filter((r) => r.productKind === filter);
+  }
+
+  onKindFilterChange(kind: 'ALL' | 'GOODS' | 'SERVICE' | 'UNCLASSIFIED'): void {
+    this.selectedKindFilter.set(kind);
+  }
 
   private listRequest?: Subscription;
   constructor() {
@@ -140,13 +160,32 @@ export class ProductListPage implements OnInit {
         } else {
           this.categoryService.clear();
         }
+        this.loadProductReferenceData();
         this.loadData();
       });
     });
   }
 
   ngOnInit(): void {
+    this.loadProductReferenceData();
     this.loadData();
+  }
+
+  private loadProductReferenceData(): void {
+    this.uomService
+      .listCanonicalUnits({ includeInactive: false })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (units) => this.canonicalUnits.set(units),
+        error: () => this.canonicalUnits.set([]),
+      });
+    this.uomService
+      .getProductCapabilities()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (cap) => this.productCapability.set(cap),
+        error: () => this.productCapability.set(null),
+      });
   }
 
   loadData(): void {
@@ -378,6 +417,7 @@ export class ProductListPage implements OnInit {
       taxProfileCode: newData.taxProfileCode,
       sku: newData.sku,
       barcode: newData.barcode,
+      productKind: newData.productKind,
       trackInventory: newData.trackInventory,
       imageUrl: newData.imageUrl,
       status: newData.status,

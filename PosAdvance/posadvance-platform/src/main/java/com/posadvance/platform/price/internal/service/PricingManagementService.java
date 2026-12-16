@@ -59,6 +59,9 @@ public class PricingManagementService {
     private final AuthorizationApi authorizationApi;
     private final CurrentActorContextProvider actors;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.posadvance.platform.product.api.UnitOfMeasureApi unitOfMeasureApi;
+
     /**
      * Lấy tên Category qua public API của Category module, chỉ cho các Category
      * thuộc phạm vi Merchant hiện tại hoặc Category hệ thống dùng chung.
@@ -146,6 +149,25 @@ public class PricingManagementService {
                         .collect(Collectors.toMap(StoreProductBasePrice::getMerchantProductId, Function.identity(), (a, b) -> a))
                 : Collections.emptyMap();
 
+        // Nạp batch danh sách đơn vị bán + giá tường minh theo từng quy cách (CP-02).
+        Map<String, List<com.posadvance.platform.product.api.UnitOfMeasureApi.SellingUnitOptionDto>> sellingUnitsMap = Collections.emptyMap();
+        if (unitOfMeasureApi != null && !productIds.isEmpty()) {
+            Map<String, com.posadvance.platform.product.api.UnitOfMeasureApi.BaseUnitPriceInput> baseInputs = new HashMap<>();
+            for (ProductSummaryDto p : pagedProducts.getContent()) {
+                MerchantProductBasePrice mp = merchantPriceMap.get(p.productId());
+                StoreProductBasePrice sp = storePriceMap.get(p.productId());
+                boolean mismatch = view == PricingView.STORE && p.storeId() != null && !p.storeId().equals(storeId);
+                BigDecimal eff = mismatch ? null
+                        : (view == PricingView.STORE ? (sp != null ? sp.getBaseSalePrice() : (mp != null ? mp.getBaseSalePrice() : null))
+                                : (mp != null ? mp.getBaseSalePrice() : null));
+                baseInputs.put(p.productId(), new com.posadvance.platform.product.api.UnitOfMeasureApi.BaseUnitPriceInput(
+                        p.unitCode(), eff, "VND"));
+            }
+            sellingUnitsMap = unitOfMeasureApi.listSellingUnitOptionsBatch(
+                    merchantId, view == PricingView.STORE ? storeId : null, baseInputs);
+        }
+        final var resolvedSellingUnitsMap = sellingUnitsMap;
+
         return pagedProducts.map(p -> {
             String catName = p.categoryId() != null ? categoryNames.getOrDefault(p.categoryId(), "") : "";
             MerchantProductBasePrice mPrice = merchantPriceMap.get(p.productId());
@@ -160,25 +182,39 @@ public class PricingManagementService {
             String priceStatus;
             LocalDateTime priceUpdatedAt;
 
+            String resolvedStoreId = p.storeId();
+
             if (view == PricingView.STORE) {
-                if (sPrice != null) {
-                    effectivePrice = sBasePrice;
-                    hasOverride = true;
-                    priceSource = "STORE_OVERRIDE";
-                    priceStatus = sPrice.getStatus();
-                    priceUpdatedAt = sPrice.getUpdatedAt();
-                } else if (mPrice != null) {
-                    effectivePrice = mBasePrice;
-                    hasOverride = false;
-                    priceSource = "MERCHANT_BASE";
-                    priceStatus = mPrice.getStatus();
-                    priceUpdatedAt = mPrice.getUpdatedAt();
-                } else {
+                boolean storeRestrictionMismatch = p.storeId() != null && !p.storeId().equals(storeId);
+                if (storeRestrictionMismatch) {
+                    // Fail-closed: sản phẩm bị giới hạn cho Store khác không được bán hoặc lấy giá tại Store hiện tại.
+                    resolvedStoreId = p.storeId();
                     effectivePrice = null;
                     hasOverride = false;
-                    priceSource = "NONE";
+                    priceSource = "STORE_SCOPE_MISMATCH";
                     priceStatus = null;
                     priceUpdatedAt = null;
+                } else {
+                    resolvedStoreId = storeId;
+                    if (sPrice != null) {
+                        effectivePrice = sBasePrice;
+                        hasOverride = true;
+                        priceSource = "STORE_OVERRIDE";
+                        priceStatus = sPrice.getStatus();
+                        priceUpdatedAt = sPrice.getUpdatedAt();
+                    } else if (mPrice != null) {
+                        effectivePrice = mBasePrice;
+                        hasOverride = false;
+                        priceSource = "MERCHANT_BASE";
+                        priceStatus = mPrice.getStatus();
+                        priceUpdatedAt = mPrice.getUpdatedAt();
+                    } else {
+                        effectivePrice = null;
+                        hasOverride = false;
+                        priceSource = "NONE";
+                        priceStatus = null;
+                        priceUpdatedAt = null;
+                    }
                 }
             } else {
                 effectivePrice = mBasePrice;
@@ -195,7 +231,7 @@ public class PricingManagementService {
                     p.unitCode(),
                     p.categoryId(),
                     catName,
-                    p.storeId(),
+                    resolvedStoreId,
                     p.isActive() ? "ACTIVE" : "INACTIVE",
                     mBasePrice,
                     sBasePrice,
@@ -204,7 +240,12 @@ public class PricingManagementService {
                     priceSource,
                     hasOverride,
                     priceStatus,
-                    priceUpdatedAt
+                    priceUpdatedAt,
+                    p.storeId(),
+                    p.productKind(),
+                    p.trackInventory(),
+                    p.vatClassification(),
+                    resolvedSellingUnitsMap.getOrDefault(p.productId(), List.of())
             );
         });
     }

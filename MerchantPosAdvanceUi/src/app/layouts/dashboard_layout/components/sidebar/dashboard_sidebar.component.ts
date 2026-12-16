@@ -19,11 +19,12 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgIcon } from '@ng-icons/core';
 import { POS_ADVANCE_NAVIGATION, NavItem } from '../../models/dashboard.navigation';
 import { AuthService } from '../../../../core/services/merchants/auth.service';
+import { SidebarWorkspaceSwitcherComponent } from '../sidebar-workspace-switcher/sidebar-workspace-switcher.component';
 
 @Component({
   selector: 'layout-dashboard-sidebar',
   standalone: true,
-  imports: [CommonModule, RouterModule, NgIcon, HasPermissionDirective],
+  imports: [CommonModule, RouterModule, NgIcon, HasPermissionDirective, SidebarWorkspaceSwitcherComponent],
   templateUrl: './dashboard_sidebar.component.html',
   styleUrls: ['./dashboard_sidebar.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,

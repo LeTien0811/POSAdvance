@@ -49,6 +49,12 @@ public class SecurityUtils {
         actorContextProvider = provider;
     }
 
+    static void clearActorContextProviderIfSame(CurrentActorContextProvider provider) {
+        if (actorContextProvider == provider) {
+            actorContextProvider = null;
+        }
+    }
+
     /** Test-only hook to clear the registered provider. */
     static void clearActorContextProviderForTest() {
         actorContextProvider = null;

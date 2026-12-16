@@ -47,6 +47,10 @@ public class Product {
     @Column(name = "vat_classification", length = 16)
     private String vatClassification;
 
+    /** Bản chất sản phẩm (DEC-ORD-01): GOODS hoặc SERVICE; NULL cho dữ liệu lịch sử chưa phân loại. */
+    @Column(name = "product_kind", length = 16)
+    private String productKind;
+
     @Column(name = "initial_product")
     private String initialProduct;
 

@@ -229,7 +229,7 @@ describe('GRADUATION-10 Workspace, Context & Operational View Contract', () => {
 
       expect(facade.hasView('STORE_OVERVIEW')).toBe(true);
       expect(facade.can(P.ORDER.POS_OPERATION)).toBe(true);
-      expect(facade.landingRoute()).toBe('/dashboard/orders/create');
+      expect(facade.landingRoute()).toBe('/dashboard/workspace');
     });
   });
 

@@ -105,7 +105,7 @@ public class MerchantOperatorRegistrationService {
     private String fingerprint(com.posadvance.platform.merchant.internal.dto.GroupSetupWizardRequest request) {
         try {
             var content = java.util.List.of(request.groupName(), request.groupTimeZoneId(),
-                    request.selected().stream().map(Enum::name).sorted().toList(), request.organization());
+                    request.selected().stream().map(capability -> capability.name()).sorted().toList(), request.organization());
             return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
                     .digest(mapper.writeValueAsBytes(content)));
         } catch (java.security.NoSuchAlgorithmException | com.fasterxml.jackson.core.JsonProcessingException ex) {

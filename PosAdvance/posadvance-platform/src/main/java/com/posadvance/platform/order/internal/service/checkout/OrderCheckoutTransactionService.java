@@ -46,6 +46,12 @@ import java.util.*;
 @Slf4j
 @Service
 public class OrderCheckoutTransactionService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.posadvance.platform.finance.api.shift.OperationalShiftGate operationalShifts;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.posadvance.platform.product.api.UnitOfMeasureApi unitOfMeasureApi;
+
 
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager cartEntityManager;
@@ -230,6 +236,7 @@ public class OrderCheckoutTransactionService {
     private Order prepareLocal(CreateOrderRequest request, String merchantId, String storeId, String idempotencyKey,
             String claimToken,
             CartContracts.Preparation frozen) {
+        if (operationalShifts != null) operationalShifts.fence(merchantId, storeId);
         if (taxCheckout != null) {
             taxCheckout.requireLegacyCheckout(merchantId, storeId, request.getTaxCheckout());
         } else if (request.getTaxCheckout() != null) {
@@ -306,56 +313,94 @@ public class OrderCheckoutTransactionService {
                         "Sản phẩm " + variantId + " không được kích hoạt tại chi nhánh " + storeId);
             }
 
+            var config = frozen == null ? null : pinned.get(lineId.toString());
+            if (frozen != null && config == null) {
+                throw new IllegalStateException("PRODUCT_CONFIGURATION_EVIDENCE_REQUIRED");
+            }
+            String productKind = requireProductKind(config == null ? summary.productKind() : config.productKind());
+            String baseUnit = (summary.unitCode() != null) ? summary.unitCode() : "Cái";
+
+            // 2b. Phân giải đơn vị bán & quy đổi sang đơn vị cơ sở từ Backend (CP-02, không tin factor client).
+            com.posadvance.platform.product.api.UnitOfMeasureApi.CheckoutUnitResolution unitResolution = null;
+            if (unitOfMeasureApi != null) {
+                unitResolution = unitOfMeasureApi.resolveForCheckout(
+                        merchantId, storeId, variantId, baseUnit, itemReq.getSellingUnitCode(), quantity);
+            } else if (itemReq.getSellingUnitCode() != null && !itemReq.getSellingUnitCode().isBlank()
+                    && !itemReq.getSellingUnitCode().trim().equalsIgnoreCase(baseUnit)) {
+                throw new BusinessException("UNIT_CONVERSION_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+            }
+
+            String sellingUnit = unitResolution != null ? unitResolution.sellingUnitCode() : baseUnit;
+            BigDecimal conversionFactor = unitResolution != null ? unitResolution.conversionFactor() : BigDecimal.ONE;
+            BigDecimal baseQuantity = unitResolution != null ? unitResolution.baseQuantity() : quantity;
+
             // 3. Strict Server-Side Pricing (No silent 0 VND or catalog fallback)
-            PriceQuoteResponse quote;
-            try {
-                quote = frozen == null ? priceCalculationApi.calculatePrice(PriceQuoteRequest.builder()
-                                .merchantId(merchantId).storeId(storeId).merchantProductId(variantId)
-                                .quantity(quantity).build())
-                        : objectMapper.readValue(frozen.lines().get(preparedOrderItems.size()).quoteJson(),
-                                PriceQuoteResponse.class);
-            } catch (Exception e) {
-                log.error("Lỗi khi tính giá qua PriceCalculationApi cho variant {}: {}", variantId, e.getMessage());
-                throw new PriceNotAvailableException(
-                        "Lỗi dịch vụ tính giá sản phẩm " + variantId + ": " + e.getMessage());
-            }
-
-            if (quote == null || quote.getErrorCode() != null) {
-                String err = (quote != null && quote.getErrorMessage() != null) ? quote.getErrorMessage()
-                        : "Không tìm thấy bảng giá hợp lệ";
-                throw new PriceNotAvailableException(
-                        "Sản phẩm " + variantId + " chưa có giá bán tại chi nhánh: " + err);
-            }
-
-            if (frozen != null && (!merchantId.equals(quote.getMerchantId()) || !storeId.equals(quote.getStoreId())
-                    || !variantId.equals(quote.getMerchantProductId()) || quote.getQuantity() == null
-                    || quantity.compareTo(quote.getQuantity()) != 0
-                    || quote.getLineTotal() == null || !"VND".equals(quote.getCurrencyCode())))
-                throw new IllegalStateException("CART_CHECKOUT_QUOTE_MISMATCH");
-
-            BigDecimal unitPrice = quote.getUnitPriceAfterDiscount() != null
-                    ? quote.getUnitPriceAfterDiscount()
-                    : quote.getBaseUnitPrice();
-
-            if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) <= 0) {
-                throw new PriceNotAvailableException("Giá bán sản phẩm " + variantId + " không hợp lệ hoặc bằng 0");
-            }
-
-            if (quote.getCurrencyCode() == null)
-                allCurrenciesKnown = false;
-            else {
-                if (!quote.getCurrencyCode().matches("[A-Z]{3}")
-                        || (currencyCode != null && !currencyCode.equals(quote.getCurrencyCode())))
+            BigDecimal unitPrice;
+            BigDecimal lineTotal;
+            if (unitResolution != null && !unitResolution.isBaseUnit()) {
+                // Đơn vị quy cách khác đơn vị cơ sở dùng giá tường minh đã xác minh (không tự nhân giá cơ sở).
+                unitPrice = unitResolution.explicitSellingUnitPrice();
+                if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) <= 0) {
+                    throw new PriceNotAvailableException("PRICE_NOT_CONFIGURED");
+                }
+                String explicitCurr = unitResolution.explicitCurrencyCode() != null
+                        ? unitResolution.explicitCurrencyCode() : "VND";
+                if (currencyCode != null && !currencyCode.equals(explicitCurr)) {
                     throw new IllegalArgumentException("Checkout requires a single verified currency");
-                currencyCode = quote.getCurrencyCode();
+                }
+                currencyCode = explicitCurr;
+                lineTotal = unitPrice.multiply(quantity);
+                totalAmount = totalAmount.add(lineTotal);
+            } else {
+                PriceQuoteResponse quote;
+                try {
+                    quote = frozen == null ? priceCalculationApi.calculatePrice(PriceQuoteRequest.builder()
+                                    .merchantId(merchantId).storeId(storeId).merchantProductId(variantId)
+                                    .quantity(quantity).build())
+                            : objectMapper.readValue(frozen.lines().get(preparedOrderItems.size()).quoteJson(),
+                                    PriceQuoteResponse.class);
+                } catch (Exception e) {
+                    log.error("Lỗi khi tính giá qua PriceCalculationApi cho variant {}: {}", variantId, e.getMessage());
+                    throw new PriceNotAvailableException(
+                            "Lỗi dịch vụ tính giá sản phẩm " + variantId + ": " + e.getMessage());
+                }
+
+                if (quote == null || quote.getErrorCode() != null) {
+                    String err = (quote != null && quote.getErrorMessage() != null) ? quote.getErrorMessage()
+                            : "Không tìm thấy bảng giá hợp lệ";
+                    throw new PriceNotAvailableException(
+                            "Sản phẩm " + variantId + " chưa có giá bán tại chi nhánh: " + err);
+                }
+
+                if (frozen != null && (!merchantId.equals(quote.getMerchantId()) || !storeId.equals(quote.getStoreId())
+                        || !variantId.equals(quote.getMerchantProductId()) || quote.getQuantity() == null
+                        || quantity.compareTo(quote.getQuantity()) != 0
+                        || quote.getLineTotal() == null || !"VND".equals(quote.getCurrencyCode())))
+                    throw new IllegalStateException("CART_CHECKOUT_QUOTE_MISMATCH");
+
+                unitPrice = quote.getUnitPriceAfterDiscount() != null
+                        ? quote.getUnitPriceAfterDiscount()
+                        : quote.getBaseUnitPrice();
+
+                if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) <= 0) {
+                    throw new PriceNotAvailableException("Giá bán sản phẩm " + variantId + " không hợp lệ hoặc bằng 0");
+                }
+
+                if (quote.getCurrencyCode() == null)
+                    allCurrenciesKnown = false;
+                else {
+                    if (!quote.getCurrencyCode().matches("[A-Z]{3}")
+                            || (currencyCode != null && !currencyCode.equals(quote.getCurrencyCode())))
+                        throw new IllegalArgumentException("Checkout requires a single verified currency");
+                    currencyCode = quote.getCurrencyCode();
+                }
+                lineTotal = frozen == null ? unitPrice.multiply(quantity) : quote.getLineTotal();
+                totalAmount = totalAmount.add(lineTotal);
+                collectPromotionDiscounts(quote, quantity, promotionDiscounts);
             }
-            BigDecimal lineTotal = frozen == null ? unitPrice.multiply(quantity) : quote.getLineTotal();
-            totalAmount = totalAmount.add(lineTotal);
-            collectPromotionDiscounts(quote, quantity, promotionDiscounts);
 
             String sku = (summary.sku() != null) ? summary.sku() : variantId;
             String productName = (summary.name() != null) ? summary.name() : "Sản phẩm " + variantId;
-            String baseUnit = (summary.unitCode() != null) ? summary.unitCode() : "Cái";
 
             OrderItem orderItem = OrderItem.builder()
                     .id(lineId)
@@ -363,16 +408,20 @@ public class OrderCheckoutTransactionService {
                     .sku(sku)
                     .productName(productName)
                     .baseUnit(baseUnit)
+                    .sellingUnit(sellingUnit)
+                    .sellingQuantity(quantity)
+                    .conversionFactor(conversionFactor)
+                    .baseQuantity(baseQuantity)
+                    .unitConversionId(unitResolution != null ? unitResolution.conversionId() : null)
+                    .unitConversionVersion(unitResolution != null ? unitResolution.conversionVersion() : null)
+                    .productKind(productKind)
                     .quantity(quantity)
                     .unitPrice(unitPrice)
                     .lineTotal(lineTotal)
                     .batchDeductionMetadata("[]")
                     .build();
 
-            if (frozen != null) {
-                var config = pinned.get(lineId.toString());
-                if (config == null)
-                    throw new IllegalStateException("PRODUCT_CONFIGURATION_EVIDENCE_REQUIRED");
+            if (config != null) {
                 orderItem.setBaseUnit(config.unitCode());
                 orderItem.setConfigurationId(config.id());
                 orderItem.setInventoryTrackingMode(config.trackingMode().name());
@@ -383,10 +432,11 @@ public class OrderCheckoutTransactionService {
             }
             preparedOrderItems.add(orderItem);
 
+            // Inventory luôn khấu trừ theo số lượng đơn vị cơ sở (baseQuantity = sellingQuantity * conversionFactor).
             deductItems.add(PosSaleDeductItemRequest.builder()
                     .orderItemId(lineId.toString())
                     .merchantProductId(variantId)
-                    .quantity(quantity)
+                    .quantity(baseQuantity)
                     .build());
         }
 
@@ -613,8 +663,9 @@ public class OrderCheckoutTransactionService {
         }
         for (OrderItem item : items) {
             PosSaleItemCostSnapshot cost = byLine.get(item.getId().toString());
+            BigDecimal expectedInventoryQty = item.getBaseQuantity() != null ? item.getBaseQuantity() : item.getQuantity();
             if (cost == null || !Objects.equals(cost.merchantProductId(), item.getMerchantProductId())
-                    || cost.quantity() == null || cost.quantity().compareTo(item.getQuantity()) != 0
+                    || cost.quantity() == null || cost.quantity().compareTo(expectedInventoryQty) != 0
                     || cost.unitCost() == null || cost.unitCost().signum() < 0) {
                 throw new IllegalStateException("Inventory returned an invalid unit-cost snapshot for checkout line");
             }
@@ -659,4 +710,11 @@ public class OrderCheckoutTransactionService {
                     quote.getLineDiscountTotal(), BigDecimal::add);
         }
     }
+    static String requireProductKind(String productKind) {
+        if (!"GOODS".equals(productKind) && !"SERVICE".equals(productKind)) {
+            throw new BusinessException("PRODUCT_KIND_REQUIRED", HttpStatus.CONFLICT);
+        }
+        return productKind;
+    }
+
 }

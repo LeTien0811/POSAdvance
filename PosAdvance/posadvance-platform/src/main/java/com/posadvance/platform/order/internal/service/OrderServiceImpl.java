@@ -53,6 +53,9 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 public class OrderServiceImpl implements OrderService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.posadvance.platform.finance.api.shift.OperationalShiftGate operationalShifts;
+
     private com.posadvance.platform.order.internal.service.checkout.ReservationOrderLifecycle reservationLifecycle;
     @org.springframework.beans.factory.annotation.Autowired
     public void reservationLifecycle(com.posadvance.platform.order.internal.service.checkout.ReservationOrderLifecycle lifecycle){this.reservationLifecycle=lifecycle;}
@@ -594,19 +597,7 @@ public class OrderServiceImpl implements OrderService {
 
         Page<Order> orderPage = orderRepository.findAll(spec, pageable);
 
-        return orderPage.map(o -> OrderSummaryResponse.builder()
-                .id(o.getId())
-                .storeId(o.getStoreId())
-                .merchantId(o.getMerchantId())
-                .customerId(o.getCustomerId())
-                .orderCode(o.getOrderCode())
-                .totalAmount(o.getTotalAmount())
-                .paymentMethod(o.getPaymentMethod() != null ? o.getPaymentMethod().name() : null)
-                .status(o.getStatus() != null ? o.getStatus().name() : null)
-                .createdAt(o.getCreatedAt())
-                .qrCodeUrl(o.getQrUrl())
-                .totalItems(o.getItems() != null ? o.getItems().size() : 0)
-                .build());
+        return orderPage.map(OrderServiceImpl::toSummaryResponse);
     }
 
     @Override
@@ -648,6 +639,7 @@ public class OrderServiceImpl implements OrderService {
         if (!sameConfirmationActor(storeAccess, merchantId, confirmation.membershipId())) {
             throw new StoreAccessDeniedException("STORE_ACCESS_DENIED: ORDER_PAYMENT_CONFIRM_ACCESS_DENIED");
         }
+        if (operationalShifts != null) operationalShifts.fence(merchantId, order.getStoreId());
         boolean ownOnly = "OWN_CASH".equals(confirmation.reason());
         // Re-evaluate after acquiring the Order lock, and audit the actual resource.
         var resourcePermission = authorizationApi.authorize(
@@ -744,6 +736,9 @@ public class OrderServiceImpl implements OrderService {
         }
 
         requireBackendStoreAccess(keycloakUserId, order.getStoreId());
+        if (operationalShifts != null) {
+            operationalShifts.fence(merchantId, order.getStoreId());
+        }
 
         if (order.getStatus().isTerminal()) {
             throw new OrderInvalidStateException(
@@ -998,12 +993,18 @@ public class OrderServiceImpl implements OrderService {
                 return new AuthorizationDecisionDto(true, "STORE", broad.merchantId(), broad.membershipId(),
                         broad.membershipType());
             }
+            if ("OPERATIONAL_SHIFT_REQUIRED".equals(broad.reason())) {
+                throw new BusinessException("OPERATIONAL_SHIFT_REQUIRED", HttpStatus.FORBIDDEN);
+            }
             var own = authorizationApi.checkPermission(merchantId, userId, "ORDER_PAYMENT_CONFIRM_OWN");
+            if (own != null && "OPERATIONAL_SHIFT_REQUIRED".equals(own.reason())) {
+                throw new BusinessException("OPERATIONAL_SHIFT_REQUIRED", HttpStatus.FORBIDDEN);
+            }
             if (!sameConfirmationActor(own, merchantId, own == null ? null : own.membershipId()))
                 throw new StoreAccessDeniedException("ORDER_PAYMENT_CONFIRM_ACCESS_DENIED");
             return new AuthorizationDecisionDto(true, "OWN_CASH", own.merchantId(), own.membershipId(),
                     own.membershipType());
-        } catch (StoreAccessDeniedException ex) {
+        } catch (BusinessException ex) {
             throw ex;
         } catch (RuntimeException ex) {
             throw new StoreAccessDeniedException("ORDER_PAYMENT_CONFIRM_ACCESS_DENIED");
@@ -1064,12 +1065,15 @@ public class OrderServiceImpl implements OrderService {
                         "Dịch vụ phân quyền không phản hồi hợp lệ cho chi nhánh: " + storeId);
             }
             if (!decision.allowed()) {
+                if ("OPERATIONAL_SHIFT_REQUIRED".equals(decision.reason())) {
+                    throw new BusinessException("OPERATIONAL_SHIFT_REQUIRED", HttpStatus.FORBIDDEN);
+                }
                 log.warn("Quyền FGA bị từ chối cho user {} tại store {}: {}", keycloakUserId, storeId,
                         decision.reason());
                 throw new StoreAccessDeniedException(
                         "Quyền FGA bị từ chối cho chi nhánh cửa hàng: " + storeId + " (" + decision.reason() + ")");
             }
-        } catch (StoreAccessDeniedException e) {
+        } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
             log.error("Dịch vụ phân quyền AuthorizationApi không khả dụng khi kiểm tra store {}: {}", storeId,
@@ -1119,12 +1123,15 @@ public class OrderServiceImpl implements OrderService {
                             "Dịch vụ phân quyền không phản hồi hợp lệ cho quyền: " + permissionCode);
                 }
                 if (!decision.allowed()) {
+                    if ("OPERATIONAL_SHIFT_REQUIRED".equals(decision.reason())) {
+                        throw new BusinessException("OPERATIONAL_SHIFT_REQUIRED", HttpStatus.FORBIDDEN);
+                    }
                     log.warn("Quyền FGA {} bị từ chối cho user {} tại merchant {}: {}",
                             permissionCode, keycloakUserId, merchantId, decision.reason());
                     throw new StoreAccessDeniedException(
                             "Quyền FGA bị từ chối: " + permissionCode + " (" + decision.reason() + ")");
                 }
-            } catch (StoreAccessDeniedException e) {
+            } catch (BusinessException e) {
                 throw e;
             } catch (Exception e) {
                 log.error("Dịch vụ phân quyền AuthorizationApi không khả dụng khi kiểm tra permission {}: {}",
@@ -1138,6 +1145,26 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private OrderResponse mapToResponse(Order order) {
+        return toOrderResponse(order);
+    }
+
+    static OrderSummaryResponse toSummaryResponse(Order o) {
+        return OrderSummaryResponse.builder()
+                .id(o.getId())
+                .storeId(o.getStoreId())
+                .merchantId(o.getMerchantId())
+                .customerId(o.getCustomerId())
+                .orderCode(o.getOrderCode())
+                .totalAmount(o.getTotalAmount())
+                .paymentMethod(o.getPaymentMethod() != null ? o.getPaymentMethod().name() : null)
+                .status(o.getStatus() != null ? o.getStatus().name() : null)
+                .createdAt(o.getCreatedAt())
+                .qrCodeUrl(o.getQrUrl())
+                .totalItems(o.getItems() != null ? o.getItems().size() : 0)
+                .build();
+    }
+
+    static OrderResponse toOrderResponse(Order order) {
         List<OrderItemResponse> itemResponses = (order.getItems() != null)
                 ? order.getItems().stream().map(i -> OrderItemResponse.builder()
                         .id(i.getId())
@@ -1145,9 +1172,15 @@ public class OrderServiceImpl implements OrderService {
                         .sku(i.getSku())
                         .productName(i.getProductName())
                         .baseUnit(i.getBaseUnit())
+                        .sellingUnit(i.getSellingUnit() != null ? i.getSellingUnit() : i.getBaseUnit())
+                        .sellingQuantity(i.getSellingQuantity() != null ? i.getSellingQuantity() : i.getQuantity())
+                        .conversionFactor(i.getConversionFactor() != null ? i.getConversionFactor() : java.math.BigDecimal.ONE)
+                        .baseQuantity(i.getBaseQuantity() != null ? i.getBaseQuantity() : i.getQuantity())
+                        .unitConversionId(i.getUnitConversionId())
+                        .unitConversionVersion(i.getUnitConversionVersion())
                         .quantity(i.getQuantity())
                         .unitPrice(i.getUnitPrice())
-                        .baseCogs(i.getBaseCogs()).configurationId(i.getConfigurationId()).inventoryTrackingMode(i.getInventoryTrackingMode()).costEvidenceStatus(i.getCostEvidenceStatus()).lineCogs(i.getLineCogs())
+                        .baseCogs(i.getBaseCogs()).configurationId(i.getConfigurationId()).productKind(i.getProductKind()).inventoryTrackingMode(i.getInventoryTrackingMode()).costEvidenceStatus(i.getCostEvidenceStatus()).lineCogs(i.getLineCogs())
                         .lineTotal(i.getLineTotal())
                         .build()).collect(Collectors.toList())
                 : Collections.emptyList();

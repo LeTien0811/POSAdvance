@@ -33,9 +33,6 @@ import {
 } from '../../models/dashboard.navigation';
 import { NotificationItem } from '../../models/dashboard.fixtures';
 
-import { WorkspaceDirectoryComponent } from '../../../../shared/components/workspace-directory/workspace-directory.component';
-import { DialogModule } from 'primeng/dialog';
-
 export interface SearchFilterTab {
   id: string;
   label: string;
@@ -65,7 +62,7 @@ function normalizeVietnamese(str: string): string {
 @Component({
   selector: 'layout-dashboard-nav',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, NgIcon, HasPermissionDirective, DialogModule, WorkspaceDirectoryComponent],
+  imports: [CommonModule, FormsModule, RouterModule, NgIcon, HasPermissionDirective],
   templateUrl: './dashboard_nav.component.html',
   styleUrls: ['./dashboard_nav.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,

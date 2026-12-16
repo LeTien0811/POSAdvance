@@ -138,7 +138,9 @@ public class MerchantProductQueryApiImpl implements MerchantProductQueryApi {
                 product.getUnitCode(),
                 assignment.getTrackInventory(),
                 status,
-                null));
+                null,
+                product.getProductKind(),
+                product.getVatClassification()));
     }
 
     /** Ánh xạ một lô Product trong phạm vi một Merchant, loại projection chưa đủ. */

@@ -85,6 +85,11 @@ public class InventoryCapabilityOperations implements CapabilityOperations {
     }
 
     @Override
+    public java.util.Set<ReadinessScope> readinessScopes() {
+        return java.util.Set.of(ReadinessScope.GROUP, ReadinessScope.MERCHANT, ReadinessScope.STORE);
+    }
+
+    @Override
     public boolean readyUnderLock(String groupId, String merchantId, String storeId) {
         if (blank(groupId)) return false;
         if (blank(merchantId)) {

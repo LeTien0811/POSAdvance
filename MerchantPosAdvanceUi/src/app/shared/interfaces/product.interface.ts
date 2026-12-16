@@ -15,6 +15,7 @@ export interface Product {
   baseUnit?: string;
   description?: string;
   type?: string;
+  productKind?: 'GOODS' | 'SERVICE' | null;
   trackInventory?: boolean;
   status?: string;
   creationSource?: string;
@@ -27,6 +28,7 @@ export interface Product {
 }
 
 export interface ProductRequest {
+  productKind?: 'GOODS' | 'SERVICE';
   initialPricing?: { baseSalePrice: number };
   name: string;
   categoryId: string | number;

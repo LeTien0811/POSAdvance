@@ -16,6 +16,7 @@ const SYSTEM_NAVIGATION: readonly SystemNavItem[] = [
   { path: '/system-members', group: 'SYSTEM', viewId: 'SYSTEM_MEMBERS', label: 'System Members' },
   { path: '/system-roles', group: 'SYSTEM', viewId: 'SYSTEM_ROLES', label: 'System Roles & Permissions' },
   { path: '/system-categories', group: 'SYSTEM', viewId: 'SYSTEM_CATALOG', label: 'System Category' },
+  { path: '/system-units', group: 'SYSTEM', label: 'Đơn vị tính chuẩn (UOM)' },
   { path: '/system-audit', group: 'SYSTEM', viewId: 'SYSTEM_AUDIT', label: 'System Audit' },
   { path: '/machine/rules', group: 'AI', viewId: 'AI_RULE_GOVERNANCE', label: 'AI Rule Governance' },
   { path: '/machine/legal-knowledge', group: 'AI', viewId: 'AI_KNOWLEDGE_REVIEW', label: 'Legal Knowledge & Review' },

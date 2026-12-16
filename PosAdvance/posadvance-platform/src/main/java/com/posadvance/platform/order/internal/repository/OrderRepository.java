@@ -33,6 +33,24 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, JpaSpecific
     @Query("SELECT MAX(o.totalAmount) FROM Order o WHERE o.merchantId = :merchantId AND o.createdAt >= :startDate")
     BigDecimal findMaxTotalAmountInMonth(@Param("merchantId") String merchantId, @Param("startDate") LocalDateTime startDate);
 
+    @Query("SELECT o FROM Order o WHERE o.merchantId = :merchantId AND o.storeId = :storeId ORDER BY o.createdAt DESC")
+    List<Order> findTop5ByMerchantIdAndStoreIdOrderByCreatedAtDesc(
+            @Param("merchantId") String merchantId,
+            @Param("storeId") String storeId,
+            Pageable pageable);
+
+    @Query("SELECT COUNT(o) FROM Order o WHERE o.merchantId = :merchantId AND o.storeId = :storeId AND o.status = :status")
+    long countByMerchantIdAndStoreIdAndStatus(
+            @Param("merchantId") String merchantId,
+            @Param("storeId") String storeId,
+            @Param("status") OrderStatus status);
+
+    @Query("SELECT MAX(o.totalAmount) FROM Order o WHERE o.merchantId = :merchantId AND o.storeId = :storeId AND o.createdAt >= :startDate")
+    BigDecimal findMaxTotalAmountInMonthByStore(
+            @Param("merchantId") String merchantId,
+            @Param("storeId") String storeId,
+            @Param("startDate") LocalDateTime startDate);
+
     List<Order> findByStatusAndCreatedAtBefore(OrderStatus status, LocalDateTime time);
 
     List<Order> findByStatusInAndCreatedAtBefore(java.util.Collection<OrderStatus> statuses, LocalDateTime time);

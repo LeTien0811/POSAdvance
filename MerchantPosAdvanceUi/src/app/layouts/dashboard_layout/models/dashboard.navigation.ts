@@ -73,6 +73,16 @@ function normalizeRoute(url: string): string {
 
 export const POS_ADVANCE_NAVIGATION: NavItem[] = [
   {
+    id: 'workspace-home',
+    label: 'Không gian làm việc',
+    icon: 'matDashboardCustomizeOutline',
+    route: '/dashboard/workspace',
+    access: {
+      contexts: CONTEXTS.ALL,
+    },
+    keywords: 'khong gian lam viec workspace home trang chu thao tac nhanh',
+  },
+  {
     id: 'ai-assistant',
     label: 'AI Assistant',
     icon: 'heroBookOpenMini',
@@ -108,7 +118,7 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
     hidden: true,
     access: {
       contexts: CONTEXTS.ALL,
-      anyOf: [P.ORDER.DIRECTORY],
+      anyOf: [P.ORDER.DIRECTORY, P.ORDER.PAYMENT_CONFIRM_OWN, P.ORDER.POS_OPERATION],
     },
   },
   {
@@ -178,7 +188,7 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         route: '/dashboard/orders/create',
         access: {
           contexts: CONTEXTS.STORE,
-          allOf: [P.ORDER.POS_OPERATION, P.PRODUCT.CATALOG, P.PRICING.CATALOG],
+          allOf: [P.ORDER.POS_OPERATION, P.PRICING.CATALOG],
           availableScope: true,
         },
         keywords: 'tao don moi ban hang pos pos counter thu ngan tinh tien quet ma',
@@ -190,7 +200,7 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         route: '/dashboard/orders/list',
         access: {
           contexts: CONTEXTS.ALL,
-          anyOf: [P.ORDER.DIRECTORY],
+          anyOf: [P.ORDER.DIRECTORY, P.ORDER.PAYMENT_CONFIRM_OWN, P.ORDER.POS_OPERATION],
         },
         keywords: 'don hang hoa don ban hang khach hang lich su don',
       },

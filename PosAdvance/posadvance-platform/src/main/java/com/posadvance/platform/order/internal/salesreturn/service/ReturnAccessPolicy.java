@@ -34,16 +34,25 @@ public class ReturnAccessPolicy {
             verify(authorization.checkStoreAccess(a.keycloakUserId(), store), a);
             verify(authorization.authorize(action, FinancePermissions.REFUND_DISBURSEMENT.equals(action) ? "SALES_REFUND" : "SALES_RETURN", id, merchant, store), a);
             return a;
+        } catch (BusinessException ex) {
+            if ("OPERATIONAL_SHIFT_REQUIRED".equals(ex.getMessage())) throw ex;
+            throw denied();
         } catch (RuntimeException ex) { throw denied(); }
     }
     public CurrentActorContext read(String merchant, String store, String id) {
         for (String action : READ) {
             try { return require(merchant, store, id, action); }
-            catch (BusinessException denied) { /* Try another existing read-capable action, never allow on absence. */ }
+            catch (BusinessException denied) {
+                if ("OPERATIONAL_SHIFT_REQUIRED".equals(denied.getMessage())) throw denied;
+                /* Try another existing read-capable action, never allow on absence. */
+            }
         }
         throw denied();
     }
     private void verify(AuthorizationDecisionDto d, CurrentActorContext a) {
+        if (d != null && !d.allowed() && "OPERATIONAL_SHIFT_REQUIRED".equals(d.reason())) {
+            throw new BusinessException("OPERATIONAL_SHIFT_REQUIRED", HttpStatus.FORBIDDEN);
+        }
         if (d == null || !d.allowed() || !a.merchantId().equals(d.merchantId()) || !a.membershipId().equals(d.membershipId())) throw denied();
     }
     public static BusinessException denied() { return new BusinessException("RETURN_ACCESS_DENIED", HttpStatus.FORBIDDEN); }

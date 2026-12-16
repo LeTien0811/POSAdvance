@@ -36,16 +36,128 @@ describe('POS checkout safety', () => {
     expect(restored.attempt()).not.toBeNull();
   });
   it('never turns an invalid price into a zero-priced sellable product', () => {
-    api.get.mockReturnValue(of({ data: { content: [{ storeId: 'store-a', isSellable: true, isAvailableAtStore: true, currencyCode: 'VND', effectiveDisplayPrice: null }], totalElements: 1 } }));
+    api.get.mockReturnValue(of({
+      data: {
+        content: [{
+          productId: 'p-null-price',
+          productName: 'Nước khoáng',
+          unitCode: 'Chai',
+          storeId: 'store-a',
+          productStatus: 'ACTIVE',
+          currencyCode: 'VND',
+          effectivePrice: null,
+          productKind: 'GOODS',
+          trackInventory: true,
+        }],
+        totalElements: 1,
+      },
+    }));
+    let count = -1;
+    TestBed.inject(PosService).getProducts('store-a', '', 0).subscribe({ next: (res) => count = res.content.length });
+    expect(count).toBe(0);
+
+    api.get.mockReturnValue(of({
+      data: {
+        content: [{
+          productId: 'p-zero-price',
+          productName: 'Dịch vụ lỗi giá',
+          unitCode: 'Lần',
+          storeId: 'store-a',
+          productStatus: 'ACTIVE',
+          currencyCode: 'VND',
+          effectivePrice: 0,
+          productKind: 'SERVICE',
+          trackInventory: false,
+        }],
+        totalElements: 1,
+      },
+    }));
     let rejected = false;
     TestBed.inject(PosService).getProducts('store-a', '', 0).subscribe({ error: () => rejected = true });
     expect(rejected).toBe(true);
   });
-  it('rejects a product from a different store', () => {
-    api.get.mockReturnValue(of({ data: { content: [{ storeId: 'store-b', isSellable: true, isAvailableAtStore: true, currencyCode: 'VND', effectiveDisplayPrice: 10000 }], totalElements: 1 } }));
+  it('rejects a product from a different store or store restriction mismatch', () => {
+    api.get.mockReturnValue(of({
+      data: {
+        content: [{
+          productId: 'p-other-store',
+          productName: 'Cà phê Store B',
+          unitCode: 'Ly',
+          storeId: 'store-b',
+          restrictedStoreId: 'store-b',
+          productStatus: 'ACTIVE',
+          currencyCode: 'VND',
+          effectivePrice: 10000,
+          productKind: 'GOODS',
+          trackInventory: true,
+        }],
+        totalElements: 1,
+      },
+    }));
     let rejected = false;
     TestBed.inject(PosService).getProducts('store-a', '', 0).subscribe({ error: () => rejected = true });
     expect(rejected).toBe(true);
+  });
+  it('accepts GOODS tracked, GOODS untracked and SERVICE merchant-wide products resolved for current store', () => {
+    api.get.mockReturnValue(of({
+      data: {
+        content: [
+          {
+            productId: 'p-goods-tracked',
+            productName: 'Cà phê hạt',
+            sku: 'SKU-G1',
+            unitCode: 'Túi',
+            storeId: 'store-a',
+            restrictedStoreId: null,
+            productStatus: 'ACTIVE',
+            currencyCode: 'VND',
+            effectivePrice: 120000,
+            productKind: 'GOODS',
+            trackInventory: true,
+            vatClassification: 'RATE_8',
+          },
+          {
+            productId: 'p-goods-untracked',
+            productName: 'Bao bì giấy',
+            sku: 'SKU-G2',
+            unitCode: 'Cái',
+            storeId: 'store-a',
+            restrictedStoreId: null,
+            productStatus: 'ACTIVE',
+            currencyCode: 'VND',
+            effectivePrice: 5000,
+            productKind: 'GOODS',
+            trackInventory: false,
+            vatClassification: 'RATE_8',
+          },
+          {
+            productId: 'p-service',
+            productName: 'Pha chế đặc biệt',
+            sku: 'SKU-S1',
+            unitCode: 'Lần',
+            storeId: 'store-a',
+            restrictedStoreId: null,
+            productStatus: 'ACTIVE',
+            currencyCode: 'VND',
+            effectivePrice: 35000,
+            productKind: 'SERVICE',
+            trackInventory: false,
+            vatClassification: 'RATE_10',
+          },
+        ],
+        totalElements: 3,
+      },
+    }));
+    let loaded: any[] = [];
+    TestBed.inject(PosService).getProducts('store-a', '', 0).subscribe({ next: (res) => loaded = res.content });
+    expect(loaded.length).toBe(3);
+    expect(loaded[0].productKind).toBe('GOODS');
+    expect(loaded[0].storeTrackingMode).toBe('TRACKED');
+    expect(loaded[1].productKind).toBe('GOODS');
+    expect(loaded[1].storeTrackingMode).toBe('UNTRACKED');
+    expect(loaded[2].productKind).toBe('SERVICE');
+    expect(loaded[2].storeTrackingMode).toBe('UNTRACKED');
+    expect(loaded[2].vatClassification).toBe('RATE_10');
   });
   it('cannot abandon an unknown checkout result', () => {
     const service = TestBed.inject(PosService);

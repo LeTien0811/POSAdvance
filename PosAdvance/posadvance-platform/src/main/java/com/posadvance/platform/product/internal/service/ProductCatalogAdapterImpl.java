@@ -160,8 +160,9 @@ public class ProductCatalogAdapterImpl implements CatalogApi, ProductApi,
                 .lockByMerchantIdAndProductIdIn(merchantId.trim(), List.of(productId.trim()))
                 .stream().findFirst()
                 .orElseThrow(() -> new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
-        String unitCode = productRepository.findByProductId(productId.trim())
-                .map(product -> product.getUnitCode())
+        var product = productRepository.findByProductId(productId.trim())
+                .orElseThrow(() -> new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
+        String unitCode = Optional.ofNullable(product.getUnitCode())
                 .filter(unit -> !isNullOrBlank(unit))
                 .orElseThrow(() -> new BusinessException("PRODUCT_UNIT_NOT_CONFIGURED", HttpStatus.CONFLICT));
         ProductConfigurationSnapshot saved = snapshotRepository.save(
@@ -173,6 +174,7 @@ public class ProductCatalogAdapterImpl implements CatalogApi, ProductApi,
                         .trackingMode(modeOf(assignment).name())
                         .unitCode(unitCode)
                         .pickingPolicy(null)
+                        .productKind(product.getProductKind())
                         .build());
         return toSnapshot(saved);
     }
@@ -203,6 +205,6 @@ public class ProductCatalogAdapterImpl implements CatalogApi, ProductApi,
     private Snapshot toSnapshot(ProductConfigurationSnapshot entity) {
         return new Snapshot(entity.getConfigurationId(),
                 InventoryTrackingMode.valueOf(entity.getTrackingMode()),
-                entity.getUnitCode(), entity.getPickingPolicy());
+                entity.getUnitCode(), entity.getPickingPolicy(), entity.getProductKind());
     }
 }

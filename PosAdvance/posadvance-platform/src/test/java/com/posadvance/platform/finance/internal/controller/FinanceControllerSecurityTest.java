@@ -145,4 +145,30 @@ class FinanceControllerSecurityTest {
         assertEquals(HttpStatus.OK, ok.getStatusCode());
         assertEquals("https://pay.test/qr/1", ok.getBody().get("url"));
     }
+
+    @Test
+    void getPaymentSettingsRequiresPaymentDirectoryAndRejectsCrossMerchantStore() throws Exception {
+        Method m = FinanceController.class.getMethod("getPaymentSettings", String.class);
+        RequirePermission rp = m.getAnnotation(RequirePermission.class);
+        assertNotNull(rp);
+        assertEquals(FinancePermissions.PAYMENT_DIRECTORY, rp.action());
+        assertEquals("FINANCE", rp.resourceType());
+        assertEquals("storeID", rp.storeIdParam());
+
+        bindActor(MERCHANT_ID, "STORE", "MERCHANT_STAFF");
+        var banks = mock(BankConfigurationService.class);
+        var taxes = mock(TaxAndDashboardService.class);
+        var merchants = mock(MerchantQueryApi.class);
+        when(merchants.isStoreActive(MERCHANT_ID, FOREIGN_STORE)).thenReturn(false);
+        when(merchants.isStoreActive(MERCHANT_ID, OWN_STORE)).thenReturn(true);
+        when(banks.getBankConfig(OWN_STORE)).thenThrow(
+                new com.posadvance.platform.common.exception.BusinessException("NOT_FOUND", HttpStatus.NOT_FOUND));
+
+        var controller = new FinanceController(banks, taxes, merchants);
+        assertEquals(HttpStatus.FORBIDDEN, controller.getPaymentSettings(FOREIGN_STORE).getStatusCode());
+        verifyNoInteractions(banks);
+
+        assertEquals(HttpStatus.OK, controller.getPaymentSettings(OWN_STORE).getStatusCode());
+        verify(banks).getBankConfig(OWN_STORE);
+    }
 }

@@ -64,6 +64,11 @@ export class OrderService {
     return this.apiService.get<OrderResponse>(`/api/v1/orders/${encodeURIComponent(orderId)}`).pipe(timeout(20000));
   }
 
+  /** Đọc chi tiết đơn hàng do chính thu ngân/nhân viên hiện tại tạo. */
+  public getOwnOrder(orderId: string): Observable<OrderResponse> {
+    return this.apiService.get<OrderResponse>(`/api/v1/orders/${encodeURIComponent(orderId)}/own`).pipe(timeout(20000));
+  }
+
   public getOwnPaymentStatus(orderId: string): Observable<OwnOrderPaymentStatusResponse> {
     return this.apiService
       .get<unknown>(`/api/v1/orders/${encodeURIComponent(orderId)}/own-payment-status`)
@@ -93,10 +98,26 @@ export class OrderService {
   }
 
   public fetchOrders(params?: Record<string, any>): Observable<OrderResponse[]> {
+    return this.fetchOrderPage('/api/v1/orders/', params);
+  }
+
+  /** Đọc danh sách đơn hàng phân trang của chính nhân viên hiện tại trong Store. */
+  public fetchOwnOrders(params?: Record<string, any>): Observable<OrderResponse[]> {
+    return this.fetchOrderPage('/api/v1/orders/own', params);
+  }
+
+  /** Xóa dữ liệu danh sách đơn khỏi state trong bộ nhớ khi mất ca hoặc đổi ngữ cảnh. */
+  public clear(): void {
+    this._orders.set([]);
+    this._totalRecords.set(0);
+    this._isLoading.set(false);
+  }
+
+  private fetchOrderPage(endpoint: string, params?: Record<string, any>): Observable<OrderResponse[]> {
     this._orders.set([]);
     this._totalRecords.set(0);
     this._isLoading.set(true);
-    return this.apiService.get<any>('/api/v1/orders/', params).pipe(
+    return this.apiService.get<any>(endpoint, params).pipe(
       timeout(20000),
       map((res) => {
         if (res && typeof res === 'object' && 'totalElements' in res) {

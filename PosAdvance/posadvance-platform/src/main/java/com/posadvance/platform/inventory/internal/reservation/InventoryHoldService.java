@@ -73,6 +73,8 @@ class InventoryHoldService implements InventoryHoldApi {
     private final ScopedPermissionApi permissions;
     private final AuthorizationFenceApi sources;
     private final ObjectProvider<ReservationIntegrationFence> integrations;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.posadvance.platform.finance.api.shift.OperationalShiftGate operationalShifts;
     private final EntityManager em;
     private final com.fasterxml.jackson.databind.ObjectMapper mapper;
     @Value("${inventory.reservation.checkout-admission-enabled:false}") private boolean enabled;
@@ -292,7 +294,12 @@ class InventoryHoldService implements InventoryHoldApi {
     }
     private <T>T readScoped(String merchant,String store,Supplier<T> action){
         if(blank(merchant) || blank(store) || !(SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken jwt) || !jwt.isAuthenticated())throw denied();
-        var a=actor(merchant,store,"INVENTORY_OVERVIEW");return sources.within(merchant,store,List.of(a),List.of(),List.of(),()->{actor(merchant,store,"INVENTORY_OVERVIEW");return action.get();});
+        var a=actor(merchant,store,"INVENTORY_OVERVIEW");return sources.within(merchant,store,List.of(a),List.of(),List.of(),()->{
+            var cur=actor(merchant,store,"INVENTORY_OVERVIEW");
+            if(operationalShifts!=null && !operationalShifts.allows(cur,store,permissions.allowed(cur,com.posadvance.platform.finance.api.shift.OperationalShiftGate.EXEMPT)))
+                throw new BusinessException("OPERATIONAL_SHIFT_REQUIRED",HttpStatus.FORBIDDEN);
+            return action.get();
+        });
     }
     public List<Availability> availability(String merchant,String store,List<String> ids){
         if(ids==null || ids.isEmpty() || ids.size()>100 || ids.stream().anyMatch(InventoryHoldService::blank))throw error("RESERVATION_INVALID_PRODUCTS",HttpStatus.BAD_REQUEST);
@@ -300,7 +307,11 @@ class InventoryHoldService implements InventoryHoldApi {
     }
     private <T>T scoped(String merchant,String store,Supplier<T> action){
         if(blank(merchant) || blank(store) || !(SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken jwt) || !jwt.isAuthenticated())throw denied();
-        var a=actor(merchant,store);return sources.within(merchant,store,List.of(a),List.of(),List.of(),()->{actor(merchant,store);return action.get();});
+        var a=actor(merchant,store);return sources.within(merchant,store,List.of(a),List.of(),List.of(),()->{
+            if(operationalShifts!=null)operationalShifts.fence(merchant,store);
+            actor(merchant,store);
+            return action.get();
+        });
     }
     private <T>T orderOrScoped(UUID order,String merchant,String store,Supplier<T> action){
         var providers=integrations.orderedStream().limit(2).toList();

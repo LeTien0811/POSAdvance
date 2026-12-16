@@ -102,6 +102,8 @@ class MerchantBusinessViewsTest {
         when(permissionQuery.findOwnActivePermissions(actor)).thenReturn(List.of(
                 PermissionsResponse.builder().code("STORE_OVERVIEW").permissionScope(PermissionScope.STORE).status("ACTIVE").build(),
                 PermissionsResponse.builder().code("POS_OPERATION").permissionScope(PermissionScope.STORE).status("ACTIVE").build(),
+                PermissionsResponse.builder().code("ORDER_PAYMENT_CONFIRM_OWN").permissionScope(PermissionScope.STORE).status("ACTIVE").build(),
+                PermissionsResponse.builder().code("ORDER_PAYMENT_CONFIRM").permissionScope(PermissionScope.STORE).status("ACTIVE").build(),
                 PermissionsResponse.builder().code("PRODUCT_CATALOG").permissionScope(PermissionScope.MERCHANT).status("ACTIVE").build()));
 
         when(authorization.author(any(), any(), any(), any(), eq("sub-1")))
@@ -110,6 +112,10 @@ class MerchantBusinessViewsTest {
                 .thenReturn(AuthorizationDecisionDto.permit("merchant-1", "mem-1", "GROUP_OWNER"));
         when(authorization.author("POS_OPERATION", "STORE", "store-1", "store-1", "sub-1"))
                 .thenReturn(AuthorizationDecisionDto.permit("merchant-1", "mem-1", "GROUP_OWNER"));
+        when(authorization.author("ORDER_PAYMENT_CONFIRM_OWN", "STORE", "store-1", "store-1", "sub-1"))
+                .thenReturn(AuthorizationDecisionDto.permit("merchant-1", "mem-1", "GROUP_OWNER"));
+        when(authorization.author("ORDER_PAYMENT_CONFIRM", "STORE", "store-1", "store-1", "sub-1"))
+                .thenReturn(AuthorizationDecisionDto.permit("merchant-1", "mem-1", "GROUP_OWNER"));
         when(authorization.author("PRODUCT_CATALOG", "MERCHANT", "merchant-1", "store-1", "sub-1"))
                 .thenReturn(AuthorizationDecisionDto.permit("merchant-1", "mem-1", "GROUP_OWNER"));
 
@@ -117,9 +123,10 @@ class MerchantBusinessViewsTest {
         var viewMap = result.views().stream().collect(java.util.stream.Collectors.toMap(
                 WorkspaceViewController.View::id, WorkspaceViewController.View::actions));
 
+        assertEquals("sub-1", result.subjectId());
         assertTrue(viewMap.containsKey("STORE_OVERVIEW"));
         assertTrue(viewMap.containsKey("POS"));
-        assertEquals(List.of("POS_OPERATION"), viewMap.get("POS"));
+        assertEquals(List.of("POS_OPERATION", "ORDER_PAYMENT_CONFIRM", "ORDER_PAYMENT_CONFIRM_OWN"), viewMap.get("POS"));
         assertTrue(viewMap.containsKey("PRODUCTS"));
         assertEquals(List.of("PRODUCT_CATALOG"), viewMap.get("PRODUCTS"));
     }

@@ -39,11 +39,14 @@ export interface MerchantProductManagementItem {
   categoryName?: string;
   imageUrl?: string;
   taxProfileCode?: string;
+  vatClassification?: string | null;
+  productKind?: 'GOODS' | 'SERVICE' | null;
   status: string;
   trackInventory: boolean;
   creationSource?: string;
   productScope: ProductScope;
   storeId?: string;
+  restrictedStoreId?: string | null;
   merchantBasePrice?: number;
   priceConfigured?: boolean | null;
   priceVisibilityStatus?: PriceVisibilityStatus;
@@ -58,6 +61,7 @@ export interface StoreProductManagementItem {
   productId: string;
   merchantId: string;
   storeId: string;
+  restrictedStoreId?: string | null;
   name: string;
   sku: string;
   barcode?: string;
@@ -66,6 +70,9 @@ export interface StoreProductManagementItem {
   categoryName?: string;
   imageUrl?: string;
   taxProfileCode?: string;
+  vatClassification?: string | null;
+  productKind?: 'GOODS' | 'SERVICE' | null;
+  trackInventory?: boolean;
   productStatus: string;
   productScope: ProductScope;
   creationSource?: string;
@@ -92,6 +99,20 @@ export interface StoreProductManagementItem {
   // Sellability
   isSellable: boolean;
   notSellableReason?: string;
+  sellingUnits?: {
+    unitCode: string;
+    displayName: string;
+    symbol: string;
+    conversionFactor: number;
+    isBaseUnit: boolean;
+    allowFractional: boolean;
+    decimalPrecision: number;
+    effectivePrice: number | null;
+    currencyCode: string;
+    priceConfigured: boolean;
+    conversionId?: string | null;
+    conversionVersion?: number | null;
+  }[];
 
   createdAt?: string;
   updatedAt?: string;

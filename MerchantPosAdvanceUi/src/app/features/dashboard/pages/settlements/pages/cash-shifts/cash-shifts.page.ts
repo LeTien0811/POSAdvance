@@ -8,6 +8,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { OperationalShiftsComponent } from './operational-shifts.component';
 import { CashFundingPanelComponent } from './cash-funding-panel.component';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -27,7 +28,7 @@ import {
 } from '../../../../../../core/services/merchants/store-management.service';
 @Component({
   standalone: true,
-  imports: [CommonModule, FormsModule, TableModule, CashFundingPanelComponent],
+  imports: [CommonModule, FormsModule, TableModule, CashFundingPanelComponent, OperationalShiftsComponent],
   templateUrl: './cash-shifts.page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

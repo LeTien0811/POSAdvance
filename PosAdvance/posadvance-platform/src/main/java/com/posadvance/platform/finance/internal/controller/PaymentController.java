@@ -57,6 +57,11 @@ public class PaymentController {
             throw new PaymentForbiddenException("Cửa hàng không tồn tại hoặc không thuộc quyền quản trị của Merchant");
         }
         AuthorizationDecisionDto storeAccess = authorizationApi.checkStoreAccess(keycloakUserId, storeId);
+        if (storeAccess != null && !storeAccess.allowed()
+                && "OPERATIONAL_SHIFT_REQUIRED".equals(storeAccess.reason())) {
+            throw new com.posadvance.platform.common.exception.BusinessException(
+                    "OPERATIONAL_SHIFT_REQUIRED", org.springframework.http.HttpStatus.FORBIDDEN);
+        }
         if (storeAccess == null || !storeAccess.allowed() || !merchantId.equals(storeAccess.merchantId())) {
             throw new PaymentForbiddenException("Không có quyền khởi tạo QR thanh toán cho cửa hàng này");
         }

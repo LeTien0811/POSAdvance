@@ -100,6 +100,13 @@ export const routes: Routes = [
         pathMatch: 'full',
       },
       {
+        path: 'workspace',
+        loadComponent: () =>
+          import('./features/dashboard/pages/workspace-home/workspace-home.page').then(
+            (m) => m.WorkspaceHomePage,
+          ),
+      },
+      {
         path: 'business',
         loadComponent: () =>
           import('./features/dashboard/pages/business/business.page').then((m) => m.BusinessPage),

@@ -26,6 +26,8 @@ public class SettlementEvidenceService {
         if (actor == null || actor.merchantId() == null || actor.keycloakUserId() == null)
             throw new BusinessException("Authenticated actor required",HttpStatus.UNAUTHORIZED);
         var permission = authorization.checkPermission(actor.merchantId(),actor.keycloakUserId(),FinancePermissions.PAYMENT_RECONCILIATION);
+        if (permission != null && !permission.allowed() && "OPERATIONAL_SHIFT_REQUIRED".equals(permission.reason()))
+            throw new BusinessException("OPERATIONAL_SHIFT_REQUIRED", HttpStatus.FORBIDDEN);
         if (permission == null || !permission.allowed()) throw new BusinessException("Export access denied",HttpStatus.FORBIDDEN);
         var page = read(request);
         var csv = new StringBuilder("paymentId,storeId,orderId,amount,paymentStatus,matchStatus,bankSettlementStatus\r\n");
@@ -46,6 +48,8 @@ public class SettlementEvidenceService {
         if (actor == null || actor.merchantId() == null || actor.keycloakUserId() == null || actor.membershipId() == null)
             throw new BusinessException("Authenticated actor required",HttpStatus.UNAUTHORIZED);
         var decision = authorization.checkPermission(actor.merchantId(),actor.keycloakUserId(),FinancePermissions.PAYMENT_RECONCILIATION);
+        if (decision != null && !decision.allowed() && "OPERATIONAL_SHIFT_REQUIRED".equals(decision.reason()))
+            throw new BusinessException("OPERATIONAL_SHIFT_REQUIRED", HttpStatus.FORBIDDEN);
         if (decision == null || !decision.allowed()) throw new BusinessException("Reconciliation access denied",HttpStatus.FORBIDDEN);
         var page = search.searchForReconciliation(request); // Same authoritative Store scope; reconciliation is the business permission.
         var evidence = orders.findForStores(page.getContent().stream().map(PaymentSearchResponse::orderId).toList(),

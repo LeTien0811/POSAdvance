@@ -223,6 +223,56 @@
           Tạm ngưng
         </button>
       </div>
+
+      <!-- Bộ lọc Loại sản phẩm (CP-02: GOODS / SERVICE / UNCLASSIFIED) -->
+      <div
+        class="flex items-center gap-1 bg-greyScale-100 p-0.5 rounded-lg border border-greyScale-200"
+      >
+        <button
+          type="button"
+          (click)="onKindFilterChange('ALL')"
+          class="px-2.5 py-1 text-xs rounded-md transition font-medium cursor-pointer"
+          [ngClass]="{
+            'bg-white text-greyScale-900 shadow-xs font-semibold': selectedKindFilter() === 'ALL',
+            'text-greyScale-600 hover:text-greyScale-900': selectedKindFilter() !== 'ALL',
+          }"
+        >
+          Mọi loại
+        </button>
+        <button
+          type="button"
+          (click)="onKindFilterChange('GOODS')"
+          class="px-2.5 py-1 text-xs rounded-md transition font-medium cursor-pointer"
+          [ngClass]="{
+            'bg-white text-primary-200 shadow-xs font-semibold': selectedKindFilter() === 'GOODS',
+            'text-greyScale-600 hover:text-greyScale-900': selectedKindFilter() !== 'GOODS',
+          }"
+        >
+          Hàng hóa
+        </button>
+        <button
+          type="button"
+          (click)="onKindFilterChange('SERVICE')"
+          class="px-2.5 py-1 text-xs rounded-md transition font-medium cursor-pointer"
+          [ngClass]="{
+            'bg-white text-indigo-700 shadow-xs font-semibold': selectedKindFilter() === 'SERVICE',
+            'text-greyScale-600 hover:text-greyScale-900': selectedKindFilter() !== 'SERVICE',
+          }"
+        >
+          Dịch vụ
+        </button>
+        <button
+          type="button"
+          (click)="onKindFilterChange('UNCLASSIFIED')"
+          class="px-2.5 py-1 text-xs rounded-md transition font-medium cursor-pointer"
+          [ngClass]="{
+            'bg-white text-amber-700 shadow-xs font-semibold': selectedKindFilter() === 'UNCLASSIFIED',
+            'text-greyScale-600 hover:text-greyScale-900': selectedKindFilter() !== 'UNCLASSIFIED',
+          }"
+        >
+          Chưa phân loại
+        </button>
+      </div>
     </div>
   </div>
 
@@ -694,6 +744,8 @@
       [isOpen]="isEditModalOpen()"
       [product]="selectedProductForEdit()"
       [categories]="categoryService.categories()"
+      [canonicalUnits]="canonicalUnits()"
+      [capability]="productCapability()"
       [isSubmitting]="isSubmittingEdit()"
       (save)="onSaveProduct($event)"
       (cancel)="closeEditModal()"
@@ -717,6 +769,8 @@
     <app-product-add-modal
       [isOpen]="isAddModalOpen()"
       [categories]="categoryService.categories()"
+      [capability]="productCapability()"
+      [canonicalUnits]="canonicalUnits()"
       (confirm)="onConfirmAdd($event)"
       (cancel)="closeAddModal()"
       (close)="closeAddModal()"

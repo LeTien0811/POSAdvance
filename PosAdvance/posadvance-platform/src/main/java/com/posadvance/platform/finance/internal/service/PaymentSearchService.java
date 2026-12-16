@@ -68,7 +68,13 @@ public class PaymentSearchService {
                 .map(PaymentSearchResponse::from);
     }
     private boolean allowed(CurrentActorContext actor,String permission) {
-        var decision=authorization.checkPermission(actor.merchantId(),actor.keycloakUserId(),permission);
+        String store = actor.storeId();
+        var decision = (store != null && !store.isBlank())
+                ? authorization.authorize(permission, "STORE", store, actor.merchantId(), store)
+                : authorization.checkPermission(actor.merchantId(),actor.keycloakUserId(),permission);
+        if (decision != null && !decision.allowed() && "OPERATIONAL_SHIFT_REQUIRED".equals(decision.reason())) {
+            throw new BusinessException("OPERATIONAL_SHIFT_REQUIRED", HttpStatus.FORBIDDEN);
+        }
         return decision!=null && decision.allowed() && actor.merchantId().equals(decision.merchantId())
                 && actor.membershipId().equals(decision.membershipId());
     }

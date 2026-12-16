@@ -58,6 +58,22 @@ public class AuthorizationApiImpl implements AuthorizationApi {
     private final MerchantQueryApi merchants;
     private final com.posadvance.platform.admin.api.SystemMembershipQueryApi systemMemberships;
 
+    private com.posadvance.platform.finance.api.shift.OperationalShiftGate shiftGate;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void operationalShiftGate(@org.springframework.context.annotation.Lazy
+            com.posadvance.platform.finance.api.shift.OperationalShiftGate gate) {
+        this.shiftGate = gate;
+    }
+
+    private boolean shiftAllows(CurrentActorContext actor, String action, String store,
+            List<PermissionsResponse> activePermissions) {
+        if (shiftGate == null || "CASH_SHIFT_MANAGEMENT".equals(action)
+                || "CASH_SHIFT_RECONCILIATION".equals(action)) return true;
+        return shiftGate.allows(actor, store, activePermissions.stream().anyMatch(p ->
+                com.posadvance.platform.finance.api.shift.OperationalShiftGate.EXEMPT.equals(p.getCode())));
+    }
+
     private List<String> roleScopes(CurrentActorContext actor) {
         if ("GROUP".equals(actor.membershipScope())) return List.of("GROUP", "MERCHANT", "STORE");
         if ("BUSINESS".equals(actor.membershipScope())) {
@@ -194,15 +210,17 @@ public class AuthorizationApiImpl implements AuthorizationApi {
         }
         BusinessRoles currentRole = roles.findById(linkedRole.get()).orElse(null);
         if (!roleOwnershipMatches(actor, currentRole)) return AuthorizationDecisionDto.deny("ROLE_OWNER_INVALID");
-        for (PermissionsResponse permission : permissions.findOwnActivePermissions(actor)) {
-            if (action.equals(permission.getCode())) {
-                return AuthorizationDecisionDto.permit(
-                        actor.merchantId(),
-                        actor.membershipId(),
-                        actor.membershipType());
-            }
+        var activePermissions = permissions.findOwnActivePermissions(actor);
+        boolean baseline = StoreStaffBaseline.ACTIONS.contains(action)
+                && StoreStaffBaseline.eligible(actor, working.get(), selectedStore)
+                && permissionRepository.findByCode(action).filter(StoreStaffBaseline::configured).isPresent();
+        if (!baseline && activePermissions.stream().noneMatch(permission -> action.equals(permission.getCode()))) {
+            return AuthorizationDecisionDto.deny("PERMISSION_DENIED");
         }
-        return AuthorizationDecisionDto.deny("PERMISSION_DENIED");
+        if (!shiftAllows(actor, action, selectedStore, activePermissions)) {
+            return AuthorizationDecisionDto.deny("OPERATIONAL_SHIFT_REQUIRED");
+        }
+        return AuthorizationDecisionDto.permit(actor.merchantId(), actor.membershipId(), actor.membershipType());
     }
 
 
@@ -314,6 +332,18 @@ public class AuthorizationApiImpl implements AuthorizationApi {
         if (!roleOwnershipMatches(actor, role)) {
             return AuthorizationDecisionDto.deny("PERMISSION_DENIED");
         }
+        String effectiveStore = storeId == null ? actor.storeId() : storeId;
+        if (StoreStaffBaseline.ACTIONS.contains(action)
+                && StoreStaffBaseline.eligible(actor, working.get(), effectiveStore)) {
+            var baselinePermission = permissionRepository.lockByCode(action);
+            if (baselinePermission.filter(StoreStaffBaseline::configured).isPresent()) {
+                if (shiftGate != null && !shiftAllows(actor, action, effectiveStore,
+                        permissions.findOwnActivePermissions(actor))) {
+                    return AuthorizationDecisionDto.deny("OPERATIONAL_SHIFT_REQUIRED");
+                }
+                return AuthorizationDecisionDto.permit(actor.merchantId(), actor.membershipId(), actor.membershipType());
+            }
+        }
         Permissions permission = permissionRepository.findByCode(action).orElse(null);
         if (permission == null) {
             return AuthorizationDecisionDto.deny("PERMISSION_DENIED");
@@ -340,6 +370,10 @@ public class AuthorizationApiImpl implements AuthorizationApi {
                 || !action.equals(permission.getCode()) || permission.getStatus() != RoleStatus.ACTIVE
                 || !policy.isPermissionScopeAllowed(memberScope, roleScope, permission.getPermissionScope())) {
             return AuthorizationDecisionDto.deny("PERMISSION_DENIED");
+        }
+        if (shiftGate != null && !shiftAllows(actor, action, effectiveStore,
+                permissions.findOwnActivePermissions(actor))) {
+            return AuthorizationDecisionDto.deny("OPERATIONAL_SHIFT_REQUIRED");
         }
         return AuthorizationDecisionDto.permit(actor.merchantId(), actor.membershipId(), actor.membershipType());
     }

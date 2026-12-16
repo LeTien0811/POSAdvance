@@ -45,10 +45,13 @@ public class CashFundingService {
             var d = authorization.authorize(action,
                     FinancePermissions.REFUND_DISBURSEMENT.equals(action) ? "SALES_REFUND" : "CASH_SHIFT", resource,
                     merchant, storeId);
-            for (var decision : Arrays.asList(scope, d))
+            for (var decision : Arrays.asList(scope, d)) {
+                if (decision != null && !decision.allowed() && "OPERATIONAL_SHIFT_REQUIRED".equals(decision.reason()))
+                    throw new BusinessException("OPERATIONAL_SHIFT_REQUIRED", HttpStatus.FORBIDDEN);
                 if (decision == null || !decision.allowed() || !merchant.equals(decision.merchantId())
                         || !a.membershipId().equals(decision.membershipId()))
                     throw denied();
+            }
             if (!properties.isEnabled())
                 throw new BusinessException("CASH_SHIFT_NOT_READY", HttpStatus.SERVICE_UNAVAILABLE);
             return a;

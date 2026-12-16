@@ -19,6 +19,7 @@ import java.util.UUID;
 public class OrderItem implements Persistable<UUID> {
 
     @Column(name="configuration_id",updatable=false) private java.util.UUID configurationId;
+    @Column(name="product_kind",length=16,updatable=false) private String productKind;
     @Column(name="inventory_tracking_mode",updatable=false) private String inventoryTrackingMode;
     @Column(name="cost_evidence_status") private String costEvidenceStatus;
     @Column(name="line_cogs",precision=19,scale=4) private java.math.BigDecimal lineCogs;
@@ -82,6 +83,25 @@ public class OrderItem implements Persistable<UUID> {
 
     @Column(name = "base_unit", nullable = false)
     private String baseUnit;
+
+    /** Snapshot đơn vị bán, số lượng bán, tỷ lệ quy đổi và số lượng cơ sở bất biến tại thời điểm tạo đơn (CP-02). */
+    @Column(name = "selling_unit", length = 32, updatable = false)
+    private String sellingUnit;
+
+    @Column(name = "selling_quantity", precision = 19, scale = 4, updatable = false)
+    private BigDecimal sellingQuantity;
+
+    @Column(name = "conversion_factor", precision = 19, scale = 6, updatable = false)
+    private BigDecimal conversionFactor;
+
+    @Column(name = "base_quantity", precision = 19, scale = 4, updatable = false)
+    private BigDecimal baseQuantity;
+
+    @Column(name = "unit_conversion_id", updatable = false)
+    private UUID unitConversionId;
+
+    @Column(name = "unit_conversion_version", updatable = false)
+    private Long unitConversionVersion;
 
     @Column(name = "quantity", nullable = false, precision = 19, scale = 4)
     private BigDecimal quantity;

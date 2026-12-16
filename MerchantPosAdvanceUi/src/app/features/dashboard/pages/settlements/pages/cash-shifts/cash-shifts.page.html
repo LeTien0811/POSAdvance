@@ -1,4 +1,7 @@
 <div class="p-4 md:p-6 space-y-4">
+  @if (auth.can(permissions.FINANCE.CASH_SHIFT_MANAGEMENT) && auth.context.currentStoreId(); as store) {
+    <app-operational-shifts [storeId]="store" [zoneId]="capability()?.zoneId ?? storeDetails()?.timeZoneId ?? 'Asia/Ho_Chi_Minh'" />
+  }
   <h1 class="title-h2">Ca của tôi và kiểm tiền cuối ca</h1>
   <p>Tiền bán CASH, quỹ đầu ca, tiền nạp bổ sung và tiền hoàn được ghi nhận riêng theo chứng cứ. Không dùng tổng Store hoặc chốt kho để thay số tiền của nhân viên.</p>
   @if(error()){<p role="alert">{{error()}} <button (click)="loadCapability()">Thử lại</button></p>}

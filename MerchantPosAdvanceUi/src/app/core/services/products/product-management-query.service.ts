@@ -26,6 +26,11 @@ interface PricingRowDto {
   productStatus: string; merchantBasePrice?: number; storeBasePrice?: number;
   effectivePrice?: number; currencyCode?: string; priceSource?: string;
   hasOverride?: boolean; priceStatus?: string; priceUpdatedAt?: string;
+  restrictedStoreId?: string | null;
+  productKind?: 'GOODS' | 'SERVICE' | null;
+  trackInventory?: boolean | null;
+  vatClassification?: string | null;
+  sellingUnits?: StoreProductManagementItem['sellingUnits'];
 }
 
 /** DTO thật PriceMatrixRowDto của GET /api/v1/pricing-management/matrix. */
@@ -49,24 +54,44 @@ function pageOf<T>(res: unknown): PageResponse<T> {
 function toMerchantItem(row: PricingRowDto): MerchantProductManagementItem {
   return { productId: row.productId, merchantId: '', name: row.productName, sku: row.sku,
     unitCode: row.unitCode, categoryId: row.categoryId, categoryName: row.categoryName,
-    status: row.productStatus, trackInventory: false, productScope: 'MERCHANT_WIDE',
-    storeId: row.storeId, merchantBasePrice: row.merchantBasePrice,
+    vatClassification: row.vatClassification ?? null,
+    productKind: row.productKind ?? null,
+    status: row.productStatus, trackInventory: row.trackInventory === true,
+    productScope: row.restrictedStoreId ? 'STORE_SPECIFIC' : 'MERCHANT_WIDE',
+    storeId: row.storeId, restrictedStoreId: row.restrictedStoreId ?? null,
+    merchantBasePrice: row.merchantBasePrice,
     priceConfigured: row.effectivePrice != null, currencyCode: row.currencyCode,
-    stockStatus: 'NOT_INITIALIZED', updatedAt: row.priceUpdatedAt };
+    stockStatus: row.trackInventory === false ? 'UNTRACKED' : 'NOT_INITIALIZED',
+    updatedAt: row.priceUpdatedAt };
 }
 
 function toStoreItem(row: PricingRowDto): StoreProductManagementItem {
+  const scopeMismatch = row.priceSource === 'STORE_SCOPE_MISMATCH';
   return { productId: row.productId, merchantId: '', storeId: row.storeId ?? '',
+    restrictedStoreId: row.restrictedStoreId ?? null,
     name: row.productName, sku: row.sku, unitCode: row.unitCode,
     categoryId: row.categoryId, categoryName: row.categoryName,
-    productStatus: row.productStatus, productScope: 'MERCHANT_WIDE',
-    isAvailableAtStore: row.productStatus === 'ACTIVE',
-    storeSettingStatus: row.hasOverride ? 'OVERRIDDEN_ENABLED' : 'DEFAULT_ENABLED',
-    storeTrackingMode: 'UNKNOWN', merchantBasePrice: row.merchantBasePrice,
-    effectiveDisplayPrice: row.effectivePrice,
-    priceConfigured: row.effectivePrice != null, currencyCode: row.currencyCode,
-    stockStatus: 'NOT_INITIALIZED', isSellable: row.effectivePrice != null,
-    notSellableReason: row.effectivePrice == null ? 'PRICE_NOT_CONFIGURED' : undefined,
+    vatClassification: row.vatClassification ?? null,
+    productKind: row.productKind ?? null,
+    trackInventory: row.trackInventory ?? undefined,
+    productStatus: row.productStatus,
+    productScope: row.restrictedStoreId ? 'STORE_SPECIFIC' : 'MERCHANT_WIDE',
+    isAvailableAtStore: row.productStatus === 'ACTIVE' && !scopeMismatch,
+    storeSettingStatus: scopeMismatch
+      ? 'STORE_SCOPE_MISMATCH'
+      : row.hasOverride ? 'OVERRIDDEN_ENABLED' : 'DEFAULT_ENABLED',
+    storeTrackingMode: row.trackInventory === true
+      ? 'TRACKED'
+      : row.trackInventory === false ? 'UNTRACKED' : 'UNKNOWN',
+    merchantBasePrice: row.merchantBasePrice,
+    effectiveDisplayPrice: scopeMismatch ? undefined : row.effectivePrice,
+    priceConfigured: !scopeMismatch && row.effectivePrice != null, currencyCode: row.currencyCode,
+    stockStatus: row.trackInventory === false ? 'UNTRACKED' : 'NOT_INITIALIZED',
+    isSellable: !scopeMismatch && row.effectivePrice != null,
+    notSellableReason: scopeMismatch
+      ? 'STORE_SCOPE_MISMATCH'
+      : row.effectivePrice == null ? 'PRICE_NOT_CONFIGURED' : undefined,
+    sellingUnits: row.sellingUnits ?? [],
     updatedAt: row.priceUpdatedAt };
 }
 

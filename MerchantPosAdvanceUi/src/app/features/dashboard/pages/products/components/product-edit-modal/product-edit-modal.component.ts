@@ -20,11 +20,13 @@ import {
   ProductRequest,
 } from '../../../../../../shared/interfaces/product.interface';
 import { Category } from '../../../../../../shared/interfaces/category.interface';
+import { CanonicalUnit, ProductKindCapability } from '../../../../../../core/services/products/unit-of-measure.service';
+import { ProductUnitConversionPanelComponent } from '../product-unit-conversion-panel/product-unit-conversion-panel.component';
 
 @Component({
   selector: 'app-product-edit-modal',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, DialogModule],
+  imports: [CommonModule, ReactiveFormsModule, DialogModule, ProductUnitConversionPanelComponent],
   templateUrl: './product-edit-modal.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -35,6 +37,8 @@ export class ProductEditModalComponent {
   readonly isOpen = input<boolean>(true);
   readonly product = input<Product | null>(null);
   readonly categories = input<Category[]>([]);
+  readonly canonicalUnits = input<CanonicalUnit[]>([]);
+  readonly capability = input<ProductKindCapability | null>(null);
   readonly isSubmitting = input<boolean>(false);
   readonly isLoading = input<boolean>(false);
 
@@ -75,6 +79,7 @@ export class ProductEditModalComponent {
       unitCode: ['PCS', [Validators.required]],
       sku: [''],
       barcode: [''],
+      productKind: [''],
       trackInventory: [true],
       status: ['ACTIVE', [Validators.required]],
       taxProfileCode: [''],
@@ -90,10 +95,11 @@ export class ProductEditModalComponent {
           this.form.reset({
             name: p.name || '',
             categoryId: p.categoryId ? String(p.categoryId) : '',
-            unitCode: p.unitCode || p.baseUnit || 'PCS',
+            unitCode: p.unitCode || p.baseUnit || 'PIECE',
             sku: p.sku || '',
             barcode: p.barcode || '',
-            trackInventory: p.trackInventory !== undefined ? p.trackInventory : true,
+            productKind: p.productKind || '',
+            trackInventory: p.productKind === 'SERVICE' ? false : (p.trackInventory !== undefined ? p.trackInventory : true),
             status: p.status || 'ACTIVE',
             taxProfileCode: p.taxProfileCode || '',
             imageUrl: p.imageUrl || '',
@@ -101,6 +107,12 @@ export class ProductEditModalComponent {
         });
       }
     });
+  }
+
+  onProductKindSelected(kind: string): void {
+    if (kind === 'SERVICE') {
+      this.form.patchValue({ trackInventory: false });
+    }
   }
 
   onVisibleChange(visible: boolean): void {
@@ -125,13 +137,15 @@ export class ProductEditModalComponent {
     if (!currentProduct) return;
 
     const val = this.form.value;
+    const productKind = val.productKind === 'GOODS' || val.productKind === 'SERVICE' ? val.productKind : undefined;
     const payload: ProductRequest = {
       name: val.name.trim(),
       categoryId: String(val.categoryId),
-      unitCode: (val.unitCode || 'PCS').trim().toUpperCase(),
+      unitCode: (val.unitCode || 'PIECE').trim().toUpperCase(),
       sku: val.sku?.trim() || undefined,
       barcode: val.barcode?.trim() || undefined,
-      trackInventory: val.trackInventory ?? true,
+      productKind,
+      trackInventory: productKind === 'SERVICE' ? false : (val.trackInventory ?? true),
       status: val.status || 'ACTIVE',
       taxProfileCode: val.taxProfileCode?.trim() || undefined,
       imageUrl: val.imageUrl?.trim() || undefined,

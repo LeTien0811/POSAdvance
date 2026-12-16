@@ -43,14 +43,17 @@ describe('OrderCreatePage', () => {
   let mockAuth: {
     ready: ReturnType<typeof signal<boolean>>;
     userId: ReturnType<typeof signal<string | null>>;
+    subjectId: ReturnType<typeof signal<string | null>>;
     merchantId: ReturnType<typeof signal<string | null>>;
     membershipId: ReturnType<typeof signal<string | null>>;
+    membershipDomain: ReturnType<typeof signal<string | null>>;
     personaLabel: ReturnType<typeof signal<string | null>>;
     can: ReturnType<typeof vi.fn>;
     canAccess: ReturnType<typeof vi.fn>;
   };
 
   const mockProduct1: StoreProductManagementItem = {
+    productKind: 'GOODS',
     productId: 'prod-1',
     merchantId: 'merchant-1',
     storeId: 'store-1',
@@ -68,6 +71,7 @@ describe('OrderCreatePage', () => {
   };
 
   const mockProduct2: StoreProductManagementItem = {
+    productKind: 'GOODS',
     productId: 'prod-2',
     merchantId: 'merchant-1',
     storeId: 'store-1',
@@ -120,8 +124,10 @@ describe('OrderCreatePage', () => {
     mockAuth = {
       ready: signal(true),
       userId: signal('cashier-001'),
+      subjectId: signal('cashier-001'),
       merchantId: signal('merchant-1'),
       membershipId: signal('mem-001'),
+      membershipDomain: signal('STORE'),
       personaLabel: signal('Thu ngân'),
       can: vi.fn((perm: string) => true),
       canAccess: vi.fn(() => true),
@@ -143,6 +149,12 @@ describe('OrderCreatePage', () => {
     fixture = TestBed.createComponent(OrderCreatePage);
     component = fixture.componentInstance;
     fixture.detectChanges();
+  });
+
+  it('từ chối thêm sản phẩm lịch sử chưa phân loại vào giỏ', () => {
+    component.addToCart({ ...mockProduct1, productKind: null });
+    expect(component.cartItems()).toEqual([]);
+    expect(component.actionError()).toContain('Cần phân loại sản phẩm');
   });
 
   it('khởi tạo thành công và tải danh sách sản phẩm', () => {
@@ -264,8 +276,9 @@ describe('OrderCreatePage', () => {
 
   describe('Wave 0.8: Own-Order Cash Confirmation & Storage Scenarios', () => {
     it('cho phép thu ngân xác nhận tiền mặt khi chính mình tạo đơn và có OWN capability (ALLOWED_OWN_ORDER)', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('keycloak-sub-cashier-001');
+      mockAuth.membershipId.set('membership-uuid-999');
 
       mockPosService.attempt.set({
         key: 'attempt-key',
@@ -277,7 +290,7 @@ describe('OrderCreatePage', () => {
           totalAmount: 120000,
           status: 'AWAITING_PAYMENT',
           paymentMethod: 'CASH',
-          cashierKeycloakUserId: 'cashier-001',
+          cashierKeycloakUserId: 'keycloak-sub-cashier-001',
         } as any,
       });
 
@@ -288,7 +301,7 @@ describe('OrderCreatePage', () => {
 
     it('chặn thu ngân khi chưa được cấp capability ORDER_PAYMENT_CONFIRM_OWN (DENIED_NO_OWN_CAPABILITY)', () => {
       mockAuth.can.mockReturnValue(false); // Không có confirm lẫn confirm_own
-      mockAuth.userId.set('cashier-001');
+      mockAuth.subjectId.set('cashier-001');
 
       mockPosService.attempt.set({
         key: 'attempt-key',
@@ -306,12 +319,12 @@ describe('OrderCreatePage', () => {
 
       expect(component.confirmStatus().canConfirm).toBe(false);
       expect(component.confirmStatus().status).toBe('DENIED_NO_OWN_CAPABILITY');
-      expect(component.confirmStatus().reason).toContain('PAYMENT_OPERATION');
+      expect(component.confirmStatus().reason).toContain('ORDER_PAYMENT_CONFIRM_OWN');
     });
 
     it('chặn xác nhận tại quầy khi phương thức thanh toán không phải CASH', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
 
       mockPosService.attempt.set({
         key: 'attempt-key',
@@ -333,8 +346,8 @@ describe('OrderCreatePage', () => {
     });
 
     it('chặn xác nhận khi paymentMethod bị thiếu hoặc undefined (không tự suy là CASH)', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
 
       mockPosService.attempt.set({
         key: 'attempt-key',
@@ -356,8 +369,8 @@ describe('OrderCreatePage', () => {
     });
 
     it('chặn thu ngân xác nhận đơn do nhân viên khác tạo (DENIED_OTHER_STAFF)', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
 
       mockPosService.attempt.set({
         key: 'attempt-key',
@@ -379,8 +392,8 @@ describe('OrderCreatePage', () => {
     });
 
     it('chặn xác nhận nếu backend không trả định danh người tạo (DENIED_NO_CREATOR_DATA)', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
 
       mockPosService.attempt.set({
         key: 'attempt-key',
@@ -401,8 +414,8 @@ describe('OrderCreatePage', () => {
     });
 
     it('cho phép quản lý xác nhận mọi đơn trong cửa hàng (ALLOWED_STORE_WIDE)', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.CONFIRM);
-      mockAuth.userId.set('manager-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM);
+      mockAuth.subjectId.set('manager-001');
 
       mockPosService.attempt.set({
         key: 'attempt-key',
@@ -424,8 +437,8 @@ describe('OrderCreatePage', () => {
     });
 
     it('không đánh dấu PAID và giữ trạng thái khi confirmDirectPayment gặp lỗi 403', () => {
-      mockAuth.userId.set('cashier-001');
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
+      mockAuth.subjectId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
 
       const pendingOrder = {
         id: 'ord-105',
@@ -455,8 +468,10 @@ describe('OrderCreatePage', () => {
     });
 
     it('phân tách lưu trữ parked orders theo user, store và merchant trong sessionStorage', () => {
-      mockAuth.userId.set('cashier-001');
+      mockAuth.subjectId.set('cashier-001');
       mockAuth.merchantId.set('merchant-001');
+      mockAuth.membershipDomain.set('STORE');
+      mockAuth.membershipId.set('mem-001');
       mockStoreContext.currentStoreId.set('store-1');
 
       mockPosService.attempt.set({
@@ -473,7 +488,7 @@ describe('OrderCreatePage', () => {
 
       component.parkCurrentOrderAndContinue();
 
-      const key = 'posadvance_parked_orders_merchant-001_store-1_cashier-001';
+      const key = 'posadvance_parked_orders_merchant-001_STORE_mem-001_store-1_cashier-001';
       const stored = sessionStorage.getItem(key);
       expect(stored).toBeTruthy();
       expect(stored).toContain('ORD-20261118-007');
@@ -512,8 +527,8 @@ describe('OrderCreatePage', () => {
   describe('Wave 1.0B: Own Payment Status, Dual-Path Routing & Receipt Modal', () => {
     it('refreshOrder: gọi getOwnPaymentStatus khi thu ngân chỉ có CONFIRM_OWN và là đơn của mình', () => {
       // Setup thu ngân không có ORDER_READ, chỉ có ORDER_PAYMENT_CONFIRM_OWN
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
 
       const attemptOrder = {
         id: 'ord-own-001',
@@ -562,7 +577,7 @@ describe('OrderCreatePage', () => {
     it('refreshOrder: dual-path: Quản lý có ORDER_READ tiếp tục gọi getOrder', () => {
       // Setup quản lý có ORDER_READ
       mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.DIRECTORY);
-      mockAuth.userId.set('manager-001');
+      mockAuth.subjectId.set('manager-001');
 
       const attemptOrder = {
         id: 'ord-mng-001',
@@ -595,8 +610,8 @@ describe('OrderCreatePage', () => {
     });
 
     it('refreshOrder: giữ nguyên trạng thái khi backend trả AWAITING_PAYMENT, không coi là thất bại hay trừ tiền lại', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
 
       const attemptOrder = {
         id: 'ord-own-002',
@@ -642,8 +657,8 @@ describe('OrderCreatePage', () => {
     });
 
     it('refreshOrder: hiển thị lỗi khi getOwnPaymentStatus trả 403 Forbidden', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
 
       const attemptOrder = {
         id: 'ord-own-003',
@@ -672,8 +687,8 @@ describe('OrderCreatePage', () => {
     });
 
     it('canPrintReceipt và modal in phiếu: bật khi đơn PAID + CASH của thu ngân', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
 
       const paidOrder = {
         id: 'ord-own-004',
@@ -703,8 +718,8 @@ describe('OrderCreatePage', () => {
     });
 
     it('canPrintReceipt: chặn thu ngân mở/in phiếu khi đơn ở trạng thái FULFILLED hoặc COMPLETED và hiển thị receiptNoticeMessage', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
 
       const completedOrder = {
         id: 'ord-own-completed',
@@ -728,8 +743,8 @@ describe('OrderCreatePage', () => {
     });
 
     it('refreshOrder: xử lý lỗi 404 khi route own-payment-status chưa sẵn sàng trên backend', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
 
       const attemptOrder = {
         id: 'ord-own-404',
@@ -758,8 +773,8 @@ describe('OrderCreatePage', () => {
     });
 
     it('refreshOrder: xử lý lỗi 401 khi token hết hạn', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
 
       const attemptOrder = {
         id: 'ord-own-401',
@@ -788,8 +803,8 @@ describe('OrderCreatePage', () => {
     });
 
     it('confirmDirectPayment: timeout giữ trạng thái UNKNOWN và không tự động thanh toán lại', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
 
       const attemptOrder = {
         id: 'ord-own-timeout',
@@ -820,8 +835,8 @@ describe('OrderCreatePage', () => {
     });
 
     it('decimal amount mapping và currencyCode null: bảo toàn giá trị không suy đoán VND', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
 
       const attemptOrder = {
         id: 'ord-own-decimal',
@@ -897,8 +912,8 @@ describe('OrderCreatePage', () => {
     });
 
     it('resumeParkedOrder: sử dụng getOwnPaymentStatus khi thu ngân không có ORDER_READ nhưng có CONFIRM_OWN', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
 
       const parked = {
         id: 'ord-parked-009',
@@ -941,8 +956,8 @@ describe('OrderCreatePage', () => {
     });
 
     it('không cho phép xác nhận và hiển thị cảnh báo khi đơn bị CANCELLED trên máy chủ', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
 
       mockPosService.attempt.set({
         key: 'attempt-cancelled',
@@ -965,8 +980,8 @@ describe('OrderCreatePage', () => {
     });
 
     it('resumeParkedOrder: từ chối mở lại khi đơn đã bị CANCELLED trên backend', () => {
-      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
-      mockAuth.userId.set('cashier-001');
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
 
       const parked = {
         id: 'ord-parked-cancelled',
@@ -1017,6 +1032,161 @@ describe('OrderCreatePage', () => {
       expect(mockOrderService.getOwnPaymentStatus).not.toHaveBeenCalled();
       expect(mockOrderService.getOrder).not.toHaveBeenCalled();
       expect(component.actionError()).toContain('Không thể mở lại đơn hàng ở trạng thái PAID');
+    });
+  });
+
+  describe('ORDER-UI-01: Mobile 3-step, Store switch safety & Lifecycle Separation', () => {
+    it('xóa sạch giỏ hàng ngay khi currentStoreId thay đổi sang cửa hàng khác', () => {
+      component.addToCart(mockProduct1);
+      expect(component.cartItems().length).toBe(1);
+      expect(component.activeMobileTab()).toBe('CATALOG');
+
+      component.activeMobileTab.set('CART');
+      mockStoreContext.currentStoreId.set('store-2');
+      fixture.detectChanges();
+
+      expect(component.cartItems()).toEqual([]);
+      expect(component.activeMobileTab()).toBe('CATALOG');
+      expect(mockPosService.getProducts).toHaveBeenCalledWith('store-2', '', 0);
+    });
+
+    it('tự động chuyển tab Mobile sang PAYMENT khi pos.attempt() được khởi tạo', () => {
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      mockAuth.subjectId.set('cashier-001');
+
+      mockPosService.attempt.set({
+        key: 'attempt-payment-tab',
+        payload: { storeId: 'store-1', paymentMethod: 'CASH', items: [] },
+        order: {
+          id: 'ord-tab-1',
+          orderCode: 'ORD-TAB-01',
+          totalAmount: 25000,
+          status: 'AWAITING_PAYMENT',
+          paymentMethod: 'CASH',
+          storeId: 'store-1',
+          cashierKeycloakUserId: 'cashier-001',
+        },
+      });
+      fixture.detectChanges();
+
+      expect(component.activeMobileTab()).toBe('PAYMENT');
+    });
+
+    it('hiển thị phân tách trạng thái và cảnh báo khi đơn PAID nhưng tồn kho vẫn PENDING_COMMIT', () => {
+      mockPosService.attempt.set({
+        key: 'attempt-partial-fulfill',
+        payload: { storeId: 'store-1', paymentMethod: 'CASH', items: [] },
+        order: {
+          id: 'ord-partial-1',
+          orderCode: 'ORD-PARTIAL-01',
+          totalAmount: 55000,
+          status: 'PAID',
+          paymentMethod: 'CASH',
+          storeId: 'store-1',
+          cashierKeycloakUserId: 'cashier-001',
+          inventoryFulfillmentStatus: 'PENDING_COMMIT',
+          inventoryFulfillmentMode: 'RESERVATION',
+        },
+      });
+      fixture.detectChanges();
+
+      expect(component.lifecycle()?.hasIncompleteFulfillmentWarning).toBe(true);
+      expect(fixture.nativeElement.textContent).toContain('Chờ xác nhận xuất kho');
+      expect(fixture.nativeElement.textContent).toContain('phần xuất kho chưa hoàn tất');
+    });
+
+    it('chặn thu ngân xác nhận đơn nếu chỉ có PAYMENT_OPERATION mà không có ORDER_PAYMENT_CONFIRM / ORDER_PAYMENT_CONFIRM_OWN', () => {
+      mockAuth.can.mockImplementation((perm: string) => perm === PERMISSIONS.FINANCE.PAYMENT_OPERATION);
+      mockAuth.subjectId.set('cashier-001');
+
+      mockPosService.attempt.set({
+        key: 'attempt-payment-op-only',
+        payload: { storeId: 'store-1', paymentMethod: 'CASH', items: [] },
+        order: {
+          id: 'ord-pay-op',
+          orderCode: 'ORD-PAY-OP',
+          storeId: 'store-1',
+          totalAmount: 55000,
+          status: 'AWAITING_PAYMENT',
+          paymentMethod: 'CASH',
+          cashierKeycloakUserId: 'cashier-001',
+        } as any,
+      });
+
+      expect(component.confirmStatus().canConfirm).toBe(false);
+      expect(component.confirmStatus().status).toBe('DENIED_NO_OWN_CAPABILITY');
+    });
+
+    it('chọn đơn vị bán quy cách trên POS chỉ hiển thị đơn vị đã cấu hình giá và gửi sellingUnitCode lên checkout', () => {
+      const packagedProduct: any = {
+        ...mockProduct1,
+        productId: 'prod-bottle-1',
+        unitCode: 'BOTTLE',
+        effectiveDisplayPrice: 10000,
+        sellingUnits: [
+          {
+            unitCode: 'BOTTLE',
+            displayName: 'Chai',
+            symbol: 'chai',
+            conversionFactor: 1,
+            isBaseUnit: true,
+            allowFractional: false,
+            decimalPrecision: 0,
+            effectivePrice: 10000,
+            currencyCode: 'VND',
+            priceConfigured: true,
+          },
+          {
+            unitCode: 'CARTON',
+            displayName: 'Thùng',
+            symbol: 'thùng',
+            conversionFactor: 24,
+            isBaseUnit: false,
+            allowFractional: false,
+            decimalPrecision: 0,
+            effectivePrice: 220000,
+            currencyCode: 'VND',
+            priceConfigured: true,
+          },
+          {
+            unitCode: 'PACK',
+            displayName: 'Lốc',
+            symbol: 'lốc',
+            conversionFactor: 6,
+            isBaseUnit: false,
+            allowFractional: false,
+            decimalPrecision: 0,
+            effectivePrice: null,
+            currencyCode: 'VND',
+            priceConfigured: false,
+          },
+        ],
+      };
+
+      expect(component.pricedSellingUnits(packagedProduct).map((u) => u.unitCode)).toEqual(['BOTTLE', 'CARTON']);
+
+      component.cartItems.set([{ product: packagedProduct, quantity: 2 }]);
+      expect(component.cartTotal()).toBe(20000);
+
+      component.selectCartUnit('prod-bottle-1', 'CARTON');
+      expect(component.cartTotal()).toBe(440000);
+
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Quy đổi: 48 BOTTLE');
+
+      component.onCheckout();
+      expect(mockPosService.checkout).toHaveBeenCalledWith(
+        expect.objectContaining({
+          storeId: 'store-1',
+          items: [
+            expect.objectContaining({
+              variantId: 'prod-bottle-1',
+              quantity: 2,
+              sellingUnitCode: 'CARTON',
+            }),
+          ],
+        }),
+      );
     });
   });
 });

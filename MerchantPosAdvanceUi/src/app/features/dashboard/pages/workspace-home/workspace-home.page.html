@@ -1,0 +1,142 @@
+<section class="w-full max-w-6xl mx-auto p-3 sm:p-5 md:p-6 space-y-6">
+  <!-- 1. Tiêu đề Không gian làm việc & 2. Nơi làm việc hiện tại -->
+  <header class="pos-surface p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div class="min-w-0 space-y-1">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="pos-status">{{ currentWorkspaceScopeBadge() }}</span>
+        @if (auth.groupInfo?.(); as group) {
+          <span class="text-xs text-greyScale-500 truncate">{{ group.name }}</span>
+        }
+      </div>
+      <h1 class="title-h2 m-0 text-greyScale-900">Không gian làm việc</h1>
+      <p class="body-small m-0 text-greyScale-600 truncate">
+        Đang làm việc tại:
+        <span class="font-semibold text-greyScale-900">{{ currentWorkspaceTitle() }}</span>
+        @if (!storeContext.isMerchantScope() && auth.merchantName()) {
+          <span class="text-greyScale-500"> · {{ auth.merchantName() }}</span>
+        }
+      </p>
+    </div>
+
+    <!-- 5. Liên kết Việc cần xử lý (chỉ hiển thị khi WORK_QUEUE được cấp quyền) -->
+    @if (canAccessWorkQueue()) {
+      <a
+        routerLink="/dashboard/work-queue"
+        class="btn-sm btn-secondary no-underline inline-flex items-center justify-center gap-2 min-h-[44px] shrink-0"
+      >
+        <ng-icon name="heroClipboardDocumentListMini" class="text-base text-primary-300" />
+        <span>Việc cần xử lý</span>
+      </a>
+    }
+  </header>
+
+  @if (auth.pendingInvitations().length) {
+    <div role="status" class="pos-alert pos-alert--info flex flex-wrap items-center justify-between gap-3">
+      <span class="text-sm">Bạn có {{ auth.pendingInvitations().length }} lời mời làm việc đang chờ xác nhận.</span>
+      <a routerLink="/workspace-start" class="btn-sm btn-secondary no-underline min-h-[40px] inline-flex items-center shrink-0">
+        Xem lời mời
+      </a>
+    </div>
+  }
+
+  <!-- Trạng thái Loading / Error / Forbidden -->
+  @if (authorization.loading()) {
+    <div role="status" aria-live="polite" class="pos-surface p-6 flex items-center gap-3 text-sm text-greyScale-600">
+      <i class="pi pi-spin pi-spinner text-primary-300" aria-hidden="true"></i>
+      <span>Đang tải quyền và chức năng trong không gian làm việc...</span>
+    </div>
+  } @else if (authorization.errorMessage()) {
+    <div role="alert" class="pos-alert pos-alert--error flex flex-wrap items-center justify-between gap-3">
+      <span>{{ authorization.errorMessage() }}</span>
+      <button type="button" class="btn-sm btn-secondary min-h-[44px]" (click)="retryAuthorization()">
+        Tải lại quyền
+      </button>
+    </div>
+  } @else if (!authorization.ready()) {
+    <div role="alert" class="pos-surface p-6 space-y-2">
+      <h2 class="title-h3 m-0 text-greyScale-900">Không thể truy cập không gian làm việc</h2>
+      <p class="body-small m-0 text-greyScale-600">
+        Phiên làm việc hiện tại chưa có ngữ cảnh hợp lệ hoặc bạn không có quyền truy cập nơi làm việc này.
+      </p>
+    </div>
+  } @else if (permittedCommands().length === 0) {
+    <!-- Empty state -->
+    <div class="pos-surface p-6 space-y-2">
+      <h2 class="title-h3 m-0 text-greyScale-900">Chưa có chức năng nào trong phạm vi này</h2>
+      <p class="body-small m-0 text-greyScale-600">
+        Tài khoản của bạn hiện chưa được gán chức năng vận hành nào ở nơi làm việc này. Vui lòng chọn nơi quản lý khác ở đầu thanh bên hoặc liên hệ quản trị viên.
+      </p>
+    </div>
+  } @else {
+    <!-- 3. Thao tác nhanh (Tối đa 8 trên Desktop, ưu tiên 4 trên Mobile) -->
+    <section aria-labelledby="ws-quick-actions-heading" class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 id="ws-quick-actions-heading" class="title-h3 m-0 text-greyScale-900">Thao tác nhanh</h2>
+        <span class="text-xs text-greyScale-500 font-mono tabular-nums">
+          {{ quickActions().length }} lối tắt
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        @for (action of quickActions(); track action.id; let idx = $index) {
+          <a
+            [routerLink]="action.route"
+            class="pos-surface p-3.5 min-h-[56px] flex items-center gap-3 no-underline hover:border-greyScale-300 hover:bg-greyScale-25 focus-visible:outline-2 focus-visible:outline-primary-300 transition"
+            [ngClass]="{ 'hidden sm:flex': idx >= 4 && !showAllMobileQuickActions() }"
+          >
+            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-0 text-primary-300">
+              <ng-icon [name]="action.icon" class="text-lg" />
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-semibold text-greyScale-900 truncate">{{ action.title }}</div>
+              <div class="text-xs text-greyScale-500 truncate">{{ action.category }}</div>
+            </div>
+          </a>
+        }
+      </div>
+
+      @if (quickActions().length > 4) {
+        <div class="sm:hidden">
+          <button
+            type="button"
+            (click)="showAllMobileQuickActions.update(v => !v)"
+            class="btn-sm btn-secondary w-full min-h-[44px]"
+          >
+            {{ showAllMobileQuickActions() ? 'Thu gọn thao tác nhanh' : 'Xem thêm thao tác nhanh (' + (quickActions().length - 4) + ')' }}
+          </button>
+        </div>
+      }
+    </section>
+
+    <!-- 4. Chức năng của bạn (phân nhóm từ Navigation Registry đã lọc theo quyền) -->
+    <section aria-labelledby="ws-features-heading" class="space-y-3">
+      <h2 id="ws-features-heading" class="title-h3 m-0 text-greyScale-900">Chức năng của bạn</h2>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        @for (group of featureGroups(); track group.category) {
+          <div class="pos-surface p-4 space-y-2.5">
+            <h3 class="text-xs font-semibold uppercase tracking-wide text-greyScale-500 m-0">
+              {{ group.category }}
+            </h3>
+            <ul class="m-0 p-0 list-none divide-y divide-greyScale-100">
+              @for (item of group.items; track item.id) {
+                <li>
+                  <a
+                    [routerLink]="item.route"
+                    class="min-h-[44px] py-2 px-2 -mx-2 rounded-md flex items-center justify-between gap-2 text-sm text-greyScale-800 no-underline hover:bg-greyScale-50 hover:text-greyScale-900 focus-visible:outline-2 focus-visible:outline-primary-300 transition"
+                  >
+                    <span class="flex items-center gap-2.5 min-w-0">
+                      <ng-icon [name]="item.icon" class="text-base text-greyScale-500 shrink-0" />
+                      <span class="truncate">{{ item.title }}</span>
+                    </span>
+                    <i class="pi pi-angle-right text-xs text-greyScale-400 shrink-0" aria-hidden="true"></i>
+                  </a>
+                </li>
+              }
+            </ul>
+          </div>
+        }
+      </div>
+    </section>
+  }
+</section>

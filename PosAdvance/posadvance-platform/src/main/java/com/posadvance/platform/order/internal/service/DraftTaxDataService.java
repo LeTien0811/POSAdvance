@@ -33,9 +33,12 @@ public class DraftTaxDataService {
     @Transactional(readOnly=true)
     public Page<DraftTaxDataResponse> read(Request r) {
         var actor=actors.current();if(actor==null||actor.merchantId()==null||actor.membershipId()==null||actor.keycloakUserId()==null)throw denied();
-        var d=authorization.checkPermission(actor.merchantId(),actor.keycloakUserId(),TaxPermissions.TAX_REPORT);
-        if(d==null||!d.allowed()||!actor.merchantId().equals(d.merchantId())||!actor.membershipId().equals(d.membershipId()))throw denied();
         if(r==null||r.storeId()==null||!merchants.isStoreActive(actor.merchantId(),r.storeId()))throw denied();
+        var d=authorization.authorize(TaxPermissions.TAX_REPORT,"STORE",r.storeId(),actor.merchantId(),r.storeId());
+        if(d==null||!d.allowed()||!actor.merchantId().equals(d.merchantId())||!actor.membershipId().equals(d.membershipId())){
+            if(d!=null&&"OPERATIONAL_SHIFT_REQUIRED".equals(d.reason()))throw new BusinessException("OPERATIONAL_SHIFT_REQUIRED",HttpStatus.FORBIDDEN);
+            throw denied();
+        }
         var access=authorization.checkStoreAccess(actor.keycloakUserId(),r.storeId());
         if(access==null||!access.allowed()||!actor.merchantId().equals(access.merchantId())||!actor.membershipId().equals(access.membershipId()))throw denied();
         if(r.from()==null||r.to()==null||!r.from().isBefore(r.to())||Duration.between(r.from(),r.to()).compareTo(Duration.ofDays(366))>0||r.page()<0||r.size()<1||r.size()>100)throw new BusinessException("Require Order-created window [from,to), <=366 days, page>=0, size1..100",HttpStatus.BAD_REQUEST);

@@ -9,16 +9,48 @@
   @if (errorMessage()) { <div role="alert">{{ errorMessage() }} <button class="min-h-11 px-3 py-2 rounded border border-[var(--color-greyScale-600)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary-300)] disabled:opacity-50" type="button" (click)="loadReturnCases()">Thử lại</button></div> }
   @if (isDetailLoading()) { <p aria-live="polite">Đang tải chi tiết hồ sơ...</p><p-skeleton width="100%" height="3rem" /> }
   @if (isLoading()) { <p-skeleton width="100%" height="5rem" /> }
-  <p-table [value]="returnCases()" [lazy]="true" [lazyLoadOnInit]="false" (onLazyLoad)="onPage($event)"
-    [first]="page() * pageSize()" [rows]="pageSize()" [totalRecords]="total()" [paginator]="true" [rowsPerPageOptions]="[10,25,50]"
-    [rowHover]="true" [scrollable]="true" [loading]="isLoading()">
-    <ng-template pTemplate="header"><tr><th>Hồ sơ / Order</th><th>Tiếp nhận</th><th>Hồ sơ</th><th>Refund</th><th>Yêu cầu</th><th>Đã duyệt</th><th>Thực chi</th><th>Thao tác</th></tr></ng-template>
-    <ng-template pTemplate="body" let-c><tr><td>{{ c.returnNo }}<br>{{ c.orderId }}</td><td>{{ c.requestedBy }}<br>{{ c.requestedAt | date:'short' }}</td>
-    <td>{{ c.returnStatus }}</td><td>{{ c.refundStatus }}</td><td class="tabular-nums">{{ c.requestedAmount | number:'1.0-4' }} VND</td>
-    <td class="tabular-nums">{{ c.approvedRefundAmount | number:'1.0-4' }} VND</td><td class="tabular-nums">{{ c.actualRefundedAmount | number:'1.0-4' }} VND</td>
-    <td><button class="min-h-11 px-3 py-2 rounded border border-[var(--color-greyScale-600)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary-300)] disabled:opacity-50" type="button" (click)="openReview(c)">Xem và xử lý</button></td></tr></ng-template>
-    <ng-template pTemplate="emptymessage"><tr><td colspan="8">Chưa có hồ sơ trong Store/trang đang chọn.</td></tr></ng-template>
-  </p-table>
+  <!-- Mobile Card List (< md) -->
+  <div class="md:hidden space-y-2.5">
+    @for (c of returnCases(); track c.id) {
+      <article class="pos-surface p-3.5 space-y-2">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="font-mono font-bold text-sm text-greyScale-900 truncate">{{ c.returnNo }}</div>
+            <div class="text-xs text-greyScale-500 truncate">Order: {{ c.orderId }}</div>
+          </div>
+          <span class="font-mono font-bold text-xs text-primary-400 tabular-nums shrink-0">{{ c.requestedAmount | number:'1.0-4' }} VND</span>
+        </div>
+        <div class="flex flex-wrap gap-1.5 text-[11px]">
+          <span class="pos-status">Hồ sơ: {{ c.returnStatus }}</span>
+          <span class="pos-status">Refund: {{ c.refundStatus }}</span>
+        </div>
+        <div class="flex items-center justify-between gap-2 pt-2 border-t border-greyScale-100 text-xs text-greyScale-600">
+          <span class="truncate">{{ c.requestedBy }} · {{ c.requestedAt | date:'short' }}</span>
+          <button class="min-h-11 px-3 py-2 rounded border border-[var(--color-greyScale-600)] font-medium shrink-0" type="button" (click)="openReview(c)">
+            Xem và xử lý
+          </button>
+        </div>
+      </article>
+    } @empty {
+      @if (!isLoading()) {
+        <div class="pos-surface p-6 text-center text-sm text-greyScale-500">Chưa có hồ sơ trong Store/trang đang chọn.</div>
+      }
+    }
+  </div>
+
+  <!-- Desktop Table (>= md) -->
+  <div class="hidden md:block">
+    <p-table [value]="returnCases()" [lazy]="true" [lazyLoadOnInit]="false" (onLazyLoad)="onPage($event)"
+      [first]="page() * pageSize()" [rows]="pageSize()" [totalRecords]="total()" [paginator]="true" [rowsPerPageOptions]="[10,25,50]"
+      [rowHover]="true" [scrollable]="true" [loading]="isLoading()">
+      <ng-template pTemplate="header"><tr><th>Hồ sơ / Order</th><th>Tiếp nhận</th><th>Hồ sơ</th><th>Refund</th><th>Yêu cầu</th><th>Đã duyệt</th><th>Thực chi</th><th>Thao tác</th></tr></ng-template>
+      <ng-template pTemplate="body" let-c><tr><td>{{ c.returnNo }}<br>{{ c.orderId }}</td><td>{{ c.requestedBy }}<br>{{ c.requestedAt | date:'short' }}</td>
+      <td>{{ c.returnStatus }}</td><td>{{ c.refundStatus }}</td><td class="tabular-nums">{{ c.requestedAmount | number:'1.0-4' }} VND</td>
+      <td class="tabular-nums">{{ c.approvedRefundAmount | number:'1.0-4' }} VND</td><td class="tabular-nums">{{ c.actualRefundedAmount | number:'1.0-4' }} VND</td>
+      <td><button class="min-h-11 px-3 py-2 rounded border border-[var(--color-greyScale-600)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary-300)] disabled:opacity-50" type="button" (click)="openReview(c)">Xem và xử lý</button></td></tr></ng-template>
+      <ng-template pTemplate="emptymessage"><tr><td colspan="8">Chưa có hồ sơ trong Store/trang đang chọn.</td></tr></ng-template>
+    </p-table>
+  </div>
   <p class="text-sm">Ảnh được tải riêng tư từ server. Chi CASH chỉ mở sau khi xác minh Core, JWT, quyền Store và ca thử nghiệm; hiện chưa bật rollout tài chính. Bộ lọc trạng thái/thời gian chưa có hợp đồng query từ Backend.</p>
 </section>
 <p-dialog header="Chi tiết hồ sơ" [visible]="!!selectedCase()" (visibleChange)="closeDetail()" [modal]="true" [style]="{width:'min(960px,96vw)'}" [closable]="!isActionSubmitting()">

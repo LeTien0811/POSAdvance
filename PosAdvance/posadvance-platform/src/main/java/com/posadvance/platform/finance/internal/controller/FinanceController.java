@@ -77,13 +77,13 @@ public class FinanceController {
     }
 
     @GetMapping("/payment-settings/{storeID}")
+    @RequirePermission(action = com.posadvance.platform.finance.api.FinancePermissions.PAYMENT_DIRECTORY,
+            resourceType = "FINANCE", storeIdParam = "storeID")
     public ResponseEntity<?> getPaymentSettings(@PathVariable String storeID) {
-        String merchantId = SecurityUtils.getCurrentMerchantIdOptional();
-        if (merchantId != null && !merchantId.isBlank()) {
-            if (!merchantQueryApi.isStoreActive(merchantId, storeID)) {
-                return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                        .body(Map.of("error", "Bạn không có quyền truy cập thông tin cấu hình cửa hàng này: " + storeID));
-            }
+        String merchantId = SecurityUtils.getCurrentMerchantId();
+        if (storeID == null || storeID.isBlank() || !merchantQueryApi.isStoreActive(merchantId, storeID)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Bạn không có quyền truy cập thông tin cấu hình cửa hàng này: " + storeID));
         }
 
         try {

@@ -12,6 +12,10 @@ import { OrderService } from '../../../../../../core/services/orders/order.servi
 import { PosService } from '../../../../../../core/services/orders/pos.service';
 import { OrderResponse } from '../../../../../../shared/interfaces/order.interface';
 import { OrderReceiptComponent } from '../../components/order-receipt/order-receipt.component';
+import {
+  badgeClasses,
+  decomposeOrderLifecycle,
+} from '../../../../../../shared/utils/order-status-presentation';
 
 @Component({
   selector: 'app-order-detail', standalone: true,
@@ -29,7 +33,26 @@ export class OrderDetailPage {
   readonly order = signal<OrderResponse | null>(null);
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
-  readonly canConfirm = computed(() => this.authorization.can(this.permissions.FINANCE.PAYMENT_OPERATION) && this.order()?.status === 'AWAITING_PAYMENT' && ['CASH', 'MANUAL_TRANSFER'].includes(this.order()?.paymentMethod ?? ''));
+  readonly lifecycle = computed(() => decomposeOrderLifecycle(this.order()));
+  readonly badgeClass = badgeClasses;
+  readonly isOwnOrder = computed(() => {
+    const ord = this.order();
+    const subjectId = this.authorization.subjectId();
+    return !!ord?.cashierKeycloakUserId && !!subjectId && ord.cashierKeycloakUserId === subjectId;
+  });
+  readonly canConfirm = computed(() => {
+    const ord = this.order();
+    if (!ord || ord.status !== 'AWAITING_PAYMENT') return false;
+    const pm = ord.paymentMethod ?? '';
+    if (this.authorization.can(this.permissions.ORDER.PAYMENT_CONFIRM)) {
+      return ['CASH', 'MANUAL_TRANSFER'].includes(pm);
+    }
+    return (
+      this.authorization.can(this.permissions.ORDER.PAYMENT_CONFIRM_OWN) &&
+      this.isOwnOrder() &&
+      pm === 'CASH'
+    );
+  });
   readonly canCancel = computed(() => this.authorization.can(this.permissions.ORDER.CANCELLATION) && ['DRAFT', 'PENDING', 'PENDING_PAYMENT', 'AWAITING_PAYMENT'].includes(this.order()?.status ?? ''));
   private readonly currentId = signal(this.route.snapshot.paramMap.get('id') ?? '');
   private request?: Subscription;
@@ -47,7 +70,10 @@ export class OrderDetailPage {
   load(id = this.currentId()) {
     if (!id || this.loading()) return;
     this.loading.set(true); this.error.set(null); this.order.set(null);
-    this.request = this.orders.getOrder(id).pipe(finalize(() => this.loading.set(false)), takeUntilDestroyed(this.destroyRef)).subscribe({
+    const source$ = this.authorization.can(this.permissions.ORDER.DIRECTORY)
+      ? this.orders.getOrder(id)
+      : this.orders.getOwnOrder(id);
+    this.request = source$.pipe(finalize(() => this.loading.set(false)), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: order => this.update(order), error: () => this.error.set('Không thể tải chi tiết đơn. Kiểm tra quyền truy cập và thử lại.'),
     });
   }
@@ -60,7 +86,8 @@ export class OrderDetailPage {
     if (this.pos.attempt()?.order?.id === order.id) this.pos.recordOrder(order);
   }
   confirm() {
-    if (!this.authorization.can(this.permissions.FINANCE.PAYMENT_OPERATION)) return; if (this.canConfirm()) this.action('confirm'); }
+    if (this.canConfirm()) this.action('confirm');
+  }
   cancel() {
     if (!this.authorization.can(this.permissions.ORDER.CANCELLATION)) return; if (this.canCancel()) this.action('cancel'); }
   private action(action: 'confirm' | 'cancel') {

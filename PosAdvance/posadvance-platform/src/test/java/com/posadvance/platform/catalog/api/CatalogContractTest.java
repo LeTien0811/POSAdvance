@@ -35,16 +35,21 @@ class CatalogContractTest {
     void productSummaryRequiresMerchantCategoryTrackingAndKnownStatus() {
         ProductSummaryDto product = new ProductSummaryDto(
                 "product-1", "merchant-1", null, "category-1", "Coffee", "SKU-1",
-                "PCS", true, "ACTIVE", "initial-1");
+                "PCS", true, "ACTIVE", "initial-1", "GOODS", "RATE_8");
 
         assertTrue(product.isActive());
         assertEquals("initial-1", product.getSourceTemplateId());
+        assertEquals("GOODS", product.productKind());
+        assertEquals("RATE_8", product.vatClassification());
         assertThrows(IllegalArgumentException.class, () -> new ProductSummaryDto(
                 "product-1", "merchant-1", null, null, "Coffee", null,
                 "PCS", true, "ACTIVE", null));
         assertThrows(IllegalArgumentException.class, () -> new ProductSummaryDto(
                 "product-1", "merchant-1", null, "category-1", "Coffee", null,
                 "PCS", true, "active", null));
+        assertThrows(IllegalArgumentException.class, () -> new ProductSummaryDto(
+                "product-1", "merchant-1", null, "category-1", "Coffee", null,
+                "PCS", false, "ACTIVE", null, "UNKNOWN_KIND", "RATE_8"));
     }
 
     @Test

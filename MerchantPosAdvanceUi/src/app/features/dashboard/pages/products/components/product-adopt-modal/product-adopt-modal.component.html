@@ -40,6 +40,41 @@
     <!-- STEP 1: Select Source & Target Store -->
     @if (currentStep() === 1) {
       <div class="space-y-4 py-2">
+        @if (systemTemplates().length > 0) {
+          <div class="space-y-1.5">
+            <label class="block text-xs font-semibold text-[var(--color-greyScale-800)]">
+              Chọn sản phẩm mẫu chuẩn SYSTEM
+            </label>
+            <select
+              [ngModel]="sourceProductId()"
+              (ngModelChange)="sourceProductId.set($event); loadPreview()"
+              class="w-full px-3 py-2 text-sm border border-[var(--color-greyScale-200)] rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[var(--color-primary-300)]"
+            >
+              <option value="">-- Chọn từ danh mục sản phẩm mẫu SYSTEM --</option>
+              @for (t of systemTemplates(); track t.templateId) {
+                <option [value]="t.templateId" [disabled]="t.alreadyAdopted">
+                  {{ t.name }} ({{ t.unitCode }}){{ t.alreadyAdopted ? ' — Đã tiếp nhận' : '' }}
+                </option>
+              }
+            </select>
+          </div>
+        }
+
+        <div class="space-y-1.5">
+          <label class="block text-xs font-semibold text-[var(--color-greyScale-800)]">
+            Loại sản phẩm áp dụng (theo phạm vi kinh doanh) <span class="text-red-500">*</span>
+          </label>
+          <select
+            [ngModel]="selectedProductKind()"
+            (ngModelChange)="selectedProductKind.set($event)"
+            class="w-full px-3 py-2 text-sm border border-[var(--color-greyScale-200)] rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[var(--color-primary-300)]"
+          >
+            <option value="">-- Chọn loại Hàng hóa / Dịch vụ --</option>
+            <option value="GOODS">Hàng hóa (GOODS)</option>
+            <option value="SERVICE">Dịch vụ (SERVICE)</option>
+          </select>
+        </div>
+
         <div class="space-y-1.5">
           <label class="block text-xs font-semibold text-[var(--color-greyScale-800)]">
             Mã hoặc ID Sản phẩm nguồn từ Merchant / Hệ thống <span class="text-red-500">*</span>

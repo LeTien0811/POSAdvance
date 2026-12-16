@@ -74,7 +74,7 @@ describe('AuthorizationFacade canonical /api/v1/authorization/views contract (GR
     expect(facade.landingRoute()).toBe('/workspace-start');
   });
 
-  it('opens /dashboard/overview only when Backend explicitly grants MERCHANT_OVERVIEW view', () => {
+  it('routes to /dashboard/workspace when Backend grants MERCHANT_OVERVIEW view', () => {
     api.get.mockReturnValue(
       of(
         makeViews({
@@ -87,7 +87,8 @@ describe('AuthorizationFacade canonical /api/v1/authorization/views contract (GR
     );
     facade.refresh().subscribe();
     expect(facade.ready()).toBe(true);
-    expect(facade.landingRoute()).toBe('/dashboard/overview');
+    expect(facade.hasView('MERCHANT_OVERVIEW')).toBe(true);
+    expect(facade.landingRoute()).toBe('/dashboard/workspace');
     expect(facade.canViewAction('AI_ASSISTANT', 'USE')).toBe(false);
   });
 

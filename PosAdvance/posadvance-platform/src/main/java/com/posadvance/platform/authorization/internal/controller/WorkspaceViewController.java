@@ -32,14 +32,23 @@ public class WorkspaceViewController {
     public record StoreChoice(String storeId, String storeName) {}
     public record WorkspaceViews(String merchantId, String storeId, String groupId, String membershipId,
             String membershipType, String membershipScope, boolean merchantViewAllowed, boolean businessViewAllowed,
-            boolean owner, List<StoreChoice> stores, List<View> views, MembershipDomain membershipDomain) {
+            boolean owner, List<StoreChoice> stores, List<View> views, MembershipDomain membershipDomain,
+            String subjectId) {
 
-        /** Giữ tương thích cho các caller/test cũ chưa truyền membershipDomain. */
+        /** Giữ tương thích cho các caller/test cũ chưa truyền membershipDomain hoặc subjectId. */
         public WorkspaceViews(String merchantId, String storeId, String groupId, String membershipId,
                 String membershipType, String membershipScope, boolean merchantViewAllowed, boolean businessViewAllowed,
                 boolean owner, List<StoreChoice> stores, List<View> views) {
             this(merchantId, storeId, groupId, membershipId, membershipType, membershipScope,
-                    merchantViewAllowed, businessViewAllowed, owner, stores, views, null);
+                    merchantViewAllowed, businessViewAllowed, owner, stores, views, null, null);
+        }
+
+        /** Giữ tương thích cho các caller/test đã truyền membershipDomain nhưng chưa truyền subjectId. */
+        public WorkspaceViews(String merchantId, String storeId, String groupId, String membershipId,
+                String membershipType, String membershipScope, boolean merchantViewAllowed, boolean businessViewAllowed,
+                boolean owner, List<StoreChoice> stores, List<View> views, MembershipDomain membershipDomain) {
+            this(merchantId, storeId, groupId, membershipId, membershipType, membershipScope,
+                    merchantViewAllowed, businessViewAllowed, owner, stores, views, membershipDomain, null);
         }
     }
 
@@ -59,7 +68,8 @@ public class WorkspaceViewController {
                     .map(view -> new View(view.id(), view.actions()))
                     .toList();
             return new WorkspaceViews(null, null, null, actor.membershipId(), actor.membershipType(),
-                    "SYSTEM", false, false, false, List.of(), systemViews, actor.membershipDomain());
+                    "SYSTEM", false, false, false, List.of(), systemViews, actor.membershipDomain(),
+                    actor.subject());
         }
         String selectedStore = storeId == null ? actor.storeId() : storeId;
         if (selectedStore != null) {
@@ -170,11 +180,13 @@ public class WorkspaceViewController {
         return new WorkspaceViews(actor.merchantId(), selectedStore, actor.groupId(), actor.membershipId(),
                 actor.membershipType(), presentationScope, "MERCHANT".equals(presentationScope),
                 "BUSINESS".equals(presentationScope), actor.assignmentOwner(), List.copyOf(choices), List.copyOf(views),
-                actor.membershipDomain());
+                actor.membershipDomain(), actor.subject());
     }
 
     private boolean allows(CurrentActorContext actor, String permission, String type, String id, String storeId) {
         var decision = authorization.author(permission, type, id, storeId, actor.subject());
+        // Workspace chỉ công bố capability đã qua kiểm tra quyền; endpoint nghiệp vụ vẫn kiểm tra ca.
+        if (decision != null && "OPERATIONAL_SHIFT_REQUIRED".equals(decision.reason())) return true;
         return decision != null && decision.isAllowed() && actor.membershipId().equals(decision.membershipId())
                 && Objects.equals(actor.merchantId(), decision.merchantId());
     }

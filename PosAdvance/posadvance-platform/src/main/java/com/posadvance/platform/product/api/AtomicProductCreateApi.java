@@ -1,12 +1,13 @@
 package com.posadvance.platform.product.api;
 
 import com.posadvance.platform.price.api.enums.PriceTaxBasis;
+import com.posadvance.platform.product.api.enums.ProductKind;
 import com.posadvance.platform.product.api.enums.VatClassification;
 
 import java.math.BigDecimal;
 
 /**
- * Tạo Product nguyên tử (DEC-07): Product + đúng một Category + giá khởi
+ * Tạo Product nguyên tử (DEC-07/DEC-ORD-01): Product + đúng một Category + giá khởi
  * tạo + phân loại VAT trong cùng transaction. Merchant lấy từ
  * WorkingContext đã xác minh, không nhận merchantId từ client.
  * SKU/barcode tùy chọn, duy nhất theo Merchant nếu có; base UOM cố định
@@ -26,7 +27,17 @@ public interface AtomicProductCreateApi {
             VatClassification vatClassification,
             BigDecimal initialPrice,
             PriceTaxBasis priceTaxBasis,
-            String currencyCode) {
+            String currencyCode,
+            ProductKind productKind) {
+
+        /** Constructor tương thích cho caller cũ chưa truyền productKind. */
+        public Command(
+                String name, String description, String sku, String barcode, String unitCode,
+                String categoryId, boolean trackInventory, VatClassification vatClassification,
+                BigDecimal initialPrice, PriceTaxBasis priceTaxBasis, String currencyCode) {
+            this(name, description, sku, barcode, unitCode, categoryId, trackInventory,
+                    vatClassification, initialPrice, priceTaxBasis, currencyCode, null);
+        }
     }
 
     record Result(String productId, String categoryId, String status) {

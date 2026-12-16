@@ -29,6 +29,28 @@ public class DashboardService {
         log.info("Tổng hợp dữ liệu Dashboard cho merchantId={}", merchantId);
 
         List<Order> recentOrderEntities = orderRepository.findTop5ByMerchantIdOrderByCreatedAtDesc(merchantId, PageRequest.of(0, 5));
+        long pendingCount = orderRepository.countByMerchantIdAndStatus(merchantId, OrderStatus.PENDING);
+        long failedCount = orderRepository.countByMerchantIdAndStatus(merchantId, OrderStatus.FAILED);
+        LocalDateTime startOfMonth = YearMonth.now().atDay(1).atStartOfDay();
+        BigDecimal maxTotal = orderRepository.findMaxTotalAmountInMonth(merchantId, startOfMonth);
+        return buildDashboard(recentOrderEntities, pendingCount, failedCount, maxTotal);
+    }
+
+    /** Tổng hợp Dashboard giới hạn trong đúng Store của nhân viên vận hành. */
+    @Transactional(readOnly = true)
+    public DashboardResponse getStoreDashboardData(String merchantId, String storeId) {
+        log.info("Tổng hợp dữ liệu Dashboard cho merchantId={}, storeId={}", merchantId, storeId);
+        List<Order> recentOrderEntities = orderRepository.findTop5ByMerchantIdAndStoreIdOrderByCreatedAtDesc(
+                merchantId, storeId, PageRequest.of(0, 5));
+        long pendingCount = orderRepository.countByMerchantIdAndStoreIdAndStatus(merchantId, storeId, OrderStatus.PENDING);
+        long failedCount = orderRepository.countByMerchantIdAndStoreIdAndStatus(merchantId, storeId, OrderStatus.FAILED);
+        LocalDateTime startOfMonth = YearMonth.now().atDay(1).atStartOfDay();
+        BigDecimal maxTotal = orderRepository.findMaxTotalAmountInMonthByStore(merchantId, storeId, startOfMonth);
+        return buildDashboard(recentOrderEntities, pendingCount, failedCount, maxTotal);
+    }
+
+    private DashboardResponse buildDashboard(
+            List<Order> recentOrderEntities, long pendingCount, long failedCount, BigDecimal maxTotal) {
         List<OrderResponse> recentOrders = recentOrderEntities.stream()
                 .map(order -> OrderResponse.builder()
                         .id(order.getId())
@@ -41,12 +63,6 @@ public class DashboardService {
                         .qrCodeUrl(order.getQrUrl())
                         .build())
                 .collect(Collectors.toList());
-
-        long pendingCount = orderRepository.countByMerchantIdAndStatus(merchantId, OrderStatus.PENDING);
-        long failedCount = orderRepository.countByMerchantIdAndStatus(merchantId, OrderStatus.FAILED);
-
-        LocalDateTime startOfMonth = YearMonth.now().atDay(1).atStartOfDay();
-        BigDecimal maxTotal = orderRepository.findMaxTotalAmountInMonth(merchantId, startOfMonth);
 
         return DashboardResponse.builder()
                 .recentOrders(recentOrders)

@@ -22,6 +22,9 @@ class CartAccess {
     private final OrderCartRepository carts;
     private final EntityManager em;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.posadvance.platform.finance.api.shift.OperationalShiftGate operationalShifts;
+
     private void authenticated() {
         if (!(SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken jwt)
                 || !jwt.isAuthenticated())
@@ -51,6 +54,9 @@ class CartAccess {
     <T> T store(String store, BiFunction<CurrentActorContext, String, T> action) {
         var a = actor(store);
         return fences.within(a.merchantId(), store, List.of(a), List.of(), List.of(), () -> {
+            if (operationalShifts != null) {
+                operationalShifts.fence(a.merchantId(), store);
+            }
             var current = actor(store);
             return action.apply(current, store);
         });

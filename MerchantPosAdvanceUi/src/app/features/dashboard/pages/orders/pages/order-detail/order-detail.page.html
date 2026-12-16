@@ -1,24 +1,171 @@
-<div class="p-4 md:p-6 space-y-5">
-  <header class="flex flex-wrap justify-between gap-3"><h1 class="title-h2">Chi tiết đơn hàng</h1><a routerLink="/dashboard/orders/list" class="btn-md border border-greyScale-600">Danh sách đơn</a></header>
-  @if (loading()) { <div aria-busy="true"><p-skeleton height="10rem" /></div> }
-  @if (error()) { <div role="alert" class="p-4 bg-white text-alertError-200">{{ error() }} <button class="btn-md" [disabled]="loading()" (click)="load()">Tải lại trạng thái</button></div> }
+<div class="p-3 sm:p-4 md:p-6 space-y-4 sm:space-y-5 overflow-x-hidden">
+  <header class="flex flex-wrap items-center justify-between gap-3">
+    <h1 class="title-h2 m-0">Chi tiết đơn hàng</h1>
+    <a routerLink="/dashboard/orders/list" class="btn-sm btn-secondary no-underline min-h-[44px] inline-flex items-center">
+      Danh sách đơn
+    </a>
+  </header>
+
+  @if (loading()) {
+    <div aria-busy="true"><p-skeleton height="10rem" /></div>
+  }
+
+  @if (error()) {
+    <div role="alert" class="pos-alert pos-alert--error flex-wrap items-center justify-between gap-2">
+      <span>{{ error() }}</span>
+      <button class="btn-sm btn-secondary min-h-[44px]" [disabled]="loading()" (click)="load()">Tải lại trạng thái</button>
+    </div>
+  }
+
   @if (order(); as current) {
-    <section class="p-5 rounded-lg bg-white border border-greyScale-200 space-y-3">
-      <h2 class="title-h3">{{ current.orderCode }}</h2>
-      <p>Store: {{ current.storeId }} · {{ current.createdAt | date:'dd/MM/yyyy HH:mm' }}</p>
-      <p>Phương thức: {{ current.paymentMethod }} · Trạng thái: <strong>{{ current.status }}</strong></p>
-      <p class="font-mono text-xl">{{ current.currencyCode ? (current.totalAmount | currency:current.currencyCode:'symbol':'1.0-0') : (current.totalAmount | number:'1.0-0') + ' (chưa lưu đơn vị tiền tệ)' }}</p>
-      <div class="flex flex-wrap gap-3">
-        <button class="btn-md border border-greyScale-600" [disabled]="loading()" (click)="load()">Làm mới</button>
-        @if (canConfirm()) { <button *hasPermission="permissions.FINANCE.PAYMENT_OPERATION" class="btn-md bg-primary-300 text-white" [disabled]="loading()" (click)="confirm()">Xác nhận đã nhận tiền</button> }
-        @if (canCancel()) { <button *hasPermission="permissions.ORDER.CANCELLATION" class="btn-md border border-greyScale-600" [disabled]="loading()" (click)="cancel()">Hủy đơn chưa thanh toán</button> }
+    <section class="pos-surface p-4 sm:p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-greyScale-100 pb-3">
+        <div class="min-w-0">
+          <h2 class="title-h3 m-0 font-mono truncate">{{ current.orderCode }}</h2>
+          <p class="body-small m-0 mt-1 text-greyScale-500">
+            Cửa hàng: {{ current.storeId }} · {{ current.createdAt | date:'dd/MM/yyyy HH:mm' }}
+          </p>
+        </div>
+        <p class="font-mono font-bold text-xl text-primary-400 tabular-nums m-0">
+          {{ current.currencyCode ? (current.totalAmount | currency:current.currencyCode:'symbol':'1.0-0') : (current.totalAmount | number:'1.0-0') + ' (chưa lưu đơn vị tiền tệ)' }}
+        </p>
+      </div>
+
+      <!-- Phân tách các trạng thái độc lập của đơn hàng -->
+      @if (lifecycle(); as lc) {
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+          <div class="rounded-lg border border-greyScale-200 bg-greyScale-25 p-2.5 space-y-1">
+            <span class="text-[11px] font-medium text-greyScale-500 block">Trạng thái đơn hàng</span>
+            <span class="inline-block px-2 py-0.5 rounded-md font-semibold" [ngClass]="badgeClass(lc.order.tone)">
+              {{ lc.order.label }} ({{ current.status }})
+            </span>
+          </div>
+          <div class="rounded-lg border border-greyScale-200 bg-greyScale-25 p-2.5 space-y-1">
+            <span class="text-[11px] font-medium text-greyScale-500 block">Trạng thái thanh toán</span>
+            <span class="inline-block px-2 py-0.5 rounded-md font-semibold" [ngClass]="badgeClass(lc.payment.tone)">
+              {{ lc.payment.label }}
+            </span>
+          </div>
+          <div class="rounded-lg border border-greyScale-200 bg-greyScale-25 p-2.5 space-y-1">
+            <span class="text-[11px] font-medium text-greyScale-500 block">Trạng thái xuất kho / thực hiện</span>
+            @if (lc.fulfillment) {
+              <span class="inline-block px-2 py-0.5 rounded-md font-semibold" [ngClass]="badgeClass(lc.fulfillment.tone)">
+                {{ lc.fulfillment.label }}
+              </span>
+            } @else {
+              <span class="text-greyScale-600 font-medium">Chưa có dữ liệu xuất kho</span>
+            }
+          </div>
+          <div class="rounded-lg border border-greyScale-200 bg-greyScale-25 p-2.5 space-y-1">
+            <span class="text-[11px] font-medium text-greyScale-500 block">Đổi trả &amp; Hoàn tiền</span>
+            @if (lc.returnInfo) {
+              <span class="inline-block px-2 py-0.5 rounded-md font-semibold" [ngClass]="badgeClass(lc.returnInfo.tone)">
+                {{ lc.returnInfo.label }}
+              </span>
+            } @else {
+              <span class="text-greyScale-600 font-medium">Không có yêu cầu</span>
+            }
+          </div>
+        </div>
+
+        @if (lc.hasIncompleteFulfillmentWarning) {
+          <div role="status" class="pos-alert pos-alert--warning text-xs">
+            <span>
+              Đơn đã xác nhận thanh toán ({{ current.status }}) nhưng xuất kho đang ở trạng thái <strong>{{ current.inventoryFulfillmentStatus }}</strong>. Không đánh dấu hoàn thành toàn bộ khi hàng hóa/dịch vụ chưa xử lý xong.
+            </span>
+          </div>
+        }
+        @if (current.inventoryFulfillmentError) {
+          <div role="alert" class="pos-alert pos-alert--error text-xs">
+            <span>Lỗi đối soát kho: {{ current.inventoryFulfillmentError }}</span>
+          </div>
+        }
+      }
+
+      <div class="flex flex-wrap gap-2.5 pt-1">
+        <button type="button" class="btn-sm btn-secondary min-h-[44px]" [disabled]="loading()" (click)="load()">Làm mới</button>
+        @if (canConfirm()) {
+          <button type="button" class="btn-sm btn-primary min-h-[44px]" [disabled]="loading()" (click)="confirm()">
+            Xác nhận đã nhận tiền
+          </button>
+        }
+        @if (canCancel()) {
+          <button *hasPermission="permissions.ORDER.CANCELLATION" type="button" class="btn-sm btn-secondary min-h-[44px]" [disabled]="loading()" (click)="cancel()">
+            Hủy đơn chưa thanh toán
+          </button>
+        }
       </div>
     </section>
-    <app-order-receipt *hasPermission="permissions.ORDER.DIRECTORY" [orderId]="current.id" [storeId]="current.storeId" [orderStatus]="current.status" [paymentMethod]="current.paymentMethod" />
-    <p-table [value]="current.items ?? []" [rowHover]="true" [scrollable]="true" [tableStyle]="{'min-width':'45rem'}">
-      <ng-template pTemplate="header"><tr><th>Sản phẩm / SKU</th><th>Số lượng</th><th>Đơn giá</th><th>Thành tiền</th></tr></ng-template>
-      <ng-template pTemplate="body" let-item><tr><td>{{ item.productName }}<span class="block text-greyScale-600">{{ item.sku }}</span></td><td>{{ item.quantity }} {{ item.baseUnit }}</td><td class="font-mono">{{ current.currencyCode ? (item.unitPrice | currency:current.currencyCode:'symbol':'1.0-0') : (item.unitPrice | number:'1.0-0') }}</td><td class="font-mono">{{ current.currencyCode ? (item.lineTotal | currency:current.currencyCode:'symbol':'1.0-0') : (item.lineTotal | number:'1.0-0') }}</td></tr></ng-template>
-      <ng-template pTemplate="emptymessage"><tr><td colspan="4">Không có dòng sản phẩm trong phản hồi đơn hàng.</td></tr></ng-template>
-    </p-table>
+
+    <app-order-receipt
+      *hasPermission="{anyOf: [permissions.ORDER.RECEIPT, permissions.ORDER.PAYMENT_CONFIRM_OWN]}"
+      [orderId]="current.id"
+      [storeId]="current.storeId"
+      [isOwnOrder]="isOwnOrder()"
+      [orderStatus]="current.status"
+      [paymentMethod]="current.paymentMethod"
+    />
+
+    <!-- Mobile Card List (< md) cho các dòng sản phẩm/dịch vụ -->
+    <div class="md:hidden space-y-2.5">
+      @for (item of current.items ?? []; track item.id) {
+        <div class="pos-surface p-3.5 space-y-1.5">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-semibold text-sm text-greyScale-900">{{ item.productName }}</div>
+              <div class="text-xs text-greyScale-500 font-mono">
+                {{ item.sku }}
+                @if (item.inventoryTrackingMode) {
+                  · {{ item.inventoryTrackingMode }}
+                }
+              </div>
+            </div>
+            <div class="font-mono font-bold text-sm text-greyScale-900 tabular-nums shrink-0">
+              {{ current.currencyCode ? (item.lineTotal | currency:current.currencyCode:'symbol':'1.0-0') : (item.lineTotal | number:'1.0-0') }}
+            </div>
+          </div>
+          <div class="text-xs text-greyScale-600 flex items-center justify-between pt-1 border-t border-greyScale-100">
+            <span>SL: <strong>{{ item.quantity }}</strong> {{ item.baseUnit }}</span>
+            <span class="font-mono tabular-nums">
+              Đơn giá: {{ current.currencyCode ? (item.unitPrice | currency:current.currencyCode:'symbol':'1.0-0') : (item.unitPrice | number:'1.0-0') }}
+            </span>
+          </div>
+        </div>
+      } @empty {
+        <div class="pos-surface p-4 text-center text-xs text-greyScale-500">
+          Không có dòng sản phẩm trong phản hồi đơn hàng.
+        </div>
+      }
+    </div>
+
+    <!-- Desktop Table (>= md) -->
+    <div class="hidden md:block">
+      <p-table [value]="current.items ?? []" [rowHover]="true" [scrollable]="true" [tableStyle]="{'min-width':'45rem'}">
+        <ng-template pTemplate="header">
+          <tr>
+            <th>Sản phẩm / SKU</th>
+            <th>Loại theo dõi kho</th>
+            <th>Số lượng</th>
+            <th>Đơn giá</th>
+            <th>Thành tiền</th>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="body" let-item>
+          <tr>
+            <td>
+              {{ item.productName }}
+              <span class="block text-greyScale-600 text-xs">{{ item.sku }}</span>
+            </td>
+            <td class="text-xs text-greyScale-600">{{ item.inventoryTrackingMode || '—' }}</td>
+            <td>{{ item.quantity }} {{ item.baseUnit }}</td>
+            <td class="font-mono tabular-nums">{{ current.currencyCode ? (item.unitPrice | currency:current.currencyCode:'symbol':'1.0-0') : (item.unitPrice | number:'1.0-0') }}</td>
+            <td class="font-mono tabular-nums">{{ current.currencyCode ? (item.lineTotal | currency:current.currencyCode:'symbol':'1.0-0') : (item.lineTotal | number:'1.0-0') }}</td>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="emptymessage">
+          <tr><td colspan="5">Không có dòng sản phẩm trong phản hồi đơn hàng.</td></tr>
+        </ng-template>
+      </p-table>
+    </div>
   }
 </div>

@@ -51,11 +51,11 @@ export class OrderReceiptComponent {
 
   readonly canViewReceipt = computed(() => {
     if (!this.auth.ready()) return false;
-    // 1. Quản lý có quyền xem toàn chi nhánh:
-    if (this.auth.can(this.permissions.ORDER.DIRECTORY)) return true;
-    // 2. Thu ngân có capability CONFIRM_OWN và là đơn của mình:
+    // 1. Quản lý có quyền xem biên lai toàn chi nhánh (ORDER_RECEIPT):
+    if (this.auth.can(this.permissions.ORDER.RECEIPT)) return true;
+    // 2. Thu ngân có capability ORDER_PAYMENT_CONFIRM_OWN và là đơn của mình:
     // Backend OWN receipt hiện chỉ cho phép Order PAID + CASH.
-    const isCashierOwn = this.auth.can(this.permissions.FINANCE.PAYMENT_OPERATION) && this.isOwnOrder();
+    const isCashierOwn = this.auth.can(this.permissions.ORDER.PAYMENT_CONFIRM_OWN) && this.isOwnOrder();
     if (!isCashierOwn) return false;
     const st = this.orderStatus();
     const pm = this.paymentMethod();
@@ -73,8 +73,8 @@ export class OrderReceiptComponent {
       this.paymentMethod();
       this.auth.ready();
       this.auth.context.currentStoreId();
-      this.auth.can(PERMISSIONS.ORDER.DIRECTORY);
-      this.auth.can(PERMISSIONS.FINANCE.PAYMENT_OPERATION);
+      this.auth.can(PERMISSIONS.ORDER.RECEIPT);
+      this.auth.can(PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
       this.request?.unsubscribe();
       this.receipt.set(null);
       this.loading.set(false);
@@ -94,7 +94,7 @@ export class OrderReceiptComponent {
         return;
       }
       this.error.set(
-        'Từ chối truy cập: Tài khoản không có quyền xem hoặc in phiếu bán hàng (yêu cầu quyền ORDER_DIRECTORY hoặc quyền xác nhận đơn của mình PAYMENT_OPERATION cho đơn PAID và CASH).',
+        'Từ chối truy cập: Tài khoản không có quyền xem hoặc in phiếu bán hàng (yêu cầu quyền ORDER_RECEIPT hoặc ORDER_PAYMENT_CONFIRM_OWN cho đơn PAID và CASH của chính mình).',
       );
       return;
     }
@@ -107,10 +107,10 @@ export class OrderReceiptComponent {
     this.notice.set(null);
 
     // Dual-path routing:
-    // Nếu có quyền ORDER_DIRECTORY: gọi endpoint quản lý /receipt
-    // Nếu không có ORDER_DIRECTORY nhưng có PAYMENT_OPERATION và là đơn của mình: gọi endpoint /own-receipt
-    const hasOrderDirectory = this.auth.can(this.permissions.ORDER.DIRECTORY);
-    const receipt$ = hasOrderDirectory ? this.api.get(id) : this.api.getOwnReceipt(id);
+    // Nếu có quyền ORDER_RECEIPT: gọi endpoint quản lý /receipt
+    // Nếu không có ORDER_RECEIPT nhưng có ORDER_PAYMENT_CONFIRM_OWN và là đơn của mình: gọi endpoint /own-receipt
+    const hasReceiptPermission = this.auth.can(this.permissions.ORDER.RECEIPT);
+    const receipt$ = hasReceiptPermission ? this.api.get(id) : this.api.getOwnReceipt(id);
 
     this.request = receipt$
       .pipe(
@@ -132,9 +132,9 @@ export class OrderReceiptComponent {
             this.error.set('Từ chối truy cập (403): Bạn không có quyền lấy phiếu cho đơn hàng này.');
           } else if (err?.status === 404) {
             this.error.set(
-              hasOrderDirectory
+              hasReceiptPermission
                 ? 'Không tìm thấy dữ liệu phiếu bán hàng cho đơn này từ máy chủ (404 Not Found).'
-                : 'Tính năng in phiếu riêng (own-receipt) chưa sẵn sàng trên máy chủ (chờ triển khai route backend). Vui lòng nhờ Quản lý có quyền ORDER_DIRECTORY hỗ trợ in phiếu.'
+                : 'Tính năng in phiếu riêng (own-receipt) chưa sẵn sàng trên máy chủ (chờ triển khai route backend). Vui lòng nhờ Quản lý có quyền ORDER_RECEIPT hỗ trợ in phiếu.'
             );
           } else if (err?.status === 409) {
             const rawMsg = err?.error?.message || err?.message || '';

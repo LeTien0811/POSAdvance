@@ -12,7 +12,7 @@ import { OrderReceipt } from '../../../../../../shared/interfaces/order-receipt.
 describe('Order receipt preview and printing', () => {
   let fixture: ComponentFixture<OrderReceiptComponent>;
   const store = signal('store');
-  const userPerms = signal<string[]>([PERMISSIONS.ORDER.DIRECTORY]);
+  const userPerms = signal<string[]>([PERMISSIONS.ORDER.RECEIPT]);
   let get: ReturnType<typeof vi.fn>;
   let getOwnReceipt: ReturnType<typeof vi.fn>;
   let print: ReturnType<typeof vi.fn>;
@@ -24,7 +24,7 @@ describe('Order receipt preview and printing', () => {
 
   beforeEach(() => {
     store.set('store');
-    userPerms.set([PERMISSIONS.ORDER.DIRECTORY]);
+    userPerms.set([PERMISSIONS.ORDER.RECEIPT]);
     get = vi.fn().mockReturnValue(of(TEST_RECEIPT));
     getOwnReceipt = vi.fn().mockReturnValue(of(TEST_RECEIPT));
     print = vi.fn();
@@ -129,7 +129,7 @@ describe('Order receipt preview and printing', () => {
 
   // Wave 1.0B & Wave 1.1 Tests for Cashier Own Receipt Lifecycle & Error Handling
   it('cho phép thu ngân có ORDER_PAYMENT_CONFIRM_OWN xem và in phiếu đơn của chính mình qua getOwnReceipt khi PAID + CASH', () => {
-    userPerms.set([PERMISSIONS.FINANCE.PAYMENT_OPERATION]);
+    userPerms.set([PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN]);
     fixture.componentRef.setInput('isOwnOrder', true);
     fixture.componentRef.setInput('orderStatus', 'PAID');
     fixture.componentRef.setInput('paymentMethod', 'CASH');
@@ -150,7 +150,7 @@ describe('Order receipt preview and printing', () => {
   });
 
   it('chặn thu ngân in phiếu khi trạng thái là FULFILLED hoặc COMPLETED và giải thích rõ chờ duyệt Owner', () => {
-    userPerms.set([PERMISSIONS.FINANCE.PAYMENT_OPERATION]);
+    userPerms.set([PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN]);
     fixture.componentRef.setInput('isOwnOrder', true);
     fixture.componentRef.setInput('orderStatus', 'COMPLETED');
     fixture.componentRef.setInput('paymentMethod', 'CASH');
@@ -165,7 +165,7 @@ describe('Order receipt preview and printing', () => {
   });
 
   it('chặn thu ngân xem phiếu khi không phải đơn của chính mình (isOwnOrder false)', () => {
-    userPerms.set([PERMISSIONS.FINANCE.PAYMENT_OPERATION]);
+    userPerms.set([PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN]);
     fixture.componentRef.setInput('isOwnOrder', false);
     fixture.detectChanges();
 
@@ -179,7 +179,7 @@ describe('Order receipt preview and printing', () => {
   });
 
   it('xử lý lỗi 409 khi đơn hàng chưa ở trạng thái PAID để in phiếu theo own-receipt contract', () => {
-    userPerms.set([PERMISSIONS.FINANCE.PAYMENT_OPERATION]);
+    userPerms.set([PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN]);
     fixture.componentRef.setInput('isOwnOrder', true);
     fixture.componentRef.setInput('orderStatus', 'PAID');
     fixture.componentRef.setInput('paymentMethod', 'CASH');
@@ -198,7 +198,7 @@ describe('Order receipt preview and printing', () => {
   });
 
   it('xử lý lỗi 409 khi dữ liệu snapshot chưa hoàn chỉnh (RECEIPT_SNAPSHOT_INCOMPLETE)', () => {
-    userPerms.set([PERMISSIONS.FINANCE.PAYMENT_OPERATION]);
+    userPerms.set([PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN]);
     fixture.componentRef.setInput('isOwnOrder', true);
     fixture.componentRef.setInput('orderStatus', 'PAID');
     fixture.componentRef.setInput('paymentMethod', 'CASH');
@@ -217,7 +217,7 @@ describe('Order receipt preview and printing', () => {
   });
 
   it('xử lý lỗi 404 khi route candidate own-receipt chưa được triển khai trên backend', () => {
-    userPerms.set([PERMISSIONS.FINANCE.PAYMENT_OPERATION]);
+    userPerms.set([PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN]);
     fixture.componentRef.setInput('isOwnOrder', true);
     fixture.componentRef.setInput('orderStatus', 'PAID');
     fixture.componentRef.setInput('paymentMethod', 'CASH');
@@ -235,7 +235,7 @@ describe('Order receipt preview and printing', () => {
   });
 
   it('xử lý lỗi 401 khi phiên làm việc hết hạn (kể cả khi body rỗng)', () => {
-    userPerms.set([PERMISSIONS.FINANCE.PAYMENT_OPERATION]);
+    userPerms.set([PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN]);
     fixture.componentRef.setInput('isOwnOrder', true);
     fixture.componentRef.setInput('orderStatus', 'PAID');
     fixture.componentRef.setInput('paymentMethod', 'CASH');
@@ -254,7 +254,7 @@ describe('Order receipt preview and printing', () => {
   });
 
   it('xử lý lỗi 403 khi backend từ chối truy cập own-receipt (OWN_ORDER_READ_ACCESS_DENIED)', () => {
-    userPerms.set([PERMISSIONS.FINANCE.PAYMENT_OPERATION]);
+    userPerms.set([PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN]);
     fixture.componentRef.setInput('isOwnOrder', true);
     fixture.componentRef.setInput('orderStatus', 'PAID');
     fixture.componentRef.setInput('paymentMethod', 'CASH');

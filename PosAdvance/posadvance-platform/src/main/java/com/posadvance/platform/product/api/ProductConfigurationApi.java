@@ -27,7 +27,12 @@ public interface ProductConfigurationApi {
      * {@code pickingPolicy} chỉ bắt buộc với chế độ theo lô (FIFO/FEFO);
      * các chế độ còn lại để trống.
      */
-    record Snapshot(UUID id, InventoryTrackingMode trackingMode, String unitCode, String pickingPolicy) {
+    record Snapshot(UUID id, InventoryTrackingMode trackingMode, String unitCode, String pickingPolicy,
+                    String productKind) {
+
+        public Snapshot(UUID id, InventoryTrackingMode trackingMode, String unitCode, String pickingPolicy) {
+            this(id, trackingMode, unitCode, pickingPolicy, null);
+        }
 
         public Snapshot {
             Objects.requireNonNull(id, "id");
@@ -39,6 +44,9 @@ public interface ProductConfigurationApi {
                     || trackingMode == InventoryTrackingMode.LOT_TRACKED;
             if (lotTracked && !"FIFO".equals(pickingPolicy) && !"FEFO".equals(pickingPolicy)) {
                 throw new IllegalArgumentException("pickingPolicy must be FIFO or FEFO for lot-tracked products");
+            }
+            if (productKind != null && !"GOODS".equals(productKind) && !"SERVICE".equals(productKind)) {
+                throw new IllegalArgumentException("productKind must be GOODS, SERVICE, or null");
             }
         }
     }

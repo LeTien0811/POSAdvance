@@ -74,6 +74,14 @@ export class AuthorizationFacade {
     this.ready() ? (this.snapshot()?.membershipId ?? '') : '',
   );
 
+  readonly membershipDomain = computed(() =>
+    this.ready() ? (this.snapshot()?.membershipDomain ?? null) : null,
+  );
+
+  readonly subjectId = computed(() =>
+    this.ready() ? (this.snapshot()?.subjectId ?? '') : '',
+  );
+
   readonly merchantId = computed(() => (this.ready() ? (this.snapshot()?.merchantId ?? '') : ''));
 
   readonly membershipType = computed(() =>
@@ -103,9 +111,18 @@ export class AuthorizationFacade {
 
   readonly personaLabel = computed(() => (this.isOwner() ? 'Chủ Merchant' : 'Nhân viên'));
 
-  readonly visibleNavigation = computed(() =>
-    filterNavigation(POS_ADVANCE_NAVIGATION, (policy) => this.canAccess(policy)),
-  );
+  /** Xác định phiên hiện tại có ít nhất một view vận hành/tổng quan (ngoài GROUP_WORKSPACE thuần) hay không. */
+  private readonly hasWorkspaceAccess = computed(() => {
+    if (!this.ready()) return false;
+    const viewIds = this.snapshot()?.viewIds ?? [];
+    if (viewIds.length === 0) return false;
+    return viewIds.some((id) => id !== 'GROUP_WORKSPACE') || this.permissionCodes().size > 0;
+  });
+
+  readonly visibleNavigation = computed(() => {
+    if (!this.hasWorkspaceAccess()) return [];
+    return filterNavigation(POS_ADVANCE_NAVIGATION, (policy) => this.canAccess(policy));
+  });
 
   readonly commands = computed(() => buildQuickCommands(this.visibleNavigation()));
 
@@ -114,23 +131,18 @@ export class AuthorizationFacade {
       return '/forbidden';
     }
 
+    const viewIds = this.snapshot()?.viewIds ?? [];
+    if (viewIds.length === 0) {
+      return '/forbidden';
+    }
+
+    if (!this.hasWorkspaceAccess()) {
+      return this.hasView('GROUP_WORKSPACE') ? '/workspace-start' : '/forbidden';
+    }
+
     const contextType = this.context.contextType();
-
-    const preferredRoutes =
-      contextType === 'BUSINESS'
-        ? ['/dashboard/business']
-        : contextType === 'MERCHANT'
-          ? ['/dashboard/overview']
-          : this.isOwner()
-            ? ['/dashboard/store-overview', '/dashboard/orders/create', '/dashboard/overview']
-            : ['/dashboard/orders/create', '/dashboard/store-overview', '/dashboard/overview'];
-
-    for (const route of preferredRoutes) {
-      const policy = policyForRoute(route, contextType);
-
-      if (this.canAccess(policy)) {
-        return route;
-      }
+    if (this.canAccess(policyForRoute('/dashboard/workspace', contextType))) {
+      return '/dashboard/workspace';
     }
 
     return this.commands()[0]?.route ?? (this.hasView('GROUP_WORKSPACE') ? '/workspace-start' : '/forbidden');
@@ -347,6 +359,7 @@ export class AuthorizationFacade {
       storeId: views.storeId ?? null,
       groupId: views.groupId ?? null,
       membershipDomain: views.membershipDomain ?? null,
+      subjectId: views.subjectId ?? null,
       permissions,
       availablePermissions,
       roles: [],

@@ -119,4 +119,30 @@ class AuthorizationCheckMethodsTest {
         assertFalse(authorization
                 .checkPermissionForLocalTransaction(foreignActor, "ORDER_RECEIPT").allowed());
     }
+
+    @Test
+    void shiftGateBlocksGrantedPermissionOutsideShiftAndRespectsExemption() {
+        var gate = mock(com.posadvance.platform.finance.api.shift.OperationalShiftGate.class);
+        authorization.operationalShiftGate(gate);
+        when(gate.allows(merchantActor, "store-1", false)).thenReturn(false);
+        when(gate.allows(merchantActor, "store-1", true)).thenReturn(true);
+
+        // Chưa được cấp quyền -> vẫn trả PERMISSION_DENIED trước
+        var missing = authorization.authorize("POS_OPERATION", "STORE", "store-1", "merchant-1", "store-1");
+        assertFalse(missing.allowed());
+        assertEquals("PERMISSION_DENIED", missing.reason());
+
+        // Có quyền nhưng chưa mở ca -> OPERATIONAL_SHIFT_REQUIRED
+        var denied = authorization.authorize("ORDER_RECEIPT", "ORDER", "order-1", "merchant-1", "store-1");
+        assertFalse(denied.allowed());
+        assertEquals("OPERATIONAL_SHIFT_REQUIRED", denied.reason());
+
+        // Có OPERATIONAL_SHIFT_EXEMPT -> cho qua ngoài ca
+        when(permissions.findOwnActivePermissions(merchantActor)).thenReturn(List.of(
+                PermissionsResponse.builder().code("ORDER_RECEIPT")
+                        .permissionScope(PermissionScope.MERCHANT).status("ACTIVE").build(),
+                PermissionsResponse.builder().code(com.posadvance.platform.finance.api.shift.OperationalShiftGate.EXEMPT)
+                        .permissionScope(PermissionScope.STORE).status("ACTIVE").build()));
+        assertTrue(authorization.authorize("ORDER_RECEIPT", "ORDER", "order-1", "merchant-1", "store-1").allowed());
+    }
 }

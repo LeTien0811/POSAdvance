@@ -1,6 +1,7 @@
 export interface OrderItemRequest {
   variantId: string;
   quantity: number;
+  sellingUnitCode?: string;
 }
 
 export interface CreateOrderRequest {
@@ -19,6 +20,11 @@ export interface OrderResponse {
   totalAmountString?: string;
   currencyCode?: string | null;
   status: string;
+  returnStatus?: string;
+  inventoryFulfillmentMode?: string;
+  inventoryFulfillmentStatus?: string;
+  reservationId?: string;
+  inventoryFulfillmentError?: string;
   qrCodeUrl?: string;
   qrUrl?: string;
   createdAt: string;
@@ -38,9 +44,19 @@ export interface OrderItemResponse {
   sku: string;
   productName: string;
   baseUnit: string;
+  sellingUnit?: string;
+  sellingQuantity?: number;
+  conversionFactor?: number;
+  baseQuantity?: number;
+  unitConversionId?: string | null;
+  unitConversionVersion?: number | null;
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  productKind?: 'GOODS' | 'SERVICE' | null;
+  inventoryTrackingMode?: string;
+  costEvidenceStatus?: string;
+  lineCogs?: number;
   lotId?: string;
   lotNumber?: string;
 }

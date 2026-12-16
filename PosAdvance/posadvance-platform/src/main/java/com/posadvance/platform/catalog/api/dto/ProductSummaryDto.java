@@ -23,7 +23,24 @@ public record ProductSummaryDto(
         String unitCode,
         Boolean trackInventory,
         String status,
-        String sourceTemplateId) {
+        String sourceTemplateId,
+        String productKind,
+        String vatClassification) {
+
+    public ProductSummaryDto(
+            String productId,
+            String merchantId,
+            String storeId,
+            String categoryId,
+            String name,
+            String sku,
+            String unitCode,
+            Boolean trackInventory,
+            String status,
+            String sourceTemplateId) {
+        this(productId, merchantId, storeId, categoryId, name, sku, unitCode,
+                trackInventory, status, sourceTemplateId, null, null);
+    }
 
     public ProductSummaryDto {
         requireText(productId, "productId");
@@ -34,6 +51,9 @@ public record ProductSummaryDto(
         Objects.requireNonNull(trackInventory, "trackInventory");
         if (!"ACTIVE".equals(status) && !"INACTIVE".equals(status)) {
             throw new IllegalArgumentException("status must be ACTIVE or INACTIVE");
+        }
+        if (productKind != null && !"GOODS".equals(productKind) && !"SERVICE".equals(productKind)) {
+            throw new IllegalArgumentException("productKind must be GOODS, SERVICE, or null");
         }
     }
 

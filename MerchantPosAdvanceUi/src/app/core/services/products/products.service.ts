@@ -60,6 +60,15 @@ export class ProductService {
   readonly errorMessage = signal<string | null>(null);
   readonly accessDenied = signal(false);
 
+  clear(): void {
+    this.generation++;
+    this._products.set([]);
+    this._totalProducts.set(0);
+    this._isLoading.set(false);
+    this.errorMessage.set(null);
+    this.accessDenied.set(false);
+  }
+
   public fetchProducts(
     page: number = 0,
     size: number = 100,
@@ -144,7 +153,8 @@ export class ProductService {
       barcode: product.barcode?.trim() || undefined,
       unitCode,
       categoryId: String(product.categoryId).trim(),
-      trackInventory: product.trackInventory ?? true,
+      productKind: product.productKind,
+      trackInventory: product.trackInventory ?? product.productKind !== 'SERVICE',
       vatClassification,
       initialPrice,
     };
@@ -168,12 +178,18 @@ export class ProductService {
     if (status && status !== 'ACTIVE' && status !== 'INACTIVE') {
       return this.rejectMutation('Trạng thái sản phẩm chỉ nhận ACTIVE hoặc INACTIVE.');
     }
-    const body: Record<string, string> = {};
+    const body: Record<string, unknown> = {};
     if (product.name?.trim()) body['name'] = product.name.trim();
     if (product.description?.trim()) body['description'] = product.description.trim();
     if (product.sku?.trim()) body['sku'] = product.sku.trim();
     if (product.barcode?.trim()) body['barcode'] = product.barcode.trim();
     if (status) body['status'] = status;
+    if (product.productKind === 'GOODS' || product.productKind === 'SERVICE') {
+      body['productKind'] = product.productKind;
+    }
+    if (typeof product.trackInventory === 'boolean') {
+      body['trackInventory'] = product.productKind === 'SERVICE' ? false : product.trackInventory;
+    }
     if (!String(id ?? '').trim() || Object.keys(body).length === 0) {
       return this.rejectMutation('Không có trường sản phẩm hợp lệ để cập nhật.');
     }

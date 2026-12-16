@@ -24,30 +24,8 @@
     </button>
   </div>
 
-  <!-- Current Workspace Scope Indicator in Sidebar -->
-  <div class="px-4 py-2.5 bg-greyScale-25 border-b border-greyScale-100 flex items-center justify-between text-xs">
-    <div class="flex items-center gap-2.5 min-w-0">
-      @if (authService.isBusiness()) {
-        <i class="pi pi-building-columns text-primary-300 text-sm shrink-0" aria-hidden="true"></i>
-        <div class="flex flex-col min-w-0">
-          <span class="text-[11px] font-medium text-greyScale-500">Phạm vi Tập đoàn</span>
-          <span class="text-xs font-semibold text-greyScale-900 truncate">Tổng quan doanh nghiệp</span>
-        </div>
-      } @else if (authorization.context.isMerchantScope()) {
-        <i class="pi pi-building text-greyScale-600 text-sm shrink-0" aria-hidden="true"></i>
-        <div class="flex flex-col min-w-0">
-          <span class="text-[11px] font-medium text-greyScale-500">Phạm vi Doanh nghiệp</span>
-          <span class="text-xs font-semibold text-greyScale-900 truncate">{{ authService.merchantName() }}</span>
-        </div>
-      } @else {
-        <i class="pi pi-shop text-primary-300 text-sm shrink-0" aria-hidden="true"></i>
-        <div class="flex flex-col min-w-0">
-          <span class="text-[11px] font-medium text-greyScale-500">Phạm vi Cửa hàng</span>
-          <span class="text-xs font-semibold text-greyScale-900 truncate">{{ authorization.context.currentStoreName() }}</span>
-        </div>
-      }
-    </div>
-  </div>
+  <!-- Bộ chọn nơi quản lý (Group -> Merchant -> Store) tại đầu Sidebar (DEC-WS-02) -->
+  <app-sidebar-workspace-switcher (switched)="closeDrawer()" />
 
   <!-- Scrollable Navigation Area -->
   <div class="sidebar-scroll-area">

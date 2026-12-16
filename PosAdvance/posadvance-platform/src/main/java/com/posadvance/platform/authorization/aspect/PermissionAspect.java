@@ -129,6 +129,9 @@ public class PermissionAspect {
             String reason = response != null ? response.reason() : "DENIED";
             log.warn("Truy cập bị TỪ CHỐI cho actions [{}] trên [{}] (id: {}). Lý do: {}",
                     action, resourceType, resourceId, reason);
+            if ("OPERATIONAL_SHIFT_REQUIRED".equals(reason)) {
+                throw new BusinessException(reason, HttpStatus.FORBIDDEN);
+            }
             throw new BusinessException(
                     "Bạn không có quyền thực hiện hành động này (" + action + "). Quyết định: DENY"
                             + (reason != null ? " [" + reason + "]" : ""),

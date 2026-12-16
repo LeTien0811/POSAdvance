@@ -184,6 +184,9 @@ export class ApiService {
       }
       return throwError(() => error);
     }
+    if (error.status === 403 && error.error?.message === 'OPERATIONAL_SHIFT_REQUIRED') {
+      this.invalidation.operationalShiftDenied.next();
+    }
     if (error.status === 401 && !action.includes("/authorization/views")) this.invalidation.denied.next(error.status);
 
     const isPublicPage =

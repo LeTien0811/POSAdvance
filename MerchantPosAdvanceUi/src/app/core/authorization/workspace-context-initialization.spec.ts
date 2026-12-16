@@ -97,7 +97,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
     expect(facade.context.currentStoreName()).toBe('Chi Nhánh Test E2E 2');
     expect(facade.hasView('STORE_OVERVIEW')).toBe(true);
     expect(facade.can(P.ORDER.POS_OPERATION)).toBe(true);
-    expect(facade.landingRoute()).toBe('/dashboard/overview');
+    expect(facade.landingRoute()).toBe('/dashboard/workspace');
     expect(facade.visibleNavigation().some((item) => item.id === 'store-overview')).toBe(true);
 
     // CTX-15: Không được phép vào chức năng quản trị nhân viên/cửa hàng.
@@ -151,7 +151,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
     httpMock.expectNone('/api/v1/authorization/views');
     expect(facade.ready()).toBe(true);
     expect(facade.context.currentStoreId()).toBe('str-2');
-    expect(facade.landingRoute()).toBe('/dashboard/overview');
+    expect(facade.landingRoute()).toBe('/dashboard/workspace');
   });
 
   it('CTX-06: rejects views response when requested Store differs from returned Store or initial store resolution is ambiguous', () => {

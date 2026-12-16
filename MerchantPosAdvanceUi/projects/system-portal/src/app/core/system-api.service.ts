@@ -60,6 +60,43 @@ export class SystemApiService {
     return this.searchPermissions('', { page: 0, size: 20 });
   }
 
+  // ---- System Unit of Measure Catalogue (CP-02, SYSTEM-owned) ----
+
+  listSystemUnits(options?: {
+    keyword?: string;
+    unitGroup?: string;
+    status?: string;
+    page?: number;
+    size?: number;
+  }): Observable<unknown> {
+    let params = new HttpParams()
+      .set('page', String(options?.page ?? 0))
+      .set('size', String(options?.size ?? 50));
+    if (options?.keyword?.trim()) params = params.set('keyword', options.keyword.trim());
+    if (options?.unitGroup?.trim()) params = params.set('unitGroup', options.unitGroup.trim());
+    if (options?.status?.trim()) params = params.set('status', options.status.trim());
+    return this.http.get(`${environment.backendUrl}/api/v1/system/units`, { params });
+  }
+
+  getSystemUnitDependencies(code: string): Observable<unknown> {
+    return this.http.get(`${environment.backendUrl}/api/v1/system/units/${encodeURIComponent(code)}/dependencies`);
+  }
+
+  createSystemUnit(payload: Record<string, unknown>): Observable<unknown> {
+    return this.http.post(`${environment.backendUrl}/api/v1/system/units`, payload);
+  }
+
+  updateSystemUnit(code: string, payload: Record<string, unknown>): Observable<unknown> {
+    return this.http.put(`${environment.backendUrl}/api/v1/system/units/${encodeURIComponent(code)}`, payload);
+  }
+
+  changeSystemUnitStatus(code: string, status: 'ACTIVE' | 'INACTIVE', version: number): Observable<unknown> {
+    return this.http.patch(`${environment.backendUrl}/api/v1/system/units/${encodeURIComponent(code)}/status`, {
+      status,
+      version,
+    });
+  }
+
   // ---- Machine Service: Contract v1, permission machine.* do service kiểm tra ----
 
   private machineGet(path: string): Observable<unknown> {

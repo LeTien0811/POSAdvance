@@ -14,6 +14,7 @@ import java.util.UUID;
 @Builder
 public class OrderItemResponse {
     private UUID configurationId;
+    private String productKind;
     private String inventoryTrackingMode;
     private String costEvidenceStatus;
     private BigDecimal lineCogs;
@@ -25,6 +26,12 @@ public class OrderItemResponse {
     private String sku;
     private String productName;
     private String baseUnit;
+    private String sellingUnit;
+    private BigDecimal sellingQuantity;
+    private BigDecimal conversionFactor;
+    private BigDecimal baseQuantity;
+    private UUID unitConversionId;
+    private Long unitConversionVersion;
     private BigDecimal quantity;
     private BigDecimal unitPrice;
     /** Snapshot cost per unit; multiply by quantity for the line cost. */

@@ -1,4 +1,59 @@
 <p-toast></p-toast>
+@if (shiftBlocked()) {
+  <main class="min-h-screen grid place-items-center p-4 bg-greyScale-25">
+    <section class="pos-surface p-6 w-full max-w-lg space-y-4">
+      <div class="space-y-1">
+        <h1 class="title-h3 m-0">Chờ ca vận hành</h1>
+        <p role="status" class="body-small text-greyScale-600 m-0">
+          {{ shiftLockReason() }}
+        </p>
+      </div>
+      <div class="text-xs text-greyScale-600 space-y-1.5 border-t border-greyScale-100 pt-3">
+        @if (auth.userName() || auth.userEmail()) {
+          <p class="m-0">
+            Tài khoản:
+            <span class="font-semibold text-greyScale-800">{{ auth.userName() || auth.userEmail() }}</span>
+            @if (auth.userEmail() && auth.userName() !== auth.userEmail()) {
+              <span class="text-greyScale-500">({{ auth.userEmail() }})</span>
+            }
+          </p>
+        }
+        @if (ownMembership(); as mem) {
+          <p class="m-0">
+            Trạng thái thành viên: <span class="font-mono font-semibold text-greyScale-800">{{ mem.status }}</span>
+          </p>
+        }
+        @if (context.currentStoreId(); as currentStore) {
+          <p class="m-0">Chi nhánh: <span class="font-mono font-semibold text-greyScale-800">{{ currentStore }}</span></p>
+        }
+        <p class="m-0">
+          Trạng thái ca:
+          <span class="font-mono font-semibold text-greyScale-800">{{ shiftStatus() ?? 'Đang xác minh...' }}</span>
+          @if (shiftDeadlineText(); as dl) {
+            <span> · Hạn: <span class="font-mono">{{ dl }}</span></span>
+          }
+        </p>
+        @if (ownWorkTerms().length) {
+          <div class="pt-1 space-y-1">
+            <p class="m-0 font-semibold text-greyScale-700">Lịch sử phân công của bạn:</p>
+            @for (term of ownWorkTerms(); track $index) {
+              <p class="m-0 text-greyScale-600">
+                {{ term.workingSpaceName || term.workingSpaceId || 'Store' }} · {{ term.workingStatus || 'ACTIVE' }}
+              </p>
+            }
+          </div>
+        }
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button class="btn-md btn-primary" type="button" (click)="recheckShift()">Kiểm tra lại trạng thái ca</button>
+        @if (auth.merchantChoices().length > 1) {
+          <button class="btn-md btn-secondary" type="button" (click)="switchWorkspace()">Chuyển không gian làm việc</button>
+        }
+        <button class="btn-md btn-secondary" type="button" (click)="auth.logout()">Đăng xuất</button>
+      </div>
+    </section>
+  </main>
+} @else {
 <div class="flex h-screen bg-greyScale-25">
   <!-- Desktop Persistent Responsive Sidebar (>= 1024px) -->
   <aside
@@ -34,23 +89,33 @@
   <main class="flex-1 flex flex-col p-2 sm:p-3 min-h-0 min-w-0 relative">
     <layout-dashboard-nav (closeRequested)="toggleSidebar()" />
 
+    @if (shiftScope() && shiftRemainingMinutes() !== null) {
+      <div
+        role="status"
+        class="mt-1.5 px-3 py-1 rounded text-xs flex flex-wrap items-center justify-between gap-2 border"
+        [class]="
+          shiftExpiringSoon()
+            ? 'bg-alertWarning-25 border-alertWarning-100 text-alertWarning-200 font-semibold'
+            : 'bg-greyScale-0 border-greyScale-100 text-greyScale-600'
+        "
+      >
+        <span>
+          Hạn ca vận hành: <span class="font-mono font-semibold">{{ shiftDeadlineText() }}</span> · Còn
+          {{ shiftRemainingMinutes() }} phút
+        </span>
+        @if (shiftExpiringSoon()) {
+          <span>Ca sắp hết hạn — vui lòng hoàn tất giao dịch hoặc báo quản lý gia hạn.</span>
+        }
+      </div>
+    }
+
     <div class="flex-1 min-h-0 min-w-0 flex flex-col mt-2 sm:mt-3 relative z-0 overflow-y-auto overflow-x-hidden">
       @if (!auth.isBusiness() && !auth.activeMerchantId() && auth.merchantChoices().length) {
-        <section class="pos-surface mx-auto my-6 w-full max-w-xl p-6 space-y-4">
-          <div>
-            <h2 class="title-h3">Chọn doanh nghiệp làm việc</h2>
-            <p class="body-small mt-1">Chọn một doanh nghiệp trong phạm vi được cấp quyền để tiếp tục.</p>
-          </div>
-          <select
-            aria-label="Doanh nghiệp làm việc"
-            class="border border-greyScale-200 rounded-lg px-3 py-2.5 text-sm w-full"
-            (change)="selectMerchant($event)"
-          >
-            <option value="">Chọn doanh nghiệp</option>
-            @for (merchant of auth.merchantChoices(); track merchant.merchantId) {
-              <option [value]="merchant.merchantId">{{ merchant.displayName }}</option>
-            }
-          </select>
+        <section class="pos-surface mx-auto my-6 w-full max-w-xl p-6 space-y-2">
+          <h2 class="title-h3 m-0">Chọn nơi quản lý để tiếp tục</h2>
+          <p class="body-small m-0">
+            Sử dụng bộ chọn nơi quản lý ở đầu thanh điều hướng bên trái để chọn đơn vị hoặc điểm kinh doanh được cấp quyền.
+          </p>
         </section>
       }
       @if (authorization.loading()) {
@@ -68,24 +133,15 @@
         </div>
       }
       @if (authorization.hasContext() && !context.isMerchantScope() && !context.currentStoreId()) {
-        <section class="pos-surface mx-auto my-6 w-full max-w-xl p-6 space-y-4">
-          <div>
-            <h2 class="title-h3">Chọn cửa hàng làm việc</h2>
-            <p class="body-small mt-1">Chỉ hiển thị cửa hàng đang hoạt động và được hệ thống xác minh.</p>
-          </div>
-          <select
-            aria-label="Cửa hàng làm việc"
-            class="border border-greyScale-200 rounded-lg px-3 py-2.5 text-sm w-full"
-            (change)="selectStore($event)"
-          >
-            <option value="">Chọn cửa hàng</option>
-            @for (store of context.stores(); track store.storeId) {
-              <option [value]="store.storeId">{{ store.storeName }}</option>
+        <section class="pos-surface mx-auto my-6 w-full max-w-xl p-6 space-y-2">
+          <h2 class="title-h3 m-0">Chọn điểm kinh doanh làm việc</h2>
+          <p class="body-small m-0">
+            @if (context.stores().length) {
+              Vui lòng chọn điểm kinh doanh ở đầu thanh điều hướng bên trái để tiếp tục.
+            } @else {
+              Bạn chưa được phân công điểm kinh doanh đang hoạt động.
             }
-          </select>
-          @if (!context.stores().length) {
-            <p class="body-small">Bạn chưa được phân công cửa hàng đang hoạt động.</p>
-          }
+          </p>
         </section>
       }
       @if (
@@ -97,3 +153,4 @@
     </div>
   </main>
 </div>
+}

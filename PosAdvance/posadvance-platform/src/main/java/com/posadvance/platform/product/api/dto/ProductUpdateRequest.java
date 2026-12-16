@@ -1,15 +1,13 @@
 package com.posadvance.platform.product.api.dto;
 
+import com.posadvance.platform.product.api.enums.ProductKind;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
- * Request HTTP sửa Product, ánh xạ sang {@link UpdateProductRequest} của
- * ProductWriteApi. Chỉ gồm trường ProductWriteApi thật sự ghi được:
- * Category, VAT, giá và trackInventory không có write API nên không nhận
- * ở đây (không giả lập đã lưu). Trường bỏ trống giữ nguyên giá trị cũ
- * (CleanNewEntityUtils.checkFieldUpdate); unitCode là base UOM cố định
- * từ lúc tạo (DEC-07) nên gửi khác giá trị hiện hành sẽ bị từ chối.
+ * Request HTTP sửa Product. Hỗ trợ cập nhật thông tin cơ bản và phân loại ProductKind
+ * (kiểm tra capability và dependency fail-closed ở tầng service).
+ * unitCode là base UOM cố định từ lúc tạo (DEC-07) nên gửi khác giá trị hiện hành sẽ bị từ chối.
  * Không có merchantId: phạm vi Merchant suy từ actor đã xác minh.
  */
 public record ProductUpdateRequest(
@@ -19,5 +17,13 @@ public record ProductUpdateRequest(
         @Size(max = 100) String barcode,
         @Size(max = 50) String unitCode,
         @Pattern(regexp = "(?i)ACTIVE|INACTIVE", message = "status chỉ nhận ACTIVE hoặc INACTIVE")
-        String status) {
+        String status,
+        ProductKind productKind,
+        Boolean trackInventory) {
+
+    /** Constructor tương thích ngược 6 tham số cho các caller/test cũ. */
+    public ProductUpdateRequest(
+            String name, String description, String sku, String barcode, String unitCode, String status) {
+        this(name, description, sku, barcode, unitCode, status, null, null);
+    }
 }

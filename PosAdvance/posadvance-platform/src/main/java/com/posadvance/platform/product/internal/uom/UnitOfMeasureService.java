@@ -1,0 +1,624 @@
+package com.posadvance.platform.product.internal.uom;
+
+import com.posadvance.platform.admin.api.AdminPorts;
+import com.posadvance.platform.common.context.CurrentActorContext;
+import com.posadvance.platform.common.context.CurrentActorContextProvider;
+import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.common.security.SecurityUtils;
+import com.posadvance.platform.product.api.UnitOfMeasureApi;
+import com.posadvance.platform.product.internal.entity.Product;
+import com.posadvance.platform.product.internal.repository.MerchantProductAssignmentRepository;
+import com.posadvance.platform.product.internal.repository.ProductRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Nghiệp vụ quản lý Danh mục Đơn vị tính chuẩn (SYSTEM) và Quy đổi đơn vị bán theo Product (Merchant).
+ *
+ * <p>Phân tách rõ quyền sở hữu:
+ * - SYSTEM sở hữu danh mục {@code units_of_measure} và quy đổi đo lường chuẩn (MASS/VOLUME/LENGTH/AREA/TIME).
+ * - Merchant chỉ đọc danh mục chuẩn và cấu hình quy đổi đóng gói riêng theo từng Product, không tự tạo unit text tùy ý.
+ * - Checkout luôn phân giải conversion từ Backend bằng BigDecimal, tuyệt đối không tin factor client
+ *   và không tự nhân giá cơ sở khi đơn vị quy cách chưa cấu hình giá tường minh.</p>
+ */
+@Service
+@RequiredArgsConstructor
+public class UnitOfMeasureService implements UnitOfMeasureApi {
+
+    private static final Set<String> ALLOWED_GROUPS = Set.of(
+            "COUNT", "PACKAGING", "MASS", "VOLUME", "LENGTH", "AREA", "TIME", "SERVICE");
+    private static final Set<String> PHYSICAL_DIMENSIONS = Set.of(
+            "MASS", "VOLUME", "LENGTH", "AREA", "TIME");
+    private static final BigDecimal MAX_CONVERSION_FACTOR = new BigDecimal("1000000");
+    private static final BigDecimal MAX_BASE_QUANTITY = new BigDecimal("999999999999.9999");
+
+    private final UnitOfMeasureStore store;
+    private final ProductRepository productRepository;
+    private final MerchantProductAssignmentRepository assignmentRepository;
+    private final CurrentActorContextProvider actorProvider;
+    private final ObjectProvider<AdminPorts.AuthorizationPort> systemAuthProvider;
+
+    public record PagedUnits(List<UnitDto> content, long totalElements, int page, int size) {
+    }
+
+    public record CreateSystemUnitCommand(
+            String code,
+            String displayName,
+            String symbol,
+            String unitGroup,
+            Integer decimalPrecision,
+            Boolean allowFractional,
+            String standardBaseCode,
+            BigDecimal standardFactor) {
+    }
+
+    public record UpdateSystemUnitCommand(
+            long version,
+            String displayName,
+            String symbol,
+            String unitGroup,
+            Integer decimalPrecision,
+            Boolean allowFractional,
+            String standardBaseCode,
+            BigDecimal standardFactor) {
+    }
+
+    public record UpsertProductConversionCommand(
+            String sellingUnitCode,
+            BigDecimal conversionFactor,
+            String status,
+            Long version) {
+    }
+
+    // --- System Portal Unit Catalogue Management (SYSTEM-owned only) ---
+
+    private String requireSystemPermission(String adminScope, UUID systemMembershipId, String action, String resourceId) {
+        if (!"SYSTEM".equalsIgnoreCase(adminScope) || systemMembershipId == null) {
+            throw new BusinessException("SYSTEM_PERMISSION_DENIED", HttpStatus.FORBIDDEN);
+        }
+        AdminPorts.AuthorizationPort port = systemAuthProvider.getIfUnique();
+        if (port == null) {
+            throw new BusinessException("SYSTEM_AUTHORIZATION_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        String subject = SecurityUtils.requireAuthenticatedJwt().getSubject();
+        port.requireSystemPermission(subject, systemMembershipId, action, "UNIT_OF_MEASURE", resourceId);
+        return subject;
+    }
+
+    private void requireSystemReader(String adminScope, UUID systemMembershipId) {
+        if (!"SYSTEM".equalsIgnoreCase(adminScope) || systemMembershipId == null) {
+            throw new BusinessException("SYSTEM_PERMISSION_DENIED", HttpStatus.FORBIDDEN);
+        }
+        AdminPorts.AuthorizationPort port = systemAuthProvider.getIfUnique();
+        if (port == null) {
+            throw new BusinessException("SYSTEM_AUTHORIZATION_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        String subject = SecurityUtils.requireAuthenticatedJwt().getSubject();
+        List<String> perms = port.effectiveSystemPermissions(subject, systemMembershipId);
+        if (perms == null || perms.isEmpty()) {
+            throw new BusinessException("SYSTEM_PERMISSION_DENIED", HttpStatus.FORBIDDEN);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public PagedUnits listForSystem(String adminScope, UUID systemMembershipId,
+            String keyword, String unitGroup, String status, int page, int size) {
+        requireSystemReader(adminScope, systemMembershipId);
+        int validPage = Math.max(0, page);
+        int validSize = Math.min(Math.max(1, size), 100);
+        List<UnitDto> items = store.searchUnits(keyword, unitGroup, status, validSize, validPage * validSize);
+        long total = store.countUnits(keyword, unitGroup, status);
+        return new PagedUnits(items, total, validPage, validSize);
+    }
+
+    @Transactional(readOnly = true)
+    public UnitDependencySummary getUnitDependencies(String adminScope, UUID systemMembershipId, String code) {
+        requireSystemReader(adminScope, systemMembershipId);
+        String normalized = normalizeCode(code);
+        store.findUnit(normalized)
+                .orElseThrow(() -> new BusinessException("UNIT_NOT_FOUND", HttpStatus.NOT_FOUND));
+        return store.unitDependencies(normalized);
+    }
+
+    @Transactional
+    public UnitDto createSystemUnit(String adminScope, UUID systemMembershipId, CreateSystemUnitCommand cmd) {
+        if (cmd == null) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        String code = normalizeCode(cmd.code());
+        String actor = requireSystemPermission(adminScope, systemMembershipId, "SYSTEM_UNIT_MANAGEMENT", code);
+        String displayName = requireNonBlank(cmd.displayName(), 120);
+        String symbol = requireNonBlank(cmd.symbol(), 24);
+        String group = normalizeGroup(cmd.unitGroup());
+        boolean allowFractional = Boolean.TRUE.equals(cmd.allowFractional());
+        int precision = cmd.decimalPrecision() == null ? 0 : cmd.decimalPrecision();
+        validatePrecision(allowFractional, precision);
+        String stdBase = normalizeOptionalCode(cmd.standardBaseCode());
+        BigDecimal stdFactor = validateStandardConversion(code, group, stdBase, cmd.standardFactor());
+
+        if (store.findUnit(code).isPresent()) {
+            throw new BusinessException("UNIT_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+        }
+        try {
+            store.insertUnit(code, displayName, symbol, group, precision, allowFractional, stdBase, stdFactor, actor);
+        } catch (DuplicateKeyException ex) {
+            throw new BusinessException("UNIT_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+        }
+        return store.findUnit(code).orElseThrow();
+    }
+
+    @Transactional
+    public UnitDto updateSystemUnit(String adminScope, UUID systemMembershipId, String code, UpdateSystemUnitCommand cmd) {
+        if (cmd == null) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        String normalized = normalizeCode(code);
+        String actor = requireSystemPermission(adminScope, systemMembershipId, "SYSTEM_UNIT_MANAGEMENT", normalized);
+        UnitDto existing = store.findUnit(normalized)
+                .orElseThrow(() -> new BusinessException("UNIT_NOT_FOUND", HttpStatus.NOT_FOUND));
+        UnitDependencySummary deps = store.unitDependencies(normalized);
+
+        String displayName = requireNonBlank(cmd.displayName(), 120);
+        String symbol = requireNonBlank(cmd.symbol(), 24);
+        String group = cmd.unitGroup() == null || cmd.unitGroup().isBlank()
+                ? existing.unitGroup() : normalizeGroup(cmd.unitGroup());
+        boolean allowFractional = cmd.allowFractional() == null ? existing.allowFractional() : cmd.allowFractional();
+        int precision = cmd.decimalPrecision() == null ? existing.decimalPrecision() : cmd.decimalPrecision();
+        validatePrecision(allowFractional, precision);
+
+        String stdBase = cmd.standardBaseCode() == null ? existing.standardBaseCode()
+                : normalizeOptionalCode(cmd.standardBaseCode());
+        BigDecimal stdFactor = cmd.standardFactor() == null && cmd.standardBaseCode() == null
+                ? existing.standardFactor()
+                : validateStandardConversion(normalized, group, stdBase, cmd.standardFactor());
+
+        // Chặn đổi dimension hoặc quy đổi chuẩn nếu đơn vị đã được tham chiếu trong dữ liệu lịch sử.
+        if (deps.inUse()) {
+            boolean groupChanged = !existing.unitGroup().equals(group);
+            boolean baseChanged = !java.util.Objects.equals(existing.standardBaseCode(), stdBase);
+            boolean factorChanged = (existing.standardFactor() == null) != (stdFactor == null)
+                    || (existing.standardFactor() != null && existing.standardFactor().compareTo(stdFactor) != 0);
+            if (groupChanged || baseChanged || factorChanged) {
+                throw new BusinessException("UNIT_DIMENSION_LOCKED_IN_USE", HttpStatus.CONFLICT);
+            }
+        }
+
+        int updated = store.updateUnit(normalized, cmd.version(), displayName, symbol, group,
+                precision, allowFractional, stdBase, stdFactor, actor);
+        if (updated == 0) {
+            throw new BusinessException("UNIT_VERSION_CONFLICT", HttpStatus.CONFLICT);
+        }
+        return store.findUnit(normalized).orElseThrow();
+    }
+
+    @Transactional
+    public UnitDto changeSystemUnitStatus(String adminScope, UUID systemMembershipId,
+            String code, String targetStatus, long expectedVersion) {
+        String normalized = normalizeCode(code);
+        String actor = requireSystemPermission(adminScope, systemMembershipId, "SYSTEM_UNIT_MANAGEMENT", normalized);
+        String status = normalizeStatus(targetStatus);
+        store.findUnit(normalized)
+                .orElseThrow(() -> new BusinessException("UNIT_NOT_FOUND", HttpStatus.NOT_FOUND));
+        int updated = store.updateUnitStatus(normalized, expectedVersion, status, actor);
+        if (updated == 0) {
+            throw new BusinessException("UNIT_VERSION_CONFLICT", HttpStatus.CONFLICT);
+        }
+        return store.findUnit(normalized).orElseThrow();
+    }
+
+    // --- Merchant Read-Only Catalogue & Legacy Unmapped Units ---
+
+    @Transactional(readOnly = true)
+    public List<UnitDto> listForMerchant(String keyword, String unitGroup, boolean includeInactive) {
+        requireMerchantContext();
+        String statusFilter = includeInactive ? null : "ACTIVE";
+        return store.searchUnits(keyword, unitGroup, statusFilter, 200, 0);
+    }
+
+    @Transactional(readOnly = true)
+    public List<UnitOfMeasureStore.LegacyUnmappedProductUnit> listLegacyUnmappedProducts() {
+        CurrentActorContext actor = requireMerchantContext();
+        return store.findLegacyUnmappedProducts(actor.merchantId());
+    }
+
+    // --- Product Unit Conversion CRUD (Merchant-owned per Product) ---
+
+    @Transactional(readOnly = true)
+    public List<ProductUnitConversionDto> listProductConversions(String productId, boolean activeOnly) {
+        CurrentActorContext actor = requireMerchantContext();
+        requireOwnedProduct(actor.merchantId(), productId);
+        return store.listConversions(actor.merchantId(), productId.trim(), activeOnly);
+    }
+
+    @Transactional
+    public ProductUnitConversionDto createProductConversion(String productId, UpsertProductConversionCommand cmd) {
+        if (cmd == null) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        CurrentActorContext actor = requireMerchantWriteActor();
+        Product product = requireOwnedProduct(actor.merchantId(), productId);
+        String sellingCode = normalizeCode(cmd.sellingUnitCode());
+        UnitDto sellingUnit = requireActiveCanonicalUnit(sellingCode);
+        String baseCode = product.getUnitCode() == null ? "" : product.getUnitCode().trim().toUpperCase(Locale.ROOT);
+        if (sellingCode.equalsIgnoreCase(baseCode)) {
+            throw new BusinessException("SELLING_UNIT_SAME_AS_BASE_UNIT", HttpStatus.BAD_REQUEST);
+        }
+        BigDecimal factor = validateConversionFactor(cmd.conversionFactor());
+        String source = resolveConversionSourceAndCheckCompatibility(baseCode, sellingUnit, factor);
+
+        if (store.existsConversion(actor.merchantId(), product.getProductId(), sellingCode)) {
+            throw new BusinessException("DUPLICATE_PRODUCT_UNIT_CONVERSION", HttpStatus.CONFLICT);
+        }
+        UUID id;
+        try {
+            id = store.insertConversion(actor.merchantId(), product.getProductId(), sellingCode,
+                    baseCode, factor, source, actor.membershipId());
+        } catch (DuplicateKeyException ex) {
+            throw new BusinessException("DUPLICATE_PRODUCT_UNIT_CONVERSION", HttpStatus.CONFLICT);
+        }
+        return store.findConversionById(actor.merchantId(), product.getProductId(), id).orElseThrow();
+    }
+
+    @Transactional
+    public ProductUnitConversionDto updateProductConversion(String productId, UUID conversionId,
+            UpsertProductConversionCommand cmd) {
+        if (cmd == null || conversionId == null || cmd.version() == null) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        CurrentActorContext actor = requireMerchantWriteActor();
+        Product product = requireOwnedProduct(actor.merchantId(), productId);
+        ProductUnitConversionDto existing = store.findConversionById(
+                actor.merchantId(), product.getProductId(), conversionId)
+                .orElseThrow(() -> new BusinessException("PRODUCT_UNIT_CONVERSION_NOT_FOUND", HttpStatus.NOT_FOUND));
+
+        String nextStatus = cmd.status() == null || cmd.status().isBlank()
+                ? existing.status() : normalizeStatus(cmd.status());
+        BigDecimal nextFactor = cmd.conversionFactor() == null
+                ? existing.conversionFactor() : validateConversionFactor(cmd.conversionFactor());
+
+        UnitDto sellingUnit = store.findUnit(existing.sellingUnitCode())
+                .orElseThrow(() -> new BusinessException("UNIT_NOT_FOUND", HttpStatus.NOT_FOUND));
+        if ("ACTIVE".equals(nextStatus) && !"ACTIVE".equals(sellingUnit.status())) {
+            throw new BusinessException("UNIT_INACTIVE", HttpStatus.CONFLICT);
+        }
+        resolveConversionSourceAndCheckCompatibility(existing.baseUnitCode(), sellingUnit, nextFactor);
+
+        int updated = store.updateConversion(actor.merchantId(), product.getProductId(), conversionId,
+                cmd.version(), nextFactor, nextStatus, actor.membershipId());
+        if (updated == 0) {
+            throw new BusinessException("PRODUCT_UNIT_CONVERSION_CONFLICT", HttpStatus.CONFLICT);
+        }
+        return store.findConversionById(actor.merchantId(), product.getProductId(), conversionId).orElseThrow();
+    }
+
+    /** Cấu hình giá bán tường minh cho đơn vị quy cách (tối thiểu cho hợp đồng CP-02/CP-03). */
+    @Transactional
+    public void upsertSellingUnitPrice(String storeId, String productId, String sellingUnitCode,
+            BigDecimal salePrice, String currencyCode) {
+        CurrentActorContext actor = requireMerchantWriteActor();
+        Product product = requireOwnedProduct(actor.merchantId(), productId);
+        String code = normalizeCode(sellingUnitCode);
+        requireActiveCanonicalUnit(code);
+        if (salePrice == null || salePrice.signum() <= 0) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        if (!store.existsConversion(actor.merchantId(), product.getProductId(), code)) {
+            throw new BusinessException("PRODUCT_UNIT_CONVERSION_NOT_FOUND", HttpStatus.NOT_FOUND);
+        }
+        String curr = (currencyCode == null || currencyCode.isBlank()) ? "VND" : currencyCode.trim().toUpperCase(Locale.ROOT);
+        store.upsertSellingUnitPrice(actor.merchantId(), storeId, product.getProductId(),
+                code, salePrice, curr, actor.membershipId());
+    }
+
+    // --- Public UnitOfMeasureApi Implementation (for Price, Order, Inventory) ---
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<UnitDto> findUnit(String code) {
+        if (code == null || code.isBlank()) {
+            return Optional.empty();
+        }
+        return store.findUnit(code.trim().toUpperCase(Locale.ROOT));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public UnitDto requireActiveCanonicalUnit(String code) {
+        String normalized = normalizeCode(code);
+        UnitDto unit = store.findUnit(normalized)
+                .orElseThrow(() -> new BusinessException("UNIT_NOT_FOUND", HttpStatus.BAD_REQUEST));
+        if (!"ACTIVE".equals(unit.status())) {
+            throw new BusinessException("UNIT_INACTIVE", HttpStatus.CONFLICT);
+        }
+        return unit;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SellingUnitOptionDto> listSellingUnitOptions(
+            String merchantId, String storeId, String productId,
+            String baseUnitCode, BigDecimal baseEffectivePrice, String baseCurrencyCode) {
+        return listSellingUnitOptionsBatch(merchantId, storeId,
+                Map.of(productId, new BaseUnitPriceInput(baseUnitCode, baseEffectivePrice, baseCurrencyCode)))
+                .getOrDefault(productId, List.of());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, List<SellingUnitOptionDto>> listSellingUnitOptionsBatch(
+            String merchantId, String storeId, Map<String, BaseUnitPriceInput> products) {
+        if (products == null || products.isEmpty()) {
+            return Map.of();
+        }
+        List<String> productIds = new ArrayList<>(products.keySet());
+        List<String> baseCodes = products.values().stream()
+                .map(BaseUnitPriceInput::baseUnitCode)
+                .filter(c -> c != null && !c.isBlank())
+                .toList();
+        Map<String, UnitDto> unitMap = store.findUnitsByCodes(baseCodes);
+        Map<String, List<ProductUnitConversionDto>> convMap = store.listActiveConversionsBatch(merchantId, productIds);
+        Map<String, UnitOfMeasureStore.ExplicitSellingUnitPrice> priceMap =
+                store.findEffectiveSellingUnitPricesBatch(merchantId, storeId, productIds);
+
+        Map<String, List<SellingUnitOptionDto>> result = new HashMap<>();
+        for (var entry : products.entrySet()) {
+            String productId = entry.getKey();
+            BaseUnitPriceInput input = entry.getValue();
+            String baseRaw = input.baseUnitCode() == null ? "" : input.baseUnitCode().trim();
+            UnitDto baseUnit = unitMap.get(baseRaw.toUpperCase(Locale.ROOT));
+            List<SellingUnitOptionDto> options = new ArrayList<>();
+            boolean basePriced = input.baseEffectivePrice() != null && input.baseEffectivePrice().signum() > 0;
+            options.add(new SellingUnitOptionDto(
+                    baseUnit != null ? baseUnit.code() : baseRaw,
+                    baseUnit != null ? baseUnit.displayName() : baseRaw,
+                    baseUnit != null ? baseUnit.symbol() : baseRaw,
+                    BigDecimal.ONE,
+                    true,
+                    baseUnit != null && baseUnit.allowFractional(),
+                    baseUnit != null ? baseUnit.decimalPrecision() : 0,
+                    input.baseEffectivePrice(),
+                    input.baseCurrencyCode() == null ? "VND" : input.baseCurrencyCode(),
+                    basePriced,
+                    null,
+                    null));
+            for (ProductUnitConversionDto conv : convMap.getOrDefault(productId, List.of())) {
+                UnitOfMeasureStore.ExplicitSellingUnitPrice explicit =
+                        priceMap.get(productId + "::" + conv.sellingUnitCode());
+                options.add(new SellingUnitOptionDto(
+                        conv.sellingUnitCode(),
+                        conv.sellingUnitName(),
+                        conv.sellingUnitSymbol(),
+                        conv.conversionFactor(),
+                        false,
+                        conv.allowFractional(),
+                        conv.decimalPrecision(),
+                        explicit != null ? explicit.salePrice() : null,
+                        explicit != null ? explicit.currencyCode() : (input.baseCurrencyCode() == null ? "VND" : input.baseCurrencyCode()),
+                        explicit != null && explicit.salePrice() != null && explicit.salePrice().signum() > 0,
+                        conv.id(),
+                        conv.version()));
+            }
+            result.put(productId, options);
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CheckoutUnitResolution resolveForCheckout(
+            String merchantId, String storeId, String productId,
+            String baseUnitCode, String requestedSellingUnitCode, BigDecimal sellingQuantity) {
+        if (sellingQuantity == null || sellingQuantity.signum() <= 0) {
+            throw new BusinessException("INVALID_QUANTITY", HttpStatus.BAD_REQUEST);
+        }
+        String normalizedBase = baseUnitCode == null ? "" : baseUnitCode.trim();
+        String requested = (requestedSellingUnitCode == null || requestedSellingUnitCode.isBlank())
+                ? normalizedBase
+                : requestedSellingUnitCode.trim();
+
+        boolean isBase = requested.equalsIgnoreCase(normalizedBase);
+        if (isBase) {
+            store.findUnit(normalizedBase.toUpperCase(Locale.ROOT))
+                    .ifPresent(u -> validateQuantityPrecision(sellingQuantity, u));
+            BigDecimal baseQty = sellingQuantity.setScale(4, RoundingMode.UNNECESSARY);
+            return new CheckoutUnitResolution(
+                    normalizedBase, normalizedBase, sellingQuantity, BigDecimal.ONE, baseQty,
+                    true, null, null, null, null);
+        }
+
+        String sellingCode = requested.toUpperCase(Locale.ROOT);
+        ProductUnitConversionDto conv = store.findActiveConversionBySellingUnit(merchantId, productId, sellingCode)
+                .orElseThrow(() -> new BusinessException("INVALID_SELLING_UNIT", HttpStatus.BAD_REQUEST));
+        UnitDto sellingUnit = store.findUnit(sellingCode)
+                .orElseThrow(() -> new BusinessException("UNIT_NOT_FOUND", HttpStatus.BAD_REQUEST));
+        validateQuantityPrecision(sellingQuantity, sellingUnit);
+
+        BigDecimal baseQuantity = sellingQuantity.multiply(conv.conversionFactor());
+        if (baseQuantity.signum() <= 0 || baseQuantity.compareTo(MAX_BASE_QUANTITY) > 0) {
+            throw new BusinessException("QUANTITY_OVERFLOW", HttpStatus.BAD_REQUEST);
+        }
+        BigDecimal scaledBaseQty = baseQuantity.setScale(4, RoundingMode.HALF_UP);
+        // Không tự nhân giá cơ sở: bắt buộc có giá tường minh cho đơn vị bán khác base unit.
+        UnitOfMeasureStore.ExplicitSellingUnitPrice explicitPrice = store
+                .findEffectiveSellingUnitPrice(merchantId, storeId, productId, sellingCode)
+                .orElseThrow(() -> new BusinessException("PRICE_NOT_CONFIGURED", HttpStatus.CONFLICT));
+
+        return new CheckoutUnitResolution(
+                normalizedBase, sellingCode, sellingQuantity, conv.conversionFactor(), scaledBaseQty,
+                false, conv.id(), conv.version(), explicitPrice.salePrice(), explicitPrice.currencyCode());
+    }
+
+    // --- Validation Helpers ---
+
+    private void validateQuantityPrecision(BigDecimal qty, UnitDto unit) {
+        BigDecimal stripped = qty.stripTrailingZeros();
+        int fracDigits = Math.max(0, stripped.scale());
+        if (!unit.allowFractional() && fracDigits > 0) {
+            throw new BusinessException("INVALID_FRACTIONAL_QUANTITY", HttpStatus.BAD_REQUEST);
+        }
+        if (fracDigits > unit.decimalPrecision()) {
+            throw new BusinessException("INVALID_QUANTITY_PRECISION", HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private String resolveConversionSourceAndCheckCompatibility(
+            String baseUnitCode, UnitDto sellingUnit, BigDecimal factor) {
+        Optional<UnitDto> baseOpt = store.findUnit(baseUnitCode.toUpperCase(Locale.ROOT));
+        if (baseOpt.isEmpty()) {
+            // Đơn vị cơ sở legacy chưa chuẩn hóa: chỉ cho phép đóng gói PACKAGING/COUNT và không tự ánh xạ đo lường.
+            if (PHYSICAL_DIMENSIONS.contains(sellingUnit.unitGroup())) {
+                throw new BusinessException("INCOMPATIBLE_UNIT_DIMENSION", HttpStatus.BAD_REQUEST);
+            }
+            return "MERCHANT_PACKAGING";
+        }
+        UnitDto baseUnit = baseOpt.get();
+        String baseGroup = baseUnit.unitGroup();
+        String sellingGroup = sellingUnit.unitGroup();
+
+        // Nếu cả 2 đều là nhóm đo lường vật lý chuẩn -> bắt buộc cùng dimension (không đổi KG sang LITER/HOUR).
+        if (PHYSICAL_DIMENSIONS.contains(baseGroup) && PHYSICAL_DIMENSIONS.contains(sellingGroup)) {
+            if (!baseGroup.equals(sellingGroup)) {
+                throw new BusinessException("INCOMPATIBLE_UNIT_DIMENSION", HttpStatus.BAD_REQUEST);
+            }
+            return "SYSTEM_STANDARD";
+        }
+        // Không cho phép quy đổi chiều vật lý (MASS/VOLUME/LENGTH/AREA/TIME) từ đơn vị SERVICE hoặc ngược lại.
+        if ("SERVICE".equals(baseGroup) && PHYSICAL_DIMENSIONS.contains(sellingGroup) && !"TIME".equals(sellingGroup)) {
+            throw new BusinessException("INCOMPATIBLE_UNIT_DIMENSION", HttpStatus.BAD_REQUEST);
+        }
+        if ("SERVICE".equals(sellingGroup) && PHYSICAL_DIMENSIONS.contains(baseGroup) && !"TIME".equals(baseGroup)) {
+            throw new BusinessException("INCOMPATIBLE_UNIT_DIMENSION", HttpStatus.BAD_REQUEST);
+        }
+        return "MERCHANT_PACKAGING";
+    }
+
+    private BigDecimal validateConversionFactor(BigDecimal factor) {
+        if (factor == null || factor.signum() <= 0 || factor.compareTo(MAX_CONVERSION_FACTOR) > 0) {
+            throw new BusinessException("INVALID_CONVERSION_FACTOR", HttpStatus.BAD_REQUEST);
+        }
+        if (Math.max(0, factor.stripTrailingZeros().scale()) > 6) {
+            throw new BusinessException("INVALID_CONVERSION_PRECISION", HttpStatus.BAD_REQUEST);
+        }
+        return factor;
+    }
+
+    private BigDecimal validateStandardConversion(String code, String group, String stdBase, BigDecimal stdFactor) {
+        if (stdBase == null && stdFactor == null) {
+            return null;
+        }
+        if (stdBase == null || stdFactor == null || stdFactor.signum() <= 0
+                || stdFactor.compareTo(MAX_CONVERSION_FACTOR) > 0 || stdBase.equals(code)) {
+            throw new BusinessException("INVALID_STANDARD_CONVERSION", HttpStatus.BAD_REQUEST);
+        }
+        UnitDto base = store.findUnit(stdBase)
+                .orElseThrow(() -> new BusinessException("STANDARD_BASE_UNIT_NOT_FOUND", HttpStatus.BAD_REQUEST));
+        if (!base.unitGroup().equals(group)) {
+            throw new BusinessException("INCOMPATIBLE_UNIT_DIMENSION", HttpStatus.BAD_REQUEST);
+        }
+        // Chống vòng lặp đồ thị quy đổi chuẩn (standardBaseCode không được trỏ ngược lại).
+        if (base.standardBaseCode() != null && base.standardBaseCode().equals(code)) {
+            throw new BusinessException("CIRCULAR_UNIT_CONVERSION", HttpStatus.BAD_REQUEST);
+        }
+        return stdFactor;
+    }
+
+    private void validatePrecision(boolean allowFractional, int precision) {
+        if (precision < 0 || precision > 4) {
+            throw new BusinessException("INVALID_UNIT_PRECISION", HttpStatus.BAD_REQUEST);
+        }
+        if (!allowFractional && precision != 0) {
+            throw new BusinessException("INVALID_UNIT_PRECISION", HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private String normalizeCode(String code) {
+        if (code == null || code.isBlank()) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        String normalized = code.trim().toUpperCase(Locale.ROOT);
+        if (!normalized.matches("^[A-Z0-9_]{1,32}$")) {
+            throw new BusinessException("INVALID_UNIT_CODE", HttpStatus.BAD_REQUEST);
+        }
+        return normalized;
+    }
+
+    private String normalizeOptionalCode(String code) {
+        if (code == null || code.isBlank()) {
+            return null;
+        }
+        return normalizeCode(code);
+    }
+
+    private String normalizeGroup(String group) {
+        if (group == null || group.isBlank()) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        String normalized = group.trim().toUpperCase(Locale.ROOT);
+        if (!ALLOWED_GROUPS.contains(normalized)) {
+            throw new BusinessException("INVALID_UNIT_GROUP", HttpStatus.BAD_REQUEST);
+        }
+        return normalized;
+    }
+
+    private String normalizeStatus(String status) {
+        if (status == null || status.isBlank()) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        String normalized = status.trim().toUpperCase(Locale.ROOT);
+        if (!"ACTIVE".equals(normalized) && !"INACTIVE".equals(normalized)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        return normalized;
+    }
+
+    private String requireNonBlank(String value, int maxLen) {
+        if (value == null || value.isBlank() || value.trim().length() > maxLen) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        return value.trim();
+    }
+
+    private CurrentActorContext requireMerchantContext() {
+        CurrentActorContext actor = actorProvider.current();
+        if (actor == null || actor.merchantId() == null || actor.merchantId().isBlank()) {
+            throw new BusinessException("PRODUCT_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+        }
+        return actor;
+    }
+
+    private CurrentActorContext requireMerchantWriteActor() {
+        CurrentActorContext actor = requireMerchantContext();
+        if (actor.membershipId() == null || actor.membershipId().isBlank()
+                || "STORE".equals(actor.membershipScope())) {
+            throw new BusinessException("PRODUCT_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+        }
+        return actor;
+    }
+
+    private Product requireOwnedProduct(String merchantId, String productId) {
+        if (productId == null || productId.isBlank()) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        Product product = productRepository.findByProductId(productId.trim())
+                .orElseThrow(() -> new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
+        if (!assignmentRepository.existsByMerchantIdAndProductId(merchantId, product.getProductId())) {
+            throw new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND);
+        }
+        return product;
+    }
+}

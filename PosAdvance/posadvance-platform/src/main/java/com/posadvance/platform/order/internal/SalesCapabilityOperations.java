@@ -19,6 +19,11 @@ public class SalesCapabilityOperations implements CapabilityOperations {
     }
     @Override public Capability capability(){ return Capability.SALES; }
     @Override
+    public java.util.Set<ReadinessScope> readinessScopes() {
+        return java.util.Set.of(ReadinessScope.GROUP, ReadinessScope.MERCHANT, ReadinessScope.STORE);
+    }
+
+    @Override
     public boolean readyUnderLock(String groupId, String merchantId, String storeId) {
         if (groupId == null || groupId.isBlank()) return false;
         if (storeId != null && !storeId.isBlank()) {

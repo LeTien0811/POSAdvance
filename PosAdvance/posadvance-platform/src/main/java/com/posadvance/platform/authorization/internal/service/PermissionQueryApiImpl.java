@@ -74,7 +74,16 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
             throw new BusinessException("USER_CONTEXT_NOT_FOUND", HttpStatus.FORBIDDEN);
         }
         var roleId = memberContext.findOwnActiveRoleId(actor);
-        return activePermissions(actor, roleId);
+        var active = activePermissions(actor, roleId);
+        if (roleId.isEmpty() || actor.storeId() == null || !"STORE".equals(actor.membershipScope())
+                || memberContext.findCurrentWorking(actor)
+                    .filter(work -> StoreStaffBaseline.eligible(actor, work, actor.storeId())).isEmpty()) return active;
+        var effective = new java.util.LinkedHashMap<String, PermissionsResponse>();
+        active.forEach(permission -> effective.put(permission.getCode(), permission));
+        StoreStaffBaseline.ACTIONS.stream().sorted().forEach(action ->
+                permissions.findByCode(action).filter(StoreStaffBaseline::configured)
+                        .ifPresent(permission -> effective.putIfAbsent(action, toResponse(permission))));
+        return List.copyOf(effective.values());
     }
 
     @Override

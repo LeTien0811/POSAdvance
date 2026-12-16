@@ -7,6 +7,7 @@ import {
   SystemSectionPageComponent,
 } from './features/section-page.component';
 import { SystemLayoutComponent } from './layout/system-layout.component';
+import { SystemUnitsPageComponent } from './features/system-units.page';
 
 /** Helper khai báo route khu vực, đặt trên bảng route chính. */
 function section(path: string, data: SystemSectionData): Routes[number] {
@@ -158,6 +159,7 @@ export const routes: Routes = [
           { title: 'Danh mục permission', loader: 'listPermissions', fields: PERMISSION_FIELDS },
         ],
       }),
+      { path: 'system-units', component: SystemUnitsPageComponent },
       section('system-categories', {
         title: 'System Category & Configuration',
         description: 'Danh mục hệ thống theo Owner Decisions còn hiệu lực.',

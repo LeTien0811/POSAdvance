@@ -39,6 +39,9 @@ public class ProductConfigurationSnapshot {
     @Column(name = "picking_policy", length = 16)
     private String pickingPolicy;
 
+    @Column(name = "product_kind", length = 16)
+    private String productKind;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

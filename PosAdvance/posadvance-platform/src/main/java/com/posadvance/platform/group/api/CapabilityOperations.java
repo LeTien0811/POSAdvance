@@ -6,6 +6,13 @@ import com.posadvance.platform.group.api.GroupCapabilityApi.Capability;
 public interface CapabilityOperations {
     Capability capability();
 
+    enum ReadinessScope { GROUP, MERCHANT, STORE }
+
+    /** Phạm vi kiểm tra readiness, độc lập với nơi lưu cấu hình Enabled. */
+    default java.util.Set<ReadinessScope> readinessScopes() {
+        return java.util.Set.of(ReadinessScope.GROUP);
+    }
+
     /** Called in a write transaction holding the Group lock before module locks. */
     boolean readyUnderLock(String groupId, String merchantId, String storeId);
 

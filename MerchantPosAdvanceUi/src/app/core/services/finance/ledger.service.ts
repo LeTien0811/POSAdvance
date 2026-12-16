@@ -17,6 +17,12 @@ export class LedgerService {
   private _totalRecords = signal<number>(0);
   public readonly totalRecords = this._totalRecords.asReadonly();
 
+  clear(): void {
+    this._transactions.set([]);
+    this._totalRecords.set(0);
+    this._isLoading.set(false);
+  }
+
   getTransactions(
     pageOrParams:
       | number

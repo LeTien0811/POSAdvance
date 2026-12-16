@@ -25,6 +25,13 @@ import {
 import { ProductTrackingMode } from '../../../../../../shared/interfaces/lot-management.interface';
 import { ProductAdoptionService } from '../../../../../../core/services/products/product-adoption.service';
 import { ProductService } from '../../../../../../core/services/products/products.service';
+import {
+  ProductKind,
+  ProductKindCapability,
+  resolveDefaultProductKind,
+  SystemProductTemplate,
+  UnitOfMeasureService,
+} from '../../../../../../core/services/products/unit-of-measure.service';
 import { StoreContextService } from '../../../../../../core/services/merchants/store-context.service';
 import { NotificationService } from '../../../../../../core/notifications/notification.service';
 import { NGXLogger } from '../../../../../../core/services/systems/logger.service';
@@ -39,6 +46,7 @@ import { NGXLogger } from '../../../../../../core/services/systems/logger.servic
 export class ProductAdoptModalComponent {
   private readonly adoptionService = inject(ProductAdoptionService);
   private readonly productService = inject(ProductService);
+  private readonly uomService = inject(UnitOfMeasureService);
   private readonly storeContextService = inject(StoreContextService);
   private readonly notificationService = inject(NotificationService);
   private readonly logger = inject(NGXLogger);
@@ -68,11 +76,13 @@ export class ProductAdoptModalComponent {
   readonly lowStockThreshold = signal<number>(10);
   readonly isSellableImmediately = signal<boolean>(true);
 
-  // Backend SSOT Contract Gap Status:
-  // Theo BACKEND_API_CONTRACT_SSOT.md và ADVANCED_BACKEND_CONTRACT_GAPS.md,
-  // Backend hiện chưa có endpoint /api/v1/products/adoption hoặc /store-products/adopt.
-  // Tuân thủ chỉ đạo Owner: "Nếu API chưa tồn tại, giữ disabled state trung thực; không dùng mock để báo đã tiếp nhận thành công."
-  readonly isBackendAdoptImplemented = signal<boolean>(false);
+  // Kết nối API thật CP-02: GET /api/v1/products/templates & POST /api/v1/products/templates/{id}/adopt
+  readonly isBackendAdoptImplemented = signal<boolean>(true);
+  readonly systemTemplates = signal<SystemProductTemplate[]>([]);
+  readonly capability = signal<ProductKindCapability | null>(null);
+  readonly selectedProductKind = signal<ProductKind | ''>('');
+  readonly selectedCategoryId = signal<string>('');
+  readonly selectedVatClassification = signal<string>('RATE_8');
 
   readonly stores = computed(() => this.storeContextService.stores());
 
@@ -93,6 +103,7 @@ export class ProductAdoptModalComponent {
             '';
           this.targetStoreId.set(defaultStore);
 
+          this.loadTemplatesAndCapability();
           if (initId) {
             this.sourceProductId.set(initId);
             this.loadPreview();
@@ -102,41 +113,54 @@ export class ProductAdoptModalComponent {
     });
   }
 
-  loadPreview(): void {
-    const prodId = this.sourceProductId().trim();
-    const storeId = this.targetStoreId();
-    if (!prodId || !storeId) return;
-
-    this.isLoading.set(true);
-    this.errorMessage.set(null);
-
-    this.adoptionService
-      .previewAdoption(prodId, storeId)
-      .pipe(
-        finalize(() => this.isLoading.set(false)),
-        takeUntilDestroyed(this.destroyRef),
-      )
+  private loadTemplatesAndCapability(): void {
+    this.uomService
+      .getProductCapabilities()
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (data) => {
-          this.preview.set(data);
-          this.localBasePrice.set(data.recommendedStorePrice || data.merchantBasePrice || 0);
-          if (data.isLotTrackedByDefault) {
-            this.trackingMode.set('LOT_TRACKED');
+        next: (cap) => {
+          this.capability.set(cap);
+          const def = resolveDefaultProductKind(cap);
+          if (def && !this.selectedProductKind()) {
+            this.selectedProductKind.set(def);
           }
         },
-        error: () => {
-          // Fallback preview
-          this.preview.set({
-            sourceProductId: prodId,
-            productName: 'Sản phẩm nguồn',
-            sku: 'SKU-' + prodId.substring(0, 8),
-            unitCode: 'Cái',
-            merchantBasePrice: 20000,
-            recommendedStorePrice: 20000,
-          });
-          this.localBasePrice.set(20000);
-        },
+        error: () => this.capability.set(null),
       });
+    this.uomService
+      .listSystemTemplates()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (list) => this.systemTemplates.set(list),
+        error: () => this.systemTemplates.set([]),
+      });
+  }
+
+  loadPreview(): void {
+    const prodId = this.sourceProductId().trim();
+    if (!prodId) return;
+    const found = this.systemTemplates().find((t) => t.templateId === prodId);
+    if (found) {
+      this.preview.set({
+        sourceProductId: found.templateId,
+        productName: found.name,
+        sku: found.sku ?? '',
+        unitCode: found.unitCode,
+        merchantBasePrice: 0,
+        recommendedStorePrice: 0,
+      });
+      if (found.productKind) {
+        this.selectedProductKind.set(found.productKind);
+      }
+      if (found.categoryId) {
+        this.selectedCategoryId.set(found.categoryId);
+      }
+      if (found.vatClassification) {
+        this.selectedVatClassification.set(found.vatClassification);
+      }
+      return;
+    }
+    this.errorMessage.set('Không tìm thấy sản phẩm mẫu SYSTEM tương ứng trong danh mục khả dụng.');
   }
 
   goToStep2(): void {
@@ -167,42 +191,42 @@ export class ProductAdoptModalComponent {
   }
 
   submitAdoption(): void {
-    if (!this.isBackendAdoptImplemented()) {
-      this.errorMessage.set(
-        'Backend SSOT: Endpoint tiếp nhận sản phẩm (/api/v1/products/adoption) hiện chưa được triển khai trên backend. Nút tiếp nhận bị vô hiệu hóa để bảo đảm tính trung thực hợp đồng.',
-      );
+    const templateId = this.sourceProductId().trim();
+    if (!templateId || this.localBasePrice() <= 0) {
+      this.errorMessage.set('Vui lòng chọn sản phẩm mẫu và nhập giá khởi tạo lớn hơn 0.');
+      return;
+    }
+    const kind = this.selectedProductKind() || resolveDefaultProductKind(this.capability());
+    if (!kind) {
+      this.errorMessage.set('Vui lòng chọn loại Hàng hóa hoặc Dịch vụ cho sản phẩm tiếp nhận.');
       return;
     }
 
     this.isSubmitting.set(true);
     this.errorMessage.set(null);
 
-    const request: ProductAdoptionRequest = {
-      sourceProductId: this.sourceProductId(),
-      targetStoreId: this.targetStoreId(),
-      localBasePrice: this.localBasePrice(),
-      trackingMode: this.trackingMode(),
-      initialStockQty: 0, // Quy tắc bất biến: Tồn kho tiếp nhận ban đầu bắt buộc bằng 0
-      lowStockThreshold: this.lowStockThreshold(),
-      isSellableImmediately: this.isSellableImmediately(),
-    };
-
-    this.adoptionService
-      .adoptProduct(request)
+    this.uomService
+      .adoptSystemTemplate(templateId, {
+        categoryId: this.selectedCategoryId() || undefined,
+        productKind: kind,
+        trackInventory: kind === 'GOODS',
+        vatClassification: this.selectedVatClassification() || undefined,
+        initialPrice: this.localBasePrice(),
+      })
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
         next: (res) => {
-          this.notificationService.success('Tiếp nhận sản phẩm vào cửa hàng thành công.');
-          this.adoptionComplete.emit({ productId: res.productId || request.sourceProductId });
+          this.notificationService.success('Tiếp nhận sản phẩm mẫu vào đơn vị thành công.');
+          this.adoptionComplete.emit({ productId: res.productId || templateId });
           this.close.emit();
         },
         error: (err: any) => {
-          this.logger.error('Lỗi khi tiếp nhận sản phẩm:', err);
+          this.logger.error('Lỗi khi tiếp nhận sản phẩm mẫu:', err);
           this.errorMessage.set(
-            err?.message || 'Không thể tiếp nhận sản phẩm. Vui lòng kiểm tra quyền hoặc liên hệ quản trị.',
+            err?.error?.message || err?.message || 'Không thể tiếp nhận sản phẩm mẫu. Vui lòng kiểm tra cấu hình.',
           );
         },
       });

@@ -118,6 +118,7 @@ export class AuthService {
     return `${email}:${merchantId}:${domain}:${membershipId}`;
   });
   public readonly userName = computed(() => this.userProfile()?.username);
+  public readonly userEmail = computed(() => this.userProfile()?.email ?? '');
   public readonly userNameFirstChar = computed(() => this.userProfile()?.username?.charAt(0) ?? '');
 
   public get memberName(): string {
@@ -367,6 +368,21 @@ export class AuthService {
       } catch {
         // Bỏ qua lỗi storage bị khóa ở chế độ riêng tư
       }
+    }
+    try {
+      const toClear: string[] = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const key = sessionStorage.key(i);
+        if (
+          key &&
+          (key.startsWith('posadvance_checkout_attempt:') || key.startsWith('pos_parked_orders_'))
+        ) {
+          toClear.push(key);
+        }
+      }
+      toClear.forEach((key) => sessionStorage.removeItem(key));
+    } catch {
+      // Bỏ qua lỗi storage bị khóa ở chế độ riêng tư
     }
     this.groupWorkspace.set(null);
     this.authState.set(AuthState.UNAUTHENTICATED);

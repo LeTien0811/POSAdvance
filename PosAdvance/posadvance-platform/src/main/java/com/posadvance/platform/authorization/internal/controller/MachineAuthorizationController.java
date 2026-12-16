@@ -60,6 +60,9 @@ public class MachineAuthorizationController {
         var decision = authorization.author(request.requiredPermission(), actor.membershipScope(),
                 scopeId, actor.storeId(), actor.subject());
         if (decision == null || !decision.allowed()) {
+            if (decision != null && "OPERATIONAL_SHIFT_REQUIRED".equals(decision.reason())) {
+                throw new BusinessException("OPERATIONAL_SHIFT_REQUIRED", HttpStatus.FORBIDDEN);
+            }
             throw denied();
         }
         return new VerifiedScope(actor.subject(), actor.groupId(), actor.merchantId(), actor.storeId(),

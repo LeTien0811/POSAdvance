@@ -60,6 +60,17 @@ export class AiAssistantService {
   readonly accessDenied = signal(false);
   readonly unauthenticated = signal(false);
 
+  clear(): void {
+    this.generation++;
+    this.availability.set(null);
+    this.conversations.set([]);
+    this.messages.set([]);
+    this.loading.set(false);
+    this.errorMessage.set(null);
+    this.accessDenied.set(false);
+    this.unauthenticated.set(false);
+  }
+
   private url(path: string): string {
     if (!this.configured) throw new MachineServiceNotConfiguredError();
     return `${this.baseUrl}/api/v1/${path}`;

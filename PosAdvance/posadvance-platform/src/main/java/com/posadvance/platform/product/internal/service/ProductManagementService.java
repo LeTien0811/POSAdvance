@@ -1,0 +1,572 @@
+package com.posadvance.platform.product.internal.service;
+
+import com.posadvance.platform.category.api.CategoryQueryApi;
+import com.posadvance.platform.category.api.ProductCategoryAssignmentQueryApi;
+import com.posadvance.platform.common.context.CurrentActorContext;
+import com.posadvance.platform.common.context.CurrentActorContextProvider;
+import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.common.utils.CleanNewEntityUtils;
+import com.posadvance.platform.price.api.enums.PriceTaxBasis;
+import com.posadvance.platform.product.api.AtomicProductCreateApi;
+import com.posadvance.platform.product.api.UnitOfMeasureApi;
+import com.posadvance.platform.product.api.UnitOfMeasureApi.ProductUnitConversionDto;
+import com.posadvance.platform.product.api.UnitOfMeasureApi.UnitDto;
+import com.posadvance.platform.product.api.enums.ProductKind;
+import com.posadvance.platform.product.api.enums.VatClassification;
+import com.posadvance.platform.product.internal.entity.MerchantProductAssignment;
+import com.posadvance.platform.product.internal.entity.Product;
+import com.posadvance.platform.product.internal.repository.MerchantProductAssignmentRepository;
+import com.posadvance.platform.product.internal.repository.ProductRepository;
+import com.posadvance.platform.product.internal.uom.UnitOfMeasureStore;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+
+/**
+ * Dịch vụ quản trị Product mở rộng cho CP-02:
+ * - Tìm kiếm/lọc Product (GOODS / SERVICE / UNCLASSIFIED, Category, Status,
+ * SKU/barcode).
+ * - Chi tiết Product kèm quy đổi đơn vị và thông tin dependency.
+ * - Phân loại sản phẩm lịch sử & kiểm soát thay đổi ProductKind/BaseUnit an
+ * toàn (fail-closed khi có dependency).
+ * - Tiếp nhận System Product Template sang Merchant trong một transaction
+ * nguyên tử.
+ */
+@Service
+@RequiredArgsConstructor
+public class ProductManagementService {
+
+    private final ProductRepository productRepository;
+    private final MerchantProductAssignmentRepository assignmentRepository;
+    private final ProductCategoryAssignmentQueryApi categoryAssignmentQueryApi;
+    private final CategoryQueryApi categoryQueryApi;
+    private final AtomicProductCreateApi atomicProductCreateApi;
+    private final ProductCapabilityService capabilityService;
+    private final UnitOfMeasureApi unitOfMeasureApi;
+    private final UnitOfMeasureStore unitStore;
+    private final CurrentActorContextProvider actorProvider;
+    private final JdbcTemplate jdbc;
+
+    public record ProductListItemDto(
+            String productId,
+            String name,
+            String description,
+            String sku,
+            String barcode,
+            String unitCode,
+            String unitDisplayName,
+            String unitSymbol,
+            boolean unitCanonical,
+            String categoryId,
+            String categoryName,
+            String productKind,
+            boolean trackInventory,
+            String vatClassification,
+            String status,
+            String sourceTemplateId,
+            long conversionCount,
+            LocalDateTime updatedAt) {
+    }
+
+    public record PagedProducts(List<ProductListItemDto> content, long totalElements, int page, int size) {
+    }
+
+    public record ProductDetailDto(
+            String productId,
+            String name,
+            String description,
+            String sku,
+            String barcode,
+            String unitCode,
+            String unitDisplayName,
+            String unitSymbol,
+            boolean unitCanonical,
+            String categoryId,
+            String categoryName,
+            String productKind,
+            boolean trackInventory,
+            String vatClassification,
+            String status,
+            String sourceTemplateId,
+            UnitOfMeasureStore.ProductDependencyCounts dependencies,
+            List<ProductUnitConversionDto> conversions,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt,
+            Long version) {
+    }
+
+    public record SystemProductTemplateDto(
+            String templateId,
+            String name,
+            String description,
+            String sku,
+            String barcode,
+            String unitCode,
+            String unitDisplayName,
+            String unitSymbol,
+            String categoryId,
+            String categoryName,
+            String productKind,
+            String vatClassification,
+            String status,
+            boolean alreadyAdopted) {
+    }
+
+    public record AdoptTemplateCommand(
+            String categoryId,
+            ProductKind productKind,
+            Boolean trackInventory,
+            VatClassification vatClassification,
+            BigDecimal initialPrice,
+            PriceTaxBasis priceTaxBasis,
+            String currencyCode,
+            String sku,
+            String barcode,
+            String unitCode) {
+    }
+
+    public record UpdateProductWithKindCommand(
+            String name,
+            String description,
+            String sku,
+            String barcode,
+            String unitCode,
+            String status,
+            ProductKind productKind,
+            Boolean trackInventory) {
+    }
+
+    // --- 1. Danh sách & bộ lọc Product ---
+
+    @Transactional(readOnly = true)
+    public PagedProducts searchProducts(
+            String keyword, String categoryId, String status, String productKind,
+            String storeId, int page, int size) {
+        CurrentActorContext actor = requireMerchantContext();
+        String merchantId = actor.merchantId().trim();
+        int validPage = Math.max(0, page);
+        int validSize = Math.min(Math.max(1, size), 100);
+
+        StringBuilder where = new StringBuilder("""
+                FROM product_schema.products p
+                JOIN product_schema.merchant_product_assignment mpa
+                  ON mpa.product_id = p.product_id AND mpa.merchant_id = ?
+                LEFT JOIN product_schema.units_of_measure u
+                  ON u.code = upper(p.unit_code)
+                LEFT JOIN LATERAL (
+                    SELECT pca.category_id, c.name AS category_name
+                    FROM category_schema.merchant_categories_assignment pca
+                    LEFT JOIN category_schema.categories c ON c.category_id = pca.category_id
+                    WHERE pca.product_id = p.product_id
+                    LIMIT 1
+                ) cat ON true
+                WHERE 1=1
+                """);
+        List<Object> params = new ArrayList<>();
+        params.add(merchantId);
+
+        if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status.trim())) {
+            where.append(" AND p.status = ?");
+            params.add(status.trim().toUpperCase(Locale.ROOT));
+        }
+        if (categoryId != null && !categoryId.isBlank() && !"ALL".equalsIgnoreCase(categoryId.trim())) {
+            categoryQueryApi.validateCategoryAccess(categoryId.trim(), merchantId);
+            where.append(" AND cat.category_id = ?");
+            params.add(categoryId.trim());
+        }
+        if (productKind != null && !productKind.isBlank() && !"ALL".equalsIgnoreCase(productKind.trim())) {
+            String normalizedKind = productKind.trim().toUpperCase(Locale.ROOT);
+            if ("UNCLASSIFIED".equals(normalizedKind) || "NULL".equals(normalizedKind)) {
+                where.append(" AND p.product_kind IS NULL");
+            } else if ("GOODS".equals(normalizedKind) || "SERVICE".equals(normalizedKind)) {
+                where.append(" AND p.product_kind = ?");
+                params.add(normalizedKind);
+            } else {
+                throw new BusinessException("INVALID_PRODUCT_KIND_FILTER", HttpStatus.BAD_REQUEST);
+            }
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            String like = "%" + keyword.trim().toLowerCase(Locale.ROOT)
+                    .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+            where.append(
+                    " AND (lower(p.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(p.sku, '')) LIKE ? ESCAPE '\\' OR lower(COALESCE(p.barcode, '')) LIKE ? ESCAPE '\\')");
+            params.add(like);
+            params.add(like);
+            params.add(like);
+        }
+
+        Long total = jdbc.queryForObject("SELECT count(*) " + where, Long.class, params.toArray());
+        long totalElements = total == null ? 0L : total;
+
+        List<Object> selectParams = new ArrayList<>(params);
+        selectParams.add(merchantId);
+        selectParams.add(validSize);
+        selectParams.add(validPage * validSize);
+
+        String selectSql = """
+                SELECT p.product_id, p.name, p.description, p.sku, p.barcode, p.unit_code,
+                       u.display_name AS unit_display_name, u.symbol AS unit_symbol,
+                       (u.code IS NOT NULL) AS unit_canonical,
+                       cat.category_id, cat.category_name, p.product_kind,
+                       COALESCE(mpa.track_inventory, true) AS track_inventory,
+                       p.vat_classification, p.status, p.initial_product, p.updated_at,
+                       (SELECT count(*) FROM product_schema.product_unit_conversions puc
+                        WHERE puc.merchant_id = ? AND puc.product_id = p.product_id AND puc.status = 'ACTIVE') AS conv_count
+                """
+                + where + " ORDER BY p.name ASC, p.product_id ASC LIMIT ? OFFSET ?";
+
+        List<ProductListItemDto> items = jdbc.query(selectSql, (rs, rowNum) -> new ProductListItemDto(
+                rs.getString("product_id"),
+                rs.getString("name"),
+                rs.getString("description"),
+                rs.getString("sku"),
+                rs.getString("barcode"),
+                rs.getString("unit_code"),
+                rs.getString("unit_display_name"),
+                rs.getString("unit_symbol"),
+                rs.getBoolean("unit_canonical"),
+                rs.getString("category_id"),
+                rs.getString("category_name"),
+                rs.getString("product_kind"),
+                rs.getBoolean("track_inventory"),
+                rs.getString("vat_classification"),
+                rs.getString("status"),
+                rs.getString("initial_product"),
+                rs.getLong("conv_count"),
+                rs.getTimestamp("updated_at") == null ? null : rs.getTimestamp("updated_at").toLocalDateTime()),
+                selectParams.toArray());
+
+        return new PagedProducts(items, totalElements, validPage, validSize);
+    }
+
+    // --- 2. Chi tiết Product ---
+
+    @Transactional(readOnly = true)
+    public ProductDetailDto getProductDetail(String productId) {
+        CurrentActorContext actor = requireMerchantContext();
+        String merchantId = actor.merchantId().trim();
+        Product product = productRepository.findByProductId(productId.trim())
+                .orElseThrow(() -> new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
+        MerchantProductAssignment assignment = assignmentRepository
+                .findByMerchantIdAndProductId(merchantId, product.getProductId())
+                .orElseThrow(() -> new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
+
+        var cats = categoryAssignmentQueryApi.getByProductIds(List.of(product.getProductId()));
+        String categoryId = cats.isEmpty() ? null : cats.getFirst().categoryId();
+        String categoryName = categoryId == null ? null
+                : jdbc.query(
+                        "SELECT name FROM category_schema.categories WHERE category_id = ?",
+                        rs -> rs.next() ? rs.getString("name") : null, categoryId);
+
+        Optional<UnitDto> unitOpt = unitOfMeasureApi.findUnit(product.getUnitCode());
+        var deps = unitStore.productDependencies(merchantId, product.getProductId());
+        var conversions = unitStore.listConversions(merchantId, product.getProductId(), false);
+
+        return new ProductDetailDto(
+                product.getProductId(),
+                product.getName(),
+                product.getDescription(),
+                product.getSku(),
+                product.getBarcode(),
+                product.getUnitCode(),
+                unitOpt.map(UnitDto::displayName).orElse(null),
+                unitOpt.map(UnitDto::symbol).orElse(null),
+                unitOpt.isPresent(),
+                categoryId,
+                categoryName,
+                product.getProductKind(),
+                Boolean.TRUE.equals(assignment.getTrackInventory()),
+                product.getVatClassification(),
+                product.getStatus(),
+                product.getInitialProduct(),
+                deps,
+                conversions,
+                product.getCreatedAt(),
+                product.getUpdatedAt(),
+                product.getVersion());
+    }
+
+    // --- 3. Sửa Product & Phân loại sản phẩm lịch sử (Reclassification Guard) ---
+
+    @Transactional(rollbackFor = Exception.class)
+    public ProductDetailDto updateProduct(String productId, UpdateProductWithKindCommand cmd) {
+        if (productId == null || productId.isBlank() || cmd == null) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        CurrentActorContext actor = requireMerchantWriteActor();
+        String merchantId = actor.merchantId().trim();
+        Product product = productRepository.findByProductId(productId.trim())
+                .orElseThrow(() -> new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
+        MerchantProductAssignment assignment = assignmentRepository
+                .findByMerchantIdAndProductId(merchantId, product.getProductId())
+                .orElseThrow(() -> new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
+
+        // Base UOM cố định tại thời điểm tạo (DEC-07); không cho đổi đơn vị gốc nếu gửi
+        // khác giá trị hiện hành.
+        String requestedUnit = CleanNewEntityUtils.cleanField(cmd.unitCode());
+        if (requestedUnit != null && !requestedUnit.equalsIgnoreCase(product.getUnitCode())) {
+            throw new BusinessException("BASE_UNIT_CHANGE_NOT_ALLOWED", HttpStatus.CONFLICT);
+        }
+
+        UnitOfMeasureStore.ProductDependencyCounts deps = unitStore.productDependencies(merchantId,
+                product.getProductId());
+        ProductKind existingKind = (product.getProductKind() == null || product.getProductKind().isBlank())
+                ? null
+                : ProductKind.valueOf(product.getProductKind().trim().toUpperCase(Locale.ROOT));
+        ProductKind targetKind = cmd.productKind() != null ? cmd.productKind() : existingKind;
+
+        // Phân loại sản phẩm lịch sử hoặc đổi ProductKind phải tôn trọng capability và
+        // dependency.
+        if (cmd.productKind() != null && cmd.productKind() != existingKind) {
+            var cap = capabilityService.resolveForMerchant(merchantId);
+            if (!cap.supports(cmd.productKind())) {
+                throw new BusinessException("PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY", HttpStatus.BAD_REQUEST);
+            }
+            // Nếu đã có lịch sử Order / Inventory / ServiceTask thì chặn đổi loại
+            // (fail-closed);
+            // riêng sản phẩm lịch sử NULL chưa có phân loại: chỉ cho gán GOODS nếu đã có
+            // inventory, chặn gán SERVICE khi đang có tồn kho.
+            if (existingKind != null && deps.hasAny()) {
+                throw new BusinessException("PRODUCT_RECLASSIFICATION_BLOCKED", HttpStatus.CONFLICT);
+            }
+            if (cmd.productKind() == ProductKind.SERVICE && deps.inventoryCount() > 0) {
+                throw new BusinessException("SERVICE_INVENTORY_DEPENDENCY_BLOCKED", HttpStatus.CONFLICT);
+            }
+            product.setProductKind(cmd.productKind().name());
+        }
+
+        boolean effectiveTrack = cmd.trackInventory() != null
+                ? cmd.trackInventory()
+                : (cmd.productKind() == ProductKind.SERVICE ? false
+                        : Boolean.TRUE.equals(assignment.getTrackInventory()));
+
+        if (targetKind == ProductKind.SERVICE && effectiveTrack) {
+            throw new BusinessException("SERVICE_INVENTORY_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
+        }
+        if (cmd.trackInventory() != null && !cmd.trackInventory().equals(assignment.getTrackInventory())) {
+            if (deps.inventoryCount() > 0) {
+                throw new BusinessException("TRACK_INVENTORY_CHANGE_BLOCKED", HttpStatus.CONFLICT);
+            }
+            assignment.setTrackInventory(effectiveTrack);
+            assignment.setUpdatedBy(actor.membershipId());
+            assignmentRepository.save(assignment);
+        } else if (targetKind == ProductKind.SERVICE && Boolean.TRUE.equals(assignment.getTrackInventory())) {
+            assignment.setTrackInventory(false);
+            assignment.setUpdatedBy(actor.membershipId());
+            assignmentRepository.save(assignment);
+        }
+
+        String newSku = CleanNewEntityUtils.checkFieldUpdate(cmd.sku(), product.getSku());
+        String newBarcode = CleanNewEntityUtils.checkFieldUpdate(cmd.barcode(), product.getBarcode());
+        requireSkuBarcodeUnique(merchantId, product.getProductId(), newSku, newBarcode);
+
+        product.setName(CleanNewEntityUtils.checkFieldUpdate(cmd.name(), product.getName()));
+        product.setDescription(CleanNewEntityUtils.checkFieldUpdate(cmd.description(), product.getDescription()));
+        product.setSku(newSku);
+        product.setBarcode(newBarcode);
+        product.setStatus(ProductCatalogPolicy.normalizeStatusForWrite(cmd.status(), product.getStatus()));
+        productRepository.save(product);
+
+        return getProductDetail(product.getProductId());
+    }
+
+    // --- 4. System Product Template Listing & Atomic Adoption ---
+
+    @Transactional(readOnly = true)
+    public List<SystemProductTemplateDto> listSystemTemplates(String keyword) {
+        CurrentActorContext actor = requireMerchantContext();
+        String merchantId = actor.merchantId().trim();
+        StringBuilder sql = new StringBuilder("""
+                SELECT p.product_id, p.name, p.description, p.sku, p.barcode, p.unit_code,
+                       u.display_name AS unit_display_name, u.symbol AS unit_symbol,
+                       cat.category_id, cat.category_name, p.product_kind, p.vat_classification, p.status,
+                       EXISTS (
+                           SELECT 1 FROM product_schema.products mp
+                           JOIN product_schema.merchant_product_assignment mpa
+                             ON mpa.product_id = mp.product_id AND mpa.merchant_id = ?
+                           WHERE mp.initial_product = p.product_id
+                       ) AS already_adopted
+                FROM product_schema.products p
+                LEFT JOIN product_schema.units_of_measure u ON u.code = upper(p.unit_code)
+                LEFT JOIN LATERAL (
+                    SELECT pca.category_id, c.name AS category_name
+                    FROM category_schema.merchant_categories_assignment pca
+                    LEFT JOIN category_schema.categories c ON c.category_id = pca.category_id
+                    WHERE pca.product_id = p.product_id
+                    LIMIT 1
+                ) cat ON true
+                WHERE p.status = 'ACTIVE'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM product_schema.merchant_product_assignment any_mpa
+                      WHERE any_mpa.product_id = p.product_id
+                  )
+                """);
+        List<Object> params = new ArrayList<>();
+        params.add(merchantId);
+        if (keyword != null && !keyword.isBlank()) {
+            String like = "%" + keyword.trim().toLowerCase(Locale.ROOT)
+                    .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+            sql.append(" AND (lower(p.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(p.sku, '')) LIKE ? ESCAPE '\\')");
+            params.add(like);
+            params.add(like);
+        }
+        sql.append(" ORDER BY p.name ASC LIMIT 100");
+        return jdbc.query(sql.toString(), (rs, rowNum) -> new SystemProductTemplateDto(
+                rs.getString("product_id"),
+                rs.getString("name"),
+                rs.getString("description"),
+                rs.getString("sku"),
+                rs.getString("barcode"),
+                rs.getString("unit_code"),
+                rs.getString("unit_display_name"),
+                rs.getString("unit_symbol"),
+                rs.getString("category_id"),
+                rs.getString("category_name"),
+                rs.getString("product_kind"),
+                rs.getString("vat_classification"),
+                rs.getString("status"),
+                rs.getBoolean("already_adopted")), params.toArray());
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public AtomicProductCreateApi.Result adoptSystemTemplate(String templateId, AdoptTemplateCommand cmd) {
+        if (templateId == null || templateId.isBlank() || cmd == null) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        CurrentActorContext actor = requireMerchantWriteActor();
+        String merchantId = actor.merchantId().trim();
+
+        Product template = productRepository.findByProductId(templateId.trim())
+                .orElseThrow(() -> new BusinessException("TEMPLATE_NOT_FOUND", HttpStatus.NOT_FOUND));
+        // Template SYSTEM không thuộc Merchant nào; cấm adopt Product của Merchant
+        // khác.
+        boolean ownedByAnyMerchant = jdbc.queryForObject(
+                "SELECT count(*) FROM product_schema.merchant_product_assignment WHERE product_id = ?",
+                Long.class, template.getProductId()) > 0;
+        if (ownedByAnyMerchant || !"ACTIVE".equalsIgnoreCase(template.getStatus())) {
+            throw new BusinessException("TEMPLATE_NOT_FOUND", HttpStatus.NOT_FOUND);
+        }
+
+        var capability = capabilityService.resolveForMerchant(merchantId);
+        if (!capability.configured()) {
+            throw new BusinessException("BUSINESS_CAPABILITY_UNCONFIGURED", HttpStatus.CONFLICT);
+        }
+
+        // Xác định ProductKind hợp lệ mà KHÔNG sửa bản ghi template SYSTEM gốc.
+        ProductKind resolvedKind;
+        if (template.getProductKind() != null && !template.getProductKind().isBlank()) {
+            resolvedKind = ProductKind.valueOf(template.getProductKind().trim().toUpperCase(Locale.ROOT));
+            if (!capability.supports(resolvedKind)) {
+                throw new BusinessException("TEMPLATE_KIND_INCOMPATIBLE_WITH_CAPABILITY", HttpStatus.CONFLICT);
+            }
+            if (cmd.productKind() != null && cmd.productKind() != resolvedKind) {
+                throw new BusinessException("TEMPLATE_KIND_IMMUTABLE", HttpStatus.BAD_REQUEST);
+            }
+        } else {
+            if (cmd.productKind() != null) {
+                resolvedKind = cmd.productKind();
+            } else if (capability.defaultKind() != null) {
+                resolvedKind = capability.defaultKind();
+            } else {
+                throw new BusinessException("PRODUCT_KIND_REQUIRED", HttpStatus.BAD_REQUEST);
+            }
+            if (!capability.supports(resolvedKind)) {
+                throw new BusinessException("PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY", HttpStatus.BAD_REQUEST);
+            }
+        }
+
+        boolean trackInventory = cmd.trackInventory() != null
+                ? cmd.trackInventory()
+                : resolvedKind == ProductKind.GOODS;
+        if (resolvedKind == ProductKind.SERVICE && trackInventory) {
+            throw new BusinessException("SERVICE_INVENTORY_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
+        }
+
+        String categoryId = (cmd.categoryId() != null && !cmd.categoryId().isBlank())
+                ? cmd.categoryId().trim()
+                : categoryAssignmentQueryApi.getByProductIds(List.of(template.getProductId()))
+                        .stream().findFirst().map(c -> c.categoryId()).orElse(null);
+        if (categoryId == null || categoryId.isBlank()) {
+            throw new BusinessException("PRODUCT_CATEGORY_NOT_CONFIGURED", HttpStatus.BAD_REQUEST);
+        }
+
+        VatClassification vat = cmd.vatClassification() != null
+                ? cmd.vatClassification()
+                : (template.getVatClassification() == null || template.getVatClassification().isBlank()
+                        ? null
+                        : VatClassification.valueOf(template.getVatClassification()));
+        if (vat == null) {
+            throw new BusinessException("PRODUCT_VAT_NOT_CONFIGURED", HttpStatus.BAD_REQUEST);
+        }
+
+        String unitCode = (cmd.unitCode() != null && !cmd.unitCode().isBlank())
+                ? cmd.unitCode().trim()
+                : template.getUnitCode();
+
+        // Tạo bản sao thuộc Merchant nguyên tử (Product + Assignment + Category +
+        // InitialPrice).
+        AtomicProductCreateApi.Result created = atomicProductCreateApi.create(new AtomicProductCreateApi.Command(
+                template.getName(),
+                template.getDescription(),
+                cmd.sku() != null ? cmd.sku() : template.getSku(),
+                cmd.barcode() != null ? cmd.barcode() : template.getBarcode(),
+                unitCode,
+                categoryId,
+                trackInventory,
+                vat,
+                cmd.initialPrice(),
+                cmd.priceTaxBasis(),
+                cmd.currencyCode(),
+                resolvedKind));
+
+        productRepository.findByProductId(created.productId()).ifPresent(copy -> {
+            copy.setInitialProduct(template.getProductId());
+            productRepository.save(copy);
+        });
+        return created;
+    }
+
+    private CurrentActorContext requireMerchantContext() {
+        CurrentActorContext actor = actorProvider.current();
+        if (actor == null || actor.merchantId() == null || actor.merchantId().isBlank()) {
+            throw new BusinessException("PRODUCT_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+        }
+        return actor;
+    }
+
+    private CurrentActorContext requireMerchantWriteActor() {
+        CurrentActorContext actor = requireMerchantContext();
+        if (actor.membershipId() == null || actor.membershipId().isBlank()
+                || "STORE".equals(actor.membershipScope())) {
+            throw new BusinessException("PRODUCT_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+        }
+        return actor;
+    }
+
+    private void requireSkuBarcodeUnique(String merchantId, String productId, String sku, String barcode) {
+        List<String> ownedIds = assignmentRepository.findByMerchantId(merchantId).stream()
+                .map(MerchantProductAssignment::getProductId)
+                .filter(id -> !id.equals(productId))
+                .toList();
+        if (ownedIds.isEmpty()) {
+            return;
+        }
+        for (Product owned : productRepository.findAllById(ownedIds)) {
+            if (sku != null && sku.equalsIgnoreCase(owned.getSku())) {
+                throw new BusinessException("SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
+            }
+            if (barcode != null && barcode.equals(owned.getBarcode())) {
+                throw new BusinessException("BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+            }
+        }
+    }
+}

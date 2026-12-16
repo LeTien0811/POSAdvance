@@ -1,0 +1,208 @@
+<section
+  class="border-b border-greyScale-100 bg-greyScale-25 px-3 py-2.5"
+  aria-label="Bộ chọn nơi quản lý"
+  [attr.aria-busy]="switching()"
+>
+  @if (isSingleFixedStore()) {
+    <div class="flex items-center gap-2.5 px-1 py-1 min-h-[44px]">
+      <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-0 text-primary-300">
+        <i class="pi pi-shop text-xs" aria-hidden="true"></i>
+      </div>
+      <div class="flex flex-col min-w-0">
+        <span class="text-[11px] font-medium text-greyScale-500 truncate">{{ currentScopeLabel() }}</span>
+        <span class="text-xs font-semibold text-greyScale-900 truncate">{{ currentLocationLabel() }}</span>
+      </div>
+    </div>
+  } @else {
+    <button
+      type="button"
+      (click)="togglePanel()"
+      [disabled]="switching()"
+      [attr.aria-expanded]="expanded()"
+      aria-controls="sidebar-workspace-tree"
+      class="w-full min-h-[44px] flex items-center justify-between gap-2 rounded-lg border border-greyScale-200 bg-greyScale-0 px-2.5 py-2 text-left hover:bg-greyScale-50 focus-visible:outline-2 focus-visible:outline-primary-300 transition cursor-pointer"
+    >
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-0 text-primary-300">
+          @if (authorization.context.isMerchantScope()) {
+            <i class="pi pi-building text-xs" aria-hidden="true"></i>
+          } @else {
+            <i class="pi pi-shop text-xs" aria-hidden="true"></i>
+          }
+        </div>
+        <div class="flex flex-col min-w-0">
+          <span class="text-[11px] font-medium text-greyScale-500 truncate">{{ currentScopeLabel() }}</span>
+          <span class="text-xs font-semibold text-greyScale-900 truncate">{{ currentLocationLabel() }}</span>
+        </div>
+      </div>
+      <i
+        class="pi pi-chevron-down text-[11px] text-greyScale-500 shrink-0 transition-transform"
+        [class.rotate-180]="expanded()"
+        aria-hidden="true"
+      ></i>
+    </button>
+
+    @if (expanded()) {
+      <div
+        id="sidebar-workspace-tree"
+        class="mt-2 rounded-lg border border-greyScale-200 bg-greyScale-0 p-2 space-y-2"
+      >
+        @if (auth.merchantChoices().length > 1 || authorization.context.stores().length > 2) {
+          <label class="block">
+            <span class="sr-only">Tìm đơn vị hoặc điểm kinh doanh</span>
+            <input
+              type="search"
+              [ngModel]="query()"
+              (ngModelChange)="query.set($event)"
+              placeholder="Tìm đơn vị, điểm bán..."
+              class="w-full min-h-[38px] rounded-md border border-greyScale-200 bg-greyScale-25 px-2.5 py-1.5 text-xs text-greyScale-900 placeholder:text-greyScale-400 focus:border-primary-300 focus:bg-greyScale-0 focus:outline-none"
+            />
+          </label>
+        }
+
+        @if (error()) {
+          <p role="alert" class="rounded-md bg-alertError-0 px-2.5 py-1.5 text-xs text-alertError-200 m-0">
+            {{ error() }}
+          </p>
+        }
+
+        @if (switching()) {
+          <p role="status" class="text-xs text-greyScale-600 px-1 m-0">
+            Đang xác minh không gian làm việc...
+          </p>
+        }
+
+        <!-- Tầng 1: Hệ thống kinh doanh (Group - không tạo context độc lập, quay về /workspace-start) -->
+        @if (auth.groupInfo?.(); as group) {
+          <div class="border-b border-greyScale-100 pb-2">
+            <div class="px-1.5 pb-1 text-[11px] font-semibold text-greyScale-500">
+              Hệ thống kinh doanh
+            </div>
+            <button
+              type="button"
+              (click)="enterGroupWorkspace()"
+              [disabled]="switching()"
+              class="w-full min-h-[40px] flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-greyScale-800 hover:bg-greyScale-50 focus-visible:outline-2 focus-visible:outline-primary-300 transition cursor-pointer"
+            >
+              <span class="flex items-center gap-2 min-w-0">
+                <i class="pi pi-sitemap text-xs text-primary-300 shrink-0" aria-hidden="true"></i>
+                <span class="truncate">{{ group.name }}</span>
+              </span>
+              <span class="text-[11px] text-primary-300 shrink-0">Quay về</span>
+            </button>
+          </div>
+        }
+
+        <!-- Tầng 2 & 3: Đơn vị kinh doanh (Merchant) -> Điểm kinh doanh (Store) -->
+        <div class="max-h-64 overflow-y-auto space-y-1.5">
+          @for (choice of filteredChoices(); track workspaceKey(choice)) {
+            <div class="rounded-md border border-greyScale-100 bg-greyScale-25/60 p-1">
+              <div class="flex items-center justify-between gap-1">
+                <button
+                  type="button"
+                  (click)="toggleMerchantStores(choice)"
+                  [disabled]="switching()"
+                  [attr.aria-expanded]="isNodeExpanded(choice)"
+                  class="flex-1 min-w-0 min-h-[40px] flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-semibold text-greyScale-900 hover:bg-greyScale-50 focus-visible:outline-2 focus-visible:outline-primary-300 transition cursor-pointer"
+                >
+                  <i
+                    class="pi pi-chevron-right text-[10px] text-greyScale-500 shrink-0 transition-transform"
+                    [class.rotate-90]="isNodeExpanded(choice)"
+                    aria-hidden="true"
+                  ></i>
+                  <i class="pi pi-building text-xs text-greyScale-600 shrink-0" aria-hidden="true"></i>
+                  <span class="truncate">{{ choice.displayName }}</span>
+                  @if (duplicateMerchantIds().has(choice.merchantId) && choice.membershipDomain) {
+                    <span class="ml-auto rounded bg-greyScale-100 px-1.5 py-0.5 text-[10px] font-medium text-greyScale-700 shrink-0">
+                      {{ choice.membershipDomain }}
+                    </span>
+                  }
+                </button>
+              </div>
+
+              @if (isNodeExpanded(choice)) {
+                <div class="mt-1 space-y-0.5 pl-4 pr-1 pb-1">
+                  @if (loadingKey() === workspaceKey(choice)) {
+                    <div aria-busy="true" class="py-1">
+                      <p-skeleton height="2rem" />
+                    </div>
+                  } @else {
+                    @if (merchantViewAllowedFor(choice)) {
+                      <button
+                        type="button"
+                        (click)="chooseMerchantScope(choice)"
+                        [disabled]="switching()"
+                        [attr.aria-current]="isChoiceMerchantScopeActive(choice) ? 'true' : null"
+                        class="w-full min-h-[40px] flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition cursor-pointer focus-visible:outline-2 focus-visible:outline-primary-300"
+                        [ngClass]="
+                          isChoiceMerchantScopeActive(choice)
+                            ? 'bg-primary-0 text-primary-400 font-semibold'
+                            : 'text-greyScale-700 hover:bg-greyScale-50'
+                        "
+                      >
+                        <span class="flex items-center gap-2 min-w-0">
+                          <i class="pi pi-th-large text-[11px] shrink-0" aria-hidden="true"></i>
+                          <span class="truncate">Toàn bộ đơn vị kinh doanh</span>
+                        </span>
+                        @if (isChoiceMerchantScopeActive(choice)) {
+                          <i class="pi pi-check text-[11px] text-primary-300 shrink-0" aria-hidden="true"></i>
+                        }
+                      </button>
+                    }
+
+                    @for (store of storesFor(choice); track store.storeId) {
+                      <button
+                        type="button"
+                        (click)="chooseStore(choice, store.storeId)"
+                        [disabled]="switching()"
+                        [attr.aria-current]="isStoreActive(choice, store.storeId) ? 'true' : null"
+                        class="w-full min-h-[40px] flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition cursor-pointer focus-visible:outline-2 focus-visible:outline-primary-300"
+                        [ngClass]="
+                          isStoreActive(choice, store.storeId)
+                            ? 'bg-primary-0 text-primary-400 font-semibold'
+                            : 'text-greyScale-700 hover:bg-greyScale-50'
+                        "
+                      >
+                        <span class="flex items-center gap-2 min-w-0">
+                          <i class="pi pi-shop text-[11px] shrink-0" aria-hidden="true"></i>
+                          <span class="truncate">{{ store.storeName }}</span>
+                        </span>
+                        @if (isStoreActive(choice, store.storeId)) {
+                          <i class="pi pi-check text-[11px] text-primary-300 shrink-0" aria-hidden="true"></i>
+                        }
+                      </button>
+                    } @empty {
+                      @if (!merchantViewAllowedFor(choice)) {
+                        <p class="px-2 py-1 text-[11px] text-greyScale-500 m-0">
+                          Chưa có điểm kinh doanh đang hoạt động.
+                        </p>
+                      }
+                    }
+                  }
+                </div>
+              }
+            </div>
+          } @empty {
+            <p class="px-2 py-2 text-xs text-greyScale-500 m-0">
+              Không tìm thấy nơi quản lý phù hợp.
+            </p>
+          }
+        </div>
+      </div>
+    }
+  }
+</section>
+
+<app-modal
+  [isOpen]="!!pending()"
+  title="Chuyển không gian làm việc"
+  (closed)="pending.set(null)"
+>
+  <p class="body-small m-0">
+    Dữ liệu đang nhập ở không gian hiện tại có thể chưa được lưu. Chỉ tiếp tục khi bạn đã lưu hoặc muốn bỏ các thay đổi đó.
+  </p>
+  <div class="mt-4 flex justify-end gap-2">
+    <button type="button" class="btn-sm btn-secondary" (click)="pending.set(null)">Ở lại</button>
+    <button type="button" class="btn-sm btn-primary" (click)="confirmSwitch()">Chuyển không gian</button>
+  </div>
+</app-modal>

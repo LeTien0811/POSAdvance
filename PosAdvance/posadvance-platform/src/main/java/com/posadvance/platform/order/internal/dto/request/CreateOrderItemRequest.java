@@ -26,7 +26,14 @@ public class CreateOrderItemRequest {
     /** Stable server quote line reference, never a source of tax/price authority. */
     private java.util.UUID taxLineId;
 
+    /** Đơn vị bán khách chọn (tùy chọn; bỏ trống sẽ dùng đơn vị cơ sở của Product). Không nhận conversionFactor từ client. */
+    private String sellingUnitCode;
+
     public CreateOrderItemRequest(String variantId, BigDecimal quantity) {
-        this(variantId, quantity, null);
+        this(variantId, quantity, null, null);
+    }
+
+    public CreateOrderItemRequest(String variantId, BigDecimal quantity, java.util.UUID taxLineId) {
+        this(variantId, quantity, taxLineId, null);
     }
 }

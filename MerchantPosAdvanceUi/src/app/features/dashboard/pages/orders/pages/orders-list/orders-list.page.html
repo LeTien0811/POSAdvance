@@ -1,23 +1,39 @@
-<div class="h-full flex flex-col bg-greyScale-0 flex-1 min-h-0">
+<div class="h-full flex flex-col bg-greyScale-0 flex-1 min-h-0 overflow-x-hidden">
   <header
-    class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-4 border-b border-greyScale-100 flex-shrink-0"
+    class="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 md:gap-4 p-3 sm:p-4 border-b border-greyScale-100 flex-shrink-0"
   >
-    <div>
-      <h1 class="title-h2">Đơn Hàng</h1>
-      <p class="body-small mt-1 text-greyScale-500">
-        Tra cứu lịch sử đơn hàng, dòng tiền và trạng thái thanh toán.
+    <div class="min-w-0">
+      <h1 class="title-h2 m-0">Đơn Hàng</h1>
+      <p class="body-small mt-1 text-greyScale-500 m-0">
+        Tra cứu lịch sử đơn hàng, trạng thái thanh toán và xuất kho theo cửa hàng.
       </p>
     </div>
-    <div class="w-full md:w-auto flex flex-col md:flex-row items-stretch md:items-center gap-3">
-      <div class="w-full md:min-w-[300px]">
-        <app-search-bar
-          (search)="onSearch($event)"
-          placeholder="Tìm mã đơn hàng..."
-        ></app-search-bar>
+    <div class="w-full md:w-auto flex flex-col md:flex-row items-stretch md:items-center gap-2.5 sm:gap-3">
+      <div class="flex items-center gap-2 w-full md:w-auto">
+        <div class="flex-1 min-w-0 md:min-w-[280px]">
+          <app-search-bar
+            (search)="onSearch($event)"
+            placeholder="Tìm mã đơn hàng..."
+          ></app-search-bar>
+        </div>
+
+        <!-- Mobile Filter Bottom Drawer Trigger (< md) -->
+        <button
+          type="button"
+          (click)="showMobileFilterDrawer.set(true)"
+          class="md:hidden min-h-[44px] px-3 py-2 rounded-lg border border-greyScale-200 bg-greyScale-50 text-greyScale-800 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+          aria-label="Mở bộ lọc trạng thái đơn hàng"
+        >
+          <i class="pi pi-filter text-xs text-primary-300" aria-hidden="true"></i>
+          <span>Lọc</span>
+          @if (selectedFilter() !== 'ALL') {
+            <span class="w-2 h-2 rounded-full bg-primary-300" aria-hidden="true"></span>
+          }
+        </button>
       </div>
 
-      <!-- Segmented Control Filters -->
-      <div class="flex bg-greyScale-50 p-1 rounded-lg border border-greyScale-100 self-start md:self-auto">
+      <!-- Desktop Segmented Control Filters (>= md) -->
+      <div class="hidden md:flex bg-greyScale-50 p-1 rounded-lg border border-greyScale-100 self-auto shrink-0">
         <button
           type="button"
           (click)="onFilterChange('ALL')"
@@ -46,7 +62,7 @@
 
       <a *hasPermission="posPolicy"
         routerLink="/dashboard/orders/create"
-        class="btn-sm btn-primary no-underline shrink-0"
+        class="btn-sm btn-primary no-underline min-h-[44px] inline-flex items-center justify-center shrink-0"
       >
         <i class="pi pi-desktop text-xs" aria-hidden="true"></i>
         <span>POS Thu Ngân</span>
@@ -54,14 +70,92 @@
     </div>
   </header>
 
-  <div class="flex-1 min-h-0 relative p-4 flex flex-col gap-3">
+  <div class="flex-1 min-h-0 relative p-3 sm:p-4 flex flex-col gap-3 overflow-y-auto md:overflow-hidden">
     @if (errorMessage()) {
-      <div role="alert" class="pos-alert pos-alert--error items-center">
+      <div role="alert" class="pos-alert pos-alert--error items-center flex-wrap gap-2">
         <span>{{ errorMessage() }}</span>
-        <button type="button" class="btn-sm btn-secondary shrink-0" (click)="retry()">Thử lại</button>
+        <button type="button" class="btn-sm btn-secondary shrink-0 min-h-[40px]" (click)="retry()">Thử lại</button>
       </div>
     }
-    <div class="rounded-xl bg-white border border-greyScale-100 overflow-hidden flex flex-col shadow-xs flex-1 min-h-0">
+
+    <!-- MOBILE CARD LIST (< md): Không horizontal overflow tại 360px..414px -->
+    <div class="md:hidden space-y-2.5">
+      @if (isLoading()) {
+        @for (_ of [1, 2, 3, 4]; track _) {
+          <div class="pos-surface p-3.5 space-y-2">
+            <p-skeleton width="60%" height="1.1rem" />
+            <p-skeleton width="45%" height="0.9rem" />
+            <p-skeleton width="80%" height="1.2rem" />
+          </div>
+        }
+      } @else {
+        @for (order of filteredOrders(); track order.id) {
+          @let lc = lifecycleOf(order);
+          <article class="pos-surface p-3.5 space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <a [routerLink]="['/dashboard/orders/detail', order.id]" class="font-mono font-bold text-sm text-primary-300 underline truncate block">
+                  {{ order.orderCode }}
+                </a>
+                <p class="text-xs text-greyScale-500 mt-0.5 m-0 tabular-nums">
+                  {{ order.createdAt | date:'dd/MM/yyyy HH:mm' }} · {{ order.paymentMethod }}
+                </p>
+              </div>
+              <span class="font-mono font-bold text-sm text-greyScale-900 tabular-nums shrink-0">
+                {{ order.totalAmount | currency: 'VND' : 'symbol' : '1.0-0' }}
+              </span>
+            </div>
+
+            @if (lc) {
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="px-2 py-0.5 rounded-md text-[11px] font-medium" [ngClass]="badgeClass(lc.order.tone)">
+                  Đơn: {{ lc.order.label }}
+                </span>
+                <span class="px-2 py-0.5 rounded-md text-[11px] font-medium" [ngClass]="badgeClass(lc.payment.tone)">
+                  {{ lc.payment.label }}
+                </span>
+                @if (lc.returnInfo) {
+                  <span class="px-2 py-0.5 rounded-md text-[11px] font-medium" [ngClass]="badgeClass(lc.returnInfo.tone)">
+                    {{ lc.returnInfo.label }}
+                  </span>
+                }
+              </div>
+            }
+
+            <div class="pt-2 border-t border-greyScale-100 flex items-center justify-between gap-2">
+              <span class="text-[11px] text-greyScale-500 truncate">{{ order.storeId }}</span>
+              <a
+                [routerLink]="['/dashboard/orders/detail', order.id]"
+                class="min-h-[40px] px-3 py-1.5 rounded-lg border border-greyScale-200 bg-greyScale-25 text-xs font-semibold text-greyScale-800 no-underline inline-flex items-center gap-1 shrink-0"
+              >
+                <span>Chi tiết</span>
+                <i class="pi pi-angle-right text-xs" aria-hidden="true"></i>
+              </a>
+            </div>
+          </article>
+        } @empty {
+          <div class="pos-surface py-10 px-4 text-center text-greyScale-500 space-y-2">
+            <i class="pi pi-receipt text-3xl text-greyScale-300" aria-hidden="true"></i>
+            <p class="text-sm m-0">Không có đơn hàng nào.</p>
+          </div>
+        }
+
+        @if (orderService.totalRecords() > pageSize()) {
+          <div class="pos-surface p-1">
+            <p-paginator
+              [first]="first()"
+              [rows]="pageSize()"
+              [totalRecords]="orderService.totalRecords()"
+              (onPageChange)="onMobilePage($event)"
+              styleClass="p-paginator-sm bg-transparent border-0"
+            />
+          </div>
+        }
+      }
+    </div>
+
+    <!-- DESKTOP TABLE (>= md) -->
+    <div class="hidden md:flex rounded-xl bg-white border border-greyScale-100 overflow-hidden flex-col shadow-xs flex-1 min-h-0">
       <div class="flex-1 min-h-0 relative flex flex-col">
         <p-table
           [value]="filteredOrders()"
@@ -88,27 +182,38 @@
                 Tổng tiền (VND) <p-sortIcon field="totalAmount"></p-sortIcon>
               </th>
               <th pSortableColumn="status" class="p-4 font-bold text-greyScale-900 text-sm whitespace-nowrap">
-                Trạng thái <p-sortIcon field="status"></p-sortIcon>
+                Trạng thái đơn &amp; thanh toán <p-sortIcon field="status"></p-sortIcon>
               </th>
             </tr>
           </ng-template>
 
           <ng-template pTemplate="body" let-order>
+            @let lc = lifecycleOf(order);
             <tr class="border-b border-greyScale-100 hover:bg-greyScale-25 transition-colors">
-              <td class="p-4 font-bold text-primary-200"><a [routerLink]="['/dashboard/orders/detail', order.id]" class="underline">{{ order.orderCode }}</a><span class="block text-sm text-greyScale-600">{{ order.storeId }} · {{ order.paymentMethod }}</span></td>
+              <td class="p-4 font-bold text-primary-200">
+                <a [routerLink]="['/dashboard/orders/detail', order.id]" class="underline">{{ order.orderCode }}</a>
+                <span class="block text-sm text-greyScale-600 font-normal">{{ order.storeId }} · {{ order.paymentMethod }}</span>
+              </td>
               <td class="p-4 text-greyScale-700 text-sm tabular-nums">{{ order.createdAt | date:'dd/MM/yyyy HH:mm' }}</td>
               <td class="p-4 text-greyScale-900 font-semibold text-right font-mono tabular-nums whitespace-nowrap">{{ order.totalAmount | currency: 'VND' : 'symbol' : '1.0-0' }}</td>
               <td class="p-4 whitespace-nowrap">
-                <span
-                  class="pos-status"
-                  [ngClass]="{
-                    'pos-status--success': order.status === 'PAID',
-                    'pos-status--warning': order.status === 'AWAITING_PAYMENT',
-                    'pos-status--error': order.status === 'FAILED' || order.status === 'CANCELLED'
-                  }"
-                >
-                  {{ order.status }}
-                </span>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span
+                    class="pos-status"
+                    [ngClass]="{
+                      'pos-status--success': order.status === 'PAID' || order.status === 'COMPLETED',
+                      'pos-status--warning': order.status === 'AWAITING_PAYMENT',
+                      'pos-status--error': order.status === 'FAILED' || order.status === 'CANCELLED'
+                    }"
+                  >
+                    {{ order.status }}
+                  </span>
+                  @if (lc) {
+                    <span class="px-2 py-0.5 rounded-md text-[11px] font-medium" [ngClass]="badgeClass(lc.payment.tone)">
+                      {{ lc.payment.label }}
+                    </span>
+                  }
+                </div>
               </td>
             </tr>
           </ng-template>
@@ -140,3 +245,35 @@
     </div>
   </div>
 </div>
+
+<!-- Mobile Filter Bottom Sheet (Drawer) -->
+<p-drawer
+  [visible]="showMobileFilterDrawer()"
+  (visibleChange)="showMobileFilterDrawer.set($event)"
+  position="bottom"
+  [modal]="true"
+  [dismissible]="true"
+  header="Lọc danh sách đơn hàng"
+  [style]="{ height: 'auto', maxHeight: '75vh' }"
+  styleClass="md:hidden"
+>
+  <div class="space-y-2 pb-3">
+    @for (option of statusOptions; track option.value) {
+      <button
+        type="button"
+        (click)="onFilterChange(option.value)"
+        class="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border text-left text-sm font-medium flex items-center justify-between cursor-pointer"
+        [ngClass]="
+          selectedFilter() === option.value
+            ? 'border-primary-300 bg-primary-0 text-primary-400 font-semibold'
+            : 'border-greyScale-200 bg-white text-greyScale-800'
+        "
+      >
+        <span>{{ option.label }}</span>
+        @if (selectedFilter() === option.value) {
+          <i class="pi pi-check text-xs text-primary-300" aria-hidden="true"></i>
+        }
+      </button>
+    }
+  </div>
+</p-drawer>

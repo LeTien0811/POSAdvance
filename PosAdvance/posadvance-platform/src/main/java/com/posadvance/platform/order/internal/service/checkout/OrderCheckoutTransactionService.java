@@ -51,6 +51,8 @@ public class OrderCheckoutTransactionService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.posadvance.platform.product.api.UnitOfMeasureApi unitOfMeasureApi;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.posadvance.platform.product.api.StoreSellingPolicyApi storeSellingPolicy;
 
 
     @jakarta.persistence.PersistenceContext
@@ -303,6 +305,13 @@ public class OrderCheckoutTransactionService {
             if (!summary.isActive()) {
                 throw new ProductNotAvailableException(
                         "Sản phẩm " + variantId + " đã bị vô hiệu hóa hoặc ngừng kinh doanh");
+            }
+
+            // 2a. Store Selling Policy: tắt bán tường minh tại Store thì chặn checkout.
+            if (storeSellingPolicy != null && !storeSellingPolicy.isSellingEnabled(
+                    UUID.fromString(merchantId), UUID.fromString(storeId), UUID.fromString(variantId))) {
+                throw new ProductNotAvailableException(
+                        "Sản phẩm " + variantId + " đang tắt bán tại chi nhánh " + storeId);
             }
 
             // 2. Strict Store Visibility Validation

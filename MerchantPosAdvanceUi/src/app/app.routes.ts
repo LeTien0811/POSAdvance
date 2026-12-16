@@ -192,6 +192,13 @@ export const routes: Routes = [
               ),
           },
           {
+            path: 'store-selling',
+            loadComponent: () =>
+              import('./features/dashboard/pages/products/pages/store-selling/store-selling.page').then(
+                (m) => m.StoreSellingPage,
+              ),
+          },
+          {
             path: 'daily-close',
             loadComponent: () =>
               import('./features/dashboard/pages/products/pages/stock-daily-close/stock-daily-close.page').then(

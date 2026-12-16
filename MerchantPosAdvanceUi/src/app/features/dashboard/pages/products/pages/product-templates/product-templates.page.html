@@ -47,6 +47,8 @@
       <label>Mã vạch <input pInputText [(ngModel)]="form.barcode" /></label>
       <label>Loại sản phẩm</label>
       <p-select [options]="[{label:'Hàng hóa',value:'GOODS'},{label:'Dịch vụ',value:'SERVICE'}]" [(ngModel)]="form.productKind" optionLabel="label" optionValue="value" />
+      <label>Loại tài sản kế toán</label>
+      <p-select [options]="productTypeOptions" [(ngModel)]="form.productType" optionLabel="label" optionValue="value" />
       <label><p-checkbox [(ngModel)]="form.trackInventory" [disabled]="form.productKind==='SERVICE'" [binary]="true" /> Theo dõi tồn kho</label>
       <div class="flex gap-2">
         <p-button label="Tạo sản phẩm" [loading]="adopting()" (onClick)="submitAdopt()" />

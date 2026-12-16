@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @RequiredArgsConstructor
-public class StoreSellingPolicyService {
+public class StoreSellingPolicyService implements com.posadvance.platform.product.api.StoreSellingPolicyApi {
     private final JdbcTemplate jdbc;
 
     public record SellingSetting(UUID storeId, UUID merchantProductId, boolean sellingEnabled) {}
@@ -43,7 +43,8 @@ public class StoreSellingPolicyService {
     }
 
     /** POS/checkout gọi trước khi bán: chỉ chặn khi có dòng tắt tường minh. */
-    public boolean isSellingEnabled(UUID merchantId, UUID storeId, UUID merchantProductId) {
+    @Override public boolean isSellingEnabled(UUID merchantId, UUID storeId, UUID merchantProductId) {
+        if (merchantId==null||storeId==null||merchantProductId==null) return false;
         List<Boolean> rows = jdbc.queryForList("""
                 SELECT selling_enabled FROM catalog_schema.store_product_selling_settings
                 WHERE merchant_id = ? AND store_id = ? AND merchant_product_id = ?

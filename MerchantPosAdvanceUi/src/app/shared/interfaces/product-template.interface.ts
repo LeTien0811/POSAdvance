@@ -7,6 +7,7 @@ export interface ProductTemplate {
   defaultTaxProfileCode: string | null;
   imageUrl: string | null;
   status: string;
+  businessActivityCode?: string | null;
 }
 
 /** Tham số adopt: giá/VAT/đơn vị Merchant khai rõ, mẫu không chứa giá. */
@@ -21,6 +22,8 @@ export interface AdoptProductTemplateRequest {
   priceTaxBasis?: string;
   currencyCode?: string;
   productKind?: string;
+  productType?: string;
+  businessActivityCode?: string | null;
 }
 
 export const VAT_OPTIONS = [

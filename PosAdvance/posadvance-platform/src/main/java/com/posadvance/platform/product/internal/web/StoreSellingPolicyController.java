@@ -17,16 +17,16 @@ public class StoreSellingPolicyController {
     private final CurrentActorContextProvider actors;
 
     @GetMapping
-    @RequirePermission(action = "PRODUCT_CATALOG", resourceType = "PRODUCT")
+    @RequirePermission(action = "PRODUCT_CATALOG,PRODUCT_MANAGEMENT", resourceType = "PRODUCT")
     public List<StoreSellingPolicyService.SellingSetting> list(@RequestParam UUID storeId) {
-        return policy.list(actors.current().merchantId(), storeId);
+        var a=actors.current(); if(a.merchantId()==null) throw new com.posadvance.platform.common.exception.BusinessException("MERCHANT_CONTEXT_REQUIRED", org.springframework.http.HttpStatus.FORBIDDEN); return policy.list(a.merchantId(), storeId);
     }
 
     @PutMapping
     @RequirePermission(action = "PRODUCT_MANAGEMENT", resourceType = "PRODUCT")
     public StoreSellingPolicyService.SellingSetting update(
             @RequestBody StoreSellingPolicyService.UpdateSelling request) {
-        var actor = actors.current();
+        var actor = actors.current(); if(actor.merchantId()==null||actor.membershipId()==null) throw new com.posadvance.platform.common.exception.BusinessException("MERCHANT_CONTEXT_REQUIRED", org.springframework.http.HttpStatus.FORBIDDEN);
         return policy.update(actor.merchantId(), actor.membershipId(), request);
     }
 }

@@ -8,6 +8,7 @@ import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.utils.CleanNewEntityUtils;
 import com.posadvance.platform.price.api.enums.PriceTaxBasis;
 import com.posadvance.platform.product.api.AtomicProductCreateApi;
+import com.posadvance.platform.product.api.ProductType;
 import com.posadvance.platform.product.api.UnitOfMeasureApi;
 import com.posadvance.platform.product.api.UnitOfMeasureApi.ProductUnitConversionDto;
 import com.posadvance.platform.product.api.UnitOfMeasureApi.UnitDto;
@@ -142,7 +143,13 @@ public class ProductManagementService {
             String unitCode,
             String status,
             ProductKind productKind,
-            Boolean trackInventory) {
+            Boolean trackInventory,
+            ProductType productType) {
+        public UpdateProductWithKindCommand(String name, String description, String sku,
+                String barcode, String unitCode, String status, ProductKind productKind,
+                Boolean trackInventory) {
+            this(name, description, sku, barcode, unitCode, status, productKind, trackInventory, null);
+        }
     }
 
     // --- 1. Danh sách & bộ lọc Product ---
@@ -374,6 +381,12 @@ public class ProductManagementService {
         product.setSku(newSku);
         product.setBarcode(newBarcode);
         product.setStatus(ProductCatalogPolicy.normalizeStatusForWrite(cmd.status(), product.getStatus()));
+        if (cmd.productType() != null) {
+            jdbc.update("UPDATE product_schema.products SET product_type = ? WHERE product_id = ?",
+                    cmd.productType().name(), product.getProductId());
+            jdbc.update("UPDATE product_schema.merchant_products SET product_type = ? WHERE product_id = ? AND merchant_id = ?",
+                    cmd.productType().name(), product.getProductId(), merchantId);
+        }
         productRepository.save(product);
 
         return getProductDetail(product.getProductId());

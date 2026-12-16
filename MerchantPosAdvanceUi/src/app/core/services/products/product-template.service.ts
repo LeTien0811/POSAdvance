@@ -10,10 +10,11 @@ import {
 export class ProductTemplateService {
   private readonly api = inject(ApiService);
 
-  list(keyword: string, categoryId: string, page: number, size: number) {
+  list(keyword: string, categoryId: string, page: number, size: number, businessActivityCode = '') {
     const params: Record<string, string | number> = { page, size };
     if (keyword) params['keyword'] = keyword;
     if (categoryId) params['categoryId'] = categoryId;
+    if (businessActivityCode) params['businessActivityCode'] = businessActivityCode;
     return this.api.get<ProductTemplate[]>('/api/v1/product-templates', params).pipe(timeout(20000));
   }
 

@@ -102,7 +102,8 @@ public class ProductTemplateService {
                 request.initialPrice(),
                 request.priceTaxBasis(),
                 request.currencyCode(),
-                request.productKind()));
+                request.productKind(),
+                request.productType()));
 
         // Ghi quan hệ adopt trong cùng transaction với việc tạo Product:
         // nếu request đồng thời đã adopt trước, UNIQUE sẽ chặn và toàn bộ

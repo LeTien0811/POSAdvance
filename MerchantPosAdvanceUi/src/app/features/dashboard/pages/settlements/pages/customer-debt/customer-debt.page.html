@@ -1,0 +1,28 @@
+<section>
+  <h1>Sổ nợ khách hàng</h1>
+  @if (error()) { <p role="alert">{{ error() }}</p> }
+  <table>
+    <thead><tr><th>Khách hàng</th><th>Số dư nợ</th><th>Số bút toán</th><th></th></tr></thead>
+    <tbody>
+      @for (b of balances(); track b.customerId) {
+        <tr><td>{{ b.customerId }}</td><td>{{ b.balance }}</td><td>{{ b.entryCount }}</td>
+        <td><button type="button" (click)="select(b.customerId)">Lịch sử</button></td></tr>
+      } @empty { <tr><td colspan="4">Chưa có khách còn nợ.</td></tr> }
+    </tbody>
+  </table>
+  <form (ngSubmit)="record()">
+    <label>Mã khách <input [(ngModel)]="customerId" name="customerId" required /></label>
+    <label>Loại
+      <select [(ngModel)]="entryType" name="entryType">
+        <option value="CHARGE">Ghi nợ</option><option value="REPAYMENT">Khách trả</option>
+      </select></label>
+    <label>Số tiền <input type="number" min="0" [(ngModel)]="amount" name="amount" required /></label>
+    <label>Ghi chú <input [(ngModel)]="note" name="note" /></label>
+    <button type="submit">Ghi sổ</button>
+  </form>
+  @if (entries().length) {
+    <ul>@for (e of entries(); track e.id) {
+      <li>{{ e.createdAt }} — {{ e.entryType === 'CHARGE' ? 'Ghi nợ' : 'Trả nợ' }} {{ e.amount }} {{ e.currency }} {{ e.note }}</li>
+    }</ul>
+  }
+</section>

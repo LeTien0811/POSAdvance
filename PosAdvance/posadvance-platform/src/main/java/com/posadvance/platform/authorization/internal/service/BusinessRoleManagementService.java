@@ -29,6 +29,7 @@ import com.posadvance.platform.membership.api.memberRole.MemberRoleImpactApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantQueryApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantStoreAssignmentApi;
 import com.posadvance.platform.store.api.StoreQueryApi;
+import com.posadvance.platform.group.api.GroupCapabilityApi;
 import com.posadvance.platform.group.api.GroupQueryApi;
 import com.posadvance.platform.group.api.GroupWriteApi;
 import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
@@ -71,6 +72,7 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
     private final GroupQueryApi groups;
     private final GroupWriteApi groupWriter;
     private final OrganizationBranchApi branches;
+    private final GroupCapabilityApi capabilities;
 
     @Value("${app.authorization.group-owner-role-code:}")
     private String groupOwnerRoleCode;
@@ -474,6 +476,7 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
                 throw new BusinessException("ROLE_ACCESS_DENIED", HttpStatus.FORBIDDEN);
             }
             List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope, isVerifiedOwner(actor));
+            requireCapabilitiesForPresetCopy(actor, owner, selected);
             String name = required(request.getName(), "ROLE_NAME_REQUIRED");
             String description = required(request.getDescription(), "ROLE_DESCRIPTION_REQUIRED");
             String code = "CUSTOM_" + UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT);
@@ -500,6 +503,39 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
                     .roleScope(copy.getRoleScope()).status(RoleStatus.ACTIVE).createdAt(copy.getCreatedAt())
                     .version(copy.getVersion()).permissions(responsePermissions).build();
         });
+    }
+
+    /**
+     * Capability-aware preset copy (DEC-AUTH): quyền có requiredCapability
+     * chỉ được sao chép khi capability đã được chọn cho Group/Merchant
+     * (Selected cho phép chuẩn bị trước khi Effective; chưa chọn = chặn
+     * fail-closed, không cấp quyền của module chưa bật). Backend vẫn
+     * enforce capability tại endpoint nghiệp vụ khi thực thi.
+     */
+    private void requireCapabilitiesForPresetCopy(CurrentActorContext actor, RoleOwner owner,
+            List<Permissions> selected) {
+        java.util.Set<String> required = new java.util.TreeSet<>();
+        for (Permissions permission : selected) {
+            String capability = PermissionQueryApiImpl.requiredCapability(permission);
+            if (capability != null) required.add(capability);
+        }
+        if (required.isEmpty()) return;
+        String groupId = owner.groupId();
+        String merchantId = actor.merchantId();
+        if (groupId == null && merchantId != null) {
+            groupId = branches.findActiveMerchantBranch(merchantId)
+                    .map(branch -> branch.groupId()).orElse(null);
+        }
+        if (groupId == null) {
+            throw new BusinessException("CAPABILITY_NOT_SELECTED", HttpStatus.FORBIDDEN);
+        }
+        for (String capability : required) {
+            var state = capabilities.state(groupId, merchantId, actor.storeId(),
+                    GroupCapabilityApi.Capability.valueOf(capability));
+            if (state == null || (!state.selected() && !state.effective())) {
+                throw new BusinessException("CAPABILITY_NOT_SELECTED:" + capability, HttpStatus.FORBIDDEN);
+            }
+        }
     }
 
     private BusinessRolesResponse statusResponse(BusinessRoles role, String merchantId) {

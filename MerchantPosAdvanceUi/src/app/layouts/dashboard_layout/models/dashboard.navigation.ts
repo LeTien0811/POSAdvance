@@ -392,6 +392,14 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         keywords: 'lo hang batch han su dung fefo ton theo lo nha cung cap',
       },
       {
+        id: 'store-selling',
+        label: 'Bán tại cửa hàng',
+        icon: 'heroBanknotesMini',
+        route: '/dashboard/products/store-selling',
+        access: { contexts: CONTEXTS.MANAGEMENT, anyOf: [P.PRODUCT.CATALOG, P.PRODUCT.MANAGEMENT] },
+        keywords: 'ban tai cua hang tat ban store selling policy',
+      },
+      {
         id: 'inventory-daily-close',
         label: 'Chốt sổ cuối ngày',
         icon: 'heroDocumentChartBarMini',

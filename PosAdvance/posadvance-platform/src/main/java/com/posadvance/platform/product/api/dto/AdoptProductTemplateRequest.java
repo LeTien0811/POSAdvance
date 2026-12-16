@@ -1,6 +1,7 @@
 package com.posadvance.platform.product.api.dto;
 
 import com.posadvance.platform.price.api.enums.PriceTaxBasis;
+import com.posadvance.platform.product.api.ProductType;
 import com.posadvance.platform.product.api.enums.ProductKind;
 import com.posadvance.platform.product.api.enums.VatClassification;
 import jakarta.validation.constraints.NotNull;
@@ -22,5 +23,6 @@ public record AdoptProductTemplateRequest(
         @NotNull @Positive BigDecimal initialPrice,
         PriceTaxBasis priceTaxBasis,
         String currencyCode,
-        ProductKind productKind) {
+        ProductKind productKind,
+        ProductType productType) {
 }

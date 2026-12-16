@@ -12,6 +12,7 @@ import { CategoryService } from '../../../../../../core/services/products/catego
 import {
   ProductTemplate, VAT_OPTIONS,
 } from '../../../../../../shared/interfaces/product-template.interface';
+import { PRODUCT_TYPES, ProductTypeCode } from '../../../../../../shared/interfaces/product-type.interface';
 
 /**
  * WP-03/04: khám phá mẫu sản phẩm tham chiếu và adopt thành Product của
@@ -32,6 +33,7 @@ export class ProductTemplatesPage implements OnInit {
   // Dropdown danh mục thật từ category.service (không nhập mã thủ công).
   readonly categoryOptions = signal<{ label: string; value: string }[]>([]);
   readonly vatOptions = VAT_OPTIONS;
+  readonly productTypeOptions = PRODUCT_TYPES.map(t => ({ label: t.labelVi, value: t.code }));
   readonly templates = signal<ProductTemplate[]>([]);
   readonly loading = signal(false);
   readonly error = signal('');
@@ -44,7 +46,7 @@ export class ProductTemplatesPage implements OnInit {
   readonly adoptTarget = signal<ProductTemplate | null>(null);
   readonly adopting = signal(false);
   form = { initialPrice: null as number | null, vatClassification: 'RATE_8',
-    unitCode: '', sku: '', barcode: '', trackInventory: true, productKind: 'GOODS' as 'GOODS'|'SERVICE' };
+    unitCode: '', sku: '', barcode: '', trackInventory: true, productKind: 'GOODS' as 'GOODS'|'SERVICE', productType: 'MERCHANDISE' as ProductTypeCode };
 
   ngOnInit(): void { this.loadCategories(); this.load(); }
 
@@ -79,7 +81,7 @@ export class ProductTemplatesPage implements OnInit {
   openAdopt(t: ProductTemplate): void {
     this.notice.set(''); this.error.set('');
     this.form = { initialPrice: null, vatClassification: 'RATE_8', unitCode: '',
-      sku: '', barcode: '', trackInventory: true, productKind: 'GOODS' };
+      sku: '', barcode: '', trackInventory: true, productKind: 'GOODS', productType: 'MERCHANDISE' };
     this.adoptTarget.set(t);
   }
 
@@ -97,6 +99,7 @@ export class ProductTemplatesPage implements OnInit {
       barcode: this.form.barcode || undefined,
       trackInventory: this.form.productKind === 'SERVICE' ? false : this.form.trackInventory,
       productKind: this.form.productKind,
+      productType: this.form.productType,
     }).subscribe({
       next: () => {
         this.adopting.set(false); this.adoptTarget.set(null);

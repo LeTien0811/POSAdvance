@@ -61,6 +61,10 @@ class StoreActivityService implements StoreActivityApi {
         merchants.lockActiveMerchant(merchantId);
         merchantStoreBindings.lockActiveBinding(merchantId, storeId);
 
+        if (!activityCatalog.existingIds(requestedIds).containsAll(requestedIds)) {
+            throw new BusinessException("Hoạt động bạn vừa chọn không tồn tại", HttpStatus.BAD_REQUEST);
+        }
+
         Set<String> allowedActivityIds = activityCatalog.activeAssignedIds(merchantId);
 
         if (!allowedActivityIds.containsAll(requestedIds)) {

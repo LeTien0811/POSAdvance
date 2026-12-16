@@ -244,22 +244,23 @@ public class MerchantOperatorRegistrationService {
     }
 
     private void assignActivities(SetupWizardRequest request, String merchantId, String storeId) {
-        // gan hoat dong doanh nghiep
-        boolean isActivityStoreSuccess = this.businessActivitiesService.matchStoreWithActivities(
-                request.getStoreBusinessActivities(),
-                storeId);
-
-        if (!isActivityStoreSuccess) {
-            throw new BusinessException("Thêm Ngành Hàng Cho Cửa Hàng Không Thành Công",
-                    HttpStatus.SERVICE_UNAVAILABLE);
-        }
-
+        // ARCH-01A FIX-02: Merchant activities first, Store subset validation
+        // depends on the Merchant assignment already existing in this transaction.
         boolean isActivityMerchantSuccess = this.businessActivitiesService.matchMerchantWithActivities(
                 request.getBusinessActivities(),
                 merchantId);
 
         if (!isActivityMerchantSuccess) {
             throw new BusinessException("Thêm Ngành Hàng Cho Thương Gia Không Thành Công",
+                    HttpStatus.SERVICE_UNAVAILABLE);
+        }
+
+        boolean isActivityStoreSuccess = this.businessActivitiesService.matchStoreWithActivities(
+                request.getStoreBusinessActivities(),
+                storeId);
+
+        if (!isActivityStoreSuccess) {
+            throw new BusinessException("Thêm Ngành Hàng Cho Cửa Hàng Không Thành Công",
                     HttpStatus.SERVICE_UNAVAILABLE);
         }
 

@@ -2,6 +2,7 @@ package com.posadvance.platform.merchant.internal.service.activities;
 
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.merchant.api.dto.ActivitiesRequest;
+import com.posadvance.platform.merchant.api.merchant.MerchantQueryApi;
 import com.posadvance.platform.merchant.internal.dto.BusinessActivitiesRequest;
 import com.posadvance.platform.merchant.internal.entity.BusinessActivities;
 import com.posadvance.platform.merchant.internal.entity.MerchantBusinessActivities;
@@ -27,6 +28,7 @@ public class BusinessActivitiesService {
     private final BusinessActivitiesRepository businessActivitiesRepository;
     private final MerchantBusinessActivitiesRepository merchantBusinessActivitiesRepository;
     private final com.posadvance.platform.store.api.StoreActivityApi storeActivities;
+    private final MerchantQueryApi merchants;
 
     public BusinessActivities createNewActivities(BusinessActivitiesRequest request) {
         BusinessActivities newActivity = BusinessActivities.builder()
@@ -70,6 +72,11 @@ public class BusinessActivitiesService {
                 primaryCountInRequest++;
             }
         }
+
+        // ARCH-01A FIX-03/04: lock Merchant row (also enforces ACTIVE) before
+        // primary check/insert so concurrent assignments serialize on Merchant,
+        // same lock order as Store path (merchant -> binding).
+        merchants.lockActiveMerchant(merchantID);
 
         List<BusinessActivities> activities = businessActivitiesRepository.findAllById(requestedIds);
         if (activities.size() != requestedIds.size()) {

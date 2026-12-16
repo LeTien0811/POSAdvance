@@ -9,7 +9,7 @@ import { finalize } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
 import { AccountingTaxService } from '../../../../../../core/services/finance/accounting-tax.service';
-import { TaxAggregation } from '../../../../../../shared/interfaces/accounting-tax.interface';
+import { TaxAggregation, TaxReconciliation } from '../../../../../../shared/interfaces/accounting-tax.interface';
 
 registerLocaleData(localeVi);
 
@@ -26,6 +26,8 @@ export class TaxAggregationPage {
   private readonly destroyRef = inject(DestroyRef);
   readonly allowed = computed(() => this.auth.ready() && this.auth.can(PERMISSIONS.ACCOUNTING.TAX_REPORT));
   readonly data = signal<TaxAggregation | null>(null);
+  readonly reconciliation = signal<TaxReconciliation | null>(null);
+  readonly reconciliationError = signal<string | null>(null);
   readonly loading = signal(false);
   readonly exporting = signal(false);
   readonly error = signal<string | null>(null);
@@ -40,9 +42,19 @@ export class TaxAggregationPage {
     this.api.taxAggregation(this.period)
       .pipe(finalize(() => this.loading.set(false)), takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: d => this.data.set(d),
+        next: d => { this.data.set(d); this.loadReconciliation(); },
         error: () => { this.data.set(null);
           this.error.set('Không tổng hợp được dữ liệu kỳ này. Kiểm tra quyền báo cáo thuế và hồ sơ thuế; không suy diễn nghĩa vụ thuế bằng 0.'); },
+      });
+  }
+  private loadReconciliation(): void {
+    this.reconciliation.set(null); this.reconciliationError.set(null);
+    this.api.taxReconciliation(this.period)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: r => this.reconciliation.set(r),
+        error: () => this.reconciliationError.set(
+          'Không đối soát được với sổ kế toán TK 33311. Không suy diễn chênh lệch bằng 0.'),
       });
   }
   exportCsv(): void {

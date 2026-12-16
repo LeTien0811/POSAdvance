@@ -1,0 +1,28 @@
+<section class="p-4 space-y-4">
+  <h1 class="text-xl font-semibold">Chốt sổ kho cuối ngày</h1>
+  @if (!canManage()) { <p>Bạn không có quyền chốt sổ kho (INVENTORY_ADJUST).</p> }
+  @else {
+    <div class="flex flex-wrap gap-3 items-end">
+      <label>Ngày nghiệp vụ <input type="date" [(ngModel)]="businessDate" class="border rounded px-2 py-1" /></label>
+      <label>Ghi chú <input [(ngModel)]="notes" class="border rounded px-2 py-1" /></label>
+      <button (click)="createOrGet()" [disabled]="loading()" class="px-3 py-1 rounded bg-emerald-700 text-white disabled:opacity-50">Tạo / xem biên bản nháp</button>
+    </div>
+    @if (error()) { <p class="text-red-600">{{ error() }}</p> }
+    @if (notice()) { <p class="text-emerald-700">{{ notice() }}</p> }
+    @if (close(); as c) {
+      <div class="border rounded p-3 space-y-2">
+        <p>Ngày: <b>{{ c.businessDate }}</b> · Trạng thái: <b>{{ c.status }}</b>
+          @if (c.totalSoldQty != null) { · Tổng lượng bán: {{ c.totalSoldQty }} }
+          @if (c.movementCount != null) { · Số movement: {{ c.movementCount }} }
+        </p>
+        @if (c.items?.length) {
+          <table class="w-full text-sm"><thead><tr><th class="text-left">Sản phẩm</th><th class="text-right">Đã bán</th><th class="text-right">Tồn cuối</th></tr></thead>
+          <tbody>@for (i of c.items; track i.merchantProductId) { <tr><td>{{ i.productName ?? i.merchantProductId }}</td><td class="text-right">{{ i.soldQty ?? '—' }}</td><td class="text-right">{{ i.closingQty ?? '—' }}</td></tr> }</tbody></table>
+        }
+        @if (c.status !== 'POSTED') {
+          <button (click)="post()" [disabled]="posting()" class="px-3 py-1 rounded bg-emerald-700 text-white disabled:opacity-50">Ghi sổ chính thức</button>
+        }
+      </div>
+    }
+  }
+</section>

@@ -179,6 +179,50 @@ public class TaxAggregationService {
                         List.copyOf(warnings)));
     }
 
+
+    /** Kết quả đối soát VAT tổng hợp với sổ kế toán TK 33311 trong kỳ. */
+    public record TaxReconciliation(String merchantId, String period, String status,
+            BigDecimal aggregationVatAmount, BigDecimal journal33311NetCredit,
+            BigDecimal difference, boolean matched, long journalEntryCount,
+            List<String> warnings) {}
+
+    /**
+     * Đối soát chỉ đọc: VAT đầu ra từ snapshot đơn (cùng tiêu chí aggregate)
+     * so với phát sinh Có ròng TK 33311 của bút toán POSTED, entry_date trong kỳ.
+     * Hai căn cứ kỳ khác nhau (created_at đơn vs entry_date bút toán) nên chênh
+     * lệch là tín hiệu rà soát, không tự điều chỉnh và không khẳng định thuế phải nộp.
+     */
+    @Transactional(readOnly = true)
+    public TaxReconciliation reconcile(String period) {
+        TaxAggregationResponse agg = aggregate(period);
+        PeriodRange range = parsePeriod(period);
+        var row = jdbc.queryForMap("""
+                SELECT COALESCE(SUM(l.credit_amount - l.debit_amount), 0) AS net_credit,
+                       COUNT(DISTINCT e.id) AS entry_count
+                FROM accounting_schema.journal_entries e
+                JOIN accounting_schema.journal_lines l ON l.journal_entry_id = e.id
+                JOIN accounting_schema.accounts a ON a.id = l.account_id
+                WHERE e.merchant_id = ? AND l.merchant_id = ?
+                  AND a.code = '33311'
+                  AND e.status = 'POSTED'
+                  AND e.entry_date >= ? AND e.entry_date < ?
+                """, agg.merchantId(), agg.merchantId(),
+                java.sql.Date.valueOf(range.from().toLocalDate()),
+                java.sql.Date.valueOf(range.toExclusive().toLocalDate()));
+        BigDecimal journal = (BigDecimal) row.get("net_credit");
+        long entries = ((Number) row.get("entry_count")).longValue();
+        BigDecimal vat = agg.totals().vatAmount();
+        BigDecimal diff = vat.subtract(journal);
+        List<String> warnings = new ArrayList<>(List.of(
+                "RECONCILIATION_ONLY_NOT_OFFICIAL_TAX_DECLARATION",
+                "PERIOD_BASIS_DIFFERS_ORDER_CREATED_AT_VS_JOURNAL_ENTRY_DATE",
+                "ACCOUNT_33311_CURRENT_HARDCODED_MAPPING"));
+        if (diff.signum() != 0) warnings.add("VAT_AGGREGATION_JOURNAL_33311_DIFFERENCE_REQUIRES_REVIEW");
+        if (entries == 0 && vat.signum() != 0) warnings.add("NO_POSTED_33311_JOURNAL_IN_PERIOD");
+        return new TaxReconciliation(agg.merchantId(), agg.period(), agg.status(),
+                vat, journal, diff, diff.signum() == 0, entries, List.copyOf(warnings));
+    }
+
     /** CSV dữ liệu hỗ trợ khai thuế; ghi rõ không phải tờ khai chính thức ở mọi dòng. */
     @Transactional(readOnly = true)
     public String exportCsv(String period) {

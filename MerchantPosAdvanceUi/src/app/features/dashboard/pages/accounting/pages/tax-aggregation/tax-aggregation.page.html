@@ -70,6 +70,19 @@
           <td>Khách phải trả: {{ d.totals.customerPayable | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
         </tr></ng-template>
       </p-table>
+      <section class="space-y-2">
+        <h2 class="title-h3">Đối soát với sổ kế toán (TK 33311)</h2>
+        @if (reconciliation(); as r) {
+          <p>VAT tổng hợp: {{ r.aggregationVatAmount | currency:'VND':'symbol':'1.0-0':'vi' }} ·
+             Phát sinh Có ròng 33311 ({{ r.journalEntryCount }} bút toán đã ghi sổ):
+             {{ r.journal33311NetCredit | currency:'VND':'symbol':'1.0-0':'vi' }} ·
+             Chênh lệch: {{ r.difference | currency:'VND':'symbol':'1.0-0':'vi' }} ·
+             <strong>{{ r.matched ? 'Khớp' : 'Chưa khớp — cần rà soát' }}</strong></p>
+          <ul>@for (w of r.warnings; track w) { <li>{{ w }}</li> }</ul>
+        } @else if (reconciliationError()) {
+          <p role="alert">{{ reconciliationError() }}</p>
+        } @else { <p>Đang đối soát…</p> }
+      </section>
     } @else if (!loading()) {
       <p>Chọn kỳ báo cáo rồi bấm “Tổng hợp” để xem doanh thu, thuế GTGT theo phân loại và chứng từ nguồn.</p>
     }

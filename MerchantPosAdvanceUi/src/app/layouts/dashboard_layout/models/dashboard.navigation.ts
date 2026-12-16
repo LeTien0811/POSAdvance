@@ -392,6 +392,17 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         keywords: 'lo hang batch han su dung fefo ton theo lo nha cung cap',
       },
       {
+        id: 'inventory-daily-close',
+        label: 'Chốt sổ cuối ngày',
+        icon: 'heroDocumentChartBarMini',
+        route: '/dashboard/products/daily-close',
+        access: {
+          contexts: CONTEXTS.OPERATION,
+          anyOf: ['INVENTORY_ADJUST'],
+        },
+        keywords: 'chot so cuoi ngay khoa so kho bien ban chot ngay',
+      },
+      {
         id: 'import-reports',
         label: 'Lịch sử & Báo cáo nhập',
         icon: 'heroDocumentChartBarMini',

@@ -38,6 +38,14 @@ public class TaxAggregationController {
                 .body(service.aggregate(period));
     }
 
+    /** Đối soát VAT tổng hợp với TK 33311; chỉ đọc, merchant từ WorkingContext. */
+    @GetMapping("/reconciliation")
+    public ResponseEntity<TaxAggregationService.TaxReconciliation> reconcile(
+            @RequestParam String period) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.reconcile(period));
+    }
+
     @GetMapping(value = "/export", produces = "text/csv")
     public ResponseEntity<byte[]> exportCsv(@RequestParam String period) {
         byte[] body = service.exportCsv(period).getBytes(StandardCharsets.UTF_8);

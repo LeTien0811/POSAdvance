@@ -44,3 +44,9 @@ export interface TaxAggregation {
     unclassifiedOrderIds: string[]; missingTaxPointCount: number;
     returnedOrAdjustedOrderCount: number; warnings: string[] };
 }
+
+export interface TaxReconciliation {
+  merchantId: string; period: string; status: string;
+  aggregationVatAmount: number; journal33311NetCredit: number;
+  difference: number; matched: boolean; journalEntryCount: number; warnings: string[];
+}

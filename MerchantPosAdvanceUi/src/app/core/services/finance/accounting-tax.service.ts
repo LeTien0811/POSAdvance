@@ -3,7 +3,7 @@ import { timeout } from 'rxjs';
 import { ApiService } from '../systems/api.service';
 import {
   ChartOfAccounts, JournalDetail, JournalPage, PostingObligationDetail,
-  PostingObligationPage, PostingObligationRetryResult, TaxAggregation,
+  PostingObligationPage, PostingObligationRetryResult, TaxAggregation, TaxReconciliation,
 } from '../../../shared/interfaces/accounting-tax.interface';
 
 /** WP-08/10: client đọc sổ kế toán và tổng hợp thuế; không gửi merchantId từ client. */
@@ -43,6 +43,10 @@ export class AccountingTaxService {
   }
   taxAggregation(period: string) {
     return this.api.get<TaxAggregation>('/api/v1/tax/aggregation', { period }).pipe(timeout(30000));
+  }
+  taxReconciliation(period: string) {
+    return this.api.get<TaxReconciliation>('/api/v1/tax/aggregation/reconciliation', { period })
+      .pipe(timeout(30000));
   }
   /** CSV dữ liệu hỗ trợ khai thuế (không phải tờ khai chính thức). */
   exportTaxCsv(period: string) {

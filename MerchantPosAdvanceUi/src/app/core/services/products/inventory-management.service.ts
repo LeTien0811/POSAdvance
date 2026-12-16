@@ -9,6 +9,8 @@ import {
   StockTakeRequest,
   StockTakeResponse,
   StockLotItem,
+  StockDailyCloseRequest,
+  StockDailyCloseResponse,
 } from '../../../shared/interfaces/inventory-management.interface';
 import { StoreProductManagementItem } from '../../../shared/interfaces/product-management.interface';
 import { inject, Injectable, signal } from '@angular/core';
@@ -267,5 +269,16 @@ export class InventoryManagementService {
   // Danh sách lô theo cửa hàng + sản phẩm (backend StockLotController, quyền INVENTORY_LOT_MANAGEMENT; cả 2 param bắt buộc)
   getStockLots(storeId: string, merchantProductId: string) {
     return this.apiService.get<{data: StockLotItem[]}>('/api/v1/inventory/lots', { storeId, merchantProductId }).pipe(timeout(20000), map(res => res.data ?? []));
+  }
+
+  // Chốt sổ cuối ngày: tạo/lấy bản nháp theo ngày, ghi sổ chính thức khi xác nhận
+  createOrGetDailyClose(payload: StockDailyCloseRequest) {
+    return this.apiService.post<{data: StockDailyCloseResponse}>('/api/v1/catalog/stock-daily-closes', payload).pipe(timeout(20000), map(res => res.data));
+  }
+  postDailyClose(id: string) {
+    return this.apiService.post<{data: StockDailyCloseResponse}>(`/api/v1/catalog/stock-daily-closes/${encodeURIComponent(id)}/post`, {}).pipe(timeout(20000), map(res => res.data));
+  }
+  getDailyClose(id: string) {
+    return this.apiService.get<{data: StockDailyCloseResponse}>(`/api/v1/catalog/stock-daily-closes/${encodeURIComponent(id)}`).pipe(timeout(20000), map(res => res.data));
   }
 }

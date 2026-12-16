@@ -33,10 +33,15 @@ import java.util.List;
  * <p>Chỉ đơn đã chốt tài chính (PAID/FULFILLED/COMPLETED theo OrderStatus) và
  * đã tính thuế (tax_calculation_status='CALCULATED', cùng tiêu chí
  * DraftTaxDataService) mới vào tổng. Đơn UNCLASSIFIED_LEGACY/FAILED_CLOSED
- * được liệt kê riêng ở completeness để đối soát, không cộng vào tổng.
- * Kỳ lọc theo created_at [đầu tháng, đầu tháng sau); tax_point_at còn thiếu
- * được đếm cảnh báo vì DraftTaxData ghi nhận tax point chưa được xác minh
- * là căn cứ kỳ khai chính thức.</p>
+ * được liệt kê riêng ở completeness để đối soát, không cộng vào tổng.</p>
+ *
+ * <p>Kỳ hỗ trợ tháng {@code YYYY-MM} và quý {@code YYYY-Qn} (n=1..4), lọc
+ * theo created_at trong khoảng nửa mở [đầu kỳ, đầu kỳ sau). Đây CHƯA phải
+ * căn cứ ghi nhận thuế chính thức: tax_point_at chưa được phê duyệt/xác minh
+ * là căn cứ kỳ khai (BUS-12), vì vậy kết quả luôn ở trạng thái DRAFT và
+ * response ghi rõ recognitionBasis kèm cảnh báo. Thuế đầu vào chưa có nguồn
+ * chứng cứ hợp lệ đã xác minh nên inputTaxEvidence=MISSING, không khấu trừ
+ * và không khẳng định số thuế phải nộp.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -49,9 +54,9 @@ public class TaxAggregationService {
     @Transactional(readOnly = true)
     public TaxAggregationResponse aggregate(String period) {
         String merchantId = requireTaxReportActor();
-        YearMonth month = parsePeriod(period);
-        LocalDateTime from = month.atDay(1).atStartOfDay();
-        LocalDateTime to = month.plusMonths(1).atDay(1).atStartOfDay();
+        PeriodRange range = parsePeriod(period);
+        LocalDateTime from = range.from();
+        LocalDateTime to = range.toExclusive();
 
         // Tổng hợp cấp dòng hàng theo phân loại thuế snapshot; order ids để truy vết chứng từ nguồn.
         List<TaxAggregationResponse.Classification> classifications = jdbc.query("""
@@ -153,10 +158,16 @@ public class TaxAggregationService {
 
         return new TaxAggregationResponse(
                 merchantId,
-                month.toString(),
+                range.label(),
+                range.periodType(),
                 from.toString(),
                 to.toString(),
-                "DRAFT_AGGREGATION",
+                // Luôn DRAFT: chưa thỏa quy tắc ghi nhận/đối soát chính thức.
+                "DRAFT",
+                // Cảnh báo tường minh: created_at không phải tax point chính thức.
+                "ORDER_CREATED_AT_NOT_OFFICIAL_TAX_POINT",
+                // Chưa có chứng cứ thuế đầu vào hợp lệ đã xác minh.
+                "MISSING",
                 classifications,
                 totals,
                 new TaxAggregationResponse.Completeness(
@@ -173,12 +184,17 @@ public class TaxAggregationService {
     public String exportCsv(String period) {
         TaxAggregationResponse r = aggregate(period);
         StringBuilder csv = new StringBuilder(
-                "purpose,merchantId,period,taxCategory,taxRateCode,vatRate,taxableRevenue,vatAmount,"
+                "purpose,merchantId,period,periodType,status,recognitionBasis,inputTaxEvidence,"
+                        + "taxCategory,taxRateCode,vatRate,taxableRevenue,vatAmount,"
                         + "nonTaxableAmount,outsideScopeAmount,lineCount,orderCount,sourceOrderIds\r\n");
         for (TaxAggregationResponse.Classification c : r.classifications()) {
             csv.append("SUPPORTING_DATA_FOR_TAX_DECLARATION_NOT_OFFICIAL_FILING,")
                     .append(cell(r.merchantId())).append(',')
                     .append(cell(r.period())).append(',')
+                    .append(cell(r.periodType())).append(',')
+                    .append(cell(r.status())).append(',')
+                    .append(cell(r.recognitionBasis())).append(',')
+                    .append(cell(r.inputTaxEvidence())).append(',')
                     .append(cell(c.taxCategory())).append(',')
                     .append(cell(c.taxRateCode())).append(',')
                     .append(cell(decimal(c.vatRate()))).append(',')
@@ -211,12 +227,39 @@ public class TaxAggregationService {
         return actor.merchantId();
     }
 
-    private static YearMonth parsePeriod(String period) {
-        try {
-            return YearMonth.parse(period);
-        } catch (DateTimeParseException | NullPointerException ex) {
-            throw new BusinessException("period must be YYYY-MM", HttpStatus.BAD_REQUEST);
+    /** Khoảng kỳ nửa mở [from, toExclusive) kèm nhãn chuẩn hóa và loại kỳ. */
+    private record PeriodRange(String label, String periodType,
+                               LocalDateTime from, LocalDateTime toExclusive) {
+    }
+
+    /**
+     * Phân tích kỳ tháng {@code YYYY-MM} hoặc kỳ quý {@code YYYY-Qn} (n=1..4).
+     * Quý bắt đầu từ tháng 1/4/7/10 và kéo dài 3 tháng. Định dạng khác bị
+     * từ chối 400, không suy diễn kỳ từ dữ liệu không rõ ràng.
+     */
+    private static PeriodRange parsePeriod(String period) {
+        if (period != null) {
+            var quarter = java.util.regex.Pattern.compile("^(\\d{4})-Q([1-4])$")
+                    .matcher(period.trim());
+            if (quarter.matches()) {
+                int year = Integer.parseInt(quarter.group(1));
+                int q = Integer.parseInt(quarter.group(2));
+                YearMonth start = YearMonth.of(year, (q - 1) * 3 + 1);
+                return new PeriodRange(year + "-Q" + q, "QUARTER",
+                        start.atDay(1).atStartOfDay(),
+                        start.plusMonths(3).atDay(1).atStartOfDay());
+            }
+            try {
+                YearMonth month = YearMonth.parse(period.trim());
+                return new PeriodRange(month.toString(), "MONTH",
+                        month.atDay(1).atStartOfDay(),
+                        month.plusMonths(1).atDay(1).atStartOfDay());
+            } catch (DateTimeParseException ignored) {
+                // Rơi xuống lỗi 400 bên dưới với thông điệp thống nhất.
+            }
         }
+        throw new BusinessException("period must be YYYY-MM or YYYY-Qn (n=1..4)",
+                HttpStatus.BAD_REQUEST);
     }
 
     private static List<String> toStringList(java.sql.Array array) throws java.sql.SQLException {

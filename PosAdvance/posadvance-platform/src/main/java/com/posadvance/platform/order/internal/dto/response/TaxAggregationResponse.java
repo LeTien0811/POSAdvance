@@ -14,9 +14,26 @@ import java.util.List;
 public record TaxAggregationResponse(
         String merchantId,
         String period,
+        /** Loại kỳ: MONTH (YYYY-MM) hoặc QUARTER (YYYY-Qn). */
+        String periodType,
         String periodFrom,
         String periodToExclusive,
+        /**
+         * Luôn là DRAFT ở giai đoạn này: chưa thỏa quy tắc ghi nhận/đối soát
+         * chính thức (BUS-12) nên không được coi là số liệu khai thuế cuối cùng.
+         */
         String status,
+        /**
+         * Căn cứ xác định kỳ hiện tại kèm cảnh báo: lọc theo thời điểm tạo đơn
+         * (created_at), KHÔNG phải thời điểm ghi nhận thuế chính thức
+         * (tax point) — quy tắc tax point/kỳ khai chưa được phê duyệt/xác minh.
+         */
+        String recognitionBasis,
+        /**
+         * Chứng cứ thuế đầu vào: MISSING — hệ thống chưa có nguồn chứng từ đầu
+         * vào hợp lệ đã xác minh, nên không khấu trừ/không khẳng định thuế phải nộp.
+         */
+        String inputTaxEvidence,
         List<Classification> classifications,
         Totals totals,
         Completeness completeness) {

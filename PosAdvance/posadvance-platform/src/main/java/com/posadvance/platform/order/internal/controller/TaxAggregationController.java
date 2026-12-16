@@ -16,9 +16,13 @@ import org.springframework.web.bind.annotation.RestController;
 import java.nio.charset.StandardCharsets;
 
 /**
- * WP-09 — API tổng hợp dữ liệu hỗ trợ khai thuế theo kỳ (YYYY-MM).
+ * WP-09 — API tổng hợp dữ liệu hỗ trợ khai thuế theo kỳ tháng (YYYY-MM)
+ * hoặc kỳ quý (YYYY-Qn, n=1..4).
  * Merchant xác định từ WorkingContext, không nhận merchantId từ client.
- * Export là dữ liệu hỗ trợ, không phải tờ khai chính thức/nộp cơ quan thuế.
+ * Kết quả luôn ở trạng thái DRAFT: kỳ lọc theo thời điểm tạo đơn, chưa phải
+ * căn cứ ghi nhận thuế chính thức; thuế đầu vào chưa có chứng cứ
+ * (inputTaxEvidence=MISSING). Export là dữ liệu hỗ trợ, không phải tờ khai
+ * chính thức/nộp cơ quan thuế.
  */
 @RestController
 @RequestMapping("/api/v1/tax/aggregation")

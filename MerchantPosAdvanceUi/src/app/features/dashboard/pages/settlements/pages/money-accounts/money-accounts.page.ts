@@ -18,6 +18,7 @@ const CASHBOOK_INTENT_STORAGE_PREFIX = 'posadvance_cashbook_intent:';
 // Khóa cũ không gắn actor/Merchant (trước REVIEW-17): không được dùng lại
 // dưới ngữ cảnh khác, xử lý riêng trong cashbook().
 const LEGACY_CASHBOOK_INTENT_STORAGE_KEY = 'posadvance_cashbook_intent';
+const TRANSFER_INTENT_STORAGE_PREFIX = 'posadvance_transfer_intent:';
 
 interface CashbookIntent {
   merchantId: string;
@@ -82,6 +83,14 @@ export class MoneyAccountsPage {
   // chặn ghi chứng từ khác nội dung cho tới khi intent được giải quyết.
   readonly hasUnresolvedCashbookIntent = signal(false);
 
+  // Form chuyển tiền giữa hai tài khoản của Merchant (MoneyService.transfer).
+  transferFromId = '';
+  transferToId = '';
+  transferAmount: number | null = null;
+  transferFee: number | null = 0;
+  private transferIntent: CashbookIntent | null = null;
+  readonly hasUnresolvedTransferIntent = signal(false);
+
   constructor() { queueMicrotask(() => this.load()); }
 
   load(): void {
@@ -104,6 +113,8 @@ export class MoneyAccountsPage {
         next: rows => {
           this.rows.set(rows ?? []);
           if (!this.cashbookAccountId && rows?.length) this.cashbookAccountId = rows[0].id;
+          if (!this.transferFromId && rows?.length) this.transferFromId = rows[0].id;
+          if (!this.transferToId && rows && rows.length > 1) this.transferToId = rows[1].id;
         },
         error: () => {
           this.rows.set([]);
@@ -198,6 +209,89 @@ export class MoneyAccountsPage {
             : 'Chưa rõ kết quả ghi sổ quỹ do lỗi kết nối hoặc máy chủ. Bấm ghi lại với nguyên nội dung để kiểm tra trùng, không đổi số tiền/ghi chú trước khi rõ kết quả.');
         },
       });
+  }
+
+  /**
+   * Chuyển tiền giữa hai tài khoản; cùng cơ chế intent như sổ quỹ: key gắn
+   * payload + scope merchant/membership, retry lỗi mơ hồ dùng lại key,
+   * chứng từ khác bị chặn khi intent chưa dứt điểm. Phí >= 0 theo contract.
+   */
+  transfer(): void {
+    if (!this.canCashbook() || this.saving() || !this.transferFromId || !this.transferToId
+        || this.transferFromId === this.transferToId
+        || this.transferAmount == null || !(this.transferAmount > 0)
+        || this.transferFee == null || this.transferFee < 0) return;
+    const payload = {
+      fromAccountId: this.transferFromId, toAccountId: this.transferToId,
+      amount: this.transferAmount, fee: this.transferFee, currency: 'VND',
+    };
+    const fingerprint = JSON.stringify(payload);
+    const merchantId = this.auth.merchantId();
+    const membershipId = this.auth.membershipId();
+    if (!merchantId || !membershipId) {
+      this.error.set('Chưa xác định được Merchant/người dùng của ngữ cảnh hiện tại nên chưa chuyển tiền.');
+      return;
+    }
+    const existing = this.transferIntent?.merchantId === merchantId
+        && this.transferIntent?.membershipId === membershipId
+      ? this.transferIntent : this.restoreIntent(TRANSFER_INTENT_STORAGE_PREFIX, 'transfer-', merchantId, membershipId);
+    if (existing && existing.fingerprint !== fingerprint) {
+      this.transferIntent = existing;
+      this.hasUnresolvedTransferIntent.set(true);
+      this.error.set('Còn lệnh chuyển tiền trước chưa rõ kết quả. Gửi lại nguyên nội dung cũ để xác nhận, không chuyển chứng từ khác trước khi rõ kết quả.');
+      return;
+    }
+    this.transferIntent = existing ?? {
+      merchantId, membershipId, fingerprint,
+      idempotencyKey: `transfer-${crypto.randomUUID()}`,
+    };
+    const intent = this.transferIntent;
+    this.hasUnresolvedTransferIntent.set(true);
+    try {
+      sessionStorage.setItem(`${TRANSFER_INTENT_STORAGE_PREFIX}${merchantId}:${membershipId}`, JSON.stringify(intent));
+    } catch { /* intent trong bộ nhớ vẫn giữ key */ }
+    this.error.set(null); this.notice.set(null); this.saving.set(true);
+    this.api.transfer({ ...payload, idempotencyKey: intent.idempotencyKey })
+      .pipe(finalize(() => this.saving.set(false)), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          if (this.transferIntent === intent) this.clearTransferIntent();
+          this.transferAmount = null; this.transferFee = 0;
+          this.notice.set('Đã chuyển tiền giữa hai tài khoản và cập nhật số dư.');
+          this.load();
+        },
+        error: (err: { status?: number }) => {
+          const status = err?.status ?? 0;
+          const definitive = status >= 400 && status < 500 && status !== 408 && status !== 429;
+          if (definitive && this.transferIntent === intent) this.clearTransferIntent();
+          this.error.set(definitive
+            ? 'Không chuyển được tiền. Kiểm tra quyền PAYMENT_OPERATION, số dư tài khoản nguồn và số tiền/phí.'
+            : 'Chưa rõ kết quả chuyển tiền do lỗi kết nối hoặc máy chủ. Gửi lại nguyên nội dung để kiểm tra trùng, không đổi số tiền trước khi rõ kết quả.');
+        },
+      });
+  }
+
+  private restoreIntent(prefix: string, keyPrefix: string, merchantId: string, membershipId: string): CashbookIntent | null {
+    try {
+      const raw = sessionStorage.getItem(`${prefix}${merchantId}:${membershipId}`);
+      if (!raw) return null;
+      const intent = JSON.parse(raw) as Partial<CashbookIntent>;
+      return intent.merchantId === merchantId && intent.membershipId === membershipId
+        && typeof intent.fingerprint === 'string'
+        && typeof intent.idempotencyKey === 'string'
+        && intent.idempotencyKey.startsWith(keyPrefix)
+        ? intent as CashbookIntent : null;
+    } catch { return null; }
+  }
+
+  private clearTransferIntent(): void {
+    const intent = this.transferIntent;
+    this.transferIntent = null;
+    this.hasUnresolvedTransferIntent.set(false);
+    if (!intent) return;
+    try {
+      sessionStorage.removeItem(`${TRANSFER_INTENT_STORAGE_PREFIX}${intent.merchantId}:${intent.membershipId}`);
+    } catch { /* Không chặn luồng chính. */ }
   }
 
   private cashbookIntentStorageKey(merchantId: string, membershipId: string): string {

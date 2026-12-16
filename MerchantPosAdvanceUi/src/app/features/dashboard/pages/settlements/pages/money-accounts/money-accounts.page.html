@@ -66,5 +66,29 @@
     } @else {
       <p>Ghi sổ quỹ thủ công cần quyền PAYMENT_OPERATION riêng.</p>
     }
+
+    @if (canCashbook()) {
+      <form (ngSubmit)="transfer()" class="flex flex-wrap gap-3">
+        <h2 class="title-h3">Chuyển tiền giữa tài khoản</h2>
+        @if (hasUnresolvedTransferIntent()) {
+          <p role="alert">Còn lệnh chuyển tiền chưa rõ kết quả. Gửi lại nguyên nội dung cũ để xác nhận;
+             chứng từ khác nội dung sẽ bị chặn.</p>
+        }
+        <label>Tài khoản nguồn
+          <select name="transferFromId" [(ngModel)]="transferFromId" [disabled]="saving()">
+            @for (r of rows(); track r.id) { <option [value]="r.id">{{ r.name }}</option> }
+          </select></label>
+        <label>Tài khoản đích
+          <select name="transferToId" [(ngModel)]="transferToId" [disabled]="saving()">
+            @for (r of rows(); track r.id) { <option [value]="r.id">{{ r.name }}</option> }
+          </select></label>
+        <label>Số tiền (VND) <input name="transferAmount" type="number" min="1" [(ngModel)]="transferAmount" required [disabled]="saving()" /></label>
+        <label>Phí (VND) <input name="transferFee" type="number" min="0" [(ngModel)]="transferFee" required [disabled]="saving()" /></label>
+        <button [disabled]="saving() || !transferFromId || !transferToId || transferFromId === transferToId || transferAmount == null || transferAmount <= 0 || transferFee == null || transferFee < 0">Chuyển tiền</button>
+        @if (transferFromId && transferFromId === transferToId) {
+          <p role="alert">Tài khoản nguồn và đích phải khác nhau.</p>
+        }
+      </form>
+    }
   }
 </section>

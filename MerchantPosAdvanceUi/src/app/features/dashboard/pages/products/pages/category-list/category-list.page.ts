@@ -19,6 +19,7 @@ import { TableLazyLoadEvent, TableModule } from 'primeng/table';
 import { ButtonModule } from 'primeng/button';
 import { TagModule } from 'primeng/tag';
 import { SkeletonModule } from 'primeng/skeleton';
+import { DialogModule } from 'primeng/dialog';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize, switchMap, tap } from 'rxjs/operators';
 import { SearchBarComponent } from '../../../../../../shared/components/search-bar/search-bar.component';
@@ -49,6 +50,7 @@ import { StoreContextService } from '../../../../../../core/services/merchants/s
     ButtonModule,
     TagModule,
     SkeletonModule,
+    DialogModule,
     SearchBarComponent,
     ProductDeleteModalComponent,
     CategoryCreateEditModalComponent,
@@ -116,6 +118,14 @@ export class CategoryListPage implements OnInit {
   // Modal Tiếp nhận danh mục (Category Adoption Wizard)
   readonly showAdoptModal = signal<boolean>(false);
   readonly selectedCategoryForAdopt = signal<Category | null>(null);
+
+  // Dialog chuyển sản phẩm sang danh mục thay thế rồi ngừng kích hoạt
+  readonly showReplaceModal = signal<boolean>(false);
+  readonly categoryToReplace = signal<Category | null>(null);
+  readonly replacementOptions = signal<Category[]>([]);
+  readonly replacementId = signal<string>('');
+  readonly isReplacing = signal<boolean>(false);
+  readonly replaceError = signal<string | null>(null);
 
   // Modal Xóa an toàn
   readonly isDeleteModalOpen = signal<boolean>(false);
@@ -425,6 +435,61 @@ export class CategoryListPage implements OnInit {
           },
         });
     }
+  }
+
+  openReplaceModal(category: Category): void {
+    if (!this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
+    if (category.scope === 'SYSTEM') return;
+    this.categoryToReplace.set(category);
+    this.replacementId.set('');
+    this.replaceError.set(null);
+    this.replacementOptions.set([]);
+    this.showReplaceModal.set(true);
+    // Nạp tối đa 100 danh mục của Merchant để chọn thay thế (server vẫn kiểm tra lại).
+    this.categoryService
+      .getCategoriesPaged({ page: 0, size: 100 }, { view: 'MERCHANT' })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (page) => this.replacementOptions.set(
+          page.items.filter((c) => c.status === 'ACTIVE' && c.scope !== 'SYSTEM'
+            && String(c.id) !== String(category.id)),
+        ),
+        error: () => this.replaceError.set('Không thể tải danh sách danh mục thay thế.'),
+      });
+  }
+
+  closeReplaceModal(): void {
+    if (this.isReplacing()) return;
+    this.showReplaceModal.set(false);
+    this.categoryToReplace.set(null);
+    this.replacementId.set('');
+  }
+
+  onConfirmReplace(): void {
+    if (!this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
+    const category = this.categoryToReplace();
+    const replacementId = this.replacementId();
+    if (!category || !replacementId || this.isReplacing()) return;
+    this.isReplacing.set(true);
+    this.replaceError.set(null);
+    this.categoryService
+      .replaceAndInactivateCategory(category.id, replacementId)
+      .pipe(finalize(() => this.isReplacing.set(false)), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (moved) => {
+          this.notificationService.success(
+            `Đã chuyển ${moved} sản phẩm và ngừng kích hoạt danh mục "${category.name}".`,
+          );
+          this.showReplaceModal.set(false);
+          this.categoryToReplace.set(null);
+          this.loadData();
+        },
+        error: (err: any) => {
+          this.logger.error('Lỗi khi thay thế danh mục:', err);
+          this.replaceError.set(err?.error?.message || err?.message
+            || 'Không thể thay thế danh mục. Vui lòng thử lại.');
+        },
+      });
   }
 
   openDeleteModal(category: Category): void {

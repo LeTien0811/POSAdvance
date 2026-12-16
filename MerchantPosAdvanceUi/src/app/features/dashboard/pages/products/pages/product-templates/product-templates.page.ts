@@ -44,7 +44,7 @@ export class ProductTemplatesPage implements OnInit {
   readonly adoptTarget = signal<ProductTemplate | null>(null);
   readonly adopting = signal(false);
   form = { initialPrice: null as number | null, vatClassification: 'RATE_8',
-    unitCode: '', sku: '', barcode: '', trackInventory: true };
+    unitCode: '', sku: '', barcode: '', trackInventory: true, productKind: 'GOODS' as 'GOODS'|'SERVICE' };
 
   ngOnInit(): void { this.loadCategories(); this.load(); }
 
@@ -79,7 +79,7 @@ export class ProductTemplatesPage implements OnInit {
   openAdopt(t: ProductTemplate): void {
     this.notice.set(''); this.error.set('');
     this.form = { initialPrice: null, vatClassification: 'RATE_8', unitCode: '',
-      sku: '', barcode: '', trackInventory: true };
+      sku: '', barcode: '', trackInventory: true, productKind: 'GOODS' };
     this.adoptTarget.set(t);
   }
 
@@ -95,7 +95,8 @@ export class ProductTemplatesPage implements OnInit {
       unitCode: this.form.unitCode || undefined,
       sku: this.form.sku || undefined,
       barcode: this.form.barcode || undefined,
-      trackInventory: this.form.trackInventory,
+      trackInventory: this.form.productKind === 'SERVICE' ? false : this.form.trackInventory,
+      productKind: this.form.productKind,
     }).subscribe({
       next: () => {
         this.adopting.set(false); this.adoptTarget.set(null);

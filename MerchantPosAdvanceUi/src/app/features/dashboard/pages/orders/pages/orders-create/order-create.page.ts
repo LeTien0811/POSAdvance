@@ -136,7 +136,7 @@ export class OrderCreatePage {
     }
 
     // 1. Kiểm tra quyền xác nhận toàn chi nhánh (Store-wide: Quản lý hoặc Chủ cửa hàng)
-    if (this.authorization.can(this.permissions.FINANCE.PAYMENT_OPERATION)) {
+    if (this.authorization.can(this.permissions.ORDER.PAYMENT_CONFIRM)) {
       return {
         canConfirm: true,
         status: 'ALLOWED_STORE_WIDE',

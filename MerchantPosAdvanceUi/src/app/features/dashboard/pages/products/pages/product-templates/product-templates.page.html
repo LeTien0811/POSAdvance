@@ -45,7 +45,9 @@
       <label>Đơn vị tính <input pInputText [(ngModel)]="form.unitCode" placeholder="VD: cái, hộp, kg" /></label>
       <label>SKU <input pInputText [(ngModel)]="form.sku" placeholder="Để trống để hệ thống tự sinh" /></label>
       <label>Mã vạch <input pInputText [(ngModel)]="form.barcode" /></label>
-      <label><p-checkbox [(ngModel)]="form.trackInventory" [binary]="true" /> Theo dõi tồn kho</label>
+      <label>Loại sản phẩm</label>
+      <p-select [options]="[{label:'Hàng hóa',value:'GOODS'},{label:'Dịch vụ',value:'SERVICE'}]" [(ngModel)]="form.productKind" optionLabel="label" optionValue="value" />
+      <label><p-checkbox [(ngModel)]="form.trackInventory" [disabled]="form.productKind==='SERVICE'" [binary]="true" /> Theo dõi tồn kho</label>
       <div class="flex gap-2">
         <p-button label="Tạo sản phẩm" [loading]="adopting()" (onClick)="submitAdopt()" />
         <p-button label="Hủy" severity="secondary" (onClick)="adoptTarget.set(null)" />

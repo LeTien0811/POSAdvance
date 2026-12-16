@@ -61,12 +61,14 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
             // ACCOUNTING chưa hiệu lực: bán hàng bình thường, không nghĩa vụ.
             return;
         }
-        LocalDate recognition = recognitionDate == null ? LocalDate.now() : recognitionDate;
+        LocalDate recognition = recognitionDate == null
+                ? LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")) : recognitionDate;
         String eventKey = "SALE:" + orderId + ":PRIMARY";
 
         // Bước 1: nghĩa vụ PENDING nguyên tử cùng transaction thanh toán.
         // Không catch: lưu thất bại phải làm rollback cả giao dịch nguồn.
-        insertPendingObligation(merchantId, storeId, orderId, eventKey, recognition);
+        insertPendingObligation(merchantId, storeId, orderId, eventKey, recognition,
+                totalAmount, vatAmount, cashPayment, actorId);
 
         // Bước 2 chạy SAU khi transaction thanh toán commit: nghĩa vụ PENDING
         // phải nhìn thấy được từ transaction riêng cập nhật POSTED/FAILED, và
@@ -104,11 +106,14 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
             markPosted(eventKey, journal.getId());
         } catch (DuplicateBusinessPostingException e) {
             // Đã ghi sổ trước đó: tra bút toán thật để đóng nghĩa vụ POSTED.
-            UUID journalId = postingService.getJournalEntryByBusinessKey(merchantId, eventKey)
-                    .map(j -> j.getId())
-                    .orElseThrow(() -> new IllegalStateException(
-                            "Trùng businessPostingKey nhưng không tìm thấy bút toán: " + eventKey, e));
-            markPosted(eventKey, journalId);
+            var existing = postingService.getJournalEntryByBusinessKey(merchantId, eventKey);
+            if (existing.isPresent()) {
+                markPosted(eventKey, existing.get().getId());
+            } else {
+                // Trùng key mà không tra được bút toán: ghi FAILED kèm lý do
+                // để đối soát, không để PENDING trống failure_reason.
+                markFailed(eventKey, "Trùng businessPostingKey nhưng không tìm thấy bút toán: " + eventKey);
+            }
         } catch (Exception e) {
             // Nghĩa vụ FAILED bền vững để đối soát/retry; không chặn thanh toán
             // đã commit nghĩa vụ PENDING, nhưng cũng không chỉ log.
@@ -125,14 +130,22 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
                 .orElse(false);
     }
 
+    // Snapshot số tiền/phương thức thu tại thời điểm phát sinh nghĩa vụ:
+    // retry dựng lại giao dịch gốc từ snapshot bất biến này, không đọc lại
+    // Order hiện tại (đơn có thể đã bị trả hàng/điều chỉnh sau đó).
+    // ON CONFLICT DO NOTHING giữ snapshot đầu tiên, không ghi đè lịch sử.
     private void insertPendingObligation(String merchantId, String storeId, String orderId,
-                                         String eventKey, LocalDate recognition) {
+                                         String eventKey, LocalDate recognition,
+                                         BigDecimal totalAmount, BigDecimal vatAmount,
+                                         boolean cashPayment, String actorId) {
         jdbcTemplate.update("""
                 INSERT INTO accounting_schema.posting_obligations
-                    (merchant_id, store_id, source_type, source_id, event_key, status, recognition_date)
-                VALUES (?, ?, 'ORDER', ?, ?, 'PENDING', ?)
+                    (merchant_id, store_id, source_type, source_id, event_key, status,
+                     recognition_date, total_amount, vat_amount, cash_payment, actor_id)
+                VALUES (?, ?, 'ORDER', ?, ?, 'PENDING', ?, ?, ?, ?, ?)
                 ON CONFLICT (event_key) DO NOTHING
-                """, merchantId, storeId, orderId, eventKey, recognition);
+                """, merchantId, storeId, orderId, eventKey, recognition,
+                totalAmount, vatAmount, cashPayment, actorId);
     }
 
     /** Cập nhật ở transaction riêng; không hạ POSTED, POSTED phải có journal. */

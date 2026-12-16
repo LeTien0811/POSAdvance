@@ -1,16 +1,39 @@
 package com.posadvance.platform.finance.api;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 
 /** FIN-07 contract sổ nợ khách do Finance sở hữu; module khác không chạm bảng nợ trực tiếp. */
 public interface CustomerDebtApi {
-    record DebtResult(UUID entryId, BigDecimal balance, boolean duplicate) { }
+    /**
+     * BCR-02 phân bổ thủ công: người dùng chọn tường minh khoản nợ gốc
+     * (CHARGE entry) của đúng khách và số tiền phân bổ cho từng khoản.
+     * Không FIFO, không mặc định, không tự chuyển phần thừa sang khoản khác
+     * và không ghi nhận tiền trả trước (advance).
+     */
+    record Allocation(UUID chargeEntryId, BigDecimal amount) { }
+
+    record DebtResult(UUID entryId, BigDecimal balance, boolean duplicate,
+                      List<UUID> closedOrderIds, List<Allocation> allocations) {
+        public DebtResult(UUID entryId, BigDecimal balance, boolean duplicate) {
+            this(entryId, balance, duplicate, List.of(), List.of());
+        }
+        public DebtResult(UUID entryId, BigDecimal balance, boolean duplicate,
+                          List<UUID> closedOrderIds) {
+            this(entryId, balance, duplicate, closedOrderIds, List.of());
+        }
+    }
 
     /** Ghi nợ từ checkout: idempotent theo orderId, cùng transaction với đơn. */
     DebtResult chargeForOrder(UUID merchantId, UUID customerId, UUID orderId, BigDecimal amount, String note);
 
-    /** Trả nợ: ghi REPAYMENT và biến động tiền vào MoneyAccount nguyên tử, idempotent theo key. */
+    /**
+     * Trả nợ BCR-02: bắt buộc allocations thủ công, tổng phân bổ phải bằng
+     * đúng số tiền thu; ghi REPAYMENT + từng allocation + biến động tiền vào
+     * MoneyAccount nguyên tử, idempotency gắn với payload.
+     */
     DebtResult repay(UUID merchantId, UUID actorMembershipId, UUID customerId, UUID moneyAccountId,
-                     BigDecimal amount, String idempotencyKey, String note);
+                     BigDecimal amount, String idempotencyKey, String note,
+                     List<Allocation> allocations);
 }

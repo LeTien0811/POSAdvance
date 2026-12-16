@@ -66,6 +66,81 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
                              BigDecimal totalAmount, BigDecimal taxableBase, BigDecimal vatAmount,
                              boolean cashPayment, String actorId, LocalDate recognitionDate,
                              BigDecimal cogsAmount) {
+        postSaleInternal(merchantId, storeId, orderId, "SALE:" + orderId + ":PRIMARY",
+                "PAID", totalAmount, vatAmount, cashPayment, actorId, recognitionDate,
+                cogsAmount, null);
+    }
+
+    @Override
+    public void postReceivableSale(String merchantId, String storeId, String orderId,
+                             BigDecimal totalAmount, BigDecimal taxableBase, BigDecimal vatAmount,
+                             String actorId, LocalDate recognitionDate,
+                             BigDecimal cogsAmount, String customerId) {
+        // Bán ghi nợ dùng cùng event key bán hàng: một đơn chỉ một bút toán
+        // doanh thu, dù thu tiền ngay hay ghi nợ rồi trả sau.
+        postSaleInternal(merchantId, storeId, orderId, "SALE:" + orderId + ":PRIMARY",
+                "RECEIVABLE", totalAmount, vatAmount, false, actorId, recognitionDate,
+                cogsAmount, customerId);
+    }
+
+    @Override
+    public void postDebtRepayment(String merchantId, String customerId,
+                             BigDecimal amount, boolean cashPayment, String actorId,
+                             LocalDate recognitionDate, String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank())
+            throw new IllegalArgumentException("Thiếu idempotencyKey trả nợ");
+        postSaleInternal(merchantId, null, customerId, "DEBT_REPAY:" + idempotencyKey,
+                "REPAYMENT", amount, null, cashPayment, actorId, recognitionDate,
+                null, customerId);
+    }
+
+    @Override
+    public void postDebtRepaymentForObligation(String merchantId, String customerId,
+                             String orderId, String chargeEntryId,
+                             BigDecimal amount, boolean cashPayment, String actorId,
+                             LocalDate recognitionDate, String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank() || chargeEntryId == null)
+            throw new IllegalArgumentException("Thiếu idempotencyKey/khoản nợ gốc trả nợ");
+        // Provenance gốc: policy của nghĩa vụ bán ghi nợ SALE:{order}:PRIMARY.
+        // Không có nghĩa vụ gốc (ghi nợ thủ công/ACCOUNTING chưa hiệu lực khi
+        // bán) thì explicitPolicyVersion=null -> mapping tại ngày thu.
+        String explicitPolicyVersion = null;
+        boolean useExplicitPolicy = false;
+        if (orderId != null) {
+            var rows = jdbcTemplate.query(
+                    "SELECT policy_version, recognition_date FROM accounting_schema.posting_obligations "
+                            + "WHERE merchant_id=? AND event_key=?",
+                    (rs, i) -> new Object[]{rs.getString(1), rs.getObject(2, LocalDate.class)},
+                    merchantId, "SALE:" + orderId + ":PRIMARY");
+            if (!rows.isEmpty()) {
+                useExplicitPolicy = true;
+                explicitPolicyVersion = (String) rows.get(0)[0];
+                if (explicitPolicyVersion == null && rows.get(0)[1] != null)
+                    explicitPolicyVersion = mappingResolver
+                            .resolve(merchantId, (LocalDate) rows.get(0)[1]).policyVersion();
+            }
+        }
+        postSaleInternal(merchantId, null, customerId, "DEBT_REPAY:" + idempotencyKey,
+                "REPAYMENT", amount, null, cashPayment, actorId, recognitionDate,
+                null, customerId, useExplicitPolicy, explicitPolicyVersion);
+    }
+
+    private void postSaleInternal(String merchantId, String storeId, String sourceId,
+                             String eventKey, String settlementType,
+                             BigDecimal totalAmount, BigDecimal vatAmount,
+                             boolean cashPayment, String actorId, LocalDate recognitionDate,
+                             BigDecimal cogsAmount, String customerId) {
+        postSaleInternal(merchantId, storeId, sourceId, eventKey, settlementType,
+                totalAmount, vatAmount, cashPayment, actorId, recognitionDate,
+                cogsAmount, customerId, false, null);
+    }
+
+    private void postSaleInternal(String merchantId, String storeId, String sourceId,
+                             String eventKey, String settlementType,
+                             BigDecimal totalAmount, BigDecimal vatAmount,
+                             boolean cashPayment, String actorId, LocalDate recognitionDate,
+                             BigDecimal cogsAmount, String customerId,
+                             boolean useExplicitPolicy, String explicitPolicyVersion) {
         if (totalAmount == null || totalAmount.signum() <= 0) return;
         if (!accountingEffective(merchantId, storeId)) {
             // ACCOUNTING chưa hiệu lực: bán hàng bình thường, không nghĩa vụ.
@@ -73,24 +148,22 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
         }
         LocalDate recognition = recognitionDate == null
                 ? LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")) : recognitionDate;
-        String eventKey = "SALE:" + orderId + ":PRIMARY";
+        // Snapshot policy_version của mapping hiệu lực tại ngày ghi nhận để
+        // retry ghi đúng phiên bản gốc (trước đây biến policyVersion chưa
+        // được khai báo trong postPaidSale — lỗi compile tiềm ẩn).
+        String policyVersion = useExplicitPolicy ? explicitPolicyVersion
+                : mappingResolver.resolve(merchantId, recognition).policyVersion();
 
-        // Bước 1: nghĩa vụ PENDING nguyên tử cùng transaction thanh toán.
+        // Bước 1: nghĩa vụ PENDING nguyên tử cùng transaction nghiệp vụ.
         // Không catch: lưu thất bại phải làm rollback cả giao dịch nguồn.
-        insertPendingObligation(merchantId, storeId, orderId, eventKey, recognition,
-                totalAmount, vatAmount, cashPayment, actorId, policyVersion, cogsAmount);
+        insertPendingObligation(merchantId, storeId, sourceId, eventKey, recognition,
+                totalAmount, vatAmount, cashPayment, actorId, policyVersion, cogsAmount,
+                settlementType, customerId);
 
-        // Bước 2 chạy SAU khi transaction thanh toán commit: nghĩa vụ PENDING
-        // phải nhìn thấy được từ transaction riêng cập nhật POSTED/FAILED, và
-        // không ghi sổ cho đơn có thể bị rollback. Không có transaction đang
-        // hoạt động (gọi ngoài luồng thanh toán/retry) thì chạy ngay.
-        // Snapshot đã lưu là nguồn sự thật duy nhất khi ghi sổ: callback
-        // KHÔNG truyền thẳng tham số request vào executePosting, vì nghĩa vụ
-        // có thể đã tồn tại từ trước với snapshot đầu tiên (ON CONFLICT DO
-        // NOTHING giữ nguyên) và payload hiện tại có thể xung đột (đơn đã
-        // trả hàng/điều chỉnh). Đọc lại dòng đã persist rồi mới ghi sổ.
-        Runnable posting = () -> executeFromPersistedSnapshot(merchantId, storeId, orderId, eventKey,
-                totalAmount, vatAmount, cashPayment, recognition, cogsAmount);
+        // Bước 2 chạy SAU khi transaction nghiệp vụ commit (xem ghi chú
+        // DEC-ACC-02): chỉ ghi sổ từ snapshot đã persist, không từ payload.
+        Runnable posting = () -> executeFromPersistedSnapshot(merchantId, storeId, sourceId, eventKey,
+                totalAmount, vatAmount, cashPayment, recognition, cogsAmount, settlementType);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override public void afterCommit() { posting.run(); }
@@ -99,7 +172,6 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
             posting.run();
         }
     }
-
 
     @Override
     public String retryObligation(String merchantId, UUID obligationId, String actorId) {
@@ -135,7 +207,8 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
             return "FAILED";
         }
         executePosting(merchantId, r[1], r[2], r[0], snap.totalAmount(), snap.vatAmount(),
-                snap.cashPayment(), actorId, snap.recognitionDate(), snap.policyVersion(), snap.cogsAmount());
+                snap.cashPayment(), actorId, snap.recognitionDate(), snap.policyVersion(), snap.cogsAmount(),
+                snap.settlementType());
         ObligationSnapshot after = loadPersistedSnapshot(r[0]);
         return after == null ? "FAILED" : after.status();
     }
@@ -143,11 +216,12 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
     /** Snapshot bất biến đọc từ posting_obligations — nguồn sự thật khi ghi sổ. */
     private record ObligationSnapshot(String status, LocalDate recognitionDate,
                                       BigDecimal totalAmount, BigDecimal vatAmount,
-                                      Boolean cashPayment, String actorId, String policyVersion, BigDecimal cogsAmount) {}
+                                      Boolean cashPayment, String actorId, String policyVersion, BigDecimal cogsAmount,
+                                      String settlementType, String customerId) {}
 
     private ObligationSnapshot loadPersistedSnapshot(String eventKey) {
         var rows = jdbcTemplate.query("""
-                SELECT status, recognition_date, total_amount, vat_amount, cash_payment, actor_id, policy_version, cogs_amount
+                SELECT status, recognition_date, total_amount, vat_amount, cash_payment, actor_id, policy_version, cogs_amount, settlement_type, customer_id
                 FROM accounting_schema.posting_obligations WHERE event_key = ?
                 """, (rs, i) -> new ObligationSnapshot(
                 rs.getString("status"),
@@ -155,14 +229,16 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
                 rs.getBigDecimal("total_amount"),
                 rs.getBigDecimal("vat_amount"),
                 (Boolean) rs.getObject("cash_payment"),
-                rs.getString("actor_id"), rs.getString("policy_version"), rs.getBigDecimal("cogs_amount")), eventKey);
+                rs.getString("actor_id"), rs.getString("policy_version"), rs.getBigDecimal("cogs_amount"),
+                rs.getString("settlement_type"), rs.getString("customer_id")), eventKey);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
     private void executeFromPersistedSnapshot(String merchantId, String storeId, String orderId,
                                               String eventKey, BigDecimal requestTotal,
                                               BigDecimal requestVat, boolean requestCash,
-                                              LocalDate requestRecognition, BigDecimal requestCogs) {
+                                              LocalDate requestRecognition, BigDecimal requestCogs,
+                                              String requestSettlementType) {
         ObligationSnapshot snap = loadPersistedSnapshot(eventKey);
         if (snap == null) {
             // Không có nghĩa vụ đã persist thì không ghi sổ từ payload request.
@@ -183,6 +259,9 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
                 || (requestVat != null && snap.vatAmount() != null
                     && snap.vatAmount().compareTo(requestVat) != 0)
                 || snap.cashPayment() != requestCash
+                || !java.util.Objects.equals(
+                        snap.settlementType() == null ? "PAID" : snap.settlementType(),
+                        requestSettlementType)
                 || !snap.recognitionDate().equals(requestRecognition);
         if (conflict) {
             log.warn("Payload xung đột snapshot nghĩa vụ eventKey={}: dùng snapshot đã lưu", eventKey);
@@ -198,22 +277,37 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
         }
         executePosting(merchantId, storeId, orderId, eventKey,
                 snap.totalAmount(), snap.vatAmount(), snap.cashPayment(),
-                snap.actorId(), snap.recognitionDate(), snap.policyVersion(), snap.cogsAmount());
+                snap.actorId(), snap.recognitionDate(), snap.policyVersion(), snap.cogsAmount(),
+                snap.settlementType());
     }
 
     private void executePosting(String merchantId, String storeId, String orderId, String eventKey,
                                 BigDecimal totalAmount, BigDecimal vatAmount, boolean cashPayment,
-                                String actorId, LocalDate recognition, String policyVersion, BigDecimal cogsAmount) {
+                                String actorId, LocalDate recognition, String policyVersion, BigDecimal cogsAmount,
+                                String settlementType) {
         BigDecimal vat = vatAmount == null ? BigDecimal.ZERO : vatAmount;
         BigDecimal revenue = totalAmount.subtract(vat);
         List<CreateJournalLineCommand> lines = new ArrayList<>();
         try {
             var mapping = mappingResolver.resolveVersion(merchantId, policyVersion, recognition);
-            lines.add(line(mapping.settlementAccount(cashPayment), totalAmount, BigDecimal.ZERO, "Thu tiền bán hàng"));
-            lines.add(line(mapping.revenueAccount(), BigDecimal.ZERO, revenue, "Doanh thu bán lẻ hàng hóa"));
-            if (vat.signum() > 0) lines.add(line(mapping.vatOutputAccount(), BigDecimal.ZERO, vat, "Thuế GTGT đầu ra phải nộp"));
+            String settlement = settlementType == null ? "PAID" : settlementType;
+            if ("REPAYMENT".equals(settlement)) {
+                // Khách trả nợ: tiền vào thật, giảm phải thu 131; doanh thu
+                // đã ghi nhận lúc bán ghi nợ nên không ghi lại.
+                lines.add(line(mapping.settlementAccount(cashPayment), totalAmount, BigDecimal.ZERO, "Thu tiền khách trả nợ"));
+                lines.add(line(mapping.receivableAccount(), BigDecimal.ZERO, totalAmount, "Giảm phải thu khách hàng"));
+            } else {
+                // PAID: Nợ 1111/1121. RECEIVABLE (bán ghi nợ): Nợ 131.
+                boolean receivable = "RECEIVABLE".equals(settlement);
+                lines.add(line(receivable ? mapping.receivableAccount()
+                                : mapping.settlementAccount(cashPayment),
+                        totalAmount, BigDecimal.ZERO,
+                        receivable ? "Phải thu khách hàng bán ghi nợ" : "Thu tiền bán hàng"));
+                lines.add(line(mapping.revenueAccount(), BigDecimal.ZERO, revenue, "Doanh thu bán lẻ hàng hóa"));
+                if (vat.signum() > 0) lines.add(line(mapping.vatOutputAccount(), BigDecimal.ZERO, vat, "Thuế GTGT đầu ra phải nộp"));
+            }
             // Giá vốn chỉ ghi khi có snapshot COGS dương; null là chưa đủ bằng chứng, không bịa 0.
-            if (cogsAmount != null && cogsAmount.signum() > 0) {
+            if (!"REPAYMENT".equals(settlementType) && cogsAmount != null && cogsAmount.signum() > 0) {
                 lines.add(line(mapping.cogsAccount(), cogsAmount, BigDecimal.ZERO, "Giá vốn hàng bán"));
                 lines.add(line(mapping.inventoryAccount(), BigDecimal.ZERO, cogsAmount, "Xuất kho hàng bán"));
             }
@@ -221,8 +315,10 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
                     .merchantId(merchantId).storeId(storeId)
                     .postingDate(recognition).entryDate(recognition)
                     .businessPostingKey(eventKey)
-                    .sourceModule("ORDER").sourceDocumentType("ORDER").sourceDocumentId(orderId)
-                    .description("Ghi sổ bán hàng đơn " + orderId)
+                    .sourceModule("REPAYMENT".equals(settlementType) ? "FINANCE" : "ORDER")
+                    .sourceDocumentType("REPAYMENT".equals(settlementType) ? "CUSTOMER_DEBT" : "ORDER")
+                    .sourceDocumentId(orderId)
+                    .description("REPAYMENT".equals(settlementType) ? "Ghi sổ khách trả nợ " + orderId : "Ghi sổ bán hàng đơn " + orderId)
                     .actorId(actorId == null ? "SYSTEM" : actorId)
                     .lines(lines).build());
             markPosted(eventKey, journal.getId());
@@ -259,15 +355,20 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
     private void insertPendingObligation(String merchantId, String storeId, String orderId,
                                          String eventKey, LocalDate recognition,
                                          BigDecimal totalAmount, BigDecimal vatAmount,
-                                         boolean cashPayment, String actorId, String policyVersion, BigDecimal cogsAmount) {
+                                         boolean cashPayment, String actorId, String policyVersion, BigDecimal cogsAmount,
+                                         String settlementType, String customerId) {
         jdbcTemplate.update("""
                 INSERT INTO accounting_schema.posting_obligations
                     (merchant_id, store_id, source_type, source_id, event_key, status,
-                     recognition_date, total_amount, vat_amount, cash_payment, actor_id, policy_version, cogs_amount)
-                VALUES (?, ?, 'ORDER', ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?)
+                     recognition_date, total_amount, vat_amount, cash_payment, actor_id, policy_version, cogs_amount,
+                     settlement_type, customer_id)
+                VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (event_key) DO NOTHING
-                """, merchantId, storeId, orderId, eventKey, recognition,
-                totalAmount, vatAmount, cashPayment, actorId, policyVersion, cogsAmount);
+                """, merchantId, storeId,
+                "REPAYMENT".equals(settlementType) ? "CUSTOMER_DEBT" : "ORDER",
+                orderId, eventKey, recognition,
+                totalAmount, vatAmount, cashPayment, actorId, policyVersion, cogsAmount,
+                settlementType, customerId);
     }
 
     /** Cập nhật ở transaction riêng; không hạ POSTED, POSTED phải có journal. */

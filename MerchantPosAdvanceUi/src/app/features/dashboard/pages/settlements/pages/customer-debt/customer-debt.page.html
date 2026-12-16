@@ -1,6 +1,7 @@
 <section>
   <h1>Sổ nợ khách hàng</h1>
   @if (error()) { <p role="alert">{{ error() }}</p> }
+  @if (notice()) { <p>{{ notice() }}</p> }
   <table>
     <thead><tr><th>Khách hàng</th><th>Số dư nợ</th><th>Số bút toán</th><th></th></tr></thead>
     <tbody>
@@ -11,7 +12,13 @@
     </tbody>
   </table>
   <form (ngSubmit)="record()">
-    <label>Mã khách <input [(ngModel)]="customerId" name="customerId" required /></label>
+    <label>Tên khách <input [(ngModel)]="lookupName" name="lookupName" /></label>
+    <label>Số điện thoại <input [(ngModel)]="lookupPhone" name="lookupPhone" /></label>
+    <button type="button" (click)="lookup()">Tra cứu khách</button>
+    @for (c of candidates(); track c.id) {
+      <button type="button" (click)="pick(c)">{{ c.name }} — {{ c.phone }}</button>
+    }
+    @if (selected()) { <p>Khách đã chọn: {{ selected()!.name }} — {{ selected()!.phone }}</p> }
     <label>Loại
       <select [(ngModel)]="entryType" name="entryType">
         <option value="CHARGE">Ghi nợ</option><option value="REPAYMENT">Khách trả</option>
@@ -21,6 +28,21 @@
         <select [(ngModel)]="moneyAccountId" name="moneyAccountId" required>
           @for (a of accounts(); track a.id) { <option [value]="a.id">{{ a.name }} ({{ a.accountType }})</option> }
         </select></label>
+      <fieldset>
+        <legend>Phân bổ thủ công theo khoản nợ (không tự động)</legend>
+        @for (o of obligations(); track o.chargeEntryId) {
+          <div>
+            <span>{{ o.createdAt }} — gốc {{ o.originalAmount }} {{ o.currency }},
+              đã phân bổ {{ o.allocatedAmount }}, còn lại {{ o.remainingAmount }}
+              @if (o.orderId) { (đơn {{ o.orderId }}) } {{ o.note }}</span>
+            <label>Phân bổ
+              <input type="number" min="0" [max]="o.remainingAmount"
+                     [(ngModel)]="allocationAmounts[o.chargeEntryId]"
+                     [name]="'alloc-' + o.chargeEntryId" /></label>
+          </div>
+        } @empty { <p>Khách không còn khoản nợ mở.</p> }
+        <p>Tổng phân bổ: {{ allocatedTotal() }} / Số tiền thu: {{ amount ?? 0 }}</p>
+      </fieldset>
     }
     <label>Số tiền <input type="number" min="0" [(ngModel)]="amount" name="amount" required /></label>
     <label>Ghi chú <input [(ngModel)]="note" name="note" /></label>

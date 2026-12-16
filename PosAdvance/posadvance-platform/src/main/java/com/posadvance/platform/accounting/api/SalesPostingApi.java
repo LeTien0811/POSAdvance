@@ -27,5 +27,42 @@ public interface SalesPostingApi {
                 cashPayment, actorId, recognitionDate);
     }
 
+    /**
+     * FIN-07/ACC-05 bán ghi nợ: doanh thu ghi nhận khi bán, Nợ 131 phải thu
+     * khách hàng (không Nợ 1111/1121 vì chưa thu tiền), Có doanh thu + VAT.
+     * Cùng nghĩa vụ bền vững DEC-ACC-02, event key SALE:{orderId}:PRIMARY.
+     */
+    default void postReceivableSale(String merchantId, String storeId, String orderId,
+                      BigDecimal totalAmount, BigDecimal taxableBase, BigDecimal vatAmount,
+                      String actorId, LocalDate recognitionDate,
+                      BigDecimal cogsAmount, String customerId) {
+        throw new UnsupportedOperationException("RECEIVABLE_POSTING_NOT_IMPLEMENTED");
+    }
+
+    /**
+     * FIN-07 khách trả nợ (từng phần): Nợ 1111/1121 theo tài khoản tiền nhận,
+     * Có 131. Không ghi lại doanh thu/VAT. Idempotent theo idempotencyKey của
+     * bút toán trả nợ, event key DEBT_REPAY:{key}.
+     */
+    default void postDebtRepayment(String merchantId, String customerId,
+                      BigDecimal amount, boolean cashPayment, String actorId,
+                      LocalDate recognitionDate, String idempotencyKey) {
+        throw new UnsupportedOperationException("DEBT_REPAYMENT_POSTING_NOT_IMPLEMENTED");
+    }
+
+    /**
+     * BCR-02 thu nợ theo MỘT allocation tới khoản nợ gốc cụ thể: truy vết
+     * chargeEntryId trong event key, giữ tài khoản phải thu/policy gốc của
+     * đơn bán ghi nợ (orderId) thay vì mapping tại ngày thu. Không ghi lại
+     * doanh thu/VAT. orderId null = ghi nợ thủ công, dùng mapping hiện hành.
+     */
+    default void postDebtRepaymentForObligation(String merchantId, String customerId,
+                      String orderId, String chargeEntryId,
+                      BigDecimal amount, boolean cashPayment, String actorId,
+                      LocalDate recognitionDate, String idempotencyKey) {
+        postDebtRepayment(merchantId, customerId, amount, cashPayment, actorId,
+                recognitionDate, idempotencyKey);
+    }
+
     String retryObligation(String merchantId, java.util.UUID obligationId, String actorId);
 }

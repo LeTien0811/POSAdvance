@@ -2,13 +2,15 @@ package com.posadvance.platform.finance.internal.debt;
 
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.security.RequirePermission;
+import com.posadvance.platform.finance.api.CustomerDebtApi;
 import com.posadvance.platform.finance.api.FinancePermissions;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.*;
 
-/** FIN-07 API sổ nợ khách, Merchant chỉ từ WorkingContext. */
+/** FIN-07 API sổ nợ khách, Merchant chỉ từ WorkingContext. BCR-02: trả nợ
+ *  bắt buộc allocations thủ công theo khoản nợ gốc đã chọn. */
 @RestController
 @RequestMapping("/api/v1/finance/customer-debt")
 public class CustomerDebtController {
@@ -17,31 +19,48 @@ public class CustomerDebtController {
     public CustomerDebtController(CustomerDebtService service, CurrentActorContextProvider actors) {
         this.service = service; this.actors = actors;
     }
+    public record AllocationRequest(UUID chargeEntryId, BigDecimal amount) { }
     public record RecordRequest(UUID customerId, UUID orderId, String entryType, BigDecimal amount,
-                                String idempotencyKey, String note, UUID moneyAccountId) { }
+                                String idempotencyKey, String note, UUID moneyAccountId,
+                                String currency, List<AllocationRequest> allocations) { }
 
     @GetMapping("/balances")
     @RequirePermission(action = FinancePermissions.PAYMENT_DIRECTORY, resourceType = "FINANCE")
     public List<CustomerDebtService.Balance> balances() {
-        return service.balances(actors.current().merchantId());
+        return service.balances(UUID.fromString(actors.current().merchantId()));
     }
 
     @GetMapping("/{customerId}/entries")
     @RequirePermission(action = FinancePermissions.PAYMENT_DIRECTORY, resourceType = "FINANCE")
     public List<CustomerDebtService.Entry> entries(@PathVariable UUID customerId) {
-        return service.entries(actors.current().merchantId(), customerId);
+        return service.entries(UUID.fromString(actors.current().merchantId()), customerId);
+    }
+
+    /** Khoản nợ còn mở (gốc/đã phân bổ/còn lại) để chọn phân bổ thủ công. */
+    @GetMapping("/{customerId}/open-obligations")
+    @RequirePermission(action = FinancePermissions.PAYMENT_DIRECTORY, resourceType = "FINANCE")
+    public List<CustomerDebtService.OpenObligation> openObligations(@PathVariable UUID customerId) {
+        return service.openObligations(UUID.fromString(actors.current().merchantId()), customerId);
     }
 
     @PostMapping("/entries")
     @RequirePermission(action = FinancePermissions.PAYMENT_OPERATION, resourceType = "FINANCE")
     public CustomerDebtService.RecordResult record(@RequestBody RecordRequest r) {
         var actor = actors.current();
+        if (r.currency() != null && !"VND".equals(r.currency()))
+            throw new IllegalArgumentException("BCR-02: tiền tệ không hợp lệ");
         if ("REPAYMENT".equals(r.entryType())) {
-            var result = service.repay(actor.merchantId(), actor.membershipId(), r.customerId(),
-                    r.moneyAccountId(), r.amount(), r.idempotencyKey(), r.note());
-            return new CustomerDebtService.RecordResult(result.entryId(), result.balance(), result.duplicate());
+            var allocations = r.allocations() == null ? null
+                    : r.allocations().stream()
+                            .map(a -> new CustomerDebtApi.Allocation(a.chargeEntryId(), a.amount()))
+                            .toList();
+            var result = service.repay(UUID.fromString(actor.merchantId()),
+                    UUID.fromString(actor.membershipId()), r.customerId(),
+                    r.moneyAccountId(), r.amount(), r.idempotencyKey(), r.note(), allocations);
+            return new CustomerDebtService.RecordResult(result.entryId(), result.balance(),
+                    result.duplicate(), result.closedOrderIds());
         }
-        return service.record(actor.merchantId(), actor.membershipId(), r.customerId(), r.orderId(),
-                r.entryType(), r.amount(), r.idempotencyKey(), r.note());
+        return service.record(UUID.fromString(actor.merchantId()), UUID.fromString(actor.membershipId()),
+                r.customerId(), r.orderId(), r.entryType(), r.amount(), r.idempotencyKey(), r.note());
     }
 }

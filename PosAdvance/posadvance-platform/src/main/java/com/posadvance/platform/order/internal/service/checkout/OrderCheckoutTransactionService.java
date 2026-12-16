@@ -55,6 +55,8 @@ public class OrderCheckoutTransactionService {
     private com.posadvance.platform.product.api.StoreSellingPolicyApi storeSellingPolicy;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.posadvance.platform.finance.api.CustomerDebtApi customerDebt;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.posadvance.platform.accounting.api.SalesPostingApi salesPosting;
 
 
     @jakarta.persistence.PersistenceContext
@@ -577,6 +579,22 @@ public class OrderCheckoutTransactionService {
             if (customerDebt == null) throw new BusinessException("CUSTOMER_DEBT_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
             customerDebt.chargeForOrder(UUID.fromString(merchantId), UUID.fromString(request.getCustomerId()),
                     saved.getId(), saved.getTotalAmount(), "Ghi nợ đơn " + saved.getOrderCode());
+            // Doanh thu ghi nhận khi bán ghi nợ: Nợ 131/Có doanh thu+VAT
+            // (nghĩa vụ cùng transaction, ghi sổ sau commit). Trả nợ sau này
+            // chỉ Nợ tiền/Có 131, đóng đơn không ghi lại doanh thu.
+            if (salesPosting != null) {
+                java.math.BigDecimal cogs = java.math.BigDecimal.ZERO;
+                boolean cogsKnown = saved.getItems() != null;
+                if (cogsKnown) for (OrderItem i : saved.getItems()) {
+                    if (i.getLineCogs() != null) cogs = cogs.add(i.getLineCogs());
+                    else if (!"SERVICE".equals(i.getProductKind())) { cogsKnown = false; break; }
+                }
+                salesPosting.postReceivableSale(merchantId, storeId, saved.getId().toString(),
+                        saved.getTotalAmount(), saved.getTotalTaxableBase(), saved.getTotalVatAmount(),
+                        saved.getCashierKeycloakUserId(),
+                        java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")),
+                        cogsKnown ? cogs : null, request.getCustomerId());
+            }
         }
         if (reservation && saved.getReservationId() != null) {
             cartEntityManager.lock(saved, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);

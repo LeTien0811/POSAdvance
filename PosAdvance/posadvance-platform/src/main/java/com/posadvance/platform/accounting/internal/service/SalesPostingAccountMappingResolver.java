@@ -23,14 +23,14 @@ public class SalesPostingAccountMappingResolver {
     public record Mapping(String policyVersion, String cashAccount,
                           String bankAccount, String revenueAccount,
                           String vatOutputAccount, String cogsAccount,
-                          String inventoryAccount) {
+                          String inventoryAccount, String receivableAccount) {
         public String settlementAccount(boolean cashPayment) {
             return cashPayment ? cashAccount : bankAccount;
         }
     }
 
     static final Mapping DEFAULT_MAPPING =
-            new Mapping(null, "1111", "1121", "5111", "33311", "632", "1561");
+            new Mapping(null, "1111", "1121", "5111", "33311", "632", "1561", "131");
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -39,7 +39,7 @@ public class SalesPostingAccountMappingResolver {
         var rows = jdbcTemplate.query("""
                 SELECT policy_version, cash_account_code, bank_account_code,
                        revenue_account_code, vat_output_account_code,
-                       cogs_account_code, inventory_account_code
+                       cogs_account_code, inventory_account_code, receivable_account_code
                 FROM accounting_schema.posting_account_mappings
                 WHERE merchant_id = ? AND event_type = 'SALE' AND status = 'APPROVED'
                   AND effective_from <= ?
@@ -51,7 +51,8 @@ public class SalesPostingAccountMappingResolver {
                 rs.getString("bank_account_code"), rs.getString("revenue_account_code"),
                 rs.getString("vat_output_account_code"),
                 rs.getString("cogs_account_code") == null ? "632" : rs.getString("cogs_account_code"),
-                rs.getString("inventory_account_code") == null ? "1561" : rs.getString("inventory_account_code")),
+                rs.getString("inventory_account_code") == null ? "1561" : rs.getString("inventory_account_code"),
+                rs.getString("receivable_account_code") == null ? "131" : rs.getString("receivable_account_code")),
                 merchantId, recognitionDate, recognitionDate);
         return rows.isEmpty() ? DEFAULT_MAPPING : rows.get(0);
     }
@@ -69,7 +70,7 @@ public class SalesPostingAccountMappingResolver {
         var rows = jdbcTemplate.query("""
                 SELECT policy_version, cash_account_code, bank_account_code,
                        revenue_account_code, vat_output_account_code,
-                       cogs_account_code, inventory_account_code
+                       cogs_account_code, inventory_account_code, receivable_account_code
                 FROM accounting_schema.posting_account_mappings
                 WHERE merchant_id = ? AND event_type = 'SALE' AND policy_version = ?
                   AND status IN ('APPROVED', 'RETIRED')
@@ -79,7 +80,8 @@ public class SalesPostingAccountMappingResolver {
                 rs.getString("bank_account_code"), rs.getString("revenue_account_code"),
                 rs.getString("vat_output_account_code"),
                 rs.getString("cogs_account_code") == null ? "632" : rs.getString("cogs_account_code"),
-                rs.getString("inventory_account_code") == null ? "1561" : rs.getString("inventory_account_code")), merchantId, policyVersion);
+                rs.getString("inventory_account_code") == null ? "1561" : rs.getString("inventory_account_code"),
+                rs.getString("receivable_account_code") == null ? "131" : rs.getString("receivable_account_code")), merchantId, policyVersion);
         if (rows.isEmpty()) {
             throw new IllegalStateException(
                     "Không tìm thấy mapping ghi sổ phiên bản " + policyVersion);
@@ -110,7 +112,7 @@ public class SalesPostingAccountMappingResolver {
         return jdbcTemplate.query("""
                 SELECT policy_version, cash_account_code, bank_account_code,
                        revenue_account_code, vat_output_account_code,
-                       cogs_account_code, inventory_account_code,
+                       cogs_account_code, inventory_account_code, receivable_account_code,
                        effective_from, effective_to, approved_at
                 FROM accounting_schema.posting_account_mappings
                 WHERE merchant_id = ? AND event_type = 'SALE'
@@ -124,7 +126,8 @@ public class SalesPostingAccountMappingResolver {
                         rs.getString("bank_account_code"), rs.getString("revenue_account_code"),
                         rs.getString("vat_output_account_code"),
                         rs.getString("cogs_account_code") == null ? "632" : rs.getString("cogs_account_code"),
-                        rs.getString("inventory_account_code") == null ? "1561" : rs.getString("inventory_account_code")),
+                        rs.getString("inventory_account_code") == null ? "1561" : rs.getString("inventory_account_code"),
+                rs.getString("receivable_account_code") == null ? "131" : rs.getString("receivable_account_code")),
                 rs.getObject("effective_from", LocalDate.class),
                 rs.getObject("effective_to", LocalDate.class),
                 rs.getObject("approved_at", java.time.OffsetDateTime.class)),

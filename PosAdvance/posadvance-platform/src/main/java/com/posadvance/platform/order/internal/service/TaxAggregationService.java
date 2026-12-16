@@ -1,0 +1,251 @@
+package com.posadvance.platform.order.internal.service;
+
+import com.posadvance.platform.accounting.api.tax.TaxPermissions;
+import com.posadvance.platform.authorization.api.AuthorizationApi;
+import com.posadvance.platform.common.context.CurrentActorContextProvider;
+import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.order.internal.dto.response.TaxAggregationResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * WP-09 — Tổng hợp dữ liệu thuế theo kỳ cho Merchant trong WorkingContext.
+ *
+ * <p>Nguồn số liệu duy nhất là snapshot thuế đã lưu trên
+ * {@code order_schema.orders} / {@code order_schema.order_items}
+ * (V5_3: total_taxable_base, total_vat_amount, tax_category, tax_rate_code,
+ * vat_rate, taxable_base, vat_amount, non_taxable_amount, outside_scope_amount).
+ * Không tính lại thuế lịch sử từ cấu hình VAT hiện tại của sản phẩm, không
+ * suy diễn KCT/KKKNT thành VAT 0%: các phân loại đó giữ nguyên tax_category
+ * snapshot và số tiền non-taxable/outside-scope riêng.</p>
+ *
+ * <p>Chỉ đơn đã chốt tài chính (PAID/FULFILLED/COMPLETED theo OrderStatus) và
+ * đã tính thuế (tax_calculation_status='CALCULATED', cùng tiêu chí
+ * DraftTaxDataService) mới vào tổng. Đơn UNCLASSIFIED_LEGACY/FAILED_CLOSED
+ * được liệt kê riêng ở completeness để đối soát, không cộng vào tổng.
+ * Kỳ lọc theo created_at [đầu tháng, đầu tháng sau); tax_point_at còn thiếu
+ * được đếm cảnh báo vì DraftTaxData ghi nhận tax point chưa được xác minh
+ * là căn cứ kỳ khai chính thức.</p>
+ */
+@Service
+@RequiredArgsConstructor
+public class TaxAggregationService {
+
+    private final CurrentActorContextProvider actors;
+    private final AuthorizationApi authorization;
+    private final JdbcTemplate jdbc;
+
+    @Transactional(readOnly = true)
+    public TaxAggregationResponse aggregate(String period) {
+        String merchantId = requireTaxReportActor();
+        YearMonth month = parsePeriod(period);
+        LocalDateTime from = month.atDay(1).atStartOfDay();
+        LocalDateTime to = month.plusMonths(1).atDay(1).atStartOfDay();
+
+        // Tổng hợp cấp dòng hàng theo phân loại thuế snapshot; order ids để truy vết chứng từ nguồn.
+        List<TaxAggregationResponse.Classification> classifications = jdbc.query("""
+                SELECT i.tax_category, i.tax_rate_code, i.vat_rate,
+                       COALESCE(SUM(i.taxable_base), 0)        AS taxable_revenue,
+                       COALESCE(SUM(i.vat_amount), 0)          AS vat_amount,
+                       COALESCE(SUM(i.non_taxable_amount), 0)  AS non_taxable_amount,
+                       COALESCE(SUM(i.outside_scope_amount), 0) AS outside_scope_amount,
+                       COUNT(*)                                AS line_count,
+                       COUNT(DISTINCT o.id)                    AS order_count,
+                       ARRAY_AGG(DISTINCT o.id::text)          AS source_order_ids
+                FROM order_schema.orders o
+                JOIN order_schema.order_items i ON i.order_id = o.id
+                WHERE o.merchant_id = ?
+                  AND o.status IN ('PAID', 'FULFILLED', 'COMPLETED')
+                  AND o.tax_calculation_status = 'CALCULATED'
+                  AND o.created_at >= ? AND o.created_at < ?
+                GROUP BY i.tax_category, i.tax_rate_code, i.vat_rate
+                ORDER BY i.tax_category NULLS LAST, i.tax_rate_code NULLS LAST, i.vat_rate NULLS LAST
+                """,
+                (rs, rowNum) -> new TaxAggregationResponse.Classification(
+                        rs.getString("tax_category"),
+                        rs.getString("tax_rate_code"),
+                        rs.getBigDecimal("vat_rate"),
+                        rs.getBigDecimal("taxable_revenue"),
+                        rs.getBigDecimal("vat_amount"),
+                        rs.getBigDecimal("non_taxable_amount"),
+                        rs.getBigDecimal("outside_scope_amount"),
+                        rs.getLong("line_count"),
+                        rs.getLong("order_count"),
+                        toStringList(rs.getArray("source_order_ids"))),
+                merchantId, Timestamp.valueOf(from), Timestamp.valueOf(to));
+
+        // Tổng cấp đơn để đối soát chéo với tổng cấp dòng.
+        TaxAggregationResponse.Totals totals = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(total_taxable_base), 0)       AS taxable_revenue,
+                       COALESCE(SUM(total_vat_amount), 0)         AS vat_amount,
+                       COALESCE(SUM(total_non_taxable_amount), 0) AS non_taxable_amount,
+                       COALESCE(SUM(total_outside_scope_amount), 0) AS outside_scope_amount,
+                       COALESCE(SUM(total_amount), 0)             AS customer_payable,
+                       COUNT(*)                                   AS order_count
+                FROM order_schema.orders
+                WHERE merchant_id = ?
+                  AND status IN ('PAID', 'FULFILLED', 'COMPLETED')
+                  AND tax_calculation_status = 'CALCULATED'
+                  AND created_at >= ? AND created_at < ?
+                """,
+                (rs, rowNum) -> new TaxAggregationResponse.Totals(
+                        rs.getBigDecimal("taxable_revenue"),
+                        rs.getBigDecimal("vat_amount"),
+                        rs.getBigDecimal("non_taxable_amount"),
+                        rs.getBigDecimal("outside_scope_amount"),
+                        rs.getBigDecimal("customer_payable"),
+                        rs.getLong("order_count")),
+                merchantId, Timestamp.valueOf(from), Timestamp.valueOf(to));
+
+        // Đơn đã chốt tài chính nhưng chưa có snapshot thuế CALCULATED: báo riêng, không cộng tổng.
+        List<String> unclassifiedIds = jdbc.queryForList("""
+                SELECT id::text FROM order_schema.orders
+                WHERE merchant_id = ?
+                  AND status IN ('PAID', 'FULFILLED', 'COMPLETED')
+                  AND tax_calculation_status <> 'CALCULATED'
+                  AND created_at >= ? AND created_at < ?
+                ORDER BY created_at, id
+                """, String.class, merchantId, Timestamp.valueOf(from), Timestamp.valueOf(to));
+
+        Long missingTaxPoint = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM order_schema.orders
+                WHERE merchant_id = ?
+                  AND status IN ('PAID', 'FULFILLED', 'COMPLETED')
+                  AND tax_calculation_status = 'CALCULATED'
+                  AND tax_point_at IS NULL
+                  AND created_at >= ? AND created_at < ?
+                """, Long.class, merchantId, Timestamp.valueOf(from), Timestamp.valueOf(to));
+
+        // Trả hàng/điều chỉnh: return_status mặc định 'NOT_RETURNED' (Order entity);
+        // giá trị khác chưa có quy tắc cấn trừ đã duyệt nên chỉ đếm cảnh báo, không tự trừ vào tổng.
+        Long returned = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM order_schema.orders
+                WHERE merchant_id = ?
+                  AND status IN ('PAID', 'FULFILLED', 'COMPLETED')
+                  AND return_status <> 'NOT_RETURNED'
+                  AND created_at >= ? AND created_at < ?
+                """, Long.class, merchantId, Timestamp.valueOf(from), Timestamp.valueOf(to));
+
+        List<String> warnings = new ArrayList<>();
+        warnings.add("SUPPORTING_DATA_ONLY_NOT_OFFICIAL_TAX_DECLARATION");
+        warnings.add("PERIOD_FILTERED_BY_ORDER_CREATED_AT_TAX_POINT_NOT_VERIFIED_AS_FILING_BASIS");
+        if (!unclassifiedIds.isEmpty()) {
+            warnings.add("UNCLASSIFIED_ORDERS_EXCLUDED_FROM_TOTALS");
+        }
+        if (missingTaxPoint != null && missingTaxPoint > 0) {
+            warnings.add("TAX_POINT_MISSING_ON_CALCULATED_ORDERS");
+        }
+        if (returned != null && returned > 0) {
+            warnings.add("RETURNS_OR_ADJUSTMENTS_NOT_NETTED_REQUIRES_RECONCILIATION");
+        }
+        warnings.add("INPUT_TAX_NOT_INCLUDED_NO_ELIGIBLE_SOURCE_EVIDENCE");
+
+        return new TaxAggregationResponse(
+                merchantId,
+                month.toString(),
+                from.toString(),
+                to.toString(),
+                "DRAFT_AGGREGATION",
+                classifications,
+                totals,
+                new TaxAggregationResponse.Completeness(
+                        totals == null ? 0 : totals.orderCount(),
+                        unclassifiedIds.size(),
+                        unclassifiedIds,
+                        missingTaxPoint == null ? 0 : missingTaxPoint,
+                        returned == null ? 0 : returned,
+                        List.copyOf(warnings)));
+    }
+
+    /** CSV dữ liệu hỗ trợ khai thuế; ghi rõ không phải tờ khai chính thức ở mọi dòng. */
+    @Transactional(readOnly = true)
+    public String exportCsv(String period) {
+        TaxAggregationResponse r = aggregate(period);
+        StringBuilder csv = new StringBuilder(
+                "purpose,merchantId,period,taxCategory,taxRateCode,vatRate,taxableRevenue,vatAmount,"
+                        + "nonTaxableAmount,outsideScopeAmount,lineCount,orderCount,sourceOrderIds\r\n");
+        for (TaxAggregationResponse.Classification c : r.classifications()) {
+            csv.append("SUPPORTING_DATA_FOR_TAX_DECLARATION_NOT_OFFICIAL_FILING,")
+                    .append(cell(r.merchantId())).append(',')
+                    .append(cell(r.period())).append(',')
+                    .append(cell(c.taxCategory())).append(',')
+                    .append(cell(c.taxRateCode())).append(',')
+                    .append(cell(decimal(c.vatRate()))).append(',')
+                    .append(cell(decimal(c.taxableRevenue()))).append(',')
+                    .append(cell(decimal(c.vatAmount()))).append(',')
+                    .append(cell(decimal(c.nonTaxableAmount()))).append(',')
+                    .append(cell(decimal(c.outsideScopeAmount()))).append(',')
+                    .append(c.lineCount()).append(',')
+                    .append(c.orderCount()).append(',')
+                    .append(cell(String.join(";", c.sourceOrderIds())))
+                    .append("\r\n");
+        }
+        return csv.toString();
+    }
+
+    /** Merchant lấy từ WorkingContext/actor, không nhận merchantId từ client; kiểm tra quyền TAX_REPORT như DraftTaxDataService. */
+    private String requireTaxReportActor() {
+        var actor = actors.current();
+        if (actor == null || actor.merchantId() == null || actor.membershipId() == null
+                || actor.keycloakUserId() == null) {
+            throw denied();
+        }
+        var decision = authorization.checkPermission(actor.merchantId(), actor.keycloakUserId(),
+                TaxPermissions.TAX_REPORT);
+        if (decision == null || !decision.allowed()
+                || !actor.merchantId().equals(decision.merchantId())
+                || !actor.membershipId().equals(decision.membershipId())) {
+            throw denied();
+        }
+        return actor.merchantId();
+    }
+
+    private static YearMonth parsePeriod(String period) {
+        try {
+            return YearMonth.parse(period);
+        } catch (DateTimeParseException | NullPointerException ex) {
+            throw new BusinessException("period must be YYYY-MM", HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private static List<String> toStringList(java.sql.Array array) throws java.sql.SQLException {
+        if (array == null) {
+            return List.of();
+        }
+        Object[] values = (Object[]) array.getArray();
+        List<String> result = new ArrayList<>(values.length);
+        for (Object value : values) {
+            result.add(String.valueOf(value));
+        }
+        return List.copyOf(result);
+    }
+
+    private static String decimal(BigDecimal value) {
+        return value == null ? null : value.toPlainString();
+    }
+
+    /** Chống CSV injection giống DraftTaxDataService.export. */
+    private static String cell(String value) {
+        String s = value == null ? "" : value;
+        String lead = s.stripLeading();
+        if (!lead.isEmpty() && "=+-@".indexOf(lead.charAt(0)) >= 0) {
+            s = "'" + s;
+        }
+        return "\"" + s.replace("\"", "\"\"") + "\"";
+    }
+
+    private static BusinessException denied() {
+        return new BusinessException("Tax aggregation access denied", HttpStatus.FORBIDDEN);
+    }
+}

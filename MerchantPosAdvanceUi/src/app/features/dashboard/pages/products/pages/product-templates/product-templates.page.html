@@ -4,7 +4,8 @@
 
   <div class="flex gap-2">
     <input pInputText [(ngModel)]="keyword" placeholder="Tìm theo tên mẫu…" (keyup.enter)="search()" />
-    <input pInputText [(ngModel)]="categoryId" placeholder="Mã danh mục (không bắt buộc)" />
+    <p-select [options]="categoryOptions()" [(ngModel)]="categoryId" optionLabel="label" optionValue="value"
+      placeholder="Tất cả danh mục" [showClear]="true" [filter]="true" (onChange)="search()" />
     <p-button label="Tìm kiếm" (onClick)="search()" />
   </div>
 
@@ -18,7 +19,7 @@
     <ng-template pTemplate="body" let-t>
       <tr>
         <td>{{ t.name }}</td><td>{{ t.templateCode }}</td>
-        <td>{{ t.categoryId || '—' }}</td><td>{{ t.status }}</td>
+        <td>{{ categoryLabel(t.categoryId) }}</td><td>{{ t.status }}</td>
         <td><p-button label="Dùng mẫu này" size="small" (onClick)="openAdopt(t)" /></td>
       </tr>
     </ng-template>

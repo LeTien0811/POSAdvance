@@ -8,6 +8,7 @@ import { InputNumberModule } from 'primeng/inputnumber';
 import { SelectModule } from 'primeng/select';
 import { CheckboxModule } from 'primeng/checkbox';
 import { ProductTemplateService } from '../../../../../../core/services/products/product-template.service';
+import { CategoryService } from '../../../../../../core/services/products/category.service';
 import {
   ProductTemplate, VAT_OPTIONS,
 } from '../../../../../../shared/interfaces/product-template.interface';
@@ -27,6 +28,9 @@ import {
 })
 export class ProductTemplatesPage implements OnInit {
   private readonly service = inject(ProductTemplateService);
+  private readonly categoryService = inject(CategoryService);
+  // Dropdown danh mục thật từ category.service (không nhập mã thủ công).
+  readonly categoryOptions = signal<{ label: string; value: string }[]>([]);
   readonly vatOptions = VAT_OPTIONS;
   readonly templates = signal<ProductTemplate[]>([]);
   readonly loading = signal(false);
@@ -42,11 +46,27 @@ export class ProductTemplatesPage implements OnInit {
   form = { initialPrice: null as number | null, vatClassification: 'RATE_8',
     unitCode: '', sku: '', barcode: '', trackInventory: true };
 
-  ngOnInit(): void { this.load(); }
+  ngOnInit(): void { this.loadCategories(); this.load(); }
+
+  private loadCategories(): void {
+    this.categoryService.getCategoriesPaged({ page: 0, size: 100 }).subscribe({
+      next: (res: any) => {
+        const items = res?.items ?? res?.content ?? res?.data?.content ?? [];
+        this.categoryOptions.set(items.map((c: any) => ({
+          label: c.name ?? c.code ?? String(c.id), value: String(c.id),
+        })));
+      },
+      error: () => this.categoryOptions.set([]),
+    });
+  }
+
+  categoryLabel(id?: string): string {
+    return this.categoryOptions().find(o => o.value === String(id))?.label ?? id ?? '—';
+  }
 
   load(): void {
     this.loading.set(true); this.error.set('');
-    this.service.list(this.keyword.trim(), this.categoryId.trim(), this.page, this.size).subscribe({
+    this.service.list(this.keyword.trim(), (this.categoryId ?? '').trim(), this.page, this.size).subscribe({
       next: (res: any) => { this.templates.set(res?.data ?? res ?? []); this.loading.set(false); },
       error: () => { this.error.set('Không tải được danh sách mẫu sản phẩm.'); this.loading.set(false); },
     });

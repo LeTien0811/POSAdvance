@@ -277,6 +277,17 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         keywords: 'san pham hang hoa bien the gia ban ton kho sku barcode',
       },
       {
+        id: 'product-templates',
+        label: 'Mẫu sản phẩm',
+        icon: 'heroSquaresPlusMini',
+        route: '/dashboard/products/templates',
+        access: {
+          contexts: CONTEXTS.ALL,
+          anyOf: [P.PRODUCT.CATALOG, P.PRODUCT.ADOPTION, P.PRODUCT.MANAGEMENT],
+        },
+        keywords: 'mau san pham tham chieu template adopt dung mau',
+      },
+      {
         id: 'product-pricing',
         label: 'Giá bán & Khuyến mãi',
         icon: 'heroReceiptPercentMini',

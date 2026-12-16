@@ -37,9 +37,10 @@ public class ProductTemplateController {
     public ResponseEntity<ApiResponse<List<ProductTemplateDto>>> list(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String categoryId,
+            @RequestParam(required = false) String businessActivityCode,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(ApiResponse.ok(service.listPublished(keyword, categoryId, page, size)));
+        return ResponseEntity.ok(ApiResponse.ok(service.listPublished(keyword, categoryId, businessActivityCode, page, size)));
     }
 
     @PostMapping("/{templateId}/adopt")

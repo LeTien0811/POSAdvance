@@ -4,6 +4,8 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import com.posadvance.platform.group.api.GroupCapabilityApi;
+import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -42,6 +44,8 @@ public class PostingAccountMappingService {
     }
 
     private final JdbcTemplate jdbcTemplate;
+    private final GroupCapabilityApi groupCapabilityApi;
+    private final OrganizationBranchApi organizationBranchApi;
 
     public List<MappingView> list(String merchantId) {
         return jdbcTemplate.query("""
@@ -67,8 +71,10 @@ public class PostingAccountMappingService {
     }
 
     @Transactional
-    public MappingView createDraft(String merchantId, CreateMapping request) {
+    public MappingView createDraft(String merchantId, String actorMembershipId, CreateMapping request) {
+        requireMerchantActor(merchantId, actorMembershipId);
         validate(request);
+        validateAccountsExistActivePostable(merchantId, request);
         UUID id = UUID.randomUUID();
         int inserted = jdbcTemplate.update("""
                 INSERT INTO accounting_schema.posting_account_mappings
@@ -93,9 +99,21 @@ public class PostingAccountMappingService {
     /** Duyệt một lần: chỉ DRAFT của đúng Merchant mới chuyển APPROVED. */
     @Transactional
     public MappingView approve(String merchantId, UUID id, String actorMembershipId) {
-        if (actorMembershipId == null || actorMembershipId.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Thiếu danh tính người duyệt");
+        requireMerchantActor(merchantId, actorMembershipId);
+        requireAccountingCapabilitySelected(merchantId);
+        MappingView draft = findForUpdate(merchantId, id);
+        if (draft == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy mapping");
         }
+        if (!"DRAFT".equals(draft.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Mapping không còn ở trạng thái DRAFT");
+        }
+        // Duyệt lại tại thời điểm approve: COA có thể đã đổi sau khi tạo DRAFT.
+        validateAccountsExistActivePostable(merchantId, new CreateMapping(draft.policyVersion(),
+                draft.cashAccountCode(), draft.bankAccountCode(), draft.revenueAccountCode(),
+                draft.vatOutputAccountCode(), draft.cogsAccountCode(), draft.inventoryAccountCode(),
+                draft.effectiveFrom(), draft.effectiveTo()));
+        requireNoApprovedOverlap(merchantId, draft);
         int updated = jdbcTemplate.update("""
                 UPDATE accounting_schema.posting_account_mappings
                 SET status = 'APPROVED', approved_by = ?, approved_at = CURRENT_TIMESTAMP,
@@ -110,6 +128,91 @@ public class PostingAccountMappingService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Mapping không còn ở trạng thái DRAFT");
         }
         return find(merchantId, id);
+    }
+
+
+    private static void requireMerchantActor(String merchantId, String actorMembershipId) {
+        if (merchantId == null || merchantId.isBlank()
+                || actorMembershipId == null || actorMembershipId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Thiếu WorkingContext Merchant hoặc danh tính người thực hiện");
+        }
+    }
+
+    /** ACCOUNTING phải được chọn/hiệu lực cho Merchant; không duyệt mapping ngoài capability. */
+    private void requireAccountingCapabilitySelected(String merchantId) {
+        boolean ok = organizationBranchApi.findActiveMerchantBranch(merchantId)
+                .map(branch -> {
+                    var state = groupCapabilityApi.state(branch.groupId(), merchantId, null,
+                            GroupCapabilityApi.Capability.ACCOUNTING);
+                    return state.effective() || state.selected();
+                }).orElse(false);
+        if (!ok) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Capability ACCOUNTING chưa được chọn cho Merchant");
+        }
+    }
+
+    /** Mọi mã phải tồn tại trong COA của đúng Merchant, đang hoạt động và postable. */
+    private void validateAccountsExistActivePostable(String merchantId, CreateMapping r) {
+        requirePostable(merchantId, "cashAccountCode", r.cashAccountCode());
+        requirePostable(merchantId, "bankAccountCode", r.bankAccountCode());
+        requirePostable(merchantId, "revenueAccountCode", r.revenueAccountCode());
+        requirePostable(merchantId, "vatOutputAccountCode", r.vatOutputAccountCode());
+        if (r.cogsAccountCode() != null && !r.cogsAccountCode().isBlank()) {
+            requirePostable(merchantId, "cogsAccountCode", r.cogsAccountCode());
+            requirePostable(merchantId, "inventoryAccountCode", r.inventoryAccountCode());
+        }
+    }
+
+    private void requirePostable(String merchantId, String field, String code) {
+        Integer count = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM accounting_schema.accounts a
+                JOIN accounting_schema.chart_of_accounts c ON c.id = a.chart_of_accounts_id
+                WHERE a.merchant_id = ? AND a.code = ?
+                  AND a.is_active = TRUE AND a.is_postable = TRUE
+                  AND c.is_active = TRUE AND (c.merchant_id = ? OR c.merchant_id IS NULL)
+                """, Integer.class, merchantId, code.trim(), merchantId);
+        if (count == null || count == 0) {
+            throw bad(field + " không tồn tại trong COA của Merchant, đã ngưng hoạt động hoặc không được phép ghi sổ: " + code.trim());
+        }
+    }
+
+    /** Khoảng nửa mở [from,to) của bản APPROVED không được chồng lấn bản APPROVED khác. */
+    private void requireNoApprovedOverlap(String merchantId, MappingView draft) {
+        Integer count = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM accounting_schema.posting_account_mappings
+                WHERE merchant_id = ? AND event_type = 'SALE' AND status = 'APPROVED' AND id <> ?
+                  AND effective_from < COALESCE(?::date, DATE 'infinity')
+                  AND COALESCE(effective_to, DATE 'infinity') > ?::date
+                """, Integer.class, merchantId, draft.id(), draft.effectiveTo(), draft.effectiveFrom());
+        if (count != null && count > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Khoảng hiệu lực chồng lấn mapping APPROVED hiện có");
+        }
+    }
+
+    private MappingView findForUpdate(String merchantId, UUID id) {
+        var rows = jdbcTemplate.query("""
+                SELECT id, event_type, policy_version, cash_account_code, bank_account_code,
+                       revenue_account_code, vat_output_account_code, cogs_account_code,
+                       inventory_account_code, status, effective_from, effective_to,
+                       approved_by, approved_at
+                FROM accounting_schema.posting_account_mappings
+                WHERE merchant_id = ? AND id = ? FOR UPDATE
+                """, (rs, i) -> new MappingView(
+                rs.getObject("id", UUID.class), rs.getString("event_type"),
+                rs.getString("policy_version"), rs.getString("cash_account_code"),
+                rs.getString("bank_account_code"), rs.getString("revenue_account_code"),
+                rs.getString("vat_output_account_code"), rs.getString("cogs_account_code"),
+                rs.getString("inventory_account_code"), rs.getString("status"),
+                rs.getObject("effective_from", LocalDate.class),
+                rs.getObject("effective_to", LocalDate.class),
+                rs.getString("approved_by"),
+                rs.getTimestamp("approved_at") == null ? null
+                        : rs.getTimestamp("approved_at").toInstant().toString()),
+                merchantId, id);
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     static void validate(CreateMapping r) {

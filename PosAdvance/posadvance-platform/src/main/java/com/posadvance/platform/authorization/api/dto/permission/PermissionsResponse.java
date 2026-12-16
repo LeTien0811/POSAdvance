@@ -26,4 +26,8 @@ public class PermissionsResponse {
     // Owner nhưng redelegable=false; frontend hiển thị cờ protected.
     private Boolean grantable;
     private Boolean redelegable;
+    // Capability (DEC-AUTH) permission này thuộc về; null = không gắn capability.
+    // FE/role preset dùng để ẩn/gắn nhãn khi capability chưa Effective;
+    // backend vẫn enforce capability tại endpoint nghiệp vụ, không thay thế.
+    private String requiredCapability;
 }

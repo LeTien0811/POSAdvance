@@ -27,6 +27,10 @@ public class ProductTemplate {
     @Column(name = "category_id", nullable = false, length = 255)
     private String categoryId;
 
+    // Ngành nghề kinh doanh (Business Activity) mẫu hướng tới; null = dùng chung mọi ngành.
+    @Column(name = "business_activity_code", length = 64)
+    private String businessActivityCode;
+
     @Column(name = "default_tax_profile_code", length = 50)
     private String defaultTaxProfileCode;
 

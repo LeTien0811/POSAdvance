@@ -33,16 +33,20 @@ public class ProductTemplateService {
     private final JdbcTemplate jdbcTemplate;
 
     @Transactional(readOnly = true)
-    public List<ProductTemplateDto> listPublished(String keyword, String categoryId, int page, int size) {
+    public List<ProductTemplateDto> listPublished(String keyword, String categoryId,
+            String businessActivityCode, int page, int size) {
         int safeSize = Math.max(1, Math.min(size, 100));
         int safePage = Math.max(0, page);
         return templates.searchPublished(
                         keyword == null || keyword.isBlank() ? null : keyword.trim(),
                         categoryId == null || categoryId.isBlank() ? null : categoryId.trim(),
+                        businessActivityCode == null || businessActivityCode.isBlank()
+                                ? null : businessActivityCode.trim().toUpperCase(),
                         PageRequest.of(safePage, safeSize))
                 .stream()
                 .map(t -> new ProductTemplateDto(t.getTemplateId(), t.getTemplateCode(), t.getName(),
-                        t.getCategoryId(), t.getDefaultTaxProfileCode(), t.getImageUrl(), t.getStatus()))
+                        t.getCategoryId(), t.getDefaultTaxProfileCode(), t.getImageUrl(), t.getStatus(),
+                        t.getBusinessActivityCode()))
                 .toList();
     }
 

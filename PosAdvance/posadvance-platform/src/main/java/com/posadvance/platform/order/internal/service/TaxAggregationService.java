@@ -206,22 +206,25 @@ public class TaxAggregationService {
         TaxAggregationResponse agg = aggregate(period);
         PeriodRange range = parsePeriod(period);
         // Tài khoản VAT đầu ra lấy từ mapping versioned qua hợp đồng Accounting,
-        // không cố định 33311. Mapping có thể đổi giữa kỳ: tra đầu kỳ và ngày
-        // cuối kỳ, cộng phát sinh của mọi mã phân biệt để không sót bút toán
-        // ghi theo mapping cũ/mới trong cùng kỳ.
+        // không cố định 33311.
         var fromDate = range.from().toLocalDate();
-        var lastDate = range.toExclusive().toLocalDate().minusDays(1);
-        var vatAccounts = new java.util.LinkedHashSet<String>();
-        vatAccounts.add(journalBalances.vatOutputAccount(agg.merchantId(), fromDate).accountCode());
-        vatAccounts.add(journalBalances.vatOutputAccount(agg.merchantId(), lastDate).accountCode());
-        BigDecimal journal = BigDecimal.ZERO;
-        long entries = 0;
-        for (String accountCode : vatAccounts) {
-            var movement = journalBalances.netCredit(agg.merchantId(), accountCode,
-                    fromDate, range.toExclusive().toLocalDate());
-            journal = journal.add(movement.netCredit());
-            entries += movement.journalEntryCount();
-        }
+        var toDate = range.toExclusive().toLocalDate();
+        // Mọi mapping VAT hiệu lực tại bất kỳ thời điểm nào trong kỳ (kể cả
+        // chỉ ở giữa kỳ), không chỉ tra đầu/cuối kỳ. Accounting liệt kê
+        // mapping chồng lấn và chọn mapping thắng từng đoạn.
+        var vatMappings = journalBalances.vatOutputAccountsEffective(
+                agg.merchantId(), fromDate, toDate);
+        var vatAccounts = vatMappings.stream()
+                .map(JournalAccountBalanceApi.VatOutputAccount::accountCode)
+                .collect(java.util.stream.Collectors.toCollection(
+                        java.util.LinkedHashSet::new));
+        // Một lần đọc gộp toàn bộ tập tài khoản: journalEntryCount là số
+        // bút toán phân biệt, không cộng số đếm từng tài khoản (bút toán
+        // chứa dòng trên nhiều tài khoản VAT sẽ bị đếm trùng).
+        var movement = journalBalances.netCreditForAccounts(
+                agg.merchantId(), vatAccounts, fromDate, toDate);
+        BigDecimal journal = movement.netCredit();
+        long entries = movement.journalEntryCount();
         BigDecimal vat = agg.totals().vatAmount();
         BigDecimal diff = vat.subtract(journal);
         List<String> warnings = new ArrayList<>(List.of(
@@ -248,7 +251,7 @@ public class TaxAggregationService {
                     .forEach(warnings::add);
         }
         boolean matched = diff.signum() == 0 && !missingJournalSource && !coverageIncomplete;
-        if (vatAccounts.size() > 1) {
+        if (vatMappings.size() > 1) {
             warnings.add("VAT_ACCOUNT_MAPPING_CHANGED_WITHIN_PERIOD");
         }
         return new TaxReconciliation(agg.merchantId(), agg.period(), agg.status(),

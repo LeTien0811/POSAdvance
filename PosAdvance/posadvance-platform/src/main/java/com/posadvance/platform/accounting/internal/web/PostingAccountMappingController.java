@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * DEC-ACC-03: API mapping tài khoản ghi sổ. Merchant chỉ từ WorkingContext,
@@ -32,7 +33,7 @@ public class PostingAccountMappingController {
     @GetMapping
     @RequirePermission(action = TaxPermissions.ACCOUNTING_LEDGER_MANAGEMENT, resourceType = "ACCOUNTING")
     public List<PostingAccountMappingService.MappingView> list() {
-        return mappings.list(actors.current().merchantId());
+        return mappings.list(requireMerchantScope().merchantId());
     }
 
     @PostMapping
@@ -40,13 +41,26 @@ public class PostingAccountMappingController {
     @RequirePermission(action = TaxPermissions.ACCOUNTING_LEDGER_MANAGEMENT, resourceType = "ACCOUNTING")
     public PostingAccountMappingService.MappingView create(
             @RequestBody PostingAccountMappingService.CreateMapping request) {
-        return mappings.createDraft(actors.current().merchantId(), request);
+        var actor = requireMerchantScope();
+        return mappings.createDraft(actor.merchantId(), actor.membershipId(), request);
     }
 
     @PostMapping("/{id}/approve")
     @RequirePermission(action = TaxPermissions.ACCOUNTING_LEDGER_MANAGEMENT, resourceType = "ACCOUNTING")
     public PostingAccountMappingService.MappingView approve(@PathVariable UUID id) {
-        var actor = actors.current();
+        var actor = requireMerchantScope();
         return mappings.approve(actor.merchantId(), id, actor.membershipId());
+    }
+
+    /** Mapping là cấu hình cấp Merchant: STORE scope không tạo/duyệt/xem thay Merchant. */
+    private com.posadvance.platform.common.context.CurrentActorContext requireMerchantScope() {
+        var actor = actors.current();
+        if (actor == null || actor.merchantId() == null || actor.merchantId().isBlank()
+                || actor.membershipId() == null || actor.membershipId().isBlank()
+                || "STORE".equals(actor.membershipScope()) || actor.nativeStore()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Cần WorkingContext cấp Merchant để quản lý mapping ghi sổ");
+        }
+        return actor;
     }
 }

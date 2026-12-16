@@ -8,5 +8,6 @@ public record ProductTemplateDto(
         String categoryId,
         String defaultTaxProfileCode,
         String imageUrl,
-        String status) {
+        String status,
+        String businessActivityCode) {
 }

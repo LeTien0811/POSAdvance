@@ -59,6 +59,7 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
                 .permissionId(permission.getPermissionId())
                 .code(permission.getCode())
                 .resource(permission.getResource())
+                .requiredCapability(requiredCapability(permission))
                 .action(permission.getAction())
                 .permissionScope(permission.getPermissionScope())
                 .description(permission.getDescription())
@@ -200,4 +201,17 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
                 .map(permission -> toResponse(permission, verifiedOwner));
     }
 
+
+    // Ánh xạ xác định resource/code -> capability đã duyệt (FINANCE/SALES/
+    // INVENTORY/ACCOUNTING). Không suy diễn capability mới; không khớp = null.
+    static String requiredCapability(Permissions permission) {
+        String key = ((permission.getResource() == null ? "" : permission.getResource())
+                + " " + (permission.getCode() == null ? "" : permission.getCode()))
+                .toUpperCase(Locale.ROOT);
+        if (key.contains("ACCOUNTING") || key.contains("JOURNAL") || key.contains("TAX")) return "ACCOUNTING";
+        if (key.contains("INVENTORY") || key.contains("STOCK") || key.contains("WAREHOUSE")) return "INVENTORY";
+        if (key.contains("FINANCE") || key.contains("PAYMENT") || key.contains("CASH") || key.contains("MONEY")) return "FINANCE";
+        if (key.contains("ORDER") || key.contains("POS") || key.contains("SALES")) return "SALES";
+        return null;
+    }
 }

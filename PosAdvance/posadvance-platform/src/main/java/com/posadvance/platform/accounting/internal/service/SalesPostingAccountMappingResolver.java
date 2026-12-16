@@ -5,6 +5,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.TreeSet;
 
 /**
  * DEC-ACC-03: đọc mapping tài khoản bán hàng đã APPROVED theo Merchant,
@@ -81,5 +85,98 @@ public class SalesPostingAccountMappingResolver {
                     "Không tìm thấy mapping ghi sổ phiên bản " + policyVersion);
         }
         return rows.get(0);
+    }
+
+    /** Một mapping kèm khoảng hiệu lực nửa mở [effectiveFrom, effectiveTo). */
+    public record EffectiveMapping(Mapping mapping, LocalDate effectiveFrom,
+                                   LocalDate effectiveTo,
+                                   java.time.OffsetDateTime approvedAt) {
+        boolean covers(LocalDate date) {
+            return !date.isBefore(effectiveFrom)
+                    && (effectiveTo == null || date.isBefore(effectiveTo));
+        }
+    }
+
+    /**
+     * Mọi mapping SALE đã từng APPROVED (APPROVED hoặc RETIRED sau khi đã
+     * duyệt) chồng lấn khoảng nửa mở [from, toExclusive):
+     * effective_from < toExclusive AND (effective_to IS NULL OR
+     * effective_to > from). DRAFT không bao giờ tính. RETIRED vẫn tính vì
+     * bút toán lịch sử trong kỳ có thể đã ghi theo mapping đó trước khi
+     * thu hồi; resolve() cho ghi sổ mới vẫn chỉ dùng APPROVED.
+     */
+    public List<EffectiveMapping> listOverlapping(String merchantId,
+                                                  LocalDate from, LocalDate toExclusive) {
+        return jdbcTemplate.query("""
+                SELECT policy_version, cash_account_code, bank_account_code,
+                       revenue_account_code, vat_output_account_code,
+                       cogs_account_code, inventory_account_code,
+                       effective_from, effective_to, approved_at
+                FROM accounting_schema.posting_account_mappings
+                WHERE merchant_id = ? AND event_type = 'SALE'
+                  AND status IN ('APPROVED', 'RETIRED')
+                  AND effective_from < ?
+                  AND (effective_to IS NULL OR effective_to > ?)
+                ORDER BY effective_from, approved_at
+                """, (rs, i) -> new EffectiveMapping(
+                new Mapping(
+                        rs.getString("policy_version"), rs.getString("cash_account_code"),
+                        rs.getString("bank_account_code"), rs.getString("revenue_account_code"),
+                        rs.getString("vat_output_account_code"),
+                        rs.getString("cogs_account_code") == null ? "632" : rs.getString("cogs_account_code"),
+                        rs.getString("inventory_account_code") == null ? "1561" : rs.getString("inventory_account_code")),
+                rs.getObject("effective_from", LocalDate.class),
+                rs.getObject("effective_to", LocalDate.class),
+                rs.getObject("approved_at", java.time.OffsetDateTime.class)),
+                merchantId, toExclusive, from);
+    }
+
+    /**
+     * Mapping thắng tại từng đoạn của [from, toExclusive), theo thứ tự
+     * thời gian. Chia khoảng tại mọi mốc effective_from/effective_to nằm
+     * trong khoảng (không chỉ tra đầu/cuối kỳ nên không sót mapping chỉ
+     * hiệu lực ở giữa kỳ), tại mỗi mốc chọn mapping bao phủ mốc đó với
+     * effective_from mới nhất, hòa thì approved_at mới nhất — cùng thứ tự
+     * resolve() khi ghi sổ. Đoạn không mapping nào bao phủ dùng
+     * DEFAULT_MAPPING. Phân biệt theo (vatOutputAccount, policyVersion).
+     */
+    public List<Mapping> mappingsEffectiveWithin(String merchantId,
+                                                 LocalDate from, LocalDate toExclusive) {
+        if (from == null || toExclusive == null || !toExclusive.isAfter(from)) {
+            return List.of();
+        }
+        return mappingsEffectiveWithin(
+                listOverlapping(merchantId, from, toExclusive), from, toExclusive);
+    }
+
+    /** Logic chọn mapping thắng từng đoạn; thuần, kiểm thử không cần DB. */
+    static List<Mapping> mappingsEffectiveWithin(List<EffectiveMapping> overlapping,
+                                                 LocalDate from, LocalDate toExclusive) {
+        TreeSet<LocalDate> breakpoints = new TreeSet<>();
+        breakpoints.add(from);
+        for (EffectiveMapping e : overlapping) {
+            if (e.effectiveFrom().isAfter(from) && e.effectiveFrom().isBefore(toExclusive)) {
+                breakpoints.add(e.effectiveFrom());
+            }
+            if (e.effectiveTo() != null
+                    && e.effectiveTo().isAfter(from) && e.effectiveTo().isBefore(toExclusive)) {
+                breakpoints.add(e.effectiveTo());
+            }
+        }
+        var winners = new LinkedHashMap<String, Mapping>();
+        for (LocalDate segmentStart : breakpoints) {
+            Mapping winner = overlapping.stream()
+                    .filter(e -> e.covers(segmentStart))
+                    .max(java.util.Comparator
+                            .comparing(EffectiveMapping::effectiveFrom)
+                            .thenComparing(EffectiveMapping::approvedAt,
+                                    java.util.Comparator.nullsFirst(
+                                            java.util.Comparator.naturalOrder())))
+                    .map(EffectiveMapping::mapping)
+                    .orElse(DEFAULT_MAPPING);
+            winners.putIfAbsent(
+                    winner.vatOutputAccount() + "\0" + winner.policyVersion(), winner);
+        }
+        return new ArrayList<>(winners.values());
     }
 }

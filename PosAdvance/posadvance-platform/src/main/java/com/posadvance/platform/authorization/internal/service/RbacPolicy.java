@@ -68,7 +68,11 @@ public class RbacPolicy {
                     || permissionScope == PermissionScope.STORE;
         }
         if (roleScope == RoleScope.BUSINESS) {
-            return true;
+            // Role doanh nghiệp không được chứa quyền hệ thống (SYSTEM) hay quyền
+            // Group; trước đây nhánh này trả true cho mọi scope, kể cả SYSTEM.
+            return permissionScope == PermissionScope.BUSINESS
+                    || permissionScope == PermissionScope.MERCHANT
+                    || permissionScope == PermissionScope.STORE;
         }
         if (roleScope == RoleScope.MERCHANT) {
             return permissionScope == PermissionScope.MERCHANT || permissionScope == PermissionScope.STORE;
@@ -77,6 +81,29 @@ public class RbacPolicy {
             return permissionScope == PermissionScope.STORE;
         }
         return false;
+    }
+
+    /**
+     * Permission chỉ được ủy quyền (delegable) khi đã phân loại scope và không
+     * thuộc phạm vi hệ thống. Hệ thống chưa có cột delegable riêng trong DB nên
+     * suy ra fail-closed từ permissionScope: SYSTEM là system-only, null là dữ
+     * liệu cũ chưa phân loại nên không được cấp cho Role nghiệp vụ.
+     */
+    public boolean isDelegablePermissionScope(PermissionScope permissionScope) {
+        return permissionScope != null && permissionScope != PermissionScope.SYSTEM;
+    }
+
+    /** Danh sách scope được phép chọn cho Role đích trong phạm vi ủy quyền của actor. */
+    public java.util.List<PermissionScope> delegablePermissionScopes(
+            MembershipScope memberScope, RoleScope roleScope) {
+        java.util.List<PermissionScope> eligible = new java.util.ArrayList<>();
+        for (PermissionScope scope : PermissionScope.values()) {
+            if (isDelegablePermissionScope(scope)
+                    && isPermissionScopeAllowed(memberScope, roleScope, scope)) {
+                eligible.add(scope);
+            }
+        }
+        return java.util.List.copyOf(eligible);
     }
 
     /** Caller phải xác minh quyền quản lý Role, actor và tenant trước khi gọi. */

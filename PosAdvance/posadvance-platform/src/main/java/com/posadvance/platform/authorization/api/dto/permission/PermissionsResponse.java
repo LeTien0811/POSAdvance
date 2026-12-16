@@ -18,4 +18,8 @@ public class PermissionsResponse {
     private PermissionScope permissionScope;
     private String description;
     private String status;
+    // Suy ra từ permissionScope ở backend: SYSTEM là system-only, chưa phân loại
+    // (null) thì không delegable. Frontend không tự suy diễn hai cờ này.
+    private Boolean delegable;
+    private Boolean systemOnly;
 }

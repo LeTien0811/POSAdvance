@@ -14,6 +14,10 @@ public interface PermissionQueryApi {
     /** Chỉ dùng cho người tham gia Workflow lấy từ yêu cầu đã được xác thực và lưu lại. */
     List<PermissionsResponse> findWorkflowActivePermissions(CurrentActorContext actor);
 
-    /** Caller phải kiểm tra permission cho chức năng sử dụng catalog. */
-    Page<PermissionsResponse> search(String keyword, Pageable pageable);
+    /**
+     * Catalog chọn quyền cho Role: chỉ trả permission delegable, không system-only,
+     * trong phạm vi actor và (nếu có) phù hợp roleScope của Role đích.
+     * Caller phải kiểm tra permission cho chức năng sử dụng catalog.
+     */
+    Page<PermissionsResponse> search(String keyword, String roleScope, Pageable pageable);
 }

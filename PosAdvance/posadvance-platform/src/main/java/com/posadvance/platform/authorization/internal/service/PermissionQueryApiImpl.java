@@ -30,6 +30,7 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
     private final CurrentActorContextProvider actors;
     private final OrganizationBranchApi branches;
     private final com.posadvance.platform.membership.api.memberRole.SystemRoleAssignmentApi systemAssignments;
+    private final RbacPolicy policy;
 
     private List<PermissionScope> allowedScopes(String memberScope) {
         if ("SYSTEM".equals(memberScope)) {
@@ -61,6 +62,9 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
                 .permissionScope(permission.getPermissionScope())
                 .description(permission.getDescription())
                 .status(permission.getStatus().name())
+                .delegable(permission.getStatus() == RoleStatus.ACTIVE
+                        && policy.isDelegablePermissionScope(permission.getPermissionScope()))
+                .systemOnly(permission.getPermissionScope() == PermissionScope.SYSTEM)
                 .build();
     }
 
@@ -74,16 +78,7 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
             throw new BusinessException("USER_CONTEXT_NOT_FOUND", HttpStatus.FORBIDDEN);
         }
         var roleId = memberContext.findOwnActiveRoleId(actor);
-        var active = activePermissions(actor, roleId);
-        if (roleId.isEmpty() || actor.storeId() == null || !"STORE".equals(actor.membershipScope())
-                || memberContext.findCurrentWorking(actor)
-                    .filter(work -> StoreStaffBaseline.eligible(actor, work, actor.storeId())).isEmpty()) return active;
-        var effective = new java.util.LinkedHashMap<String, PermissionsResponse>();
-        active.forEach(permission -> effective.put(permission.getCode(), permission));
-        StoreStaffBaseline.ACTIONS.stream().sorted().forEach(action ->
-                permissions.findByCode(action).filter(StoreStaffBaseline::configured)
-                        .ifPresent(permission -> effective.putIfAbsent(action, toResponse(permission))));
-        return List.copyOf(effective.values());
+        return activePermissions(actor, roleId);
     }
 
     @Override
@@ -137,9 +132,30 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
     }
 
     @Override
-    public Page<PermissionsResponse> search(String keyword, Pageable pageable) {
+    public Page<PermissionsResponse> search(String keyword, String roleScope, Pageable pageable) {
         CurrentActorContext actor = actors.current();
-        List<PermissionScope> scopes = allowedScopes(actor.membershipScope());
+        // Chỉ permission delegable, không system-only, trong phạm vi của actor.
+        List<PermissionScope> scopes = new ArrayList<>();
+        for (PermissionScope scope : allowedScopes(actor.membershipScope())) {
+            if (policy.isDelegablePermissionScope(scope)) scopes.add(scope);
+        }
+        if (roleScope != null && !roleScope.isBlank()) {
+            com.posadvance.platform.common.enums.RoleScope target;
+            com.posadvance.platform.common.enums.MembershipScope member;
+            try {
+                target = com.posadvance.platform.common.enums.RoleScope.valueOf(
+                        roleScope.trim().toUpperCase(Locale.ROOT));
+                member = com.posadvance.platform.common.enums.MembershipScope.valueOf(
+                        actor.membershipScope());
+            } catch (IllegalArgumentException | NullPointerException ex) {
+                throw new BusinessException("ROLE_SCOPE_INVALID", HttpStatus.BAD_REQUEST);
+            }
+            // Lọc tiếp theo Role đích: quyền không gắn được vào Role đó không hiển thị.
+            scopes.retainAll(policy.delegablePermissionScopes(member, target));
+        }
+        if (scopes.isEmpty()) {
+            return org.springframework.data.domain.Page.empty(pageable);
+        }
 
         String pattern = null;
         if (keyword != null && !keyword.isBlank()) {

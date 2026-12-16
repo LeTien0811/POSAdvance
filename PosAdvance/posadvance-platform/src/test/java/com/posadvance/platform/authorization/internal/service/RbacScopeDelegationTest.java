@@ -34,6 +34,38 @@ class RbacScopeDelegationTest {
     }
 
     @Test
+    void systemOnlyAndUnclassifiedPermissionsAreNotDelegable() {
+        // Quyền SYSTEM là system-only; scope null là dữ liệu chưa phân loại.
+        assertFalse(policy.isDelegablePermissionScope(PermissionScope.SYSTEM));
+        assertFalse(policy.isDelegablePermissionScope(null));
+        assertTrue(policy.isDelegablePermissionScope(PermissionScope.MERCHANT));
+    }
+
+    @Test
+    void businessRoleCannotIncludeSystemOrGroupPermission() {
+        assertFalse(policy.canIncludePermissionInRole(true, MembershipScope.BUSINESS,
+                RoleScope.BUSINESS, PermissionScope.SYSTEM));
+        assertFalse(policy.canIncludePermissionInRole(true, MembershipScope.BUSINESS,
+                RoleScope.BUSINESS, PermissionScope.GROUP));
+        assertTrue(policy.canIncludePermissionInRole(true, MembershipScope.BUSINESS,
+                RoleScope.BUSINESS, PermissionScope.BUSINESS));
+    }
+
+    @Test
+    void delegableScopesAreLimitedToActorAndTargetRole() {
+        // Actor Merchant tạo Role Store: chỉ chọn được quyền STORE.
+        org.junit.jupiter.api.Assertions.assertEquals(
+                java.util.List.of(PermissionScope.STORE),
+                policy.delegablePermissionScopes(MembershipScope.MERCHANT, RoleScope.STORE));
+        // Actor Store không tạo được Role Merchant nên không có quyền nào eligible.
+        assertTrue(policy.delegablePermissionScopes(MembershipScope.STORE, RoleScope.MERCHANT)
+                .isEmpty());
+        // Actor hệ thống không ủy quyền được permission nghiệp vụ qua catalog này.
+        assertTrue(policy.delegablePermissionScopes(MembershipScope.SYSTEM, RoleScope.MERCHANT)
+                .isEmpty());
+    }
+
+    @Test
     void groupRoleMayIncludeStorePermissionWithoutMappingBusinessScope() {
         assertTrue(policy.canIncludePermissionInRole(true, MembershipScope.GROUP, RoleScope.GROUP,
                 PermissionScope.STORE));

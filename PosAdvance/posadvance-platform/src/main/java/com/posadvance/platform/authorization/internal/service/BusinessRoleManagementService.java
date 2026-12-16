@@ -132,6 +132,12 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         for (String id : ids) {
             Permissions permission = permissions.lockById(id).orElseThrow(() -> invalid("PERMISSION_NOT_FOUND"));
             entityManager.refresh(permission, LockModeType.PESSIMISTIC_WRITE);
+            // Chặn grant trực tiếp qua API: permission system-only (SYSTEM) hoặc
+            // chưa phân loại scope không bao giờ được cấp cho Role nghiệp vụ,
+            // kể cả khi frontend đã ẩn khỏi danh sách chọn.
+            if (!policy.isDelegablePermissionScope(permission.getPermissionScope())) {
+                throw new BusinessException("ROLE_PERMISSION_NOT_DELEGABLE", HttpStatus.FORBIDDEN);
+            }
             if (permission.getStatus() != RoleStatus.ACTIVE
                     || !policy.canIncludePermissionInRole(true, memberScope, roleScope,
                             permission.getPermissionScope())) {
@@ -146,7 +152,12 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         return PermissionsResponse.builder().permissionId(permission.getPermissionId()).code(permission.getCode())
                 .resource(permission.getResource()).action(permission.getAction())
                 .permissionScope(permission.getPermissionScope()).description(permission.getDescription())
-                .status(permission.getStatus().name()).build();
+                .status(permission.getStatus().name())
+                .delegable(permission.getStatus() == RoleStatus.ACTIVE
+                        && policy.isDelegablePermissionScope(permission.getPermissionScope()))
+                .systemOnly(permission.getPermissionScope()
+                        == com.posadvance.platform.authorization.api.permission.PermissionScope.SYSTEM)
+                .build();
     }
 
     private record RoleOwner(String scope, String id, String groupId) {}

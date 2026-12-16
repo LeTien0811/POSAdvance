@@ -126,6 +126,20 @@ export class CategoryListPage implements OnInit {
   readonly replacementId = signal<string>('');
   readonly isReplacing = signal<boolean>(false);
   readonly replaceError = signal<string | null>(null);
+  // Tìm kiếm + phân trang phía máy chủ cho danh mục thay thế (không giới hạn 100 đầu).
+  readonly replaceSearch = signal<string>('');
+  readonly replacePage = signal<number>(0);
+  readonly replaceTotal = signal<number>(0);
+  readonly replaceLoading = signal<boolean>(false);
+  readonly selectedReplacement = signal<Category | null>(null);
+  // Số sản phẩm bị ảnh hưởng từ máy chủ; null = chưa rõ, không suy diễn 0.
+  readonly affectedProductCount = signal<number | null>(null);
+  readonly previewLoading = signal<boolean>(false);
+  private replaceSearchTimer?: ReturnType<typeof setTimeout>;
+  private replaceRequestSeq = 0;
+  readonly replacePageSize = 20;
+  readonly replaceTotalPages = computed(() =>
+    Math.max(1, Math.ceil(this.replaceTotal() / this.replacePageSize)));
 
   // Modal Xóa an toàn
   readonly isDeleteModalOpen = signal<boolean>(false);
@@ -442,27 +456,91 @@ export class CategoryListPage implements OnInit {
     if (category.scope === 'SYSTEM') return;
     this.categoryToReplace.set(category);
     this.replacementId.set('');
+    this.selectedReplacement.set(null);
     this.replaceError.set(null);
     this.replacementOptions.set([]);
+    this.replaceSearch.set('');
+    this.replacePage.set(0);
+    this.replaceTotal.set(0);
+    this.affectedProductCount.set(null);
     this.showReplaceModal.set(true);
-    // Nạp tối đa 100 danh mục của Merchant để chọn thay thế (server vẫn kiểm tra lại).
+    this.loadReplacementOptions(0);
+    this.loadReplacementPreview(category);
+  }
+
+  /** Nạp một trang danh mục thay thế theo từ khóa; máy chủ phân trang/tìm kiếm. */
+  loadReplacementOptions(page: number): void {
+    const target = this.categoryToReplace();
+    if (!target) return;
+    const seq = ++this.replaceRequestSeq;
+    this.replaceLoading.set(true);
     this.categoryService
-      .getCategoriesPaged({ page: 0, size: 100 }, { view: 'MERCHANT' })
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .getCategoriesPaged(
+        { page, size: this.replacePageSize, search: this.replaceSearch().trim() || undefined },
+        { view: 'MERCHANT' },
+      )
+      .pipe(finalize(() => { if (seq === this.replaceRequestSeq) this.replaceLoading.set(false); }),
+        takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (page) => this.replacementOptions.set(
-          page.items.filter((c) => c.status === 'ACTIVE' && c.scope !== 'SYSTEM'
-            && String(c.id) !== String(category.id)),
-        ),
-        error: () => this.replaceError.set('Không thể tải danh sách danh mục thay thế.'),
+        next: (result) => {
+          if (seq !== this.replaceRequestSeq) return;
+          this.replacePage.set(page);
+          this.replaceTotal.set(result.totalElements);
+          this.replacementOptions.set(
+            result.items.filter((c) => c.status === 'ACTIVE' && c.scope !== 'SYSTEM'
+              && String(c.id) !== String(target.id)),
+          );
+        },
+        error: () => {
+          if (seq === this.replaceRequestSeq) {
+            this.replaceError.set('Không thể tải danh sách danh mục thay thế.');
+          }
+        },
+      });
+  }
+
+  onReplaceSearch(value: string): void {
+    this.replaceSearch.set(value);
+    clearTimeout(this.replaceSearchTimer);
+    this.replaceSearchTimer = setTimeout(() => this.loadReplacementOptions(0), 300);
+  }
+
+  onReplacePage(delta: number): void {
+    const next = this.replacePage() + delta;
+    if (next < 0 || next >= this.replaceTotalPages() || this.replaceLoading()) return;
+    this.loadReplacementOptions(next);
+  }
+
+  selectReplacement(option: Category): void {
+    this.replacementId.set(String(option.id));
+    this.selectedReplacement.set(option);
+  }
+
+  private loadReplacementPreview(category: Category): void {
+    this.previewLoading.set(true);
+    this.categoryService
+      .getReplacementPreview(category.id)
+      .pipe(finalize(() => this.previewLoading.set(false)), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (preview) => {
+          if (String(this.categoryToReplace()?.id) === String(category.id)) {
+            this.affectedProductCount.set(preview.affectedProductCount);
+          }
+        },
+        // Lỗi xem trước không chặn thao tác; số lượng hiển thị là chưa rõ.
+        error: () => this.affectedProductCount.set(null),
       });
   }
 
   closeReplaceModal(): void {
     if (this.isReplacing()) return;
+    clearTimeout(this.replaceSearchTimer);
+    this.replaceRequestSeq++;
     this.showReplaceModal.set(false);
     this.categoryToReplace.set(null);
     this.replacementId.set('');
+    this.selectedReplacement.set(null);
+    this.affectedProductCount.set(null);
   }
 
   onConfirmReplace(): void {

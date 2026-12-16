@@ -419,6 +419,23 @@ export class CategoryService {
       );
   }
 
+  /** Xem trước số sản phẩm sẽ bị chuyển khi thay thế danh mục (chỉ đọc). */
+  public getReplacementPreview(
+    id: string | number,
+  ): Observable<{ categoryId: string; affectedProductCount: number }> {
+    return this.apiService
+      .get<ApiResponse<{ categoryId: string; affectedProductCount: number }>>(
+        `${this.baseUrl}/${encodeURIComponent(String(id))}/replacement-preview`,
+      )
+      .pipe(map((res) => {
+        const data = this.unwrapData(res);
+        return {
+          categoryId: String(data.categoryId),
+          affectedProductCount: Number(data.affectedProductCount || 0),
+        };
+      }));
+  }
+
   /**
    * Chuyển sản phẩm sang danh mục thay thế rồi ngừng kích hoạt danh mục cũ.
    * Trả số sản phẩm đã chuyển; server là nơi chặn quyền và phạm vi Merchant.

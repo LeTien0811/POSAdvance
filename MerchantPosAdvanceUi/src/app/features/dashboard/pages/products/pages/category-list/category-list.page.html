@@ -591,24 +591,55 @@
         sang danh mục thay thế, sau đó danh mục cũ bị ngừng kích hoạt. Thao tác này
         thực hiện nguyên tử trên máy chủ.
       </p>
-      <label class="text-sm font-medium" for="replacementCategory">Danh mục thay thế</label>
-      <select
-        id="replacementCategory"
-        class="w-full rounded border border-greyScale-200 px-3 py-2 text-sm"
-        [ngModel]="replacementId()"
-        (ngModelChange)="replacementId.set($event)"
-        [disabled]="isReplacing()"
-      >
-        <option value="" disabled>Chọn danh mục đang hoạt động…</option>
-        @for (option of replacementOptions(); track option.id) {
-          <option [value]="option.id">{{ option.name }}</option>
+      <p class="text-sm rounded border border-greyScale-200 bg-greyScale-50 px-3 py-2">
+        @if (previewLoading()) {
+          Đang đếm sản phẩm bị ảnh hưởng…
+        } @else if (affectedProductCount() !== null) {
+          <strong>{{ affectedProductCount() }}</strong> sản phẩm sẽ được chuyển sang danh mục thay thế.
+        } @else {
+          Chưa đếm được số sản phẩm bị ảnh hưởng; máy chủ sẽ báo số thực tế sau khi chuyển.
         }
-      </select>
-      @if (replacementOptions().length === 0 && !replaceError()) {
-        <p class="text-xs text-greyScale-500">
-          Chưa có danh mục thay thế khả dụng (cần một danh mục khác đang hoạt động).
-        </p>
+      </p>
+      <label class="text-sm font-medium" for="replacementSearch">Danh mục thay thế</label>
+      <input
+        id="replacementSearch"
+        type="search"
+        class="w-full rounded border border-greyScale-200 px-3 py-2 text-sm"
+        placeholder="Tìm theo tên hoặc mã danh mục…"
+        [ngModel]="replaceSearch()"
+        (ngModelChange)="onReplaceSearch($event)"
+        [disabled]="isReplacing()"
+      />
+      @if (selectedReplacement(); as chosen) {
+        <p class="text-xs text-greyScale-600">Đã chọn: <strong>{{ chosen.name }}</strong></p>
       }
+      <div class="max-h-56 overflow-y-auto rounded border border-greyScale-200 divide-y divide-greyScale-100">
+        @for (option of replacementOptions(); track option.id) {
+          <button type="button"
+            class="w-full text-left px-3 py-2 text-sm hover:bg-greyScale-50"
+            [class.bg-primary-0]="replacementId() === '' + option.id"
+            (click)="selectReplacement(option)" [disabled]="isReplacing()">
+            {{ option.name }}
+            <span class="text-xs text-greyScale-500">({{ option.productCount || 0 }} sản phẩm)</span>
+          </button>
+        }
+        @if (replacementOptions().length === 0 && !replaceLoading()) {
+          <p class="px-3 py-2 text-xs text-greyScale-500">
+            Không có danh mục thay thế khả dụng ở trang này (cần danh mục khác đang hoạt động).
+          </p>
+        }
+        @if (replaceLoading()) {
+          <p class="px-3 py-2 text-xs text-greyScale-500">Đang tải…</p>
+        }
+      </div>
+      <div class="flex items-center justify-between text-xs text-greyScale-600">
+        <button type="button" class="px-2 py-1 rounded border disabled:opacity-50"
+          (click)="onReplacePage(-1)" [disabled]="replacePage() === 0 || replaceLoading()">Trang trước</button>
+        <span>Trang {{ replacePage() + 1 }}/{{ replaceTotalPages() }} · {{ replaceTotal() }} danh mục</span>
+        <button type="button" class="px-2 py-1 rounded border disabled:opacity-50"
+          (click)="onReplacePage(1)"
+          [disabled]="replacePage() + 1 >= replaceTotalPages() || replaceLoading()">Trang sau</button>
+      </div>
       @if (replaceError()) {
         <p class="text-sm text-red-600">{{ replaceError() }}</p>
       }

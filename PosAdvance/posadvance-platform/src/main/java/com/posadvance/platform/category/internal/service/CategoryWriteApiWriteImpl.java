@@ -1,6 +1,7 @@
 package com.posadvance.platform.category.internal.service;
 
 import com.posadvance.platform.category.api.CategoryWriteApi;
+import com.posadvance.platform.category.api.dto.CategoryReplacementPreview;
 import com.posadvance.platform.category.api.dto.CategoryResponse;
 import com.posadvance.platform.category.api.dto.ManagerCategoryMerchantRequest;
 import com.posadvance.platform.category.api.enums.ScopeEnum;
@@ -143,6 +144,23 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public CategoryReplacementPreview previewReplacement(String categoryId) {
+        if (isNullOrBlank(categoryId)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        CurrentActorContext actor = requireMerchantActor();
+        Category category = categoryRepository.findByCategoryId(categoryId)
+                .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
+        if (category.isInitialCategory()) {
+            throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
+        }
+        requireOwned(actor, categoryId);
+        // Chỉ đếm trong phạm vi Merchant của WorkingContext, như lúc chuyển thật.
+        return new CategoryReplacementPreview(categoryId, countAssignedProducts(actor, categoryId));
+    }
+
+    @Override
     @Transactional
     public int replaceAndInactivate(String categoryId, String replacementCategoryId) {
         if (isNullOrBlank(categoryId) || isNullOrBlank(replacementCategoryId)
@@ -192,12 +210,16 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         category.setStatus(status);
     }
 
-    private void requireNoAssignedProducts(CurrentActorContext actor, String categoryId) {
+    private long countAssignedProducts(CurrentActorContext actor, String categoryId) {
         Long count = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM catalog_schema.merchant_products "
                         + "WHERE merchant_id = ? AND category_id = ?",
                 Long.class, actor.merchantId(), categoryId);
-        if (count != null && count > 0) {
+        return count == null ? 0L : count;
+    }
+
+    private void requireNoAssignedProducts(CurrentActorContext actor, String categoryId) {
+        if (countAssignedProducts(actor, categoryId) > 0) {
             throw new BusinessException(
                     "CATEGORY_HAS_PRODUCTS_USE_REPLACEMENT", HttpStatus.CONFLICT);
         }

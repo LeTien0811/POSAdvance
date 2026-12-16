@@ -218,9 +218,27 @@ public class TaxAggregationService {
                 "PERIOD_BASIS_DIFFERS_ORDER_CREATED_AT_VS_JOURNAL_ENTRY_DATE",
                 "ACCOUNT_33311_CURRENT_HARDCODED_MAPPING"));
         if (diff.signum() != 0) warnings.add("VAT_AGGREGATION_JOURNAL_33311_DIFFERENCE_REQUIRES_REVIEW");
-        if (entries == 0 && vat.signum() != 0) warnings.add("NO_POSTED_33311_JOURNAL_IN_PERIOD");
+        // Thiếu nguồn sổ: có đơn/VAT trong kỳ nhưng không bút toán 33311 nào.
+        boolean missingJournalSource = entries == 0
+                && (vat.signum() != 0 || agg.totals().orderCount() > 0);
+        if (missingJournalSource) warnings.add("NO_POSTED_33311_JOURNAL_IN_PERIOD");
+        // Cảnh báo độ phủ từ aggregate: tổng bằng nhau (kể cả cùng bằng 0) không
+        // đủ kết luận khớp khi còn đơn bị loại/thiếu tax point/trả hàng chưa cấn trừ.
+        var completeness = agg.completeness();
+        boolean coverageIncomplete = completeness.unclassifiedOrderCount() > 0
+                || completeness.missingTaxPointCount() > 0
+                || completeness.returnedOrAdjustedOrderCount() > 0;
+        if (coverageIncomplete) {
+            warnings.add("COVERAGE_INCOMPLETE_TOTALS_NOT_RELIABLE_FOR_MATCH");
+            completeness.warnings().stream()
+                    .filter(w -> w.equals("UNCLASSIFIED_ORDERS_EXCLUDED_FROM_TOTALS")
+                            || w.equals("TAX_POINT_MISSING_ON_CALCULATED_ORDERS")
+                            || w.equals("RETURNS_OR_ADJUSTMENTS_NOT_NETTED_REQUIRES_RECONCILIATION"))
+                    .forEach(warnings::add);
+        }
+        boolean matched = diff.signum() == 0 && !missingJournalSource && !coverageIncomplete;
         return new TaxReconciliation(agg.merchantId(), agg.period(), agg.status(),
-                vat, journal, diff, diff.signum() == 0, entries, List.copyOf(warnings));
+                vat, journal, diff, matched, entries, List.copyOf(warnings));
     }
 
     /** CSV dữ liệu hỗ trợ khai thuế; ghi rõ không phải tờ khai chính thức ở mọi dòng. */

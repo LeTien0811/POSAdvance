@@ -14,4 +14,7 @@ public interface CategoryWriteApi {
     void inActiveCategory(String categoryId);
 
     void activeCategory(String categoryId);
+
+    /** Chuyển sản phẩm của Merchant sang danh mục thay thế, trả số sản phẩm đã chuyển. */
+    int replaceAndInactivate(String categoryId, String replacementCategoryId);
 }

@@ -13,6 +13,7 @@ import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.utils.CleanNewEntityUtils;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +25,7 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
     private final CategoryRepository categoryRepository;
     private final MerchantCategoryRepository assignmentRepository;
     private final CurrentActorContextProvider catProvider;
+    private final JdbcTemplate jdbcTemplate;
 
     @Override
     @Transactional
@@ -133,6 +135,37 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
     @Transactional
     public void activeCategory(String categoryId) {
         updateStatus(categoryId, "ACTIVE");
+    }
+
+    @Override
+    @Transactional
+    public int replaceAndInactivate(String categoryId, String replacementCategoryId) {
+        if (isNullOrBlank(categoryId) || isNullOrBlank(replacementCategoryId)
+                || categoryId.equals(replacementCategoryId)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        CurrentActorContext actor = requireMerchantActor();
+        Category category = categoryRepository.findByCategoryId(categoryId)
+                .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
+        if (category.isInitialCategory()) {
+            throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
+        }
+        requireOwned(actor, categoryId);
+        Category replacement = categoryRepository.findByCategoryId(replacementCategoryId)
+                .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
+        // Danh mục thay thế phải thuộc Merchant (hoặc SYSTEM đã adopt) và đang ACTIVE.
+        requireOwned(actor, replacementCategoryId);
+        if (!"ACTIVE".equals(replacement.getStatus())) {
+            throw new BusinessException("CATEGORY_INACTIVE", HttpStatus.BAD_REQUEST);
+        }
+        // Chuyển sản phẩm trong cùng transaction; merchant chỉ từ WorkingContext.
+        int moved = jdbcTemplate.update(
+                "UPDATE catalog_schema.merchant_products SET category_id = ?, "
+                        + "updated_by_membership_id = ?, version = version + 1 "
+                        + "WHERE merchant_id = ? AND category_id = ?",
+                replacementCategoryId, actor.membershipId(), actor.merchantId(), categoryId);
+        category.setStatus("INACTIVE");
+        return moved;
     }
 
     private void updateStatus(String categoryId, String status) {

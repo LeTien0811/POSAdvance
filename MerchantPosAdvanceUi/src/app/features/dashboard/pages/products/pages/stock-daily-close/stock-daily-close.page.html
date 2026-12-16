@@ -3,7 +3,7 @@
   @if (!canManage()) { <p>Bạn không có quyền chốt sổ kho (INVENTORY_ADJUST).</p> }
   @else {
     <div class="flex flex-wrap gap-3 items-end">
-      <label>Ngày nghiệp vụ <input type="date" [(ngModel)]="businessDate" class="border rounded px-2 py-1" /></label>
+      <label>Ngày nghiệp vụ <input type="date" [ngModel]="businessDate" (ngModelChange)="onBusinessDateChange($event)" class="border rounded px-2 py-1" /></label>
       <label>Ghi chú <input [(ngModel)]="notes" class="border rounded px-2 py-1" /></label>
       <button (click)="createOrGet()" [disabled]="loading()" class="px-3 py-1 rounded bg-emerald-700 text-white disabled:opacity-50">Tạo / xem biên bản nháp</button>
     </div>

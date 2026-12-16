@@ -420,6 +420,34 @@ export class CategoryService {
   }
 
   /**
+   * Chuyển sản phẩm sang danh mục thay thế rồi ngừng kích hoạt danh mục cũ.
+   * Trả số sản phẩm đã chuyển; server là nơi chặn quyền và phạm vi Merchant.
+   */
+  public replaceAndInactivateCategory(
+    id: string | number,
+    replacementCategoryId: string | number,
+  ): Observable<number> {
+    const categoryId = String(id);
+    return this.apiService
+      .post<ApiResponse<number> | number>(
+        `${this.baseUrl}/${encodeURIComponent(categoryId)}/replace-and-inactivate`,
+        { replacementCategoryId: String(replacementCategoryId) },
+      )
+      .pipe(
+        map((res) =>
+          res && typeof res === 'object' && 'data' in res
+            ? Number((res as ApiResponse<number>).data || 0)
+            : Number(res || 0),
+        ),
+        tap({
+          next: () => {
+            this._categories.update((cats) => cats.filter((c) => String(c.id) !== categoryId));
+          },
+        }),
+      );
+  }
+
+  /**
    * Thêm danh mục mới (hàm helper tương thích ngược)
    */
   public addNewCategories(data: { name: string }): void {

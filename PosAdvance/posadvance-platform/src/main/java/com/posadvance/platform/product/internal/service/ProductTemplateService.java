@@ -51,6 +51,15 @@ public class ProductTemplateService {
         if (templateId == null || templateId.isBlank() || request == null) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
+        // COLLAB-02: dịch vụ không phát sinh tồn kho cho chính nó. Client
+        // khai tường minh SERVICE + trackInventory=true là tổ hợp không hợp
+        // lệ — từ chối rõ ràng thay vì âm thầm sửa, để lỗi tích hợp lộ ra.
+        // Không khai trackInventory thì mặc định false cho SERVICE (dưới).
+        if (request.productKind() == ProductKind.SERVICE
+                && Boolean.TRUE.equals(request.trackInventory())) {
+            throw new BusinessException("SERVICE_INVENTORY_TRACKING_NOT_ALLOWED",
+                    HttpStatus.BAD_REQUEST);
+        }
         var template = templates.findById(templateId.trim())
                 .filter(t -> "PUBLISHED".equals(t.getStatus()))
                 .orElseThrow(() -> new BusinessException("TEMPLATE_NOT_FOUND", HttpStatus.NOT_FOUND));

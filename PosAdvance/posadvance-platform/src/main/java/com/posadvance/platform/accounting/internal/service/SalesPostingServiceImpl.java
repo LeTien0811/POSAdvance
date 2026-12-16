@@ -74,8 +74,13 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
         // phải nhìn thấy được từ transaction riêng cập nhật POSTED/FAILED, và
         // không ghi sổ cho đơn có thể bị rollback. Không có transaction đang
         // hoạt động (gọi ngoài luồng thanh toán/retry) thì chạy ngay.
-        Runnable posting = () -> executePosting(merchantId, storeId, orderId, eventKey,
-                totalAmount, vatAmount, cashPayment, actorId, recognition);
+        // Snapshot đã lưu là nguồn sự thật duy nhất khi ghi sổ: callback
+        // KHÔNG truyền thẳng tham số request vào executePosting, vì nghĩa vụ
+        // có thể đã tồn tại từ trước với snapshot đầu tiên (ON CONFLICT DO
+        // NOTHING giữ nguyên) và payload hiện tại có thể xung đột (đơn đã
+        // trả hàng/điều chỉnh). Đọc lại dòng đã persist rồi mới ghi sổ.
+        Runnable posting = () -> executeFromPersistedSnapshot(merchantId, storeId, orderId, eventKey,
+                totalAmount, vatAmount, cashPayment, recognition);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override public void afterCommit() { posting.run(); }
@@ -83,6 +88,64 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
         } else {
             posting.run();
         }
+    }
+
+    /** Snapshot bất biến đọc từ posting_obligations — nguồn sự thật khi ghi sổ. */
+    private record ObligationSnapshot(String status, LocalDate recognitionDate,
+                                      BigDecimal totalAmount, BigDecimal vatAmount,
+                                      Boolean cashPayment, String actorId) {}
+
+    private ObligationSnapshot loadPersistedSnapshot(String eventKey) {
+        var rows = jdbcTemplate.query("""
+                SELECT status, recognition_date, total_amount, vat_amount, cash_payment, actor_id
+                FROM accounting_schema.posting_obligations WHERE event_key = ?
+                """, (rs, i) -> new ObligationSnapshot(
+                rs.getString("status"),
+                rs.getObject("recognition_date", LocalDate.class),
+                rs.getBigDecimal("total_amount"),
+                rs.getBigDecimal("vat_amount"),
+                (Boolean) rs.getObject("cash_payment"),
+                rs.getString("actor_id")), eventKey);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private void executeFromPersistedSnapshot(String merchantId, String storeId, String orderId,
+                                              String eventKey, BigDecimal requestTotal,
+                                              BigDecimal requestVat, boolean requestCash,
+                                              LocalDate requestRecognition) {
+        ObligationSnapshot snap = loadPersistedSnapshot(eventKey);
+        if (snap == null) {
+            // Không có nghĩa vụ đã persist thì không ghi sổ từ payload request.
+            log.warn("Không tìm thấy nghĩa vụ ghi sổ eventKey={}", eventKey);
+            return;
+        }
+        if ("POSTED".equals(snap.status())) return; // trạng thái cuối, không ghi lại
+        if (snap.totalAmount() == null || snap.cashPayment() == null || snap.recognitionDate() == null) {
+            // Nghĩa vụ lịch sử thiếu snapshot: KHÔNG dựng lại từ Order hiện
+            // tại (có thể đã thay đổi); đánh FAILED để đối soát thủ công.
+            markFailed(eventKey, "Thiếu snapshot bất biến (total_amount/cash_payment/recognition_date), cần đối soát thủ công");
+            return;
+        }
+        // Phát hiện payload xung đột với snapshot đầu tiên: ghi nhận để đối
+        // soát nhưng vẫn ghi sổ theo snapshot đã persist (authoritative).
+        boolean conflict = snap.totalAmount().compareTo(requestTotal) != 0
+                || (requestVat == null) != (snap.vatAmount() == null)
+                || (requestVat != null && snap.vatAmount() != null
+                    && snap.vatAmount().compareTo(requestVat) != 0)
+                || snap.cashPayment() != requestCash
+                || !snap.recognitionDate().equals(requestRecognition);
+        if (conflict) {
+            log.warn("Payload xung đột snapshot nghĩa vụ eventKey={}: dùng snapshot đã lưu", eventKey);
+            requiresNew().executeWithoutResult(tx -> jdbcTemplate.update("""
+                    UPDATE accounting_schema.posting_obligations
+                    SET failure_reason = 'Payload xung đột snapshot đầu tiên; ghi sổ theo snapshot đã lưu',
+                        updated_at = now()
+                    WHERE event_key = ? AND status <> 'POSTED'
+                    """, eventKey));
+        }
+        executePosting(merchantId, storeId, orderId, eventKey,
+                snap.totalAmount(), snap.vatAmount(), snap.cashPayment(),
+                snap.actorId(), snap.recognitionDate());
     }
 
     private void executePosting(String merchantId, String storeId, String orderId, String eventKey,

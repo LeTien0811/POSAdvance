@@ -215,7 +215,7 @@ export class MoneyAccountsPage {
           if (definitiveRejection && !needsAck && this.cashbookIntent === intent) this.clearCashbookIntent();
           if (needsAck) this.cashbookNeedsAcknowledge.set(true);
           this.error.set(needsAck
-            ? 'Lần thử lại bị từ chối, nhưng lần thử trước chưa rõ kết quả nên chưa thể kết luận chưa ghi. Kiểm tra số dư/lịch sử tài khoản, rồi bấm xác nhận đã kiểm tra để bỏ chứng từ này.'
+            ? 'Lần thử lại bị từ chối, nhưng lần thử trước chưa rõ kết quả nên chưa thể kết luận chưa ghi. Kiểm tra số dư/lịch sử tài khoản. Việc bỏ chứng từ đang chờ quyết định của Owner.'
             : definitiveRejection
             ? 'Không ghi được sổ quỹ. Kiểm tra quyền PAYMENT_OPERATION, số dư và số tiền rồi thử lại.'
             : 'Chưa rõ kết quả ghi sổ quỹ do lỗi kết nối hoặc máy chủ. Bấm ghi lại với nguyên nội dung để kiểm tra trùng, không đổi số tiền/ghi chú trước khi rõ kết quả.');
@@ -283,7 +283,7 @@ export class MoneyAccountsPage {
           if (definitive && !needsAck && this.transferIntent === intent) this.clearTransferIntent();
           if (needsAck) this.transferNeedsAcknowledge.set(true);
           this.error.set(needsAck
-            ? 'Lần thử lại bị từ chối, nhưng lần thử trước chưa rõ kết quả nên chưa thể kết luận chưa chuyển. Kiểm tra số dư/lịch sử hai tài khoản, rồi bấm xác nhận đã kiểm tra để bỏ lệnh này.'
+            ? 'Lần thử lại bị từ chối, nhưng lần thử trước chưa rõ kết quả nên chưa thể kết luận chưa chuyển. Kiểm tra số dư/lịch sử hai tài khoản. Việc bỏ lệnh đang chờ quyết định của Owner.'
             : definitive
             ? 'Không chuyển được tiền. Kiểm tra quyền PAYMENT_OPERATION, số dư tài khoản nguồn và số tiền/phí.'
             : 'Chưa rõ kết quả chuyển tiền do lỗi kết nối hoặc máy chủ. Gửi lại nguyên nội dung để kiểm tra trùng, không đổi số tiền trước khi rõ kết quả.');
@@ -292,7 +292,9 @@ export class MoneyAccountsPage {
   }
 
   acknowledgeCashbookIntent(): void {
-    // Chỉ bỏ bằng chứng khi người dùng tường minh xác nhận đã kiểm tra số dư/lịch sử.
+    // OWNER_DECISION_PENDING: chưa được phép bỏ bằng chứng chứng từ chưa rõ kết quả.
+    return;
+    // eslint-disable-next-line no-unreachable
     if (!this.cashbookNeedsAcknowledge()) return;
     this.clearCashbookIntent();
     this.error.set(null);
@@ -301,6 +303,9 @@ export class MoneyAccountsPage {
   }
 
   acknowledgeTransferIntent(): void {
+    // OWNER_DECISION_PENDING: chưa được phép bỏ bằng chứng lệnh chưa rõ kết quả.
+    return;
+    // eslint-disable-next-line no-unreachable
     if (!this.transferNeedsAcknowledge()) return;
     this.clearTransferIntent();
     this.error.set(null);

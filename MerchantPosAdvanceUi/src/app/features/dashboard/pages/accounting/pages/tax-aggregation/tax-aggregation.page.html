@@ -6,7 +6,7 @@
     <p role="alert">Bạn chưa có quyền xem báo cáo thuế trong ngữ cảnh hiện tại.</p>
   } @else {
     <form (ngSubmit)="load()" class="flex flex-wrap gap-3">
-      <label>Kỳ báo cáo <input name="period" type="month" [(ngModel)]="period" required /></label>
+      <label>Kỳ báo cáo <input name="period" type="month" [ngModel]="period" (ngModelChange)="onPeriodChange($event)" required /></label>
       <button [disabled]="loading()">{{ loading() ? 'Đang tổng hợp…' : 'Tổng hợp' }}</button>
       <button type="button" [disabled]="exporting() || !data()" (click)="exportCsv()">
         {{ exporting() ? 'Đang xuất…' : 'Xuất CSV hỗ trợ khai thuế' }}</button>

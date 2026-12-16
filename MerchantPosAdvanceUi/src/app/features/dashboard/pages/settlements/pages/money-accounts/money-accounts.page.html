@@ -52,8 +52,9 @@
         }
         @if (cashbookNeedsAcknowledge()) {
           <p role="alert">Lần thử trước chưa rõ kết quả và lần thử lại bị từ chối.
-             Kiểm tra số dư/lịch sử tài khoản trước khi bỏ chứng từ này.</p>
-          <button type="button" (click)="acknowledgeCashbookIntent()" [disabled]="saving()">Đã kiểm tra số dư/lịch sử — bỏ chứng từ chưa rõ</button>
+             Kiểm tra số dư/lịch sử tài khoản. Việc bỏ chứng từ này đang chờ quyết định của Owner (OWNER_DECISION_PENDING) nên chưa thể thực hiện.</p>
+          <!-- OWNER_DECISION_PENDING: chưa được phép bỏ chứng từ chưa rõ kết quả -->
+          <button type="button" disabled aria-disabled="true">Đã kiểm tra số dư/lịch sử — bỏ chứng từ chưa rõ (chờ quyết định Owner)</button>
         }
         <label>Tài khoản
           <select name="cashbookAccountId" [(ngModel)]="cashbookAccountId" [disabled]="saving()">
@@ -81,8 +82,9 @@
         }
         @if (transferNeedsAcknowledge()) {
           <p role="alert">Lần thử trước chưa rõ kết quả và lần thử lại bị từ chối.
-             Kiểm tra số dư/lịch sử hai tài khoản trước khi bỏ lệnh này.</p>
-          <button type="button" (click)="acknowledgeTransferIntent()" [disabled]="saving()">Đã kiểm tra số dư/lịch sử — bỏ lệnh chưa rõ</button>
+             Kiểm tra số dư/lịch sử hai tài khoản. Việc bỏ lệnh này đang chờ quyết định của Owner (OWNER_DECISION_PENDING) nên chưa thể thực hiện.</p>
+          <!-- OWNER_DECISION_PENDING: chưa được phép bỏ lệnh chưa rõ kết quả -->
+          <button type="button" disabled aria-disabled="true">Đã kiểm tra số dư/lịch sử — bỏ lệnh chưa rõ (chờ quyết định Owner)</button>
         }
         <label>Tài khoản nguồn
           <select name="transferFromId" [(ngModel)]="transferFromId" [disabled]="saving()">

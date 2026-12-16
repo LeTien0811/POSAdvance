@@ -7,6 +7,12 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class RbacPolicy {
+    // Giá trị grant_classification (V5_82). null = chưa phân loại.
+    public static final String REDELEGABLE = "REDELEGABLE";
+    public static final String PROTECTED = "PROTECTED";
+    public static final String SERVICE_ONLY = "SERVICE_ONLY";
+    public static final String SYSTEM_ONLY = "SYSTEM_ONLY";
+
     /** Chỉ áp dụng cho context Merchant độc lập, chưa cấp quyền cho Group. */
     public boolean validRoleOwner(boolean initial, String ownerScope, String ownerId, String merchantId,
             String groupId) {
@@ -100,7 +106,36 @@ public class RbacPolicy {
      * hoặc chưa phân loại không bao giờ redelegate được dù cột có true.
      */
     public boolean isRedelegable(Boolean delegable, PermissionScope permissionScope) {
-        return Boolean.TRUE.equals(delegable) && isClassifiedBusinessScope(permissionScope);
+        return isRedelegable(null, delegable, permissionScope);
+    }
+
+    /**
+     * Redelegate theo grant_classification khi đã phân loại; chỉ khi
+     * classification null mới fallback cột delegable V5_77 (chuyển tiếp,
+     * chờ backfill đầy đủ). PROTECTED/SERVICE_ONLY/SYSTEM_ONLY không bao
+     * giờ redelegate được dù delegable có true do dữ liệu lệch.
+     */
+    public boolean isRedelegable(String grantClassification, Boolean delegable,
+            PermissionScope permissionScope) {
+        if (!isClassifiedBusinessScope(permissionScope)) return false;
+        if (grantClassification != null) return REDELEGABLE.equals(grantClassification);
+        return Boolean.TRUE.equals(delegable);
+    }
+
+    /** Actor hiện tại có cấp mới được permission này không (chưa xét scope Role đích). */
+    public boolean isGrantableForActor(String grantClassification, Boolean delegable,
+            PermissionScope permissionScope, boolean verifiedOwner) {
+        if (!isClassifiedBusinessScope(permissionScope)) return false;
+        if (grantClassification != null) {
+            return REDELEGABLE.equals(grantClassification)
+                    || (PROTECTED.equals(grantClassification) && verifiedOwner);
+        }
+        // Fallback chuyển tiếp khi chưa có classification: delegable=true
+        // quản lý cấp được; false chỉ Owner (hành vi REVIEW-03). Sau khi
+        // backfill xong, false chưa phân loại sẽ thành NULL classification
+        // và bị chặn ở nhánh trên thay vì mặc định protected.
+        return Boolean.TRUE.equals(delegable)
+                || (Boolean.FALSE.equals(delegable) && verifiedOwner);
     }
 
     /** Danh sách scope eligible cho Role đích trong phạm vi của actor. */
@@ -136,15 +171,30 @@ public class RbacPolicy {
             RoleScope roleScope,
             PermissionScope permissionScope,
             Boolean delegable) {
-        if (!canManageRoles || !isClassifiedBusinessScope(permissionScope)
-                || !isPermissionScopeAllowed(memberScope, roleScope, permissionScope)) {
+        return canGrantPermission(canManageRoles, verifiedOwner, memberScope, roleScope,
+                permissionScope, delegable, null);
+    }
+
+    /**
+     * Grant mới theo grant_classification (REVIEW-04): REDELEGABLE quản lý
+     * Role cấp được; PROTECTED chỉ Owner đã xác minh; SERVICE_ONLY,
+     * SYSTEM_ONLY và null (chưa phân loại) không ai cấp được cho Role
+     * nghiệp vụ. Classification null mới fallback delegable như
+     * isGrantableForActor. Assignment hiện hữu không đổi khi cập nhật Role
+     * được bảo toàn ở BusinessRoleManagementService, không qua đường này.
+     */
+    public boolean canGrantPermission(
+            boolean canManageRoles,
+            boolean verifiedOwner,
+            MembershipScope memberScope,
+            RoleScope roleScope,
+            PermissionScope permissionScope,
+            Boolean delegable,
+            String grantClassification) {
+        if (!canManageRoles || !isPermissionScopeAllowed(memberScope, roleScope, permissionScope)) {
             return false;
         }
-        // delegable quyết định đường cấp (REVIEW-03): true = role manager
-        // cấp được; false đã phân loại = protected, chỉ Owner đã xác minh;
-        // null chưa phân loại = không cấp được cho bất kỳ ai (fail-closed).
-        if (Boolean.TRUE.equals(delegable)) return true;
-        return Boolean.FALSE.equals(delegable) && verifiedOwner;
+        return isGrantableForActor(grantClassification, delegable, permissionScope, verifiedOwner);
     }
 
     /** Caller phải xác minh quyền quản lý Role, actor và tenant trước khi gọi. */

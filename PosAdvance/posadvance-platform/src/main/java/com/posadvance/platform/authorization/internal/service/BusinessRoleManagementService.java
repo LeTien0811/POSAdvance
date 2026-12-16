@@ -127,6 +127,19 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
 
     private List<Permissions> lockPermissions(List<PermissionRequest> requested, MembershipScope memberScope,
             RoleScope roleScope, boolean verifiedOwner) {
+        return lockPermissions(requested, memberScope, roleScope, verifiedOwner, java.util.Set.of());
+    }
+
+    /**
+     * existingIds: assignment đang active của Role khi cập nhật. Quyền đã
+     * gán từ trước được bảo toàn nguyên trạng kể cả khi actor hiện tại
+     * không cấp mới được (vd protected do Owner cấp, nay quản lý sửa tên
+     * Role): không phải grant mới nên không qua canGrantPermission. Tập
+     * quyền thay đổi vẫn bị chặn ở caller (ROLE_PERMISSION_COPY_REQUIRED)
+     * nên đường này không mở rộng quyền âm thầm.
+     */
+    private List<Permissions> lockPermissions(List<PermissionRequest> requested, MembershipScope memberScope,
+            RoleScope roleScope, boolean verifiedOwner, java.util.Set<String> existingIds) {
         if (requested == null || requested.isEmpty() || requested.size() > 200) {
             throw invalid("ROLE_PERMISSIONS_REQUIRED");
         }
@@ -145,12 +158,17 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
             // scope (DEC-AUTH-03/07): actor đã qua lockActor (ROLE_MANAGEMENT
             // + tenant match) ở caller. SYSTEM/chưa phân loại luôn bị chặn,
             // kể cả gọi API trực tiếp bỏ qua frontend.
+            if (existingIds.contains(id)) {
+                selected.add(permission);
+                continue;
+            }
             if (!policy.isClassifiedBusinessScope(permission.getPermissionScope())) {
                 throw new BusinessException("ROLE_PERMISSION_NOT_DELEGABLE", HttpStatus.FORBIDDEN);
             }
             if (permission.getStatus() != RoleStatus.ACTIVE
                     || !policy.canGrantPermission(true, verifiedOwner, memberScope, roleScope,
-                            permission.getPermissionScope(), permission.getDelegable())) {
+                            permission.getPermissionScope(), permission.getDelegable(),
+                            permission.getGrantClassification())) {
                 throw new BusinessException("ROLE_PERMISSION_SCOPE_DENIED", HttpStatus.FORBIDDEN);
             }
             selected.add(permission);
@@ -164,7 +182,11 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
                 .permissionScope(permission.getPermissionScope()).description(permission.getDescription())
                 .status(permission.getStatus().name())
                 .delegable(permission.getStatus() == RoleStatus.ACTIVE
-                        && policy.isRedelegable(permission.getDelegable(), permission.getPermissionScope()))
+                        && policy.isRedelegable(permission.getGrantClassification(),
+                                permission.getDelegable(), permission.getPermissionScope()))
+                .redelegable(permission.getStatus() == RoleStatus.ACTIVE
+                        && policy.isRedelegable(permission.getGrantClassification(),
+                                permission.getDelegable(), permission.getPermissionScope()))
                 .systemOnly(permission.getPermissionScope()
                         == com.posadvance.platform.authorization.api.permission.PermissionScope.SYSTEM)
                 .build();
@@ -314,7 +336,8 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
             entityManager.refresh(link, LockModeType.PESSIMISTIC_WRITE);
             if (link.isActive()) beforeIds.add(link.getPermissionId());
         }
-        List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope, isVerifiedOwner(actor));
+        List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope,
+                isVerifiedOwner(actor), new java.util.HashSet<>(beforeIds));
         String before = roleState(role, beforeIds);
         java.util.Set<String> wanted = new java.util.HashSet<>();
         for (Permissions permission : selected) wanted.add(permission.getPermissionId());

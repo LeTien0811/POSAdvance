@@ -66,6 +66,13 @@ public class Permissions {
     @Column(name = "delegable")
     private Boolean delegable;
 
+    // Phân loại cấp quyền tường minh (V5_82): REDELEGABLE / PROTECTED /
+    // SERVICE_ONLY / SYSTEM_ONLY; null = chưa phân loại (unknown),
+    // fail-closed cho grant mới. delegable=false không còn phải gánh cả
+    // nghĩa protected lẫn chưa phân loại. Xem RbacPolicy.
+    @Column(name = "grant_classification", length = 20)
+    private String grantClassification;
+
     @Column(name = "description", nullable = false, columnDefinition = "TEXT")
     private String description;
 

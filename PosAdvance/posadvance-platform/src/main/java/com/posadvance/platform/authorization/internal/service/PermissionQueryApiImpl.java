@@ -65,19 +65,20 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
                 .status(permission.getStatus().name())
                 // Cờ delegable đọc cột tường minh V5_77, fail-closed null/false.
                 .delegable(permission.getStatus() == RoleStatus.ACTIVE
-                        && policy.isRedelegable(permission.getDelegable(), permission.getPermissionScope()))
+                        && policy.isRedelegable(permission.getGrantClassification(),
+                                permission.getDelegable(), permission.getPermissionScope()))
                 .systemOnly(permission.getPermissionScope() == PermissionScope.SYSTEM)
                 .redelegable(permission.getStatus() == RoleStatus.ACTIVE
-                        && policy.isRedelegable(permission.getDelegable(), permission.getPermissionScope()))
+                        && policy.isRedelegable(permission.getGrantClassification(),
+                                permission.getDelegable(), permission.getPermissionScope()))
                 .build();
     }
 
     private PermissionsResponse toResponse(Permissions permission, boolean verifiedOwner) {
         PermissionsResponse response = toResponse(permission);
-        boolean classified = policy.isClassifiedBusinessScope(permission.getPermissionScope());
-        response.setGrantable(permission.getStatus() == RoleStatus.ACTIVE && classified
-                && (Boolean.TRUE.equals(permission.getDelegable())
-                        || (Boolean.FALSE.equals(permission.getDelegable()) && verifiedOwner)));
+        response.setGrantable(permission.getStatus() == RoleStatus.ACTIVE
+                && policy.isGrantableForActor(permission.getGrantClassification(),
+                        permission.getDelegable(), permission.getPermissionScope(), verifiedOwner));
         return response;
     }
 

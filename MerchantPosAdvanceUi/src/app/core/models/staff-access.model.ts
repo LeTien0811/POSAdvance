@@ -1,6 +1,6 @@
 import { permissionLabel } from './permission-labels';
 export interface BackendPage<T> { content: T[]; totalElements: number; totalPages: number; number: number; }
-export interface SystemPermission { permissionId: string; code: string; resource: string; action: string; description: string; status: string; permissionScope?: 'STORE' | 'MERCHANT' | 'BUSINESS'; delegable?: boolean; }
+export interface SystemPermission { permissionId: string; code: string; resource: string; action: string; description: string; status: string; permissionScope?: 'STORE' | 'MERCHANT' | 'BUSINESS'; delegable?: boolean; grantable?: boolean; redelegable?: boolean; }
 export interface BusinessRoleDefinition { roleId: string; merchantId: string | null; code: string; name: string; description: string; roleScope: 'SYSTEM' | 'BUSINESS' | 'MERCHANT' | 'STORE'; status: string; createdBy: string | null; createdAt: string; version: number; assignedStaffCount: number; assignmentCountAvailable?: boolean; editable: boolean; statusEditable: boolean; assignable: boolean; permissions: SystemPermission[]; }
 export interface RoleCommand { code?: string; name: string; description: string; roleScope?: 'MERCHANT' | 'STORE'; permissionCodes: {permissionId: string}[]; version?: number; }
 export interface AssignableRole { roleId: string; code: string; name: string; roleScope: string; version: number; permissions: Pick<SystemPermission, 'permissionId' | 'code' | 'resource' | 'action' | 'description'>[]; }

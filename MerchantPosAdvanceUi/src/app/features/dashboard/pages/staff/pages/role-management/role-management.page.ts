@@ -67,9 +67,17 @@ export class RoleManagementPage {
   readonly transferOpen = signal(false); readonly steward = signal(''); readonly reason = signal('');
   readonly auditOpen = signal(false); readonly auditRows = signal<RoleAudit[]>([]); readonly auditTotal = signal(0); readonly auditLoading = signal(false); readonly auditError = signal<string | null>(null);
   readonly canEdit = computed(() => this.creating() ? this.authorization.can(PERMISSIONS.AUTHORIZATION.ROLE_MANAGEMENT) : !!this.selected()?.editable && this.authorization.can(PERMISSIONS.AUTHORIZATION.ROLE_MANAGEMENT));
-  readonly canSave = computed(() => this.canEdit() && !this.editorLoading() && !this.editorError() && !!this.name().trim() && !!this.description().trim() && /^[A-Z][A-Z0-9_]{2,63}$/.test(this.code()) && this.selectedIds().length > 0 && this.selectedIds().every(id => this.catalog().some(p => p.permissionId === id && this.canSelectPermission(p))));
+  readonly canSave = computed(() => this.canEdit() && !this.editorLoading() && !this.editorError() && !!this.name().trim() && !!this.description().trim() && /^[A-Z][A-Z0-9_]{2,63}$/.test(this.code()) && this.selectedIds().length > 0 && this.selectedIds().every(id => this.isExistingPermission(id) || this.catalog().some(p => p.permissionId === id && this.canSelectPermission(p))));
+  // Quyền đã gán sẵn cho Role đang sửa được bảo toàn kể cả khi actor
+  // không cấp mới được (protected/chưa phân loại); backend cũng bảo toàn.
+  isExistingPermission(id: string): boolean {
+    return !!this.selected()?.permissions.some(p => p.permissionId === id);
+  }
   canSelectPermission(permission: SystemPermission): boolean {
     if (permission.status !== 'ACTIVE') return false;
+    // grantable do backend tính theo actor (REVIEW-03/04); undefined là
+    // contract cũ, không tự suy diễn thành được cấp khi đã có cờ.
+    if (permission.grantable === false) return false;
     if (this.roleScope() === 'STORE') return permission.permissionScope === 'STORE';
     return permission.permissionScope === 'MERCHANT' || permission.permissionScope === 'STORE';
   }
@@ -96,7 +104,12 @@ export class RoleManagementPage {
     }
     this.service.catalog().pipe(finalize(() => this.editorLoading.set(false)), takeUntilDestroyed(this.destroy)).subscribe({next: list => this.catalog.set(list), error: () => this.editorError.set('Không thể tải Permission Catalog. Không thể lưu khi chưa xác minh quyền. Nhà quản trị hệ thống quản lý các định nghĩa này.')});
   }
-  togglePermission(id: string, checked: boolean) { this.selectedIds.update(ids => checked ? [...new Set([...ids, id])] : ids.filter(value => value !== id)); }
+  togglePermission(id: string, checked: boolean) {
+    // Không cho chọn mới quyền không grantable; bỏ chọn quyền đã gán vẫn được.
+    if (checked && !this.isExistingPermission(id)
+        && !this.catalog().some(p => p.permissionId === id && this.canSelectPermission(p))) return;
+    this.selectedIds.update(ids => checked ? [...new Set([...ids, id])] : ids.filter(value => value !== id));
+  }
   save() {
     if(!this.canSave() || this.busy()) return;
     const role = this.selected(); const command = {code: this.code(), name: this.name().trim(), description: this.description().trim(), permissionCodes: this.selectedIds().map(permissionId => ({permissionId})), ...(role ? {version: role.version} : {roleScope: this.roleScope()})};

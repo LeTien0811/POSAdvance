@@ -105,4 +105,26 @@ class RbacScopeDelegationTest {
         assertFalse(policy.canIncludePermissionInRole(true, MembershipScope.GROUP, RoleScope.GROUP,
                 PermissionScope.BUSINESS));
     }
+
+    @Test
+    void grantClassificationGovernsGrantAndRedelegate() {
+        // REDELEGABLE: quản lý cấp được; PROTECTED: chỉ Owner.
+        assertTrue(policy.canGrantPermission(true, false, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, false, RbacPolicy.REDELEGABLE));
+        assertFalse(policy.canGrantPermission(true, false, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, false, RbacPolicy.PROTECTED));
+        assertTrue(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, false, RbacPolicy.PROTECTED));
+        // SERVICE_ONLY/SYSTEM_ONLY/chưa phân loại (null classification +
+        // delegable null): không ai cấp mới được, kể cả Owner.
+        assertFalse(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, true, RbacPolicy.SERVICE_ONLY));
+        assertFalse(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, true, RbacPolicy.SYSTEM_ONLY));
+        assertFalse(policy.canGrantPermission(true, true, MembershipScope.MERCHANT,
+                RoleScope.MERCHANT, PermissionScope.MERCHANT, null, null));
+        // Classification thắng delegable lệch: PROTECTED không redelegate.
+        assertFalse(policy.isRedelegable(RbacPolicy.PROTECTED, true, PermissionScope.MERCHANT));
+        assertTrue(policy.isRedelegable(RbacPolicy.REDELEGABLE, false, PermissionScope.MERCHANT));
+    }
 }

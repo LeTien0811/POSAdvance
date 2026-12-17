@@ -126,7 +126,7 @@ public class InvitationApprovalVerifier {
     private CurrentActorContext validateRole(ApprovalApi.InvitationProof proof, String roleId, Long version,
             String scope) {
         CurrentActorContext actor = members.resolveWorkflowMember(proof.requester());
-        if (!permissions.allowed(actor, "MEMBERSHIP_INVITATION") || !permissions.allowed(actor, "ROLE_ASSIGNMENT"))
+        if (!permissions.allowed(actor, "MEMBERSHIP_INVITATION") || !permissions.allowed(actor, "ROLE_ASSIGN"))
             throw changed();
         var snapshot = roles.inspectInvitationRole(actor, roleId, scope);
         JsonNode evidence = json(proof.sourceEvidence());

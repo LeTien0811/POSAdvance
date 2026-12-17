@@ -348,7 +348,7 @@ public class InvitationLifecycleService {
                 audit.recordInvitationManagerChange(invitation.getMerchantId(), id, "REVOKE_INVITATION");
                 return views.staffResponse(invitation);
             }
-            requirePermission(actor, "ROLE_ASSIGNMENT");
+            requirePermission(actor, "ROLE_ASSIGN");
             if (!actor.membershipId().equals(invitation.getInvitedBy()) || invitation.getStatus() == InvitationStatus.ACCEPTED)
                 throw conflict("INVITATION_REISSUE_NOT_ALLOWED");
             verifier.verify(invitation);
@@ -397,7 +397,7 @@ public class InvitationLifecycleService {
                 audit.recordInvitationManagerChange(binding.merchantId(), id, "REVOKE_INVITATION");
                 return views.storeResponse(invitation, binding.merchantId());
             }
-            requirePermission(actor, "ROLE_ASSIGNMENT");
+            requirePermission(actor, "ROLE_ASSIGN");
             if (!actor.membershipId().equals(invitation.getInvitedBy()) || "ACCEPTED".equals(invitation.getStatus()))
                 throw conflict("INVITATION_REISSUE_NOT_ALLOWED");
             verifier.verify(invitation, binding.merchantId());

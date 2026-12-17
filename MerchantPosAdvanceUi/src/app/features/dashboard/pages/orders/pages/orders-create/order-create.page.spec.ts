@@ -2,14 +2,16 @@ import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { OrderCreatePage } from './order-create.page';
 import { OrderService } from '../../../../../../core/services/orders/order.service';
-import { PosService } from '../../../../../../core/services/orders/pos.service';
+import { PosProduct, PosService } from '../../../../../../core/services/orders/pos.service';
 import { StoreContextService } from '../../../../../../core/services/merchants/store-context.service';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
 import { PERMISSIONS } from '../../../../../../core/authorization/permissions';
-import { StoreProductManagementItem } from '../../../../../../shared/interfaces/product-management.interface';
+import { CheckoutAttempt } from '../../../../../../shared/interfaces/order.interface';
+import { MoneyService, PosCashAccount } from '../../../../../../core/services/finance/money.service';
+import { CustomersService } from '../../../../../../core/services/customers/customers.service';
 import { OrderReceiptService } from '../../../../../../core/services/orders/order-receipt.service';
 import { ReceiptPrintService } from '../../../../../../core/services/orders/receipt-print.service';
 
@@ -24,6 +26,7 @@ describe('OrderCreatePage', () => {
     inspectCheckout: ReturnType<typeof vi.fn>;
     discardFailed: ReturnType<typeof vi.fn>;
     recordOrder: ReturnType<typeof vi.fn>;
+    setCashConfirmationPending: ReturnType<typeof vi.fn>;
     finish: ReturnType<typeof vi.fn>;
     park: ReturnType<typeof vi.fn>;
     resume: ReturnType<typeof vi.fn>;
@@ -37,10 +40,12 @@ describe('OrderCreatePage', () => {
   };
   let mockOrderService: {
     getOrder: ReturnType<typeof vi.fn>;
+    getOwnOrder: ReturnType<typeof vi.fn>;
     getOwnPaymentStatus: ReturnType<typeof vi.fn>;
     confirmDirectPayment: ReturnType<typeof vi.fn>;
   };
   let mockAuth: {
+    context: typeof mockStoreContext;
     ready: ReturnType<typeof signal<boolean>>;
     userId: ReturnType<typeof signal<string | null>>;
     subjectId: ReturnType<typeof signal<string | null>>;
@@ -52,43 +57,25 @@ describe('OrderCreatePage', () => {
     canAccess: ReturnType<typeof vi.fn>;
   };
 
-  const mockProduct1: StoreProductManagementItem = {
-    productKind: 'GOODS',
-    productId: 'prod-1',
-    merchantId: 'merchant-1',
-    storeId: 'store-1',
-    name: 'Cà phê đen đá',
-    sku: 'SKU-001',
-    unitCode: 'Ly',
-    productStatus: 'ACTIVE',
-    productScope: 'STORE_SPECIFIC',
-    isAvailableAtStore: true,
-    storeSettingStatus: 'DEFAULT_ENABLED',
-    storeTrackingMode: 'STANDARD',
-    effectiveDisplayPrice: 25000,
-    stockStatus: 'IN_STOCK',
-    isSellable: true,
+  const mockProduct1: PosProduct = {
+    productKind: 'GOODS', productId: 'prod-1', productName: 'Cà phê đen đá',
+    name: 'Cà phê đen đá', sku: 'SKU-001', storeId: 'store-1', unitCode: 'Ly',
+    productStatus: 'ACTIVE', categoryId: null, categoryName: null, restrictedStoreId: null,
+    effectivePrice: 25000, effectiveDisplayPrice: 25000, currencyCode: 'VND',
+    trackInventory: true, vatClassification: 'RATE_8', sellingUnits: [],
   };
-
-  const mockProduct2: StoreProductManagementItem = {
-    productKind: 'GOODS',
-    productId: 'prod-2',
-    merchantId: 'merchant-1',
-    storeId: 'store-1',
-    name: 'Bánh mì pate',
-    sku: 'SKU-002',
-    unitCode: 'Ổ',
-    productStatus: 'ACTIVE',
-    productScope: 'STORE_SPECIFIC',
-    isAvailableAtStore: true,
-    storeSettingStatus: 'DEFAULT_ENABLED',
-    storeTrackingMode: 'STANDARD',
-    effectiveDisplayPrice: 30000,
-    stockStatus: 'IN_STOCK',
-    isSellable: true,
+  const mockProduct2: PosProduct = {
+    ...mockProduct1, productId: 'prod-2', productName: 'Bánh mì pate', name: 'Bánh mì pate',
+    sku: 'SKU-002', unitCode: 'Ổ', effectivePrice: 30000, effectiveDisplayPrice: 30000,
   };
+  const cashAccount: PosCashAccount = {
+    id: 'cash-1', name: 'Quỹ cửa hàng', storeId: 'store-1', accountType: 'CASH', status: 'ACTIVE',
+  };
+  let listPosCashAccounts: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
+    sessionStorage.clear();
+    listPosCashAccounts = vi.fn().mockReturnValue(of([cashAccount]));
     mockStoreContext = {
       currentStoreId: signal('store-1'),
       currentStoreName: signal('Chi nhánh Quận 1'),
@@ -110,6 +97,13 @@ describe('OrderCreatePage', () => {
       inspectCheckout: vi.fn().mockReturnValue(of({})),
       discardFailed: vi.fn(),
       recordOrder: vi.fn(),
+      setCashConfirmationPending: vi.fn((orderId: string, pending: boolean, accountId?: string) => {
+        const attempt = mockPosService.attempt() as CheckoutAttempt | null;
+        if (!attempt || attempt.order?.id !== orderId) return false;
+        mockPosService.attempt.set({ ...attempt, cashConfirmationPending: pending,
+          cashConfirmationAccountId: accountId ?? attempt.cashConfirmationAccountId });
+        return true;
+      }),
       finish: vi.fn(),
       park: vi.fn(),
       resume: vi.fn(),
@@ -117,11 +111,13 @@ describe('OrderCreatePage', () => {
 
     mockOrderService = {
       getOrder: vi.fn().mockReturnValue(of({})),
+      getOwnOrder: vi.fn().mockReturnValue(of({})),
       getOwnPaymentStatus: vi.fn().mockReturnValue(of({})),
       confirmDirectPayment: vi.fn().mockReturnValue(of({})),
     };
 
     mockAuth = {
+      context: mockStoreContext,
       ready: signal(true),
       userId: signal('cashier-001'),
       subjectId: signal('cashier-001'),
@@ -141,6 +137,8 @@ describe('OrderCreatePage', () => {
         { provide: PosService, useValue: mockPosService },
         { provide: OrderService, useValue: mockOrderService },
         { provide: AuthorizationFacade, useValue: mockAuth },
+        { provide: MoneyService, useValue: { listPosCashAccounts } },
+        { provide: CustomersService, useValue: { lookup: vi.fn().mockReturnValue(of({ exactMatches: [], samePhoneDifferentName: [] })) } },
         { provide: OrderReceiptService, useValue: { get: vi.fn(), getOwnReceipt: vi.fn() } },
         { provide: ReceiptPrintService, useValue: { print: vi.fn() } },
       ],
@@ -149,6 +147,63 @@ describe('OrderCreatePage', () => {
     fixture = TestBed.createComponent(OrderCreatePage);
     component = fixture.componentInstance;
     fixture.detectChanges();
+  });
+
+  it('keeps cart lines when a search returns a different page', () => {
+    component.addToCart(mockProduct1);
+    mockPosService.getProducts.mockReturnValue(of({ content: [mockProduct2], totalElements: 1 }));
+    component.search('bánh mì');
+    fixture.detectChanges();
+    expect(component.cartItems().map(item => item.product.productId)).toEqual(['prod-1']);
+  });
+
+  it('clears stale cash accounts and waits for the new Store response', () => {
+    const first = new Subject<PosCashAccount[]>();
+    const second = new Subject<PosCashAccount[]>();
+    listPosCashAccounts.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    component.retryCashAccounts();
+    fixture.detectChanges();
+    expect(component.cashLoading()).toBe(true);
+    mockStoreContext.currentStoreId.set('store-2');
+    fixture.detectChanges();
+    first.next([cashAccount]);
+    expect(component.cashAccounts()).toEqual([]);
+    second.next([{ ...cashAccount, id: 'cash-2', storeId: 'store-2' }]);
+    second.complete();
+    expect(component.cashAccountId()).toBe('cash-2');
+    expect(component.cashLoading()).toBe(false);
+  });
+
+  it('does not load cash accounts or leave loading active without verified context', () => {
+    const waiting = new Subject<PosCashAccount[]>();
+    listPosCashAccounts.mockReturnValue(waiting);
+    component.retryCashAccounts();
+    fixture.detectChanges();
+    expect(component.cashLoading()).toBe(true);
+    mockAuth.ready.set(false);
+    fixture.detectChanges();
+    waiting.next([cashAccount]);
+    expect(component.cashAccounts()).toEqual([]);
+    expect(component.cashAccountId()).toBe('');
+    expect(component.cashLoading()).toBe(false);
+  });
+
+  it('requires an eligible explicit account when several cash accounts exist', () => {
+    listPosCashAccounts.mockReturnValue(of([cashAccount, { ...cashAccount, id: 'cash-2' }]));
+    component.retryCashAccounts();
+    fixture.detectChanges();
+    mockPosService.attempt.set({ key: 'cash-order', payload: { storeId: 'store-1', paymentMethod: 'CASH', items: [] },
+      order: { id: 'o-cash', storeId: 'store-1', orderCode: 'O-CASH', totalAmount: 25000,
+        status: 'AWAITING_PAYMENT', paymentMethod: 'CASH', cashierKeycloakUserId: 'cashier-001' } });
+    fixture.detectChanges();
+    expect(component.cashAccountId()).toBe('');
+    component.confirmDirectPayment();
+    expect(mockOrderService.confirmDirectPayment).not.toHaveBeenCalled();
+    component.cashAccountId.set('foreign');
+    component.confirmDirectPayment();
+    expect(mockOrderService.confirmDirectPayment).not.toHaveBeenCalled();
+    component.cashAccountId.set('cash-2');
+    expect(component.canSubmitCash()).toBe(true);
   });
 
   it('từ chối thêm sản phẩm lịch sử chưa phân loại vào giỏ', () => {
@@ -832,6 +887,11 @@ describe('OrderCreatePage', () => {
       expect(component.actionError()).toContain('UNKNOWN');
       expect(component.actionError()).toContain('Không tự động thử lại thanh toán');
       expect(mockOrderService.confirmDirectPayment).toHaveBeenCalledTimes(1);
+      expect(component.cashConfirmationPending()).toBe(true);
+      component.confirmDirectPayment();
+      component.parkCurrentOrderAndContinue();
+      expect(mockOrderService.confirmDirectPayment).toHaveBeenCalledTimes(1);
+      expect(mockPosService.park).not.toHaveBeenCalled();
     });
 
     it('decimal amount mapping và currencyCode null: bảo toàn giá trị không suy đoán VND', () => {

@@ -200,7 +200,7 @@
               } @else {
                 <label class="block text-xs text-greyScale-700">Quỹ tiền mặt nhận tiền
                   <select class="px-2 py-2 rounded-lg border border-greyScale-300 text-xs"
-                    [disabled]="submitting() || cashConfirmationPending()"
+                    [disabled]="submitting() || cashConfirmationPending() || !!cashConfirmationAccountId()"
                     [ngModel]="cashAccountId()" (ngModelChange)="cashAccountId.set($event)"
                     aria-label="Quỹ tiền mặt nhận tiền">
                     <option value="">Chọn quỹ tiền mặt</option>

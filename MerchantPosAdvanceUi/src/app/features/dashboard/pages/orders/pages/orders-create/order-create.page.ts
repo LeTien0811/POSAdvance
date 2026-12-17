@@ -17,7 +17,7 @@ import { FormsModule } from '@angular/forms';
 import { SkeletonModule } from 'primeng/skeleton';
 import { PaginatorModule, PaginatorState } from 'primeng/paginator';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { catchError, finalize, of, switchMap, timeout, filter } from 'rxjs';
+import { catchError, finalize, of, switchMap, timeout, filter, map, EMPTY } from 'rxjs';
 import { OrderService } from '../../../../../../core/services/orders/order.service';
 import { PosProduct, PosSellingUnit, PosService } from '../../../../../../core/services/orders/pos.service';
 import { StoreContextService } from '../../../../../../core/services/merchants/store-context.service';
@@ -229,10 +229,12 @@ export class OrderCreatePage {
     this.cashContextKey() && this.cashLoadedKey() === this.cashContextKey()
       ? this.loadedCashAccounts() : []);
   readonly cashConfirmationPending = computed(() => this.pos.attempt()?.cashConfirmationPending === true);
+  readonly cashConfirmationAccountId = computed(() => this.pos.attempt()?.cashConfirmationAccountId ?? '');
   readonly canSubmitCash = computed(() => this.canConfirm() && !!this.workspaceKey()
     && !this.submitting() && !this.cashLoading() && !this.cashError()
     && !this.cashConfirmationPending()
-    && this.cashAccounts().some(account => account.id === this.cashAccountId()));
+    && this.cashAccounts().some(account => account.id === this.cashAccountId())
+    && (!this.cashConfirmationAccountId() || this.cashConfirmationAccountId() === this.cashAccountId()));
   readonly lifecycle = computed(() => {
     const order = this.order();
     if (!order) return null;
@@ -368,7 +370,11 @@ export class OrderCreatePage {
               && (account.storeId == null || account.storeId === storeId));
             this.loadedCashAccounts.set(cash);
             this.cashLoadedKey.set(key);
-            if (cash.length === 1) this.cashAccountId.set(cash[0].id);
+            const previousAccount = this.cashConfirmationAccountId();
+            if (previousAccount) {
+              if (cash.some(account => account.id === previousAccount)) this.cashAccountId.set(previousAccount);
+              else this.cashError.set('Quỹ của lần xác nhận trước không còn hợp lệ. Cần quản lý đối soát.');
+            } else if (cash.length === 1) this.cashAccountId.set(cash[0].id);
             this.cashLoading.set(false);
           },
           error: () => {
@@ -719,6 +725,10 @@ export class OrderCreatePage {
               totalAmountString: statusRes.totalAmount,
               currencyCode: statusRes.currencyCode,
               paymentMethod: statusRes.paymentMethod,
+              inventoryFulfillmentMode: statusRes.inventoryFulfillmentMode ?? undefined,
+              inventoryFulfillmentStatus: statusRes.inventoryFulfillmentStatus ?? undefined,
+              reservationId: statusRes.reservationId ?? undefined,
+              inventoryFulfillmentError: statusRes.inventoryFulfillmentError ?? undefined,
             };
             this.pos.recordOrder(updatedOrder);
             this.reconcileCashConfirmation(updatedOrder);
@@ -773,34 +783,40 @@ export class OrderCreatePage {
   }
 
   inspectCheckout() {
-    if (!this.authorization.canAccess(POS_ACCESS_POLICY)) return;
-    if (this.submitting() || !this.sameStore()) return;
+    if (!this.authorization.canAccess(POS_ACCESS_POLICY) || this.submitting() || !this.sameStore() || this.order()) return;
+    const key = this.workspaceKey();
+    const attemptKey = this.pos.attempt()?.key;
+    if (!key || !attemptKey) return;
+    const current = () => key === this.workspaceKey() && this.pos.attempt()?.key === attemptKey;
     this.submitting.set(true);
     this.actionError.set(null);
-    this.pos
-      .inspectCheckout()
-      .pipe(
-        finalize(() => this.submitting.set(false)),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe({
-        next: (result) => {
-          if (result.orderId) {
-            this.orders
-              .getOrder(result.orderId)
-              .pipe(takeUntilDestroyed(this.destroyRef))
-              .subscribe({
-                next: (order) => this.pos.recordOrder(order),
-                error: () =>
-                  this.actionError.set('Đã có Order. Không tạo đơn mới; thử tải lại trạng thái.'),
-              });
-          }
-        },
-        error: () =>
-          this.actionError.set(
-            'Không thể đối chiếu checkout. Giữ nguyên yêu cầu để thử lại an toàn.',
-          ),
-      });
+    this.pos.inspectCheckout().pipe(
+      switchMap(result => {
+        if (!current() || !result.orderId) return EMPTY;
+        const orderId = result.orderId;
+        const read = this.authorization.can(this.permissions.ORDER.DIRECTORY)
+          ? this.orders.getOrder(orderId)
+          : this.authorization.can(this.permissions.ORDER.PAYMENT_CONFIRM_OWN)
+            ? this.orders.getOwnOrder(orderId) : null;
+        if (!read) {
+          this.actionError.set('Đã có kết quả Order. Thử lại checkout với khóa và nội dung ban đầu để nhận lại đơn; không tạo giao dịch mới.');
+          return EMPTY;
+        }
+        return read.pipe(map(order => {
+          if (order.id !== orderId || order.storeId !== this.storeContext.currentStoreId()) throw new Error('INVALID_ORDER_CONTEXT');
+          return order;
+        }));
+      }),
+      finalize(() => this.submitting.set(false)),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: order => {
+        if (!current()) return;
+        try { this.pos.recordOrder(order); }
+        catch { this.actionError.set('Phản hồi đơn không hợp lệ. Giữ nguyên checkout để đối chiếu.'); }
+      },
+      error: () => { if (current()) this.actionError.set('Không thể đối chiếu checkout. Giữ nguyên yêu cầu để thử lại an toàn.'); },
+    });
   }
 
   discardFailed() {
@@ -828,7 +844,7 @@ export class OrderCreatePage {
     const accountId = this.cashAccountId();
     // Persist first. If the browser cannot save recovery state, do not send money confirmation.
     try {
-      if (!this.pos.setCashConfirmationPending(order.id, true)) return;
+      if (!this.pos.setCashConfirmationPending(order.id, true, accountId)) return;
     } catch {
       this.actionError.set('Không thể lưu trạng thái đối soát. Chưa gửi yêu cầu xác nhận.'); return;
     }
@@ -961,6 +977,9 @@ export class OrderCreatePage {
     }
 
     this.pos.park();
+    this.activeMobileTab.set('CATALOG');
+    this.paymentMethod.set('CASH');
+    this.debtCustomer.set(null);
     this.cartItems.set([]);
     this.actionError.set(null);
     this.retry();
@@ -974,6 +993,9 @@ export class OrderCreatePage {
     }
     if (!this.canFinish()) return;
     this.pos.finish();
+    this.activeMobileTab.set('CATALOG');
+    this.paymentMethod.set('CASH');
+    this.debtCustomer.set(null);
     this.cartItems.set([]);
     this.actionError.set(null);
     this.retry();
@@ -1004,7 +1026,9 @@ export class OrderCreatePage {
   }
 
   resumeParkedOrder(parked: ParkedOrder) {
-    if (this.submitting() || !this.workspaceKey() || parked.storeId !== this.storeContext.currentStoreId()) return;
+    const key = this.workspaceKey();
+    if (this.submitting() || !key || parked.storeId !== this.storeContext.currentStoreId()) return;
+    const current = () => key === this.workspaceKey() && !this.pos.attempt();
     if (this.pos.attempt()) {
       this.actionError.set(
         'Đang có đơn hàng trên quầy. Vui lòng hoàn tất hoặc lưu tạm đơn hiện tại trước khi mở đơn khác.',
@@ -1035,6 +1059,8 @@ export class OrderCreatePage {
         )
         .subscribe({
           next: (order) => {
+            if (!current()) return;
+            if (order.id !== parked.id || order.storeId !== parked.storeId) { this.actionError.set('Phản hồi không khớp đơn tạm giữ.'); return; }
             if (order.status !== 'AWAITING_PAYMENT') {
               this.actionError.set(
                 `Đơn hàng ${order.orderCode} hiện ở trạng thái ${order.status} trên máy chủ (không còn chờ thanh toán). Đã cập nhật trạng thái mới nhất.`,
@@ -1073,6 +1099,11 @@ export class OrderCreatePage {
         )
         .subscribe({
           next: (statusRes) => {
+            if (!current()) return;
+            if (statusRes.orderId !== parked.id || statusRes.storeId !== parked.storeId
+                || statusRes.cashierKeycloakUserId !== this.authorization.subjectId()) {
+              this.actionError.set('Phản hồi không khớp đơn tạm giữ.'); return;
+            }
             if (statusRes.orderStatus !== 'AWAITING_PAYMENT') {
               this.actionError.set(
                 `Đơn hàng ${parked.orderCode} hiện ở trạng thái ${statusRes.orderStatus} trên máy chủ (không còn chờ thanh toán). Đã cập nhật trạng thái mới nhất.`,
@@ -1093,10 +1124,6 @@ export class OrderCreatePage {
               this.closeParkedModal();
               return;
             }
-            if (statusRes.orderId !== parked.id || statusRes.storeId !== parked.storeId
-                || statusRes.cashierKeycloakUserId !== this.authorization.subjectId()) {
-              this.actionError.set('Phản hồi không khớp đơn tạm giữ.'); return;
-            }
             const resumedOrder: OrderResponse = {
               id: parked.id,
               orderCode: parked.orderCode,
@@ -1108,6 +1135,10 @@ export class OrderCreatePage {
               createdAt: parked.createdAt,
               paymentMethod: statusRes.paymentMethod,
               cashierKeycloakUserId: statusRes.cashierKeycloakUserId,
+              inventoryFulfillmentMode: statusRes.inventoryFulfillmentMode ?? undefined,
+              inventoryFulfillmentStatus: statusRes.inventoryFulfillmentStatus ?? undefined,
+              reservationId: statusRes.reservationId ?? undefined,
+              inventoryFulfillmentError: statusRes.inventoryFulfillmentError ?? undefined,
             };
             this.pos.resume(resumedOrder, parked.storeId);
             this.closeParkedModal();
@@ -1140,12 +1171,15 @@ export class OrderCreatePage {
   }
 
   checkParkedOrderStatus(parked: ParkedOrder) {
+    const key = this.workspaceKey();
+    if (!key || parked.storeId !== this.storeContext.currentStoreId()) return;
     if (this.authorization.can(this.permissions.ORDER.DIRECTORY)) {
       this.orders
         .getOrder(parked.id)
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe({
           next: (fresh) => {
+            if (key !== this.workspaceKey() || fresh.id !== parked.id || fresh.storeId !== parked.storeId) return;
             this.parkedOrders.update((list) =>
               list.map((o) => (o.id === fresh.id ? { ...o, status: fresh.status } : o)),
             );
@@ -1168,6 +1202,8 @@ export class OrderCreatePage {
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe({
           next: (fresh) => {
+            if (key !== this.workspaceKey() || fresh.orderId !== parked.id || fresh.storeId !== parked.storeId
+                || fresh.cashierKeycloakUserId !== this.authorization.subjectId()) return;
             this.parkedOrders.update((list) =>
               list.map((o) => (o.id === fresh.orderId ? { ...o, status: fresh.orderStatus } : o)),
             );

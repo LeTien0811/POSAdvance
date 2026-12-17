@@ -84,12 +84,15 @@ export class PosService {
     }
     const key = attempt.key;
     return this.orders.createOrder(attempt.payload, key).pipe(timeout(30000), tap(order => {
-      if (identity === this.resolveIdentity() && this.attempt()?.key === key) this.recordOrder(order);
+      if (identity === this.resolveIdentity() && this.attempt()?.key === key) {
+        if (!Number.isSafeInteger(order?.totalAmount)) throw new Error('INVALID_ORDER_RESPONSE');
+        this.recordOrder(order);
+      }
     }));
   }
 
   recordOrder(order: OrderResponse): void {
-    if (!order?.id || !Number.isSafeInteger(order.totalAmount) || order.totalAmount < 0) {
+    if (!order?.id || !Number.isFinite(order.totalAmount) || order.totalAmount < 0 || order.totalAmount > Number.MAX_SAFE_INTEGER) {
       throw new Error('INVALID_ORDER_RESPONSE');
     }
     const attempt = this.attempt();
@@ -101,10 +104,12 @@ export class PosService {
   }
 
   /** Persist before sending cash confirmation; a reload must not unlock an uncertain payment. */
-  setCashConfirmationPending(orderId: string, pending: boolean): boolean {
+  setCashConfirmationPending(orderId: string, pending: boolean, accountId?: string): boolean {
     const attempt = this.attempt();
     if (this.attemptIdentity !== this.resolveIdentity() || !attempt || attempt.order?.id !== orderId) return false;
-    this.save({ ...attempt, cashConfirmationPending: pending });
+    if (pending && (!accountId || (attempt.cashConfirmationAccountId && attempt.cashConfirmationAccountId !== accountId))) return false;
+    this.save({ ...attempt, cashConfirmationPending: pending,
+      cashConfirmationAccountId: pending ? accountId : attempt.order.status === 'AWAITING_PAYMENT' ? attempt.cashConfirmationAccountId : undefined });
     return true;
   }
 

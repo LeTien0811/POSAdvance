@@ -73,6 +73,7 @@ export interface CheckoutAttempt {
   order?: OrderResponse;
   /** Persisted locally until authoritative payment status is reconciled. */
   cashConfirmationPending?: boolean;
+  cashConfirmationAccountId?: string;
 }
 
 export interface CheckoutAttemptStatus {
@@ -91,4 +92,8 @@ export interface OwnOrderPaymentStatusResponse {
   currencyCode: string | null;
   evidenceSource: string;
   observedAt: string;
+  inventoryFulfillmentMode?: string | null;
+  inventoryFulfillmentStatus?: string | null;
+  reservationId?: string | null;
+  inventoryFulfillmentError?: string | null;
 }

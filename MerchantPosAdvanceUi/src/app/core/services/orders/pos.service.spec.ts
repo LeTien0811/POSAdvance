@@ -197,11 +197,12 @@ describe('POS checkout safety', () => {
     service.resume({ id: 'o-1', storeId: 'store-a', orderCode: 'O-1', totalAmount: 10000,
       status: 'AWAITING_PAYMENT', paymentMethod: 'CASH', createdAt: '2026-12-18' }, 'store-a');
     expect(service.attempt()!.payload.idempotencyKey).toBe(service.attempt()!.key);
-    expect(service.setCashConfirmationPending('o-1', true)).toBe(true);
+    expect(service.setCashConfirmationPending('o-1', true, 'cash-1')).toBe(true);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({ providers: [{ provide: AuthService, useValue: { sessionIdentity: identity } }, PosService, { provide: OrderService, useValue: orders }, { provide: ApiService, useValue: api }] });
     const restored = TestBed.inject(PosService);
     expect(restored.attempt()?.cashConfirmationPending).toBe(true);
+    expect(restored.attempt()?.cashConfirmationAccountId).toBe('cash-1');
     restored.park();
     restored.finish();
     expect(restored.attempt()?.order?.id).toBe('o-1');

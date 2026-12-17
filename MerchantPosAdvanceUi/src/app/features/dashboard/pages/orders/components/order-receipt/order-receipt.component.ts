@@ -109,7 +109,9 @@ export class OrderReceiptComponent {
     // Dual-path routing:
     // Nếu có quyền ORDER_RECEIPT: gọi endpoint quản lý /receipt
     // Nếu không có ORDER_RECEIPT nhưng có ORDER_PAYMENT_CONFIRM_OWN và là đơn của mình: gọi endpoint /own-receipt
-    const hasReceiptPermission = this.auth.can(this.permissions.ORDER.RECEIPT);
+    const useOwn = this.auth.can(this.permissions.ORDER.PAYMENT_CONFIRM_OWN) && this.isOwnOrder()
+      && this.orderStatus() === 'PAID' && this.paymentMethod() === 'CASH';
+    const hasReceiptPermission = !useOwn && this.auth.can(this.permissions.ORDER.RECEIPT);
     const receipt$ = hasReceiptPermission ? this.api.get(id) : this.api.getOwnReceipt(id);
 
     this.request = receipt$

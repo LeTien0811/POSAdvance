@@ -9,6 +9,7 @@ import {
   effect,
   inject,
   signal,
+  untracked,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
@@ -16,9 +17,9 @@ import { FormsModule } from '@angular/forms';
 import { SkeletonModule } from 'primeng/skeleton';
 import { PaginatorModule, PaginatorState } from 'primeng/paginator';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { catchError, finalize, of, switchMap } from 'rxjs';
+import { catchError, finalize, of, switchMap, timeout, filter } from 'rxjs';
 import { OrderService } from '../../../../../../core/services/orders/order.service';
-import { PosProduct, PosService } from '../../../../../../core/services/orders/pos.service';
+import { PosProduct, PosSellingUnit, PosService } from '../../../../../../core/services/orders/pos.service';
 import { StoreContextService } from '../../../../../../core/services/merchants/store-context.service';
 import { AppModalComponent } from '../../../../../../shared/components/app-modal/app-modal.component';
 import { OrderReceiptComponent } from '../../components/order-receipt/order-receipt.component';
@@ -44,6 +45,8 @@ export interface ParkedOrder {
   createdByUserId?: string;
   creatorName?: string;
 }
+
+interface PosCartItem { product: PosProduct; quantity: number; sellingUnitCode?: string; }
 
 const PARKED_ORDERS_STORAGE_PREFIX = 'posadvance_parked_orders';
 
@@ -79,14 +82,15 @@ export class OrderCreatePage {
   private readonly orders = inject(OrderService);
   private readonly customers = inject(CustomersService);
   private readonly money = inject(MoneyService);
-  readonly cashAccounts = signal<PosCashAccount[]>([]);
-  private cashLoadGeneration = 0;
+  private readonly loadedCashAccounts = signal<PosCashAccount[]>([]);
+  private readonly cashLoadedKey = signal('');
+  private readonly cashRetry = signal(0);
   readonly cashLoading = signal(false);
   readonly cashError = signal<string | null>(null);
   readonly cashAccountId = signal('');
   private readonly destroyRef = inject(DestroyRef);
   readonly products = signal<PosProduct[]>([]);
-  readonly cartItems = signal<{ product: PosProduct; quantity: number }[]>([]);
+  readonly cartItems = signal<PosCartItem[]>([]);
   readonly isLoading = signal(false);
   readonly submitting = signal(false);
   readonly errorMessage = signal<string | null>(null);
@@ -107,7 +111,7 @@ export class OrderCreatePage {
   private readonly refresh = signal(0);
 
   /** Quản lý chuyển tab trên giao diện Mobile và Tablet (< xl) */
-  readonly activeMobileTab = signal<'CATALOG' | 'CART'>('CATALOG');
+  readonly activeMobileTab = signal<'CATALOG' | 'CART' | 'PAYMENT'>('CATALOG');
 
   /** Quản lý danh sách đơn chờ thanh toán tạm giữ (Parked Orders) */
   readonly parkedOrders = signal<ParkedOrder[]>([]);
@@ -208,6 +212,40 @@ export class OrderCreatePage {
   });
 
   readonly canConfirm = computed(() => this.confirmStatus().canConfirm);
+  private readonly workspaceKey = computed(() => {
+    const merchant = this.authorization.merchantId();
+    const member = this.authorization.membershipId();
+    const subject = this.authorization.subjectId();
+    const store = this.storeContext.currentStoreId();
+    return this.authorization.ready() && merchant && member && subject && store
+      ? JSON.stringify([merchant, this.authorization.membershipDomain(), member, subject, store]) : '';
+  });
+  private readonly cashContextKey = computed(() => {
+    const key = this.workspaceKey();
+    return key && (this.authorization.can(this.permissions.ORDER.PAYMENT_CONFIRM)
+      || this.authorization.can(this.permissions.ORDER.PAYMENT_CONFIRM_OWN)) ? key : '';
+  });
+  readonly cashAccounts = computed(() =>
+    this.cashContextKey() && this.cashLoadedKey() === this.cashContextKey()
+      ? this.loadedCashAccounts() : []);
+  readonly cashConfirmationPending = computed(() => this.pos.attempt()?.cashConfirmationPending === true);
+  readonly canSubmitCash = computed(() => this.canConfirm() && !!this.workspaceKey()
+    && !this.submitting() && !this.cashLoading() && !this.cashError()
+    && !this.cashConfirmationPending()
+    && this.cashAccounts().some(account => account.id === this.cashAccountId()));
+  readonly lifecycle = computed(() => {
+    const order = this.order();
+    if (!order) return null;
+    return {
+      hasIncompleteFulfillmentWarning: ['PAID', 'COMPLETED', 'FULFILLED'].includes(order.status)
+        && order.inventoryFulfillmentMode === 'RESERVATION'
+        && order.inventoryFulfillmentStatus === 'PENDING_COMMIT',
+    };
+  });
+  private paymentResponseCurrent(key: string, orderId: string, attemptKey: string): boolean {
+    return !!key && key === this.workspaceKey() && this.order()?.id === orderId
+      && this.pos.attempt()?.key === attemptKey;
+  }
 
   readonly canFinish = computed(() =>
     ['PAID', 'FULFILLED', 'COMPLETED', 'CANCELLED', 'FAILED', 'EXPIRED'].includes(
@@ -225,7 +263,7 @@ export class OrderCreatePage {
 
   readonly canPrintReceipt = computed(() => {
     const ord = this.order();
-    if (!ord) return false;
+    if (!ord || !this.sameStore() || !this.workspaceKey() || this.cashConfirmationPending()) return false;
     // 1. Quản lý có ORDER_DIRECTORY: cho phép in phiếu theo chính sách quản lý (hỗ trợ PAID, FULFILLED, COMPLETED)
     if (this.authorization.can(this.permissions.ORDER.DIRECTORY)) {
       return ['PAID', 'FULFILLED', 'COMPLETED'].includes(ord.status);
@@ -257,7 +295,7 @@ export class OrderCreatePage {
       this.pos.attempt()?.payload.storeId === this.storeContext.currentStoreId(),
   );
   readonly cartTotal = computed(() =>
-    this.cartItems().reduce((sum, i) => sum + i.quantity * i.product.effectiveDisplayPrice, 0),
+    this.cartItems().reduce((sum, i) => sum + i.quantity * this.cartUnitPrice(i), 0),
   );
   readonly totalCartCount = computed(() =>
     this.cartItems().reduce((sum, item) => sum + item.quantity, 0),
@@ -266,6 +304,8 @@ export class OrderCreatePage {
     () => Number.isSafeInteger(this.cartTotal()) && this.cartTotal() > 0,
   );
   private readonly query = computed(() => ({
+    contextKey: this.workspaceKey(),
+    allowed: this.authorization.canAccess(POS_ACCESS_POLICY),
     storeId: this.storeContext.currentStoreId(),
     keyword: this.keyword(),
     page: this.page(),
@@ -274,41 +314,93 @@ export class OrderCreatePage {
 
   constructor() {
     this.restoreParkedOrders();
-    // Quỹ tiền mặt được nạp lại theo ngữ cảnh trong effect bên dưới.
-
+    let previousWorkspace = '';
     effect(() => {
-      // Khi thay đổi store, user hoặc merchant: nạp lại danh sách đơn tạm giữ đúng ngữ cảnh và đóng modal
-      this.authorization.membershipId();
-      this.authorization.merchantId();
-      this.storeContext.currentStoreId();
-      this.closeReceiptModal();
-      this.closeParkedModal();
-      this.actionError.set(null);
-      this.restoreParkedOrders();
-      this.reloadCashAccounts();
+      const key = this.workspaceKey();
+      untracked(() => {
+        if (key === previousWorkspace) return;
+        previousWorkspace = key;
+        this.products.set([]);
+        this.total.set(0);
+        this.cartItems.set([]);
+        this.page.set(0);
+        this.keyword.set('');
+        this.activeMobileTab.set('CATALOG');
+        this.debtCustomer.set(null);
+        this.debtCandidates.set([]);
+        this.closeReceiptModal();
+        this.closeParkedModal();
+        this.actionError.set(null);
+        this.restoreParkedOrders();
+      });
     });
 
     effect(() => {
-      this.products();
-      this.cartItems.update((items) =>
-        items.filter((item) =>
-          this.products().some(
-            (p) =>
-              p.productId === item.product.productId &&
-              p.storeId === this.storeContext.currentStoreId(),
-          ),
-        ),
-      );
+      const attempt = this.pos.attempt();
+      if (attempt) untracked(() => this.activeMobileTab.set('PAYMENT'));
+    });
+
+    effect(onCleanup => {
+      const key = this.cashContextKey();
+      this.cashRetry();
+      untracked(() => {
+        this.cashLoadedKey.set('');
+        this.loadedCashAccounts.set([]);
+        this.cashAccountId.set('');
+        this.cashError.set(null);
+        this.cashLoading.set(false);
+        if (!key) return;
+        const storeId = this.storeContext.currentStoreId();
+        this.cashLoading.set(true);
+        let received = false;
+        const current = () => this.cashContextKey() === key;
+        const subscription = this.money.listPosCashAccounts().pipe(timeout(20000)).subscribe({
+          next: accounts => {
+            if (!current()) return;
+            received = true;
+            if (!Array.isArray(accounts)) {
+              this.cashError.set('Phản hồi danh sách quỹ tiền mặt không hợp lệ.');
+              this.cashLoading.set(false);
+              return;
+            }
+            const cash = accounts.filter(account => account && account.id
+              && account.status === 'ACTIVE' && account.accountType === 'CASH'
+              && (account.storeId == null || account.storeId === storeId));
+            this.loadedCashAccounts.set(cash);
+            this.cashLoadedKey.set(key);
+            if (cash.length === 1) this.cashAccountId.set(cash[0].id);
+            this.cashLoading.set(false);
+          },
+          error: () => {
+            if (current()) {
+              this.cashLoading.set(false);
+              this.cashError.set('Không tải được quỹ tiền mặt. Vui lòng thử lại.');
+            }
+          },
+          complete: () => {
+            if (current()) {
+              this.cashLoading.set(false);
+              if (!received) this.cashError.set('Chưa nhận được danh sách quỹ tiền mặt.');
+            }
+          },
+        });
+        onCleanup(() => subscription.unsubscribe());
+      });
     });
 
     toObservable(this.query)
       .pipe(
         switchMap((q) => {
-          if (!q.storeId) return of({ content: [], totalElements: 0 });
+          if (!q.contextKey || !q.allowed || !q.storeId) {
+            this.isLoading.set(false);
+            return of({ content: [], totalElements: 0 });
+          }
           this.isLoading.set(true);
           this.errorMessage.set(null);
           return this.pos.getProducts(q.storeId, q.keyword, q.page).pipe(
+            filter(() => this.query() === q),
             catchError((err) => {
+              if (this.query() !== q) return of({ content: [], totalElements: 0 });
               this.errorMessage.set(
                 err?.message === 'INVALID_SELLING_PRICE_OR_STORE'
                   ? 'Một số sản phẩm chưa sẵn sàng bán tại cửa hàng đã chọn. Vui lòng đối chiếu với quản lý.'
@@ -331,30 +423,12 @@ export class OrderCreatePage {
     const userId = this.authorization.membershipId();
     const merchantId = this.authorization.merchantId();
     const storeId = this.storeContext.currentStoreId();
-    if (!userId || !storeId) return null;
+    if (!this.workspaceKey() || !userId || !merchantId || !storeId) return null;
     return `${PARKED_ORDERS_STORAGE_PREFIX}_${merchantId || 'm'}_${storeId}_${userId}`;
   }
 
-  private reloadCashAccounts(): void {
-    const generation = ++this.cashLoadGeneration;
-    const storeId = this.storeContext.currentStoreId();
-    this.cashAccounts.set([]);
-    this.cashAccountId.set('');
-    this.cashError.set(null);
-    if (!storeId || !this.authorization.merchantId()) return;
-    if (!this.authorization.can(this.permissions.ORDER.PAYMENT_CONFIRM) && !this.authorization.can(this.permissions.ORDER.PAYMENT_CONFIRM_OWN)) return;
-    this.cashLoading.set(true);
-    this.money.listPosCashAccounts().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (a) => {
-        if (generation !== this.cashLoadGeneration) return;
-        const cash = (a ?? []).filter((x) => x.status === 'ACTIVE' && x.accountType === 'CASH'
-          && (!x.storeId || x.storeId === storeId));
-        this.cashLoading.set(false);
-        this.cashAccounts.set(cash);
-        if (cash.length === 1) this.cashAccountId.set(cash[0].id);
-      },
-      error: () => { if (generation === this.cashLoadGeneration) { this.cashLoading.set(false); this.cashAccounts.set([]); this.cashError.set('Không tải được quỹ tiền mặt. Vui lòng thử lại.'); } },
-    });
+  retryCashAccounts(): void {
+    this.cashRetry.update(value => value + 1);
   }
 
   private restoreParkedOrders() {
@@ -398,7 +472,7 @@ export class OrderCreatePage {
     } catch {}
   }
 
-  setMobileTab(tab: 'CATALOG' | 'CART') {
+  setMobileTab(tab: 'CATALOG' | 'CART' | 'PAYMENT') {
     this.activeMobileTab.set(tab);
   }
 
@@ -440,8 +514,37 @@ export class OrderCreatePage {
   retry() {
     this.refresh.update((v) => v + 1);
   }
-  addToCart(product: PosProduct) {
+  pricedSellingUnits(product: PosProduct): PosSellingUnit[] {
+    return (product.sellingUnits ?? []).filter(unit => unit.priceConfigured === true
+      && unit.currencyCode === 'VND' && unit.effectivePrice != null
+      && Number.isSafeInteger(unit.effectivePrice) && unit.effectivePrice > 0
+      && Number.isFinite(unit.conversionFactor) && unit.conversionFactor > 0);
+  }
+  cartUnitPrice(item: PosCartItem): number {
+    if (!item.sellingUnitCode) return item.product.effectiveDisplayPrice;
+    return this.pricedSellingUnits(item.product).find(unit => unit.unitCode === item.sellingUnitCode)
+      ?.effectivePrice ?? NaN;
+  }
+  cartConversion(item: PosCartItem): number {
+    return this.pricedSellingUnits(item.product).find(unit => unit.unitCode === item.sellingUnitCode)
+      ?.conversionFactor ?? 1;
+  }
+  selectCartUnit(id: string, unitCode: string): void {
     if (this.locked()) return;
+    this.cartItems.update(items => items.map(item =>
+      item.product.productId === id && (!unitCode || this.pricedSellingUnits(item.product).some(unit => unit.unitCode === unitCode))
+        ? { ...item, sellingUnitCode: unitCode || undefined } : item));
+  }
+  addToCart(product: PosProduct) {
+    if (this.locked() || !this.workspaceKey() || !this.authorization.canAccess(POS_ACCESS_POLICY)
+        || product.storeId !== this.storeContext.currentStoreId()
+        || (product.restrictedStoreId && product.restrictedStoreId !== product.storeId)
+        || product.productStatus !== 'ACTIVE' || product.currencyCode !== 'VND'
+        || !Number.isSafeInteger(product.effectiveDisplayPrice) || product.effectiveDisplayPrice <= 0) return;
+    if (product.productKind !== 'GOODS' && product.productKind !== 'SERVICE') {
+      this.actionError.set('Cần phân loại sản phẩm trước khi bán.');
+      return;
+    }
     this.cartItems.update((items) => {
       const existing = items.find((i) => i.product.productId === product.productId);
       if (existing) {
@@ -499,7 +602,7 @@ export class OrderCreatePage {
     )
       return;
     const storeId = this.storeContext.currentStoreId();
-    if (this.submitting() || !storeId || !this.sameStore()) return;
+    if (this.submitting() || !this.workspaceKey() || !storeId || !this.sameStore()) return;
     if (!this.pos.attempt() && this.debtCustomerMissing()) {
       this.actionError.set('Đơn ghi sổ nợ (DEBT) bắt buộc chọn khách hàng trước khi tạo đơn.');
       return;
@@ -511,7 +614,9 @@ export class OrderCreatePage {
         !this.validTotal() ||
         this.cartItems().some(
           (i) =>
-            !Number.isSafeInteger(i.quantity) || i.quantity <= 0 || i.product.storeId !== storeId,
+            !Number.isSafeInteger(i.quantity) || i.quantity <= 0 || i.product.storeId !== storeId
+            || (i.product.productKind !== 'GOODS' && i.product.productKind !== 'SERVICE')
+            || !Number.isSafeInteger(this.cartUnitPrice(i)) || this.cartUnitPrice(i) <= 0,
         ))
     )
       return;
@@ -521,10 +626,11 @@ export class OrderCreatePage {
       .checkout({
         storeId,
         paymentMethod: this.paymentMethod(),
-        customerId: this.paymentMethod() === 'DEBT' ? this.debtCustomer()!.id : undefined,
+        ...(this.paymentMethod() === 'DEBT' && this.debtCustomer() ? { customerId: this.debtCustomer()!.id } : {}),
         items: this.cartItems().map((i) => ({
           variantId: i.product.productId,
           quantity: i.quantity,
+          ...(i.sellingUnitCode ? { sellingUnitCode: i.sellingUnitCode } : {}),
         })),
       })
       .pipe(
@@ -542,7 +648,9 @@ export class OrderCreatePage {
   refreshOrder() {
     if (!this.sameStore()) return;
     const order = this.order();
-    if (!order || this.submitting()) return;
+    const key = this.workspaceKey();
+    const attemptKey = this.pos.attempt()?.key;
+    if (!order || !key || !attemptKey || this.submitting()) return;
     this.submitting.set(true);
     this.actionError.set(null);
 
@@ -559,7 +667,12 @@ export class OrderCreatePage {
         )
         .subscribe({
           next: (result) => {
+            if (!this.paymentResponseCurrent(key, order.id, attemptKey)) return;
+            if (result.id !== order.id || result.storeId !== this.storeContext.currentStoreId()) {
+              this.actionError.set('Phản hồi trạng thái không khớp đơn hàng đang đối soát.'); return;
+            }
             this.pos.recordOrder(result);
+            this.reconcileCashConfirmation(result);
             this.parkedOrders.update((list) =>
               list.map((o) => (o.id === result.id ? { ...o, status: result.status } : o)),
             );
@@ -594,15 +707,21 @@ export class OrderCreatePage {
         )
         .subscribe({
           next: (statusRes) => {
+            if (!this.paymentResponseCurrent(key, order.id, attemptKey)) return;
+            if (statusRes.orderId !== order.id || statusRes.storeId !== this.storeContext.currentStoreId()
+                || statusRes.cashierKeycloakUserId !== this.authorization.subjectId()) {
+              this.actionError.set('Phản hồi trạng thái không khớp đơn hàng hoặc người tạo.'); return;
+            }
             const updatedOrder: OrderResponse = {
               ...order,
               status: statusRes.orderStatus,
-              totalAmount: Number(statusRes.totalAmount) || order.totalAmount,
+              totalAmount: Number(statusRes.totalAmount),
               totalAmountString: statusRes.totalAmount,
               currencyCode: statusRes.currencyCode,
-              paymentMethod: statusRes.paymentMethod || order.paymentMethod,
+              paymentMethod: statusRes.paymentMethod,
             };
             this.pos.recordOrder(updatedOrder);
+            this.reconcileCashConfirmation(updatedOrder);
             this.parkedOrders.update((list) =>
               list.map((o) =>
                 o.id === statusRes.orderId ? { ...o, status: statusRes.orderStatus } : o,
@@ -654,7 +773,7 @@ export class OrderCreatePage {
   }
 
   inspectCheckout() {
-    if (!this.authorization.can(this.permissions.ORDER.POS_OPERATION)) return;
+    if (!this.authorization.canAccess(POS_ACCESS_POLICY)) return;
     if (this.submitting() || !this.sameStore()) return;
     this.submitting.set(true);
     this.actionError.set(null);
@@ -685,6 +804,8 @@ export class OrderCreatePage {
   }
 
   discardFailed() {
+    if (this.submitting() || !this.sameStore() || this.pos.resolution()?.status !== 'FAILED'
+        || this.pos.resolution()?.canDiscard !== true) return;
     this.pos.discardFailed();
     this.cartItems.set([]);
     this.paymentMethod.set('CASH');
@@ -692,29 +813,47 @@ export class OrderCreatePage {
     this.actionError.set(null);
   }
 
+  private reconcileCashConfirmation(order: OrderResponse): void {
+    if (['AWAITING_PAYMENT', 'PAID', 'COMPLETED', 'FULFILLED', 'CANCELLED', 'FAILED', 'EXPIRED'].includes(order.status)) {
+      this.pos.setCashConfirmationPending(order.id, false);
+    }
+  }
+
   confirmDirectPayment() {
-    if (!this.confirmStatus().canConfirm) return;
+    if (!this.canSubmitCash()) return;
     const order = this.order();
-    if (!order || order.status !== 'AWAITING_PAYMENT' || !this.sameStore() || this.submitting())
-      return;
+    const key = this.workspaceKey();
+    const attemptKey = this.pos.attempt()?.key;
+    if (!order || !key || !attemptKey || order.status !== 'AWAITING_PAYMENT' || !this.sameStore()) return;
+    const accountId = this.cashAccountId();
+    // Persist first. If the browser cannot save recovery state, do not send money confirmation.
+    try {
+      if (!this.pos.setCashConfirmationPending(order.id, true)) return;
+    } catch {
+      this.actionError.set('Không thể lưu trạng thái đối soát. Chưa gửi yêu cầu xác nhận.'); return;
+    }
     this.submitting.set(true);
     this.actionError.set(null);
     this.orders
-      .confirmDirectPayment(order.id, 'CASH', this.cashAccountId() || undefined)
+      .confirmDirectPayment(order.id, 'CASH', accountId)
       .pipe(
         finalize(() => this.submitting.set(false)),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
         next: (result) => {
+          if (!this.paymentResponseCurrent(key, order.id, attemptKey)) return;
           // Tuyệt đối không báo PAID trước khi backend trả kết quả thành công hợp lệ
           if (
-            result &&
+            result && result.id === order.id && result.storeId === order.storeId
+            && result.paymentMethod === 'CASH' && Number.isSafeInteger(result.totalAmount)
+            && result.totalAmount === order.totalAmount &&
             (result.status === 'PAID' ||
               result.status === 'COMPLETED' ||
               result.status === 'FULFILLED')
           ) {
             this.pos.recordOrder(result);
+            this.pos.setCashConfirmationPending(order.id, false);
             this.removeParkedOrder(result.id);
           } else {
             this.actionError.set(
@@ -723,6 +862,7 @@ export class OrderCreatePage {
           }
         },
         error: (err) => {
+          if (!this.paymentResponseCurrent(key, order.id, attemptKey)) return;
           if (err?.status === 401) {
             this.actionError.set(
               'Phiên làm việc đã hết hạn (401 Unauthorized). Vui lòng đăng nhập lại.',
@@ -758,7 +898,7 @@ export class OrderCreatePage {
   }
 
   cancelCurrentOrder() {
-    if (!this.canCancel()) return;
+    if (!this.canCancel() || this.cashConfirmationPending() || !this.workspaceKey()) return;
     const order = this.order();
     if (!order || order.status !== 'AWAITING_PAYMENT' || !this.sameStore() || this.submitting())
       return;
@@ -796,7 +936,9 @@ export class OrderCreatePage {
    * Đơn không bị mất, không bị đánh dấu PAID hay CANCELLED.
    */
   parkCurrentOrderAndContinue() {
+    if (this.submitting() || this.cashConfirmationPending() || !this.sameStore() || !this.workspaceKey()) return;
     const current = this.order();
+    if (!current || current.status !== 'AWAITING_PAYMENT') return;
     if (current) {
       const currentUserId = this.authorization.subjectId();
       const persona = this.authorization.personaLabel();
@@ -825,6 +967,7 @@ export class OrderCreatePage {
   }
 
   newSale() {
+    if (this.submitting() || this.cashConfirmationPending() || !this.sameStore()) return;
     if (this.order()?.status === 'AWAITING_PAYMENT') {
       this.parkCurrentOrderAndContinue();
       return;
@@ -838,6 +981,7 @@ export class OrderCreatePage {
 
   // --- Quản lý Modal In phiếu bán hàng tại quầy ---
   openReceiptModal() {
+    if (!this.canPrintReceipt()) return;
     this.isReceiptModalOpen.set(true);
   }
 
@@ -860,7 +1004,8 @@ export class OrderCreatePage {
   }
 
   resumeParkedOrder(parked: ParkedOrder) {
-    if (this.order()) {
+    if (this.submitting() || !this.workspaceKey() || parked.storeId !== this.storeContext.currentStoreId()) return;
+    if (this.pos.attempt()) {
       this.actionError.set(
         'Đang có đơn hàng trên quầy. Vui lòng hoàn tất hoặc lưu tạm đơn hiện tại trước khi mở đơn khác.',
       );
@@ -948,17 +1093,21 @@ export class OrderCreatePage {
               this.closeParkedModal();
               return;
             }
+            if (statusRes.orderId !== parked.id || statusRes.storeId !== parked.storeId
+                || statusRes.cashierKeycloakUserId !== this.authorization.subjectId()) {
+              this.actionError.set('Phản hồi không khớp đơn tạm giữ.'); return;
+            }
             const resumedOrder: OrderResponse = {
               id: parked.id,
               orderCode: parked.orderCode,
-              totalAmount: Number(statusRes.totalAmount) || parked.totalAmount,
+              totalAmount: Number(statusRes.totalAmount),
               totalAmountString: statusRes.totalAmount,
               currencyCode: statusRes.currencyCode,
               status: statusRes.orderStatus,
               storeId: parked.storeId,
               createdAt: parked.createdAt,
-              paymentMethod: statusRes.paymentMethod || 'CASH',
-              cashierKeycloakUserId: statusRes.cashierKeycloakUserId || parked.createdByUserId,
+              paymentMethod: statusRes.paymentMethod,
+              cashierKeycloakUserId: statusRes.cashierKeycloakUserId,
             };
             this.pos.resume(resumedOrder, parked.storeId);
             this.closeParkedModal();

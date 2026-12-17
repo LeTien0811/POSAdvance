@@ -38,6 +38,10 @@
         </button>
       </div>
 
+      @if (pos.attempt()) {
+        <button type="button" class="xl:hidden px-3 py-2 text-xs rounded border"
+          (click)="setMobileTab('PAYMENT')">Thanh toán</button>
+      }
       <!-- Nút xem danh sách đơn chờ thanh toán (In-flight Parked Orders) -->
       <button
         type="button"
@@ -125,7 +129,7 @@
 
   <!-- 4. Quản lý trạng thái giao dịch POS đang diễn ra (pos.attempt) -->
   @if (pos.attempt(); as attempt) {
-    <section class="shrink-0 p-4 sm:p-5 bg-white border border-greyScale-200 rounded-xl space-y-3 shadow-xs" aria-live="polite">
+    <section class="shrink-0 p-4 sm:p-5 bg-white border border-greyScale-200 rounded-xl space-y-3 shadow-xs" [ngClass]="{ 'hidden xl:block': activeMobileTab() !== 'PAYMENT' }" aria-live="polite">
       @if (!sameStore()) {
         <div class="flex items-start gap-2.5 text-alertWarning-200">
           <i class="pi pi-exclamation-triangle text-base mt-0.5"></i>
@@ -184,19 +188,32 @@
                 <span>Người tạo: <strong class="text-greyScale-800">{{ current.cashierName || current.cashierKeycloakUserId }}</strong></span>
               }
             </div>
-            @if (current.status === 'AWAITING_PAYMENT' && cashAccounts().length > 1) {
-              <select class="px-2 py-2 rounded-lg border border-greyScale-300 text-xs"
-                [ngModel]="cashAccountId()" (ngModelChange)="cashAccountId.set($event)"
-                aria-label="Quỹ tiền mặt nhận tiền">
-                <option value="">Chọn quỹ tiền mặt</option>
-                @for (a of cashAccounts(); track a.id) { <option [value]="a.id">{{ a.name }}</option> }
-              </select>
+            @if (current.status === 'AWAITING_PAYMENT' && canConfirm()) {
+              @if (cashLoading()) {
+                <p role="status" class="text-xs text-greyScale-600">Đang tải quỹ tiền mặt...</p>
+              } @else if (cashError()) {
+                <p role="alert" class="text-xs text-rose-700">{{ cashError() }}</p>
+                <button type="button" class="text-xs underline" (click)="retryCashAccounts()">Tải lại quỹ</button>
+              } @else if (!cashAccounts().length) {
+                <p role="status" class="text-xs text-amber-800">Chưa có quỹ tiền mặt VND hợp lệ. Liên hệ quản lý để thiết lập quỹ.</p>
+                <button type="button" class="text-xs underline" (click)="retryCashAccounts()">Tải lại quỹ</button>
+              } @else {
+                <label class="block text-xs text-greyScale-700">Quỹ tiền mặt nhận tiền
+                  <select class="px-2 py-2 rounded-lg border border-greyScale-300 text-xs"
+                    [disabled]="submitting() || cashConfirmationPending()"
+                    [ngModel]="cashAccountId()" (ngModelChange)="cashAccountId.set($event)"
+                    aria-label="Quỹ tiền mặt nhận tiền">
+                    <option value="">Chọn quỹ tiền mặt</option>
+                    @for (a of cashAccounts(); track a.id) { <option [value]="a.id">{{ a.name }}</option> }
+                  </select>
+                </label>
+              }
             }
-            @if (current.status === 'AWAITING_PAYMENT') {
-              <div class="text-[11px] text-greyScale-500 mt-1 flex items-center gap-1">
-                <i class="pi pi-box text-[10px]"></i>
-                <span>Tồn kho đã được trừ trên máy chủ ngay khi tạo đơn. Hủy đơn cần quyền ORDER_CANCEL của Quản lý để hoàn tồn.</span>
-              </div>
+            @if (cashConfirmationPending()) {
+              <p role="alert" class="text-xs text-amber-800">Kết quả xác nhận tiền mặt chưa xác định (UNKNOWN). Kiểm tra trạng thái trước khi xác nhận lại, hủy hoặc tạm giữ.</p>
+            }
+            @if (lifecycle()?.hasIncompleteFulfillmentWarning) {
+              <p role="status" class="text-xs text-amber-800">Chờ xác nhận xuất kho: đã ghi nhận thanh toán nhưng phần xuất kho chưa hoàn tất.</p>
             }
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -220,7 +237,7 @@
               <button
                 type="button"
                 class="px-4 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white text-xs font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs flex items-center gap-1.5"
-                [disabled]="!confirmStatus().canConfirm || submitting() || !sameStore()"
+                [disabled]="!canSubmitCash()"
                 [title]="confirmStatus().reason"
                 (click)="confirmDirectPayment()"
               >
@@ -231,7 +248,7 @@
                 <button
                   type="button"
                   class="px-3 py-2 rounded-lg border border-rose-300 hover:bg-rose-50 text-rose-600 text-xs font-medium transition disabled:opacity-50 cursor-pointer"
-                  [disabled]="submitting() || !sameStore()"
+                  [disabled]="submitting() || !sameStore() || cashConfirmationPending()"
                   (click)="cancelCurrentOrder()"
                 >
                   Hủy đơn
@@ -248,6 +265,7 @@
               <button
                 type="button"
                 (click)="parkCurrentOrderAndContinue()"
+                [disabled]="submitting() || cashConfirmationPending() || !sameStore()"
                 class="px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition cursor-pointer shadow-xs flex items-center gap-1.5"
                 title="Lưu tạm đơn này vào danh sách chờ và phục vụ khách tiếp theo"
               >
@@ -321,6 +339,7 @@
             <button
               type="button"
               (click)="parkCurrentOrderAndContinue()"
+                [disabled]="submitting() || cashConfirmationPending() || !sameStore()"
               class="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold whitespace-nowrap cursor-pointer transition flex-shrink-0 shadow-xs flex items-center gap-1.5"
             >
               <i class="pi pi-pause-circle text-xs"></i>
@@ -344,7 +363,7 @@
               {{ submitting() ? 'Đang xử lý...' : 'Thử lại checkout' }}
             </button>
             <button
-              *hasPermission="permissions.ORDER.POS_OPERATION"
+              *hasPermission="posAccessPolicy"
               type="button"
               class="px-3.5 py-2 rounded-lg border border-greyScale-300 hover:bg-greyScale-50 text-greyScale-700 text-xs font-medium transition disabled:opacity-50 cursor-pointer"
               [disabled]="submitting() || !sameStore()"
@@ -577,13 +596,28 @@
                   {{ item.product.name }}
                 </p>
                 <p class="text-xs text-greyScale-500 font-mono tabular-nums mt-0.5">
-                  {{ item.product.effectiveDisplayPrice | currency:'VND':'symbol':'1.0-0' }} / {{ item.product.unitCode || 'đơn vị' }}
+                  {{ cartUnitPrice(item) | currency:'VND':'symbol':'1.0-0' }} / {{ item.sellingUnitCode || item.product.unitCode || 'đơn vị' }}
                 </p>
               </div>
               <p class="font-mono font-bold text-sm text-greyScale-900 tabular-nums shrink-0">
-                {{ (item.quantity * item.product.effectiveDisplayPrice!) | currency:'VND':'symbol':'1.0-0' }}
+                {{ (item.quantity * cartUnitPrice(item)) | currency:'VND':'symbol':'1.0-0' }}
               </p>
             </div>
+
+            @if (pricedSellingUnits(item.product).length > 0) {
+              <label class="block text-xs text-greyScale-700">Đơn vị bán
+                <select class="border rounded px-2 py-1" [disabled]="locked()"
+                  [ngModel]="item.sellingUnitCode || ''" (ngModelChange)="selectCartUnit(item.product.productId, $event)">
+                  <option value="">Đơn vị cơ sở ({{ item.product.unitCode }})</option>
+                  @for (unit of pricedSellingUnits(item.product); track unit.unitCode) {
+                    <option [value]="unit.unitCode">{{ unit.displayName }} · {{ unit.effectivePrice | currency:'VND':'symbol':'1.0-0' }}</option>
+                  }
+                </select>
+              </label>
+              @if (item.sellingUnitCode) {
+                <p class="text-xs text-greyScale-600">Quy đổi: {{ item.quantity * cartConversion(item) }} {{ item.product.unitCode }}</p>
+              }
+            }
 
             <!-- Bộ tăng giảm số lượng & Nút xóa -->
             <div class="flex items-center justify-between gap-3 pt-1">

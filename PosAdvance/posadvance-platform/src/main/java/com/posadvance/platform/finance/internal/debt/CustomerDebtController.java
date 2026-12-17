@@ -43,6 +43,31 @@ public class CustomerDebtController {
         return service.openObligations(UUID.fromString(actors.current().merchantId()), customerId);
     }
 
+    /** Entry giảm nợ lịch sử chưa phân bổ: phải đối soát trước khi thu tiếp. */
+    @GetMapping("/{customerId}/legacy-unallocated")
+    @RequirePermission(action = FinancePermissions.PAYMENT_DIRECTORY, resourceType = "FINANCE")
+    public List<CustomerDebtService.LegacyUnallocatedEntry> legacyUnallocated(
+            @PathVariable UUID customerId) {
+        return service.legacyUnallocated(UUID.fromString(actors.current().merchantId()), customerId);
+    }
+
+    public record LegacyAllocationRequest(List<AllocationRequest> allocations) { }
+
+    /** Đối soát thủ công một entry legacy vào các CHARGE do người dùng chọn. */
+    @PostMapping("/{customerId}/legacy-unallocated/{entryId}/allocations")
+    @RequirePermission(action = FinancePermissions.PAYMENT_OPERATION, resourceType = "FINANCE")
+    public CustomerDebtService.RecordResult allocateLegacy(
+            @PathVariable UUID customerId, @PathVariable UUID entryId,
+            @RequestBody LegacyAllocationRequest r) {
+        var actor = actors.current();
+        var allocations = r.allocations() == null ? null
+                : r.allocations().stream()
+                        .map(a -> new CustomerDebtApi.Allocation(a.chargeEntryId(), a.amount()))
+                        .toList();
+        return service.allocateLegacyEntry(UUID.fromString(actor.merchantId()),
+                UUID.fromString(actor.membershipId()), customerId, entryId, allocations);
+    }
+
     @PostMapping("/entries")
     @RequirePermission(action = FinancePermissions.PAYMENT_OPERATION, resourceType = "FINANCE")
     public CustomerDebtService.RecordResult record(@RequestBody RecordRequest r) {

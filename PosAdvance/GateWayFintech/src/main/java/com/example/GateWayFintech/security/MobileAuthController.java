@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.server.session.CookieWebSessionIdResolver;
 import reactor.core.publisher.Mono;
 
 /**
@@ -32,17 +33,22 @@ public class MobileAuthController {
         this.secureCookie = secureCookie;
     }
 
-    public record ExchangeRequest(String code, String state) {
+    public record ExchangeRequest(String code, String state, String codeVerifier) {
     }
 
     /** App mở URL này bằng system browser; state do app sinh và giữ để đối chiếu callback. */
     @GetMapping("/start")
-    public Mono<ResponseEntity<Void>> start(@RequestParam String state, ServerWebExchange exchange) {
-        if (state == null || state.length() < 16 || state.length() > 128) {
+    public Mono<ResponseEntity<Void>> start(@RequestParam String state,
+            @RequestParam(name = "code_challenge") String codeChallenge,
+            @RequestParam(name = "code_challenge_method", defaultValue = "S256") String method,
+            ServerWebExchange exchange) {
+        if (state == null || state.length() < 16 || state.length() > 128
+                || !"S256".equals(method) || !MobileOneTimeCodeService.isValidChallenge(codeChallenge)) {
             return Mono.just(ResponseEntity.badRequest().build());
         }
         return exchange.getSession().flatMap(session -> {
             session.getAttributes().put(MobileOneTimeCodeService.STATE_SESSION_KEY, state);
+            session.getAttributes().put(MobileOneTimeCodeService.CHALLENGE_SESSION_KEY, codeChallenge);
             return session.save().thenReturn(ResponseEntity.status(HttpStatus.FOUND)
                     .location(URI.create("/oauth2/authorization/keycloak")).<Void>build());
         });
@@ -55,11 +61,17 @@ public class MobileAuthController {
         if (request == null) {
             return Mono.just(unauthorized());
         }
-        return codes.redeem(request.code(), request.state())
+        return codes.redeem(request.code(), request.state(), request.codeVerifier())
                 .map(sessionId -> {
-                    ResponseCookie cookie = ResponseCookie.from("SESSION", sessionId)
-                            .httpOnly(true).sameSite("Lax").path("/").secure(secureCookie).build();
-                    exchange.getResponse().addCookie(cookie);
+                    // Dùng đúng resolver của Spring Session để encode session id
+                    // (mặc định Base64) — set raw sessionId sẽ không đọc lại được.
+                    CookieWebSessionIdResolver resolver = new CookieWebSessionIdResolver();
+                    resolver.setCookieName("SESSION");
+                    resolver.setCookiePath("/");
+                    resolver.setCookieMaxAge(java.time.Duration.ofDays(30));
+                    resolver.setCookieCustomizer(builder -> builder
+                            .httpOnly(true).sameSite("Lax").secure(secureCookie));
+                    resolver.setSessionId(exchange, sessionId);
                     return ResponseEntity.ok(Map.<String, Object>of("authenticated", true));
                 })
                 .defaultIfEmpty(unauthorized());
@@ -72,6 +84,8 @@ public class MobileAuthController {
                 .then(Mono.defer(() -> {
                     exchange.getResponse().addCookie(ResponseCookie.from("SESSION", "")
                             .httpOnly(true).sameSite("Lax").path("/").secure(secureCookie).maxAge(0).build());
+                    exchange.getResponse().addCookie(ResponseCookie.from("XSRF-TOKEN", "")
+                            .httpOnly(false).sameSite("Lax").path("/").secure(secureCookie).maxAge(0).build());
                     return Mono.just(ResponseEntity.ok(Map.<String, Object>of("revoked", true)));
                 }));
     }

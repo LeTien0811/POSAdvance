@@ -15,27 +15,64 @@ class MobileMe {
   final String? merchantId, storeId, membershipId;
   final bool owner;
 
-  factory MobileMe.fromJson(Map<String, dynamic> j) => MobileMe(
-        allowedFeatureIds: ((j['allowedFeatureIds'] as List?) ?? const [])
-            .map((e) => e.toString())
-            .toSet(),
-        contextHeaders: ((j['contextHeaders'] as Map?) ?? const {})
-            .map((k, v) => MapEntry(k.toString(), v.toString())),
-        merchantId: j['merchantId']?.toString(),
-        storeId: j['storeId']?.toString(),
-        membershipId: j['membershipId']?.toString(),
-        owner: j['owner'] == true,
-      );
+  factory MobileMe.fromJson(Map<String, dynamic> j) {
+    final features = j['allowedFeatureIds'];
+    final headers = j['contextHeaders'];
+    // Response thiếu field = lỗi contract, không hiển thị app rỗng lặng lẽ.
+    if (features is! List || features.any((e) => e is! String) ||
+        headers is! Map || headers.values.any((v) => v is! String)) {
+      throw const ApiException('Phản hồi /me không đúng contract.',
+          code: 'INVALID_RESPONSE');
+    }
+    return MobileMe(
+      allowedFeatureIds: features.cast<String>().toSet(),
+      contextHeaders: headers.map((k, v) => MapEntry('$k', v as String)),
+      merchantId: j['merchantId']?.toString(),
+      storeId: j['storeId']?.toString(),
+      membershipId: j['membershipId']?.toString(),
+      owner: j['owner'] == true,
+    );
+  }
 }
 
 class DebtBalance {
   const DebtBalance({required this.customerId, required this.balance});
   final String customerId;
   final num balance;
-  factory DebtBalance.fromJson(Map<String, dynamic> j) => DebtBalance(
-        customerId: (j['customerId'] ?? '').toString(),
-        balance: (j['balance'] as num?) ?? num.tryParse('${j['balance']}') ?? 0,
-      );
+  factory DebtBalance.fromJson(Map<String, dynamic> j) {
+    final id = j['customerId'];
+    final raw = j['balance'];
+    final balance = raw is num ? raw : num.tryParse('${raw ?? ''}');
+    // Không bịa customerId rỗng / balance 0 khi DTO lệch contract.
+    if (id is! String || id.isEmpty || balance == null) {
+      throw const ApiException('Dữ liệu dư nợ không đúng contract.',
+          code: 'INVALID_RESPONSE');
+    }
+    return DebtBalance(customerId: id, balance: balance);
+  }
+}
+
+class PostingObligation {
+  const PostingObligation(
+      {required this.id, required this.status, this.eventType, this.amount});
+  final String id, status;
+  final String? eventType;
+  final num? amount;
+  factory PostingObligation.fromJson(Map<String, dynamic> j) {
+    final id = j['id']?.toString();
+    final status = j['status'];
+    if (id == null || id.isEmpty || status is! String || status.isEmpty) {
+      throw const ApiException('Dữ liệu nghĩa vụ không đúng contract.',
+          code: 'INVALID_RESPONSE');
+    }
+    final rawAmount = j['amount'];
+    return PostingObligation(
+      id: id,
+      status: status,
+      eventType: j['eventType']?.toString(),
+      amount: rawAmount is num ? rawAmount : num.tryParse('${rawAmount ?? ''}'),
+    );
+  }
 }
 
 /// API đã verify trên candidate, tái dùng chung Backend/Authorization.
@@ -73,7 +110,7 @@ class MobileApi {
   /// đầu để request xen kẽ không mang tenant cũ.
   Future<MobileMe> switchWorkingContext(
       {String? merchantId, String? storeId, String? membershipDomain}) async {
-    _generation++;
+    final gen = ++_generation;
     _contextHeaders = const {};
     _client.clearContextHeaders();
     final raw = await _client.post('/api/v1/me/working-context', body: {
@@ -81,6 +118,11 @@ class MobileApi {
       'storeId': storeId,
       'membershipDomain': membershipDomain,
     });
+    // Switch chồng nhau: chỉ switch mới nhất được ghi headers/state.
+    if (gen != _generation) {
+      throw const ApiException('Ngữ cảnh đã thay đổi, bỏ dữ liệu cũ.',
+          code: 'STALE_CONTEXT');
+    }
     final me = MobileMe.fromJson(_unwrap(raw));
     _contextHeaders = me.contextHeaders;
     _client.setContextHeaders(me.contextHeaders);
@@ -103,7 +145,9 @@ class MobileApi {
     if (unwrapped is Map && unwrapped['content'] is List) {
       return unwrapped['content'] as List;
     }
-    return const [];
+    // Không suy diễn danh sách rỗng từ response lạ.
+    throw const ApiException('Phản hồi danh sách không đúng contract.',
+        code: 'INVALID_RESPONSE');
   }
 
   Future<dynamic> ownOrders() =>
@@ -119,17 +163,29 @@ class MobileApi {
   Future<List<DebtBalance>> debtBalances() async {
     final raw = await _guard(
         _client.get('/api/v1/finance/customer-debt/balances'), _generation);
-    return _list(raw)
-        .whereType<Map<String, dynamic>>()
-        .map(DebtBalance.fromJson)
-        .toList();
+    return _list(raw).map((e) {
+      if (e is! Map<String, dynamic>) {
+        throw const ApiException('Dữ liệu dư nợ không đúng contract.',
+            code: 'INVALID_RESPONSE');
+      }
+      return DebtBalance.fromJson(e);
+    }).toList();
   }
 
   Future<dynamic> debtOpenObligations(String customerId) => _guard(
       _client.get('/api/v1/finance/customer-debt/$customerId/open-obligations'),
       _generation);
-  Future<dynamic> postingObligations() => _guard(
-      _client.get('/api/v1/accounting/posting-obligations'), _generation);
+  Future<List<PostingObligation>> postingObligations() async {
+    final raw = await _guard(
+        _client.get('/api/v1/accounting/posting-obligations'), _generation);
+    return _list(raw).map((e) {
+      if (e is! Map<String, dynamic>) {
+        throw const ApiException('Dữ liệu nghĩa vụ không đúng contract.',
+            code: 'INVALID_RESPONSE');
+      }
+      return PostingObligation.fromJson(e);
+    }).toList();
+  }
   Future<dynamic> taxAggregation(String period) => _guard(
       _client.get('/api/v1/tax/aggregation', query: {'period': period}),
       _generation);

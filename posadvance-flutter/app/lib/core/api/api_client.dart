@@ -103,20 +103,29 @@ class ApiClient {
   Future<void> _captureCookies(http.Response res) async {
     final raw = res.headers['set-cookie'];
     if (raw == null) return;
+    final parsed = parseSetCookieHeader(raw);
+    if (parsed.isNotEmpty) await cookieStore.saveCookies(parsed);
+  }
+
+  /// Tách Set-Cookie gộp: dấu phẩy trong Expires=Wed, 21 Oct... không phải
+  /// ranh giới cookie; chỉ tách khi sau dấu phẩy là `tên=` và đoạn trước đã
+  /// chứa thuộc tính (có ';'). Giá trị Base64 có '=' padding được giữ nguyên
+  /// vì chỉ cắt ở '=' đầu tiên.
+  static Map<String, String> parseSetCookieHeader(String raw) {
     final parsed = <String, String>{};
-    // Tách cookie đơn giản, đủ cho SESSION/XSRF-TOKEN của Gateway.
-    for (final part in raw.split(RegExp(r',(?=[^;]+?=)'))) {
+    for (final part in raw.split(RegExp(r',(?=\s*[A-Za-z0-9!#$%&\x27*+\-.^_`|~]+=[^;]*;)'))) {
       final segments = part.split(';');
       final pair = segments.first.trim();
       final i = pair.indexOf('=');
       if (i <= 0) continue;
       final attrs = segments.skip(1).map((a) => a.trim().toLowerCase());
       final expired = attrs.any(
-        (a) => a == 'max-age=0' || a.startsWith('max-age=-'),
+        (a) => a == 'max-age=0' || a.startsWith('max-age=-') || a.contains('1970'),
       );
-      parsed[pair.substring(0, i)] = expired ? '' : pair.substring(i + 1);
+      parsed[pair.substring(0, i).trim()] =
+          expired ? '' : pair.substring(i + 1).trim();
     }
-    if (parsed.isNotEmpty) await cookieStore.saveCookies(parsed);
+    return parsed;
   }
 
   Future<dynamic> _send(Future<http.Response> Function() run) async {
@@ -130,6 +139,10 @@ class ApiClient {
     }
     await _captureCookies(res);
     if (res.statusCode == 401) {
+      // Session isolation: phiên hết hạn/thu hồi thì bỏ cookie + context
+      // ngay, không để request sau mang tenant của phiên cũ.
+      clearContextHeaders();
+      await cookieStore.clear();
       onUnauthorized?.call();
       throw ApiException(
         'Phiên đăng nhập đã hết hạn.',
@@ -177,13 +190,25 @@ class ApiClient {
         _http.get(_uri(path, query), headers: await _headers(mutating: false)),
   );
 
-  Future<dynamic> post(String path, {Object? body}) async => _send(
+  /// Mutation cần X-XSRF-TOKEN; nếu cookie chưa được phát (vừa exchange),
+  /// gọi GET /api/v1/me để Gateway phát XSRF-TOKEN rồi mới gửi mutation.
+  Future<void> _ensureCsrf(String path) async {
+    if (path == '/api/v1/auth/mobile/exchange') return;
+    final cookies = await cookieStore.readCookies();
+    if (cookies['XSRF-TOKEN'] == null && cookies.isNotEmpty) {
+      await get('/api/v1/me');
+    }
+  }
+
+  Future<dynamic> post(String path, {Object? body}) async {
+    await _ensureCsrf(path);
+    return _send(
     () async => _http.post(
       _uri(path),
       headers: await _headers(mutating: true),
       body: body == null ? null : jsonEncode(body),
-    ),
-  );
+    ));
+  }
 
   Future<dynamic> put(String path, {Object? body}) async => _send(
     () async => _http.put(
@@ -201,10 +226,13 @@ class ApiClient {
     ),
   );
 
-  Future<dynamic> delete(String path) async => _send(
-    () async =>
-        _http.delete(_uri(path), headers: await _headers(mutating: true)),
-  );
+  Future<dynamic> delete(String path) async {
+    await _ensureCsrf(path);
+    return _send(
+      () async =>
+          _http.delete(_uri(path), headers: await _headers(mutating: true)),
+    );
+  }
 
   void close() => _http.close();
 }

@@ -254,10 +254,23 @@ public class SecurityConfig {
                             ServerWebExchange exchange = webFilterExchange.getExchange();
                             return exchange.getSession().flatMap(session -> {
                                 String mobileState = session.getAttribute(MobileOneTimeCodeService.STATE_SESSION_KEY);
+                                String mobileChallenge = session.getAttribute(MobileOneTimeCodeService.CHALLENGE_SESSION_KEY);
                                 if (mobileState != null && mobileCodes != null) {
                                     session.getAttributes().remove(MobileOneTimeCodeService.STATE_SESSION_KEY);
+                                    session.getAttributes().remove(MobileOneTimeCodeService.CHALLENGE_SESSION_KEY);
+                                    if (!MobileOneTimeCodeService.isValidChallenge(mobileChallenge)) {
+                                        // Thiếu PKCE challenge: không phát code, báo lỗi về app.
+                                        return session.save().then(Mono.defer(() -> {
+                                            exchange.getResponse().setStatusCode(HttpStatus.FOUND);
+                                            exchange.getResponse().getHeaders().setLocation(URI.create(
+                                                    mobileCallbackUri + "?error=pkce_challenge_missing&state="
+                                                            + java.net.URLEncoder.encode(mobileState,
+                                                                    java.nio.charset.StandardCharsets.UTF_8)));
+                                            return exchange.getResponse().setComplete();
+                                        }));
+                                    }
                                     return session.save()
-                                            .then(mobileCodes.issue(session.getId(), mobileState))
+                                            .then(mobileCodes.issue(session.getId(), mobileState, mobileChallenge))
                                             .flatMap(code -> Mono.defer(() -> {
                                                 String target = mobileCallbackUri + "?code=" + code
                                                         + "&state=" + java.net.URLEncoder.encode(mobileState,

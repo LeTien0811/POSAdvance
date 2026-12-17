@@ -30,7 +30,9 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Dịch vụ quản trị Product mở rộng cho CP-02:
@@ -169,13 +171,6 @@ public class ProductManagementService {
                   ON mpa.product_id = p.product_id AND mpa.merchant_id = ?
                 LEFT JOIN product_schema.units_of_measure u
                   ON u.code = upper(p.unit_code)
-                LEFT JOIN LATERAL (
-                    SELECT pca.category_id, c.name AS category_name
-                    FROM category_schema.merchant_categories_assignment pca
-                    LEFT JOIN category_schema.categories c ON c.category_id = pca.category_id
-                    WHERE pca.product_id = p.product_id
-                    LIMIT 1
-                ) cat ON true
                 WHERE 1=1
                 """);
         List<Object> params = new ArrayList<>();
@@ -187,8 +182,18 @@ public class ProductManagementService {
         }
         if (categoryId != null && !categoryId.isBlank() && !"ALL".equalsIgnoreCase(categoryId.trim())) {
             categoryQueryApi.validateCategoryAccess(categoryId.trim(), merchantId);
-            where.append(" AND cat.category_id = ?");
-            params.add(categoryId.trim());
+            // Ranh giới module: lọc theo Category qua Projection API của Category,
+            // không join schema Category trong SQL của Product.
+            List<String> categoryProductIds = categoryAssignmentQueryApi.getByCategoryId(categoryId.trim())
+                    .stream().map(a -> a.productId()).distinct().toList();
+            if (categoryProductIds.isEmpty()) {
+                where.append(" AND 1=0");
+            } else {
+                where.append(" AND p.product_id IN (")
+                        .append("?,".repeat(categoryProductIds.size()).replaceAll(",$", ""))
+                        .append(")");
+                params.addAll(categoryProductIds);
+            }
         }
         if (productKind != null && !productKind.isBlank() && !"ALL".equalsIgnoreCase(productKind.trim())) {
             String normalizedKind = productKind.trim().toUpperCase(Locale.ROOT);
@@ -223,7 +228,7 @@ public class ProductManagementService {
                 SELECT p.product_id, p.name, p.description, p.sku, p.barcode, p.unit_code,
                        u.display_name AS unit_display_name, u.symbol AS unit_symbol,
                        (u.code IS NOT NULL) AS unit_canonical,
-                       cat.category_id, cat.category_name, p.product_kind,
+                       NULL AS category_id, NULL AS category_name, p.product_kind,
                        COALESCE(mpa.track_inventory, true) AS track_inventory,
                        p.vat_classification, p.status, p.initial_product, p.updated_at,
                        (SELECT count(*) FROM product_schema.product_unit_conversions puc
@@ -252,7 +257,7 @@ public class ProductManagementService {
                 rs.getTimestamp("updated_at") == null ? null : rs.getTimestamp("updated_at").toLocalDateTime()),
                 selectParams.toArray());
 
-        return new PagedProducts(items, totalElements, validPage, validSize);
+        return new PagedProducts(enrichCategories(items), totalElements, validPage, validSize);
     }
 
     // --- 2. Chi tiết Product ---
@@ -270,9 +275,7 @@ public class ProductManagementService {
         var cats = categoryAssignmentQueryApi.getByProductIds(List.of(product.getProductId()));
         String categoryId = cats.isEmpty() ? null : cats.getFirst().categoryId();
         String categoryName = categoryId == null ? null
-                : jdbc.query(
-                        "SELECT name FROM category_schema.categories WHERE category_id = ?",
-                        rs -> rs.next() ? rs.getString("name") : null, categoryId);
+                : categoryQueryApi.getCategoryNames(List.of(categoryId)).get(categoryId);
 
         Optional<UnitDto> unitOpt = unitOfMeasureApi.findUnit(product.getUnitCode());
         var deps = unitStore.productDependencies(merchantId, product.getProductId());
@@ -401,7 +404,7 @@ public class ProductManagementService {
         StringBuilder sql = new StringBuilder("""
                 SELECT p.product_id, p.name, p.description, p.sku, p.barcode, p.unit_code,
                        u.display_name AS unit_display_name, u.symbol AS unit_symbol,
-                       cat.category_id, cat.category_name, p.product_kind, p.vat_classification, p.status,
+                       NULL AS category_id, NULL AS category_name, p.product_kind, p.vat_classification, p.status,
                        EXISTS (
                            SELECT 1 FROM product_schema.products mp
                            JOIN product_schema.merchant_product_assignment mpa
@@ -410,13 +413,6 @@ public class ProductManagementService {
                        ) AS already_adopted
                 FROM product_schema.products p
                 LEFT JOIN product_schema.units_of_measure u ON u.code = upper(p.unit_code)
-                LEFT JOIN LATERAL (
-                    SELECT pca.category_id, c.name AS category_name
-                    FROM category_schema.merchant_categories_assignment pca
-                    LEFT JOIN category_schema.categories c ON c.category_id = pca.category_id
-                    WHERE pca.product_id = p.product_id
-                    LIMIT 1
-                ) cat ON true
                 WHERE p.status = 'ACTIVE'
                   AND NOT EXISTS (
                       SELECT 1 FROM product_schema.merchant_product_assignment any_mpa
@@ -433,7 +429,7 @@ public class ProductManagementService {
             params.add(like);
         }
         sql.append(" ORDER BY p.name ASC LIMIT 100");
-        return jdbc.query(sql.toString(), (rs, rowNum) -> new SystemProductTemplateDto(
+        List<SystemProductTemplateDto> templates = jdbc.query(sql.toString(), (rs, rowNum) -> new SystemProductTemplateDto(
                 rs.getString("product_id"),
                 rs.getString("name"),
                 rs.getString("description"),
@@ -448,6 +444,14 @@ public class ProductManagementService {
                 rs.getString("vat_classification"),
                 rs.getString("status"),
                 rs.getBoolean("already_adopted")), params.toArray());
+        Map<String, String[]> catByProduct = categoryProjection(
+                templates.stream().map(SystemProductTemplateDto::templateId).toList());
+        return templates.stream().map(t -> {
+            String[] c = catByProduct.get(t.templateId());
+            return c == null ? t : new SystemProductTemplateDto(t.templateId(), t.name(), t.description(),
+                    t.sku(), t.barcode(), t.unitCode(), t.unitDisplayName(), t.unitSymbol(), c[0], c[1],
+                    t.productKind(), t.vatClassification(), t.status(), t.alreadyAdopted());
+        }).toList();
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -546,6 +550,29 @@ public class ProductManagementService {
             productRepository.save(copy);
         });
         return created;
+    }
+
+    // Projection Category cho một trang Product: 2 batch query qua API của Category
+    // (assignment theo product + tên theo category), tránh N+1 và join xuyên schema.
+    private Map<String, String[]> categoryProjection(List<String> productIds) {
+        if (productIds.isEmpty()) return Map.of();
+        var assignments = categoryAssignmentQueryApi.getByProductIds(productIds);
+        Map<String, String> names = categoryQueryApi.getCategoryNames(
+                assignments.stream().map(a -> a.categoryId()).distinct().toList());
+        return assignments.stream().collect(Collectors.toMap(a -> a.productId(),
+                a -> new String[] { a.categoryId(), names.get(a.categoryId()) }, (a, b) -> a));
+    }
+
+    private List<ProductListItemDto> enrichCategories(List<ProductListItemDto> items) {
+        Map<String, String[]> catByProduct = categoryProjection(
+                items.stream().map(ProductListItemDto::productId).toList());
+        return items.stream().map(i -> {
+            String[] c = catByProduct.get(i.productId());
+            return c == null ? i : new ProductListItemDto(i.productId(), i.name(), i.description(), i.sku(),
+                    i.barcode(), i.unitCode(), i.unitDisplayName(), i.unitSymbol(), i.unitCanonical(), c[0], c[1],
+                    i.productKind(), i.trackInventory(), i.vatClassification(), i.status(), i.sourceTemplateId(),
+                    i.conversionCount(), i.updatedAt());
+        }).toList();
     }
 
     private CurrentActorContext requireMerchantContext() {

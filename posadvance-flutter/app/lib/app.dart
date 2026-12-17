@@ -5,6 +5,7 @@ import 'core/auth/auth_service.dart';
 import 'core/config/app_config.dart';
 import 'core/theme/app_theme.dart';
 import 'data/mock/mock_repository.dart';
+import 'data/remote/mobile_api.dart';
 import 'domain/models.dart';
 import 'features/auth/login_screen.dart';
 import 'features/shell/app_shell.dart';
@@ -70,7 +71,6 @@ class _PosAdvanceAppState extends State<PosAdvanceApp> {
     });
     try {
       final callback = await widget.authService.signIn();
-      if (!mounted) return;
       if (!callback.isSuccess) {
         setState(() => _loginError = callback.error ?? 'Đăng nhập thất bại.');
         return;
@@ -78,14 +78,11 @@ class _PosAdvanceAppState extends State<PosAdvanceApp> {
       final session = await widget.authService.exchangeOneTimeCode(
         callback.oneTimeCode!,
       );
-      if (!mounted) return;
       setState(() => _session = session);
     } on ApiException catch (e) {
-      if (mounted) setState(() => _loginError = e.message);
+      setState(() => _loginError = e.message);
     } catch (_) {
-      if (mounted) {
-        setState(() => _loginError = 'Đăng nhập bị huỷ hoặc thất bại.');
-      }
+      setState(() => _loginError = 'Đăng nhập bị huỷ hoặc thất bại.');
     } finally {
       if (mounted) setState(() => _signingIn = false);
     }
@@ -117,6 +114,10 @@ class _PosAdvanceAppState extends State<PosAdvanceApp> {
               isMock: widget.config.useMockData,
             )
           : AppShell(
+              // MobileApi thật chỉ khi không mock; dùng chung ApiClient/session.
+              mobileApi: widget.config.useMockData
+                  ? null
+                  : MobileApi(widget.authService.apiClient),
               repository: _repository,
               session: _session!,
               onSignOut: _signOut,

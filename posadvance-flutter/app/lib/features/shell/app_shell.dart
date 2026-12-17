@@ -61,7 +61,7 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    final allowed = widget.session.allowedFeatureIds;
+    final allowed = normalizeFeatureIds(widget.session.allowedFeatureIds);
     final tabs = _tabs
         .where((t) => t.$1 == 'menu' || allowed.contains(t.$1))
         .toList();

@@ -4,6 +4,7 @@ import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 
 import '../api/api_client.dart';
 import '../config/app_config.dart';
+import 'pkce.dart';
 
 enum AuthStatus { unknown, unauthenticated, authenticated }
 
@@ -99,19 +100,38 @@ class AuthService {
   final SystemBrowserLauncher launcher;
   final ApiClient apiClient;
   String? _pendingState;
+  String? _pendingVerifier;
+  bool _signingIn = false;
 
   Future<AuthCallback> signIn() async {
+    if (_signingIn) {
+      return const AuthCallback(error: 'Đăng nhập đang diễn ra.');
+    }
+    _signingIn = true;
+    try {
+      return await _signIn();
+    } finally {
+      _signingIn = false;
+    }
+  }
+
+  Future<AuthCallback> _signIn() async {
     if (!config.isGatewayConfigured) {
       return const AuthCallback(
         error: 'Chưa cấu hình Gateway URL (POSADVANCE_GATEWAY_URL).',
       );
     }
     final state = generateAuthState();
+    final pkce = generatePkcePair();
     _pendingState = state;
-    // Gateway A1: /start lưu state vào BFF session rồi redirect Keycloak;
-    // callback code bị ràng buộc state phía server (tương đương PKCE binding
-    // cho luồng BFF: code chỉ đổi được kèm đúng state, dùng một lần, TTL ngắn).
-    final loginUri = config.loginUri.replace(queryParameters: {'state': state});
+    _pendingVerifier = pkce.verifier;
+    // PKCE S256 thật: Gateway lưu challenge lúc /start, one-time code chỉ
+    // đổi được kèm verifier tương ứng (kẻ chặn callback không có verifier).
+    final loginUri = config.loginUri.replace(queryParameters: {
+      'state': state,
+      'code_challenge': pkce.challenge,
+      'code_challenge_method': 'S256',
+    });
     final callbackUri = await launcher.authenticate(
       loginUri: loginUri,
       callbackScheme: config.authCallbackScheme,
@@ -127,27 +147,40 @@ class AuthService {
   /// /api/v1/me (A2/A4) để lấy allowedFeatureIds + contextHeaders.
   Future<SessionInfo> exchangeOneTimeCode(String code) async {
     final state = _pendingState;
+    final verifier = _pendingVerifier;
     _pendingState = null;
-    if (state == null) {
+    _pendingVerifier = null;
+    if (state == null || verifier == null) {
       throw const ApiException('Thiếu state đăng nhập.', code: 'AUTH_STATE_MISSING');
     }
-    await apiClient.post('/api/v1/auth/mobile/exchange',
-        body: {'code': code, 'state': state});
+    try {
+      await apiClient.post('/api/v1/auth/mobile/exchange',
+          body: {'code': code, 'state': state, 'codeVerifier': verifier});
+    } catch (_) {
+      // Exchange thất bại: không giữ cookie/context dở dang của phiên khác.
+      apiClient.clearContextHeaders();
+      await apiClient.cookieStore.clear();
+      rethrow;
+    }
     final me = await apiClient.get('/api/v1/me');
     if (me is! Map) {
       throw const ApiException('Phản hồi phiên không hợp lệ.', code: 'INVALID_RESPONSE');
     }
-    final headers = <String, String>{};
     final rawHeaders = me['contextHeaders'];
-    if (rawHeaders is Map) {
-      rawHeaders.forEach((k, v) { if (v != null) headers['$k'] = '$v'; });
-    }
-    apiClient.setContextHeaders(headers);
-    final features = <String>{};
     final rawFeatures = me['allowedFeatureIds'];
-    if (rawFeatures is List) {
-      for (final f in rawFeatures) { if (f is String) features.add(f); }
+    if (rawHeaders is! Map || rawFeatures is! List ||
+        rawFeatures.any((f) => f is! String)) {
+      apiClient.clearContextHeaders();
+      await apiClient.cookieStore.clear();
+      throw const ApiException('Phản hồi phiên thiếu allowedFeatureIds/contextHeaders.',
+          code: 'INVALID_RESPONSE');
     }
+    final headers = <String, String>{
+      for (final e in rawHeaders.entries)
+        if (e.value != null) '${e.key}': '${e.value}',
+    };
+    apiClient.setContextHeaders(headers);
+    final features = rawFeatures.cast<String>().toSet();
     return SessionInfo(
       displayName: '${me['membershipType'] ?? 'Người dùng'}',
       workspaceName: me['merchantId']?.toString(),
@@ -162,6 +195,8 @@ class AuthService {
     } finally {
       // Luôn xoá session local kể cả khi Gateway không phản hồi, tránh
       // request sau vẫn gửi cookie phiên cũ.
+      _pendingState = null;
+      _pendingVerifier = null;
       apiClient.clearContextHeaders();
       await apiClient.cookieStore.clear();
     }

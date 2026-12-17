@@ -1,0 +1,42 @@
+# POS ADVANCE — Local Build / UAT thống nhất (GRADUATION-FINAL-01)
+
+Branch `muse/graduation-release-candidate`, PR #3 draft. Ghi HEAD thực tế khi chạy; migration kỳ vọng mới nhất **V5_108**, `V5_74` reserved (không lấp, Flyway out-of-order). Trạng thái phía triển khai: IMPLEMENTED_UNVERIFIED; backend/Angular compile-test-migration **NOT_RUN**, Flutter local từng đạt analyze sạch + 19/19 unit/widget. Không merge/rebase/deploy, không tự `flyway repair`/reset/sửa dữ liệu.
+
+## 0. Preflight (bắt buộc, read-only)
+```bash
+git fetch && git rev-parse --short HEAD
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docs/graduation-final-01/preflight.sql
+```
+- [ ] Backup DB; chạy cả DB fresh và DB upgrade.
+- [ ] Mục 1–3,6 preflight phải 0 dòng; mục 4 liệt kê repayment lịch sử chưa allocation (đối soát nghiệp vụ, không FIFO tự động), mục 5 liệt kê constraint NOT VALID kỳ vọng trước V5_107.
+- [ ] Nếu DB đã có `5.85 success=true` (mục 6) mà checksum khác file hiện tại: **dừng**, báo Owner quyết repair riêng; DB mới/chưa qua V5_85 chạy bình thường.
+
+## 1. Build tuần tự (RAM thấp)
+- [ ] Gateway `mvn test` (CSRF matcher: chỉ miễn `POST /api/v1/auth/mobile/exchange`; start POST, exchange trailing-slash, DELETE session thiếu token → 403).
+- [ ] Platform `mvn -DskipTests package`; Angular `npm ci` + build merchant/system; Flutter `flutter analyze` + `flutter test`.
+- [ ] Ghi lỗi đầu tiên nguyên văn; không sửa vòng để qua build.
+
+## 2. Hành trình core
+- [ ] Đăng ký/đăng nhập/onboarding Group→Merchant→Store, capability Selected≠Effective, role/preset capability-aware, actor thiếu quyền 403 không đá login, cross-tenant 403/404 không lộ dữ liệu.
+- [ ] Category/Product: template theo Business Activity, Product Type cố định, adopt không trùng, category replacement; Store Selling tắt bán chặn checkout, `storeId` Merchant khác → 404 (Store phải có MerchantStoreAssignment ACTIVE).
+- [ ] Inventory/POS: giá không fallback 0, lot priority thủ công trước FEFO, quỹ tiền mặt đúng Store/cấp Merchant, confirm vào MoneyAccount idempotent, DEBT bắt buộc khách.
+- [ ] Debt BCR-02: phân bổ thủ công đúng tổng/remaining/khách, không FIFO; trả đủ khoản chọn mới đóng đúng đơn; legacy repayment chưa allocation không thu vượt nợ thực tế.
+- [ ] Finance BCR-01: cashbook/transfer ambiguous đối soát bằng idempotency key, không manual discard.
+- [ ] Accounting: mapping DRAFT→APPROVED validate COA active/postable/overlap/capability, retire giữ lịch sử; posting sale/COGS/receivable/repayment/returns từ snapshot, obligation retry đúng policy; duyệt mapping song song chồng lấn một 409.
+- [ ] Returns BCR-03: recognition/settlement tách, VAT snapshot lũy kế không vượt gốc, COGS chỉ inspect RESTOCK, DEBT giảm đúng CHARGE gốc, remaining refund chi đúng phần còn, manual bank refund bắt buộc quỹ BANK/E_WALLET + mã giao dịch, replay không chi trùng.
+- [ ] Tax: aggregation theo kỳ, returns netting theo `approved_at`, CSV `RETURN_NETTING`, VAT đơn DEBT AWAITING_PAYMENT hiện completeness/warning và reconcile không matched oan; không tự suy diễn tax point.
+
+## 3. Mobile (workstream độc lập)
+- [ ] System-browser start→Keycloak→callback đúng scheme/state→exchange một lần→`/me` 200; sai state/code dùng lại/hết hạn reject; kiểm SESSION cookie encoding, route precedence, XSRF cookie sau exchange.
+- [ ] `allowedFeatureIds` kebab; `customer-debt` chỉ khi `PAYMENT_DIRECTORY`, `work-queue` chỉ khi `ACCOUNTING_RECONCILIATION`; đổi WorkingContext không hiện tenant cũ/stale response; logout xong `/me` 401 và clear cookie/context.
+- [ ] Response không hợp lệ không hiển thị rỗng/0 giả.
+
+## 4. Database integrity
+- [ ] Flyway fresh + upgrade tới V5_108; VALIDATE fail thì ghi constraint + dữ liệu vi phạm, không tự sửa.
+- [ ] Allocation sai scope/loại/vượt tổng bị reject; entry đã phân bổ không sửa merchant/customer/type/amount.
+
+## 5. Tồn đọng đã biết (không phải lỗi UAT)
+Provider refund tự động bank/PayOS (hiện manual có bằng chứng), catalog PLANNED chưa consumer, thu hồi phiên mọi thiết bị, ProductManagement category join chờ Category projection API.
+
+## 6. Biên bản gửi lại
+HEAD, kết quả preflight, lệnh build, PASS/FAIL từng mục, log lỗi đầu tiên nguyên văn, `allowedFeatureIds` thực tế, XSRF cookie có/không.

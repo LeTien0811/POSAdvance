@@ -39,7 +39,16 @@ public class CustomerDebtService implements CustomerDebtApi {
 
     public record Entry(UUID id, UUID customerId, UUID orderId, String entryType, BigDecimal amount,
                         String currency, String note, String createdAt) { }
-    public record Balance(UUID customerId, BigDecimal balance, long entryCount) { }
+    public record Balance(UUID customerId, BigDecimal balance, long entryCount,
+                          BigDecimal legacyUnallocatedAmount) {
+        public Balance(UUID customerId, BigDecimal balance, long entryCount) {
+            this(customerId, balance, entryCount, BigDecimal.ZERO);
+        }
+    }
+    /** Entry giảm nợ lịch sử chưa phân bổ (trước BCR-02): cần đối soát thủ công. */
+    public record LegacyUnallocatedEntry(UUID entryId, String entryType, BigDecimal amount,
+                                         BigDecimal allocatedAmount, BigDecimal unallocatedAmount,
+                                         String currency, String createdAt) { }
     public record RecordResult(UUID entryId, BigDecimal balance, boolean duplicate,
                                List<UUID> closedOrderIds) {
         public RecordResult(UUID entryId, BigDecimal balance, boolean duplicate) {
@@ -138,6 +147,7 @@ public class CustomerDebtService implements CustomerDebtApi {
             return new DebtResult(existing.id(), balance(merchantId, customerId), true,
                     List.of(), allocations);
         }
+        requireNoLegacyUnallocated(merchantId, customerId);
         Map<UUID, ChargeRow> charges = lockCharges(merchantId, customerId, allocations);
         for (Allocation a : allocations) {
             ChargeRow charge = charges.get(a.chargeEntryId());
@@ -230,6 +240,7 @@ public class CustomerDebtService implements CustomerDebtApi {
             return new DebtResult(existing.id(), balance(merchantId, customerId), true,
                     List.of(), allocationsOf(existing.id()));
         }
+        requireNoLegacyUnallocated(merchantId, customerId);
         var charges = jdbc.query(
                 "SELECT c.id, c.order_id, c.amount, c.currency, "
                         + "COALESCE((SELECT SUM(a.amount) FROM finance_schema.customer_debt_allocations a "
@@ -253,6 +264,137 @@ public class CustomerDebtService implements CustomerDebtApi {
                 UUID.randomUUID(), merchantId, customerId, entryId, charge.id(), adjusted, charge.currency());
         return new DebtResult(entryId, balance(merchantId, customerId), false, List.of(),
                 List.of(new Allocation(charge.id(), adjusted)));
+    }
+
+    /**
+     * Phát hiện entry giảm nợ (REPAYMENT/RETURN_ADJUSTMENT) chưa được
+     * phân bổ hết vào CHARGE — điển hình là repayment trước BCR-02.
+     * balance() đã trừ các entry này nhưng remaining theo allocation thì
+     * chưa, nên remaining bị thổi phồng: thu/điều chỉnh mới dựa trên
+     * remaining có thể thu vượt công nợ thực tế hoặc đóng nhầm đơn.
+     * Không tự FIFO, không sửa lịch sử: chặn giao dịch giảm nợ mới cho
+     * tới khi người dùng phân bổ thủ công chính entry legacy đó
+     * (allocateLegacyEntry) theo lựa chọn tường minh của họ.
+     */
+    public List<LegacyUnallocatedEntry> legacyUnallocated(UUID merchantId, UUID customerId) {
+        requireCustomerOfMerchant(merchantId, customerId);
+        return jdbc.query(
+                "SELECT e.id, e.entry_type, e.amount, COALESCE(SUM(a.amount),0), e.currency, e.created_at::text "
+                        + "FROM finance_schema.customer_debt_entries e "
+                        + "LEFT JOIN finance_schema.customer_debt_allocations a ON a.repayment_entry_id = e.id "
+                        + "WHERE e.merchant_id=? AND e.customer_id=? "
+                        + "AND e.entry_type IN ('REPAYMENT','RETURN_ADJUSTMENT') "
+                        + "GROUP BY e.id, e.entry_type, e.amount, e.currency, e.created_at "
+                        + "HAVING e.amount - COALESCE(SUM(a.amount),0) > 0 "
+                        + "ORDER BY e.created_at, e.id",
+                (rs, i) -> new LegacyUnallocatedEntry(rs.getObject(1, UUID.class), rs.getString(2),
+                        rs.getBigDecimal(3), rs.getBigDecimal(4),
+                        rs.getBigDecimal(3).subtract(rs.getBigDecimal(4)),
+                        rs.getString(5), rs.getString(6)),
+                merchantId, customerId);
+    }
+
+    private BigDecimal legacyUnallocatedTotal(UUID merchantId, UUID customerId) {
+        BigDecimal v = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(e.amount),0) - COALESCE((SELECT SUM(a.amount) "
+                        + "FROM finance_schema.customer_debt_allocations a "
+                        + "WHERE a.merchant_id=? AND a.customer_id=?),0) "
+                        + "FROM finance_schema.customer_debt_entries e "
+                        + "WHERE e.merchant_id=? AND e.customer_id=? "
+                        + "AND e.entry_type IN ('REPAYMENT','RETURN_ADJUSTMENT')",
+                BigDecimal.class, merchantId, customerId, merchantId, customerId);
+        return v == null ? BigDecimal.ZERO : v;
+    }
+
+    private void requireNoLegacyUnallocated(UUID merchantId, UUID customerId) {
+        BigDecimal legacy = legacyUnallocatedTotal(merchantId, customerId);
+        if (legacy.signum() > 0)
+            throw new IllegalStateException(
+                    "LEGACY_DEBT_REPAYMENT_UNALLOCATED_RECONCILIATION_REQUIRED:" + legacy.toPlainString());
+        if (legacy.signum() < 0)
+            throw new IllegalStateException(
+                    "DEBT_ALLOCATION_EXCEEDS_CREDIT_ENTRIES:" + legacy.toPlainString());
+    }
+
+    /**
+     * Đối soát thủ công entry legacy: người dùng chọn tường minh CHARGE
+     * và số tiền cho chính entry giảm nợ lịch sử đó (không FIFO, không
+     * tạo entry/tiền mới, không ghi sổ lại). Tổng phân bổ lần này phải
+     * bằng đúng phần chưa phân bổ còn lại của entry để đóng dứt điểm
+     * một entry mỗi lần đối soát; allocation vẫn bị trigger V5_107/V5_108
+     * kiểm tra loại và tổng theo entry/CHARGE ở DB.
+     * Thứ tự khóa: advisory khách -> CHARGE theo id -> entry legacy,
+     * nhất quán với repay/adjustForReturn (advisory trước, row lock sau)
+     * nên ba luồng không deadlock chéo và không cùng qua kiểm tra
+     * remaining: advisory xact lock tuần tự hóa mọi giao dịch giảm nợ
+     * của cùng khách, kể cả khi trigger V5_108 khóa entry theo id.
+     */
+    @Transactional
+    public RecordResult allocateLegacyEntry(UUID merchantId, UUID actorMembershipId, UUID customerId,
+                                            UUID legacyEntryId, List<Allocation> allocations) {
+        if (merchantId == null || customerId == null || legacyEntryId == null)
+            throw new IllegalArgumentException("Thiếu Merchant/khách hàng/entry legacy");
+        if (allocations == null || allocations.isEmpty())
+            throw new IllegalArgumentException("Phải chọn thủ công khoản nợ để đối soát entry legacy");
+        // validateAllocations kiểm trùng/>0; tổng khớp kiểm sau khi khóa entry.
+        BigDecimal requested = allocations.stream()
+                .map(a -> a == null || a.amount() == null ? BigDecimal.ZERO : a.amount())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        validateAllocations(requested, allocations);
+        requireCustomerOfMerchant(merchantId, customerId);
+        lockCustomer(merchantId, customerId);
+        Map<UUID, ChargeRow> charges = lockCharges(merchantId, customerId, allocations);
+        var legacyRows = jdbc.query(
+                "SELECT e.entry_type, e.amount, e.currency, "
+                        + "COALESCE((SELECT SUM(a.amount) FROM finance_schema.customer_debt_allocations a "
+                        + "WHERE a.repayment_entry_id = e.id),0) "
+                        + "FROM finance_schema.customer_debt_entries e "
+                        + "WHERE e.id=? AND e.merchant_id=? AND e.customer_id=? "
+                        + "AND e.entry_type IN ('REPAYMENT','RETURN_ADJUSTMENT') FOR UPDATE OF e",
+                (rs, i) -> new Object[]{rs.getString(1), rs.getBigDecimal(2),
+                        rs.getString(3), rs.getBigDecimal(4)},
+                legacyEntryId, merchantId, customerId);
+        if (legacyRows.isEmpty())
+            throw new IllegalArgumentException("LEGACY_DEBT_ENTRY_NOT_FOUND");
+        BigDecimal unallocated = ((BigDecimal) legacyRows.get(0)[1])
+                .subtract((BigDecimal) legacyRows.get(0)[3]);
+        if (unallocated.signum() <= 0)
+            throw new IllegalArgumentException("LEGACY_DEBT_ENTRY_ALREADY_ALLOCATED");
+        if (requested.compareTo(unallocated) != 0)
+            throw new IllegalArgumentException(
+                    "LEGACY_DEBT_ALLOCATION_MUST_EQUAL_UNALLOCATED:" + unallocated.toPlainString());
+        for (Allocation a : allocations) {
+            ChargeRow charge = charges.get(a.chargeEntryId());
+            if (charge == null)
+                throw new IllegalArgumentException(
+                        "BCR-02: khoản nợ không thuộc khách hàng này hoặc không còn mở");
+            if (!"VND".equals(charge.currency()))
+                throw new IllegalArgumentException("BCR-02: tiền tệ khoản nợ không hợp lệ");
+            if (a.amount().compareTo(charge.remaining()) > 0)
+                throw new IllegalArgumentException(
+                        "BCR-02: phân bổ vượt số còn lại của khoản nợ đã chọn");
+        }
+        for (Allocation a : allocations) {
+            jdbc.update("INSERT INTO finance_schema.customer_debt_allocations"
+                            + "(id,merchant_id,customer_id,repayment_entry_id,charge_entry_id,amount,currency) "
+                            + "VALUES (?,?,?,?,?,?,?)",
+                    UUID.randomUUID(), merchantId, customerId, legacyEntryId,
+                    a.chargeEntryId(), a.amount(), "VND");
+        }
+        List<UUID> closed = List.of();
+        if (debtOrderClose != null) {
+            List<UUID> fullyPaid = new ArrayList<>();
+            for (Allocation a : allocations) {
+                ChargeRow charge = charges.get(a.chargeEntryId());
+                if (charge.orderId() != null
+                        && a.amount().compareTo(charge.remaining()) == 0)
+                    fullyPaid.add(charge.orderId());
+            }
+            if (!fullyPaid.isEmpty())
+                closed = debtOrderClose.closeFullyRepaidDebtOrders(
+                        merchantId.toString(), customerId.toString(), fullyPaid);
+        }
+        return new RecordResult(legacyEntryId, balance(merchantId, customerId), false, closed);
     }
 
     public List<OpenObligation> openObligations(UUID merchantId, UUID customerId) {
@@ -353,9 +495,22 @@ public class CustomerDebtService implements CustomerDebtApi {
     }
 
     public List<Balance> balances(UUID merchantId) {
+        // legacyUnallocatedAmount để UI cảnh báo đối soát thay vì hiện
+        // remaining thổi phồng như thể thu tiếp được.
         return jdbc.query(
-            "SELECT customer_id, SUM(CASE WHEN entry_type='CHARGE' THEN amount ELSE -amount END), COUNT(*) FROM finance_schema.customer_debt_entries WHERE merchant_id=? GROUP BY customer_id HAVING SUM(CASE WHEN entry_type='CHARGE' THEN amount ELSE -amount END) <> 0 ORDER BY 2 DESC",
-            (rs, i) -> new Balance(rs.getObject(1, UUID.class), rs.getBigDecimal(2), rs.getLong(3)), merchantId);
+            "SELECT e.customer_id, SUM(CASE WHEN e.entry_type='CHARGE' THEN e.amount ELSE -e.amount END), COUNT(*), "
+            + "COALESCE(SUM(CASE WHEN e.entry_type IN ('REPAYMENT','RETURN_ADJUSTMENT') THEN e.amount ELSE 0 END),0) "
+            + "- COALESCE((SELECT SUM(a.amount) FROM finance_schema.customer_debt_allocations a "
+            + "WHERE a.merchant_id=e.merchant_id AND a.customer_id=e.customer_id),0) "
+            + "FROM finance_schema.customer_debt_entries e WHERE e.merchant_id=? "
+            + "GROUP BY e.merchant_id, e.customer_id "
+            + "HAVING SUM(CASE WHEN e.entry_type='CHARGE' THEN e.amount ELSE -e.amount END) <> 0 "
+            + "OR COALESCE(SUM(CASE WHEN e.entry_type IN ('REPAYMENT','RETURN_ADJUSTMENT') THEN e.amount ELSE 0 END),0) "
+            + "- COALESCE((SELECT SUM(a.amount) FROM finance_schema.customer_debt_allocations a "
+            + "WHERE a.merchant_id=e.merchant_id AND a.customer_id=e.customer_id),0) <> 0 "
+            + "ORDER BY 2 DESC",
+            (rs, i) -> new Balance(rs.getObject(1, UUID.class), rs.getBigDecimal(2), rs.getLong(3),
+                    rs.getBigDecimal(4)), merchantId);
     }
 
     public List<Entry> entries(UUID merchantId, UUID customerId) {

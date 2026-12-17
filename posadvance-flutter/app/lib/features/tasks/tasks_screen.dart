@@ -8,19 +8,19 @@ class TasksScreen extends StatefulWidget {
   @override State<TasksScreen> createState() => _TasksScreenState();
 }
 class _TasksScreenState extends State<TasksScreen> {
-  late final Future<dynamic> _future = widget.api.postingObligations();
+  late final Future<List<PostingObligation>> _future = widget.api.postingObligations();
   @override Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Việc cần xử lý')),
-    body: FutureBuilder<dynamic>(future: _future, builder: (context, s) {
+    body: FutureBuilder<List<PostingObligation>>(future: _future, builder: (context, s) {
       if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
       if (s.hasError) return Center(child: Text('${s.error}'));
-      final data = s.data;
-      final rows = data is Map && data['data'] is List ? data['data'] as List : (data is List ? data : const []);
+      final rows = s.data ?? const <PostingObligation>[];
       if (rows.isEmpty) return const Center(child: Text('Không có nghĩa vụ chờ xử lý.'));
       return ListView.builder(itemCount: rows.length, itemBuilder: (_, i) {
-        final r = rows[i] as Map;
-        return ListTile(title: Text('${r['eventType'] ?? r['id'] ?? ''}'),
-          subtitle: Text('${r['status'] ?? ''}'), trailing: Text('${r['amount'] ?? ''}'));
+        final r = rows[i];
+        return ListTile(title: Text(r.eventType ?? r.id),
+          subtitle: Text(r.status),
+          trailing: r.amount == null ? null : Text('${r.amount}'));
       });
     }),
   );

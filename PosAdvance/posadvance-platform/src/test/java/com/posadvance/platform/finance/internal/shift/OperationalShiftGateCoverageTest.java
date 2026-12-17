@@ -8,6 +8,7 @@ import com.posadvance.platform.analytics.internal.service.AnalyticsDashboardServ
 import com.posadvance.platform.authorization.api.AuthorizationApi;
 import com.posadvance.platform.authorization.api.dto.authorization.AuthorizationDecisionDto;
 import com.posadvance.platform.authorization.internal.controller.MachineAuthorizationController;
+import com.posadvance.platform.authorization.internal.controller.MachineChatDelegationService;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.exception.BusinessException;
@@ -137,14 +138,16 @@ class OperationalShiftGateCoverageTest {
         ReflectionTestUtils.setField(controller, "actors", (com.posadvance.platform.common.context.CurrentActorContextProvider) () -> staff);
         ReflectionTestUtils.setField(controller, "authorizationApi", authorization);
 
-        when(authorization.authorize("ORDER_DIRECTORY", "STORE", STORE_ID, MERCHANT_ID, STORE_ID))
+        when(authorization.authorize("ORDER_READ_STORE", "STORE", STORE_ID, MERCHANT_ID, STORE_ID))
                 .thenReturn(AuthorizationDecisionDto.deny("OPERATIONAL_SHIFT_REQUIRED"));
 
         BusinessException blocked = assertThrows(BusinessException.class, controller::getDashboard);
         assertEquals("OPERATIONAL_SHIFT_REQUIRED", blocked.getMessage());
         verifyNoInteractions(service);
 
-        when(authorization.authorize("ORDER_DIRECTORY", "STORE", STORE_ID, MERCHANT_ID, STORE_ID))
+        when(authorization.authorize("ORDER_READ_STORE", "STORE", STORE_ID, MERCHANT_ID, STORE_ID))
+                .thenReturn(AuthorizationDecisionDto.permit(MERCHANT_ID, MEMBER_ID, "MERCHANT_STAFF"));
+        when(authorization.checkStoreAccess(SUBJECT, STORE_ID))
                 .thenReturn(AuthorizationDecisionDto.permit(MERCHANT_ID, MEMBER_ID, "MERCHANT_STAFF"));
         when(service.getStoreDashboardData(MERCHANT_ID, STORE_ID)).thenReturn(DashboardResponse.builder().build());
 
@@ -242,7 +245,8 @@ class OperationalShiftGateCoverageTest {
 
         when(authorization.author("machine.pos.sync", "STORE", STORE_ID, STORE_ID, SUBJECT))
                 .thenReturn(AuthorizationDecisionDto.deny("OPERATIONAL_SHIFT_REQUIRED"));
-        MachineAuthorizationController machineController = new MachineAuthorizationController(authorization, () -> staff);
+        MachineAuthorizationController machineController = new MachineAuthorizationController(authorization, () -> staff,
+                mock(MachineChatDelegationService.class));
         assertEquals("OPERATIONAL_SHIFT_REQUIRED",
                 assertThrows(BusinessException.class, () -> machineController.verify(
                         new MachineAuthorizationController.VerifyRequest("machine.pos.sync", "STORE", STORE_ID, MERCHANT_ID, null),

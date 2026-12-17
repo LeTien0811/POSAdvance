@@ -1,0 +1,50 @@
+package com.posadvance.platform.category.internal.web;
+
+import com.posadvance.platform.common.security.RequirePermission;
+import com.posadvance.platform.product.internal.web.ProductController;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class CanonicalCatalogEndpointPermissionTest {
+    private static Set<String> actions(Class<?> controller, String method) {
+        Method target = Arrays.stream(controller.getDeclaredMethods())
+                .filter(candidate -> candidate.getName().equals(method))
+                .findFirst().orElseThrow();
+        RequirePermission guard = target.getAnnotation(RequirePermission.class);
+        assertNotNull(guard, method);
+        return Set.copyOf(Arrays.asList(guard.action().split(",")));
+    }
+
+    @Test
+    void canonicalReadGrantsCanReachReadEndpointsWithoutWriteAuthority() {
+        assertTrue(actions(CategoryController.class, "search").contains("CATEGORY_READ"));
+        assertTrue(actions(CategoryController.class, "detail").contains("CATEGORY_READ"));
+        assertTrue(actions(CategoryController.class, "getMerchantAssignments").contains("CATEGORY_READ"));
+        assertTrue(actions(ProductController.class, "list").contains("PRODUCT_READ"));
+        assertTrue(actions(ProductController.class, "detail").contains("PRODUCT_READ"));
+        assertTrue(actions(ProductController.class, "capabilities").contains("PRODUCT_READ"));
+        assertFalse(actions(CategoryController.class, "create").contains("CATEGORY_READ"));
+        assertFalse(actions(CategoryController.class, "update").contains("CATEGORY_READ"));
+        assertFalse(actions(CategoryController.class, "inActive").contains("CATEGORY_READ"));
+        assertFalse(actions(ProductController.class, "create").contains("PRODUCT_READ"));
+        assertFalse(actions(ProductController.class, "update").contains("PRODUCT_READ"));
+        assertFalse(actions(ProductController.class, "deactivate").contains("PRODUCT_READ"));
+    }
+
+    @Test
+    void createGrantDoesNotBecomeStatusChangeOrAdoptionAuthority() {
+        assertTrue(actions(CategoryController.class, "create").contains("CATEGORY_CREATE"));
+        assertTrue(actions(ProductController.class, "create").contains("PRODUCT_CREATE"));
+        assertFalse(actions(CategoryController.class, "inActive").contains("CATEGORY_CREATE"));
+        assertFalse(actions(CategoryController.class, "useInitialCategory").contains("CATEGORY_CREATE"));
+        assertFalse(actions(ProductController.class, "deactivate").contains("PRODUCT_CREATE"));
+        assertFalse(actions(ProductController.class, "adoptTemplate").contains("PRODUCT_CREATE"));
+        assertTrue(actions(CategoryController.class, "update").contains("CATEGORY_MANAGEMENT"));
+        assertTrue(actions(ProductController.class, "update").contains("PRODUCT_MANAGEMENT"));
+    }
+}

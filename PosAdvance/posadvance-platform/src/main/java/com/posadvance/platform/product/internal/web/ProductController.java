@@ -59,14 +59,14 @@ public class ProductController {
 
     /** Phân giải khả năng kinh doanh GOODS/SERVICE của Merchant từ Business Activity authoritative. */
     @GetMapping("/capabilities")
-    @RequirePermission(action = "PRODUCT_CATALOG,PRODUCT_MANAGEMENT", resourceType = "PRODUCT")
+    @RequirePermission(action = "PRODUCT_READ,PRODUCT_CATALOG,PRODUCT_MANAGEMENT", resourceType = "PRODUCT")
     public ResponseEntity<ApiResponse<ProductCapabilityService.ProductKindCapability>> capabilities() {
         return ResponseEntity.ok(ApiResponse.ok(productCapabilityService.resolveForCurrentMerchant()));
     }
 
     /** Danh sách Product quản trị kèm bộ lọc GOODS/SERVICE/UNCLASSIFIED, Category, Status, SKU/barcode. */
     @GetMapping
-    @RequirePermission(action = "PRODUCT_CATALOG,PRODUCT_MANAGEMENT", resourceType = "PRODUCT")
+    @RequirePermission(action = "PRODUCT_READ,PRODUCT_CATALOG,PRODUCT_MANAGEMENT", resourceType = "PRODUCT")
     public ResponseEntity<ApiResponse<ProductManagementService.PagedProducts>> list(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String categoryId,
@@ -81,7 +81,7 @@ public class ProductController {
 
     /** Chi tiết Product kèm quy đổi đơn vị và số liệu dependency trước khi chỉnh sửa. */
     @GetMapping("/{productId}")
-    @RequirePermission(action = "PRODUCT_CATALOG,PRODUCT_MANAGEMENT", resourceType = "PRODUCT",
+    @RequirePermission(action = "PRODUCT_READ,PRODUCT_CATALOG,PRODUCT_MANAGEMENT", resourceType = "PRODUCT",
             resourceIdParam = "productId")
     public ResponseEntity<ApiResponse<ProductManagementService.ProductDetailDto>> detail(
             @PathVariable String productId) {
@@ -112,7 +112,7 @@ public class ProductController {
 
     /** Tạo Product nguyên tử trong phạm vi Merchant của actor. */
     @PostMapping
-    @RequirePermission(action = "PRODUCT_MANAGEMENT", resourceType = "PRODUCT")
+    @RequirePermission(action = "PRODUCT_CREATE,PRODUCT_MANAGEMENT", resourceType = "PRODUCT")
     public ResponseEntity<ApiResponse<ProductMutationResponse>> create(
             @Valid @RequestBody ProductCreateRequest request) {
         AtomicProductCreateApi.Result result = atomicProductCreateApi.create(

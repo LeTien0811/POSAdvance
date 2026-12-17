@@ -20,6 +20,9 @@ public class StoreSellingPolicyService implements com.posadvance.platform.produc
     public record UpdateSelling(UUID storeId, UUID merchantProductId, boolean sellingEnabled) {}
 
     public List<SellingSetting> list(UUID merchantId, UUID storeId) {
+        if (merchantId == null || storeId == null)
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "Thiếu Merchant/Store");
         return jdbc.query("""
                 SELECT store_id, merchant_product_id, selling_enabled
                 FROM catalog_schema.store_product_selling_settings
@@ -30,6 +33,20 @@ public class StoreSellingPolicyService implements com.posadvance.platform.produc
 
     @Transactional
     public SellingSetting update(UUID merchantId, UUID membershipId, UpdateSelling req) {
+        if (merchantId == null || req == null || req.storeId() == null || req.merchantProductId() == null)
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "Thiếu Merchant/Store/sản phẩm");
+        // Sản phẩm phải thuộc đúng Merchant (WorkingContext): không tạo chính
+        // sách cho sản phẩm của Merchant khác/không tồn tại. Store thuộc
+        // Merchant do WorkingContext/authorization ở controller bảo đảm phạm vi;
+        // bảng chính sách luôn scope merchant_id nên không rò chéo tenant.
+        Boolean owned = jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM product_schema.merchant_products
+                               WHERE id = ? AND merchant_id = ?)
+                """, Boolean.class, req.merchantProductId(), merchantId);
+        if (!Boolean.TRUE.equals(owned))
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.NOT_FOUND, "Không tìm thấy sản phẩm của Merchant");
         jdbc.update("""
                 INSERT INTO catalog_schema.store_product_selling_settings
                     (merchant_id, store_id, merchant_product_id, selling_enabled, updated_by_membership_id)

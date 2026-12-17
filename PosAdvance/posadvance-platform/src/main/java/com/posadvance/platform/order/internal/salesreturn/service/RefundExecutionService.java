@@ -25,6 +25,7 @@ public class RefundExecutionService {
     private final com.posadvance.platform.order.internal.repository.OrderItemRepository orderItems;
     private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.accounting.api.SalesPostingApi> salesPosting;
     private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.finance.api.CustomerDebtApi> customerDebt;
+    private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.finance.api.ManualBankRefundApi> manualBankRefunds;
 
     private ReturnCase locked(UUID id, String permission) {
         access.actor();
@@ -114,7 +115,13 @@ public class RefundExecutionService {
         ReturnCase c = locked(id, FinancePermissions.REFUND_DISBURSEMENT);
         if(!order.getId().equals(c.getOrderId()) || !java.util.Objects.equals(order.getMerchantId(),c.getMerchantId()) || !java.util.Objects.equals(order.getStoreId(),c.getStoreId())) throw ReturnAccessPolicy.denied();
         if (!java.util.Set.of(RefundStatus.APPROVED,RefundStatus.PENDING_DISBURSEMENT,RefundStatus.REFUNDED).contains(c.getRefundStatus())) throw SalesReturnService.conflict("REFUND_REQUIRES_APPROVAL");
-        if (request != null && request.getPaymentMethod() != null && !"CASH".equals(request.getPaymentMethod())) throw SalesReturnService.bad("ONLY_CASH_REFUND_SUPPORTED");
+        // CASH qua ca, hoặc MANUAL_BANK_TRANSFER ghi nhận chuyển khoản đã
+        // thực hiện ngoài hệ thống kèm mã giao dịch. Không giả lập provider
+        // refund bank/PayOS: không có lời gọi API nhà cung cấp nào.
+        String method = request == null || request.getPaymentMethod() == null
+                ? "CASH" : request.getPaymentMethod();
+        if (!"CASH".equals(method) && !"MANUAL_BANK_TRANSFER".equals(method))
+            throw SalesReturnService.bad("REFUND_METHOD_NOT_SUPPORTED");
         // ReturnCase ID is the stable payout idempotency key; partial installments are not supported.
         var approved=c.getApprovedRefundAmount();
         if(approved==null || approved.signum()<=0) throw SalesReturnService.bad("ONE_FULL_APPROVED_REFUND_REQUIRED");
@@ -133,6 +140,46 @@ public class RefundExecutionService {
             return returns.mapToResponse(c);
         }
         if(amount.signum()<0 || request!=null && request.getAmount()!=null && amount.compareTo(request.getAmount())!=0) throw SalesReturnService.bad("ONE_FULL_APPROVED_REFUND_REQUIRED");
+        if ("MANUAL_BANK_TRANSFER".equals(method)) {
+            if (request.getMoneyAccountId() == null || request.getExternalReference() == null
+                    || request.getExternalReference().isBlank())
+                throw SalesReturnService.bad("MANUAL_BANK_REFUND_EVIDENCE_REQUIRED");
+            String reference = request.getExternalReference().trim();
+            if (c.getRefundStatus() == RefundStatus.REFUNDED) {
+                // Replay chỉ hợp lệ khi đúng phương thức/quỹ/mã giao dịch đã ghi.
+                if (!"MANUAL_BANK_TRANSFER".equals(c.getRefundMethod())
+                        || !request.getMoneyAccountId().equals(c.getRefundMoneyAccountId())
+                        || !reference.equals(c.getRefundExternalReference())
+                        || c.getActualRefundedAmount().compareTo(approved) != 0)
+                    throw SalesReturnService.conflict("REFUND_REPLAY_CONFLICT");
+                return returns.mapToResponse(c);
+            }
+            var manual = manualBankRefunds.getIfAvailable();
+            if (manual == null) throw SalesReturnService.conflict("MANUAL_BANK_REFUND_UNAVAILABLE");
+            var settled = manual.settle(new com.posadvance.platform.finance.api.ManualBankRefundApi.Command(
+                    id, c.getOrderId().toString(), c.getMerchantId(), c.getStoreId(),
+                    request.getMoneyAccountId(), amount, reference,
+                    access.actor().membershipId()));
+            if (settled == null || !"SETTLED".equals(settled.outcome())
+                    || settled.amount() == null || settled.amount().compareTo(amount) != 0)
+                throw SalesReturnService.conflict("REFUND_FINANCE_EVIDENCE_MISSING");
+            c.setActualRefundedAmount(amount.add(debtAdjusted));
+            c.setRefundMethod("MANUAL_BANK_TRANSFER");
+            c.setRefundMoneyAccountId(settled.moneyAccountId());
+            c.setRefundExternalReference(settled.externalReference());
+            c.setDisbursedBy(access.actor().membershipId());
+            c.setDisbursedAt(LocalDateTime.ofInstant(settled.confirmedAt(), java.time.ZoneOffset.UTC));
+            c.setDisbursementBlockReason(null); c.setRefundStatus(RefundStatus.REFUNDED);
+            ReturnWorkflow.refresh(c);
+            ReturnCase savedManual = cases.save(c);
+            // Quyết toán clearing vào tài khoản ngân hàng (cashPayment=false).
+            var postingManual = salesPosting.getIfAvailable();
+            if (postingManual == null) throw SalesReturnService.conflict("RETURN_POSTING_UNAVAILABLE");
+            postingManual.postSalesReturnSettlement(savedManual.getMerchantId(), savedManual.getStoreId(),
+                    savedManual.getId().toString(), amount, false, access.actor().membershipId(),
+                    java.time.LocalDate.ofInstant(settled.confirmedAt(), java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
+            return returns.mapToResponse(savedManual);
+        }
         var result=cashRefunds.disburse(new com.posadvance.platform.finance.api.CashRefundApi.Command(id,c.getOrderId().toString(),c.getMerchantId(),c.getStoreId(),amount));
         if(result==null) throw SalesReturnService.conflict("REFUND_FINANCE_EVIDENCE_MISSING");
         if("INSUFFICIENT_FUNDS".equals(result.outcome())) {
@@ -147,6 +194,7 @@ public class RefundExecutionService {
             return returns.mapToResponse(c);
         }
         c.setActualRefundedAmount(result.amount().add(debtAdjusted));
+        c.setRefundMethod("CASH");
         c.setRefundTransactionId(result.refundTransactionId()); c.setRefundShiftId(result.shiftId());
         c.setDisbursedBy(result.performedByMembershipId());
         c.setDisbursedAt(LocalDateTime.ofInstant(result.confirmedAt(),java.time.ZoneOffset.UTC));

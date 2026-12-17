@@ -17,4 +17,10 @@ public class DisburseRefundRequest {
     private String paymentMethod = "CASH";
 
     private String notes;
+
+    /** MANUAL_BANK_TRANSFER: quỹ BANK/E_WALLET chi hoàn và mã giao dịch
+     *  ngân hàng bên ngoài làm bằng chứng (không gọi API provider). */
+    private java.util.UUID moneyAccountId;
+
+    private String externalReference;
 }

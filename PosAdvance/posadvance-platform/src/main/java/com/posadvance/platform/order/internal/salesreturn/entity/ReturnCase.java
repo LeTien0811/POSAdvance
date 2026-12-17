@@ -127,6 +127,17 @@ public class ReturnCase implements Persistable<UUID> {
     @Column(name = "refund_transaction_id")
     private UUID refundTransactionId;
 
+    /** Phương thức quyết toán hoàn: CASH hoặc MANUAL_BANK_TRANSFER. */
+    @Column(name = "refund_method", length = 32)
+    private String refundMethod;
+
+    @Column(name = "refund_money_account_id")
+    private UUID refundMoneyAccountId;
+
+    /** Mã giao dịch ngân hàng bên ngoài (bằng chứng chuyển khoản thủ công). */
+    @Column(name = "refund_external_reference", length = 128)
+    private String refundExternalReference;
+
     @Column(name = "rejected_by")
     private String rejectedBy;
 

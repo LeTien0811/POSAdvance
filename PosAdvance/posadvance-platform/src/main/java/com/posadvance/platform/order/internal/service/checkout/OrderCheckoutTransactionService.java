@@ -315,7 +315,11 @@ public class OrderCheckoutTransactionService {
             }
 
             // 2a. Store Selling Policy: tắt bán tường minh tại Store thì chặn checkout.
-            if (storeSellingPolicy != null && !storeSellingPolicy.isSellingEnabled(
+            // Bean cùng deployment: thiếu bean là lỗi cấu hình, fail-closed 503
+            // thay vì bán qua chính sách đã tắt (như promotion claim provider).
+            if (storeSellingPolicy == null)
+                throw new BusinessException("STORE_SELLING_POLICY_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+            if (!storeSellingPolicy.isSellingEnabled(
                     UUID.fromString(merchantId), UUID.fromString(storeId), UUID.fromString(variantId))) {
                 throw new ProductNotAvailableException(
                         "Sản phẩm " + variantId + " đang tắt bán tại chi nhánh " + storeId);

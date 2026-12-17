@@ -210,6 +210,19 @@ public class AuthorizationApiImpl implements AuthorizationApi {
         }
         BusinessRoles currentRole = roles.findById(linkedRole.get()).orElse(null);
         if (!roleOwnershipMatches(actor, currentRole)) return AuthorizationDecisionDto.deny("ROLE_OWNER_INVALID");
+        // ORDER_READ is a legacy STORE-classified code also used by Merchant/Group
+        // management roles. A Store role or Store WorkingContext must never turn
+        // that grant into authority to query every order in a Merchant.
+        if ("ORDER_READ".equals(action) && "MERCHANT".equals(resourceType) && !hasText(storeId)
+                && !merchantWideOrderReadScope(actor, working.get(), currentRole)) {
+            return AuthorizationDecisionDto.deny("MERCHANT_SCOPE_DENIED");
+        }
+        // A narrower effective role must not use the parent membership to select
+        // a different Store, even when the Store belongs to that same Merchant.
+        if ("STORE".equals(currentRole.getRoleScope())
+                && (!hasText(selectedStore) || !Objects.equals(actor.storeId(), selectedStore))) {
+            return AuthorizationDecisionDto.deny("STORE_SCOPE_DENIED");
+        }
         var activePermissions = permissions.findOwnActivePermissions(actor);
         boolean baseline = StoreStaffBaseline.ACTIONS.contains(action)
                 && StoreStaffBaseline.eligible(actor, working.get(), selectedStore)
@@ -223,6 +236,25 @@ public class AuthorizationApiImpl implements AuthorizationApi {
         return AuthorizationDecisionDto.permit(actor.merchantId(), actor.membershipId(), actor.membershipType());
     }
 
+
+    private boolean merchantWideOrderReadScope(CurrentActorContext actor,
+            com.posadvance.platform.membership.api.working.WorkingContextView working, BusinessRoles role) {
+        if (!Objects.equals(actor.membershipScope(), working.scope())
+                || !Objects.equals(actor.membershipId(), working.memberId())
+                || !hasText(actor.workingId()) || !actor.workingId().equals(working.workingId())
+                || !"WORKING".equals(working.status())) return false;
+        if ("MERCHANT".equals(working.scope())) {
+            return actor.membershipDomain() == com.posadvance.platform.common.context.MembershipDomain.MERCHANT
+                    && Objects.equals(actor.merchantId(), working.workingSpaceId())
+                    && "MERCHANT".equals(role.getRoleScope());
+        }
+        if ("GROUP".equals(working.scope())) {
+            return actor.membershipDomain() == com.posadvance.platform.common.context.MembershipDomain.GROUP
+                    && hasText(actor.groupId()) && actor.groupId().equals(working.workingSpaceId())
+                    && ("GROUP".equals(role.getRoleScope()) || "MERCHANT".equals(role.getRoleScope()));
+        }
+        return false;
+    }
 
     @Override
     public AuthorizationDecisionDto authorizeMachineChatContinuation(CurrentActorContext saved) {
@@ -460,6 +492,10 @@ public class AuthorizationApiImpl implements AuthorizationApi {
         }
         if (!merchantInsideBranch(actor, merchantId)) {
             return AuthorizationDecisionDto.deny("MERCHANT_SCOPE_DENIED");
+        }
+        if ("ORDER_READ".equals(action) && "MERCHANT".equals(resourceType) && !hasText(storeId)
+                && !merchantId.equals(resourceId)) {
+            return AuthorizationDecisionDto.deny("RESOURCE_SCOPE_DENIED");
         }
         if (hasText(storeId)) {
             boolean storeInMerchant = branches.findActiveStoreBranch(storeId)

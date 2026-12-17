@@ -64,7 +64,10 @@ public interface AuthorizationApi {
      *
      * <p>Merchant tham số phải là Merchant của actor, hoặc thuộc Group của
      * actor scope GROUP; lệch nhánh bị từ chối dù actor có permission đó ở
-     * Merchant khác. Thứ tự tham số merchant trước subject theo contract
+     * Merchant khác. Đây có thể là kiểm tra quyền tại Store của actor, không
+     * phải bằng chứng cho phép truy vấn toàn Merchant. Để đọc Order toàn Merchant,
+     * dùng authorize("ORDER_READ", "MERCHANT", merchantId, merchantId, null).
+     * Thứ tự tham số merchant trước subject theo contract
      * caller đang dùng.
      *
      * @param merchantId Merchant cần kiểm tra phạm vi
@@ -82,6 +85,8 @@ public interface AuthorizationApi {
      * số (nếu có) phải thuộc đúng Merchant đó. Resource tổ chức
      * GROUP/MERCHANT/STORE phải nằm trong nhánh đã xác minh; resource nghiệp
      * vụ cụ thể do module sở hữu xác minh lại ownership trong transaction.
+     * ORDER_READ trên MERCHANT với storeId null yêu cầu WorkingContext và Role
+     * cấp Merchant/Group; quyền Store không được nâng lên Merchant-wide.
      *
      * @param action mã permission cần kiểm tra
      * @param resourceType loại resource, ví dụ GROUP, MERCHANT, STORE, ORDER

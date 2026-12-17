@@ -1,14 +1,16 @@
-<section class="p-4 md:p-6 space-y-4">
+<section class="management-page p-4 md:p-6 space-y-4">
   <h1 class="title-h2">Mapping tài khoản ghi sổ</h1>
   <p>Mỗi phiên bản mapping xác định tài khoản tiền mặt, ngân hàng, doanh thu, VAT đầu ra,
      giá vốn/tồn kho, phải thu khách hàng và giảm trừ/clearing trả hàng (BCR-03). Tạo ở trạng thái nháp, duyệt mới áp dụng;
      bản đã duyệt không sửa tại chỗ — muốn đổi hãy tạo phiên bản mới, bản cũ thu hồi khi không còn dùng.</p>
   @if (!allowed()) {
-    <p role="alert">Bạn chưa có quyền quản trị sổ kế toán (ACCOUNTING_LEDGER_MANAGEMENT) trong ngữ cảnh hiện tại.</p>
+    <p class="operation-alert" role="alert">Bạn chưa có quyền quản trị sổ kế toán (ACCOUNTING_LEDGER_MANAGEMENT) trong ngữ cảnh hiện tại.</p>
   } @else {
-    @if (notice()) { <p role="status">{{ notice() }}</p> }
-    @if (error()) { <p role="alert">{{ error() }} <button (click)="load()">Tải lại</button></p> }
-    <form (ngSubmit)="create()" class="flex flex-wrap gap-3">
+    @if (notice()) { <p class="operation-notice" role="status">{{ notice() }}</p> }
+    @if (error()) { <p class="operation-alert" role="alert">{{ error() }} <button type="button" class="btn-sm btn-secondary" (click)="load()">Tải lại</button></p> }
+    <form (ngSubmit)="create()" class="operation-form pos-surface">
+      <h2 class="title-h3">Tạo phiên bản mapping</h2>
+      <p class="operation-hint">Kiểm tra mã tài khoản trong hệ thống tài khoản đang hoạt động. Bản nháp chỉ có hiệu lực sau khi được duyệt.</p>
       <label>Phiên bản <input name="policyVersion" [(ngModel)]="form.policyVersion" required placeholder="Ví dụ: v2-2027" /></label>
       <label>Tiền mặt <input name="cash" [(ngModel)]="form.cashAccountCode" required /></label>
       <label>Ngân hàng <input name="bank" [(ngModel)]="form.bankAccountCode" required /></label>
@@ -21,7 +23,7 @@
       <label>Phải thu khách hàng <input name="receivable" [(ngModel)]="form.receivableAccountCode" placeholder="131 (bỏ trống = mặc định)" /></label>
       <label>Hiệu lực từ <input type="date" name="from" [(ngModel)]="form.effectiveFrom" required /></label>
       <label>Hiệu lực đến <input type="date" name="to" [(ngModel)]="form.effectiveTo" /></label>
-      <button [disabled]="creating()">Tạo bản nháp</button>
+      <button class="btn-sm btn-primary" [disabled]="creating()">Tạo bản nháp</button>
     </form>
     <p-table [value]="rows()" [loading]="loading()" [rowHover]="true" [scrollable]="true">
       <ng-template pTemplate="header"><tr>
@@ -40,13 +42,14 @@
         <td>{{ r.approvedBy || '—' }}</td>
         <td>
           @if (r.status === 'DRAFT') {
-            <button [disabled]="busyId() === r.id" (click)="approve(r)">Duyệt</button>
+            <button class="btn-sm btn-primary" type="button" [disabled]="!!busyId()" (click)="approve(r)">Duyệt</button>
           }
           @if (r.status === 'APPROVED') {
-            <button [disabled]="busyId() === r.id" (click)="retire(r)">Thu hồi</button>
+            <button class="btn-sm btn-primary" type="button" [disabled]="!!busyId()" (click)="retire(r)">Thu hồi</button>
           }
         </td>
       </tr></ng-template>
+      <ng-template pTemplate="emptymessage"><tr><td colspan="10">{{ loading() ? 'Đang tải…' : error() ? 'Chưa xác minh được danh sách mapping.' : 'Chưa có phiên bản mapping.' }}</td></tr></ng-template>
     </p-table>
   }
 </section>

@@ -352,7 +352,7 @@ export class ProductListPage implements OnInit {
           this.messageService.add({
             severity: 'success',
             summary: 'Thành công',
-            detail: msg || 'Đã xóa sản phẩm.',
+            detail: msg || 'Đã ngừng hoạt động sản phẩm.',
             life: 3000,
           });
           this.closeDeleteModal();
@@ -362,7 +362,7 @@ export class ProductListPage implements OnInit {
           this.messageService.add({
             severity: 'error',
             summary: 'Lỗi',
-            detail: err?.message || 'Không thể xóa sản phẩm.',
+            detail: err?.message || 'Không thể ngừng hoạt động sản phẩm.',
             life: 3000,
           });
         },

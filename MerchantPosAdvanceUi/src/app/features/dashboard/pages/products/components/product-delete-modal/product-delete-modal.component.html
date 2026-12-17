@@ -1,45 +1,20 @@
-<app-modal [title]="'Xác nhận xóa'" [isOpen]="isOpen" (closed)="onCancel()">
+<app-modal title="Xác nhận ngừng hoạt động" [isOpen]="isOpen" (closed)="onCancel()">
   <div class="flex flex-col gap-4">
-    <p class="body-text">
-      Bạn có chắc chắn muốn xóa
-      <span class="font-bold text-alertError-100">{{ expectedName }}</span
-      >? Hành động này không thể hoàn tác.
-    </p>
-
-    <div class="flex flex-col gap-1">
-      <label class="text-sm font-bold text-greyScale-900">Vui lòng nhập tên để xác nhận:</label>
-      <input
-        type="text"
-        [value]="confirmText()"
-        (input)="onInput($event)"
-        class="w-full px-3 py-2 border border-greyScale-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-alertError-100"
-        placeholder="Nhập chính xác tên..."
-      />
+    <div class="pos-alert pos-alert--warning">
+      <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+      <p>Ngừng hoạt động <strong>{{ expectedName }}</strong>? Dữ liệu lịch sử không bị xóa. Backend vẫn kiểm tra các điều kiện nghiệp vụ trước khi thay đổi trạng thái.</p>
     </div>
-
-    <div class="flex justify-end gap-3 mt-4">
-      <button
-        type="button"
-        class="btn-sm bg-greyScale-100 hover:bg-greyScale-200 text-greyScale-900 cursor-pointer"
-        (click)="onCancel()"
-      >
-        Hủy
-      </button>
-      <button
-        type="button"
-        class="btn-sm cursor-pointer"
-        [ngClass]="
-          isMatch() && !isLoading
-            ? 'bg-alertError-100 text-white hover:bg-alertError-200'
-            : 'bg-greyScale-100 text-greyScale-400 cursor-not-allowed'
-        "
-        [disabled]="!isMatch() || isLoading"
-        (click)="onConfirm()"
-      >
-        @if (isLoading) {
-          <i class="pi pi-spin pi-spinner mr-1"></i>
-        }
-        Xác nhận xóa
+    <div class="flex flex-col gap-2">
+      <label for="deactivate-confirm-name" class="text-sm font-semibold">Nhập tên để xác nhận</label>
+      <input id="deactivate-confirm-name" type="text" [value]="confirmText()" (input)="onInput($event)"
+        [disabled]="isLoading" class="w-full px-3 py-2 border rounded-lg"
+        placeholder="Nhập chính xác tên..." autocomplete="off" />
+    </div>
+    <div class="flex justify-end gap-2 flex-wrap">
+      <button type="button" class="btn-sm btn-secondary" (click)="onCancel()" [disabled]="isLoading">Hủy</button>
+      <button type="button" class="btn-sm btn-primary" [disabled]="!isMatch() || isLoading" (click)="onConfirm()">
+        @if (isLoading) { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> }
+        Ngừng hoạt động
       </button>
     </div>
   </div>

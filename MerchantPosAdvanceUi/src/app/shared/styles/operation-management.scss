@@ -1,0 +1,15 @@
+/* Shared scoped layout for finance/accounting operation forms; no domain logic. */
+.management-page { min-width:0; }
+.management-page > p { line-height:1.6; color:var(--text-secondary,var(--color-text-secondary)); }
+.operation-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:1rem; align-items:end; padding:1.25rem; border:1px solid var(--border-subtle,var(--color-border-subtle)); border-radius:.75rem; background:var(--surface-card,var(--color-surface)); }
+.operation-form h2,.operation-form > p { grid-column:1/-1; margin:0; }
+.operation-form label { display:grid; gap:.4rem; font-size:.85rem; font-weight:500; min-width:0; }
+.operation-form input,.operation-form select { width:100%; min-height:2.5rem; box-sizing:border-box; border:1px solid var(--border-default,var(--color-border-subtle)); border-radius:.4rem; padding:.5rem .65rem; font:inherit; color:var(--text-primary,var(--color-text-primary)); background:var(--surface-ground,var(--color-canvas)); }
+.operation-form input:focus-visible,.operation-form select:focus-visible { outline:2px solid var(--focus-ring-color,var(--color-brand-primary)); outline-offset:1px; }
+.operation-form > button { justify-self:start; }
+.operation-form button:disabled { opacity:.55; cursor:not-allowed; }
+.operation-alert,.operation-notice { padding:.75rem 1rem; border:1px solid var(--border-subtle,var(--color-border-subtle)); border-radius:.4rem; background:var(--surface-card,var(--color-surface)); line-height:1.5; }
+.operation-alert { border-left:3px solid var(--color-alertError-100,#b42318); }
+.operation-notice { border-left:3px solid var(--color-brand-primary); }
+.operation-hint { color:var(--text-muted,var(--color-text-secondary)); font-size:.85rem; line-height:1.5; }
+@media(max-width:600px){.operation-form{padding:.9rem;}}

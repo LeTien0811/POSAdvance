@@ -244,7 +244,7 @@ export class CategoryListPage implements OnInit {
         error: (err: unknown) => {
           this.logger.error('Lỗi khi tải danh sách danh mục từ backend:', err);
           this.errorMessage.set(
-            'Không thể kết nối đến máy chủ quản lý danh mục. Vui lòng thử lại sau ít phút.',
+            this.categoryErrorMessage(err, 'Không tải được danh sách danh mục. Vui lòng thử lại.'),
           );
         },
       });
@@ -605,6 +605,9 @@ export class CategoryListPage implements OnInit {
       return 'Danh mục đang có sản phẩm nên không thể ngừng kích hoạt trực tiếp. '
         + 'Hãy dùng chức năng thay thế danh mục để chuyển sản phẩm sang danh mục khác trước.';
     }
+    if (err?.status === 403) return 'Không đủ quyền truy cập danh mục trong ngữ cảnh hiện tại (403). Kiểm tra quyền và phạm vi làm việc.';
+    if (err?.status === 401) return 'Phiên đăng nhập không còn hợp lệ (401).';
+    if (err?.status === 0) return 'Không thể kết nối đến máy chủ quản lý danh mục.';
     return raw || fallback;
   }
 
@@ -622,13 +625,13 @@ export class CategoryListPage implements OnInit {
       )
       .subscribe({
         next: (msg) => {
-          this.notificationService.success(msg || 'Đã xóa danh mục thành công.');
+          this.notificationService.success(msg || 'Đã ngừng kích hoạt danh mục.');
           this.closeDeleteModal();
           this.loadData();
         },
         error: (err: any) => {
-          this.logger.error('Lỗi khi xóa danh mục:', err);
-          const msg = this.categoryErrorMessage(err, 'Không thể xóa danh mục. Vui lòng thử lại.');
+          this.logger.error('Lỗi khi ngừng kích hoạt danh mục:', err);
+          const msg = this.categoryErrorMessage(err, 'Không thể ngừng kích hoạt danh mục. Vui lòng thử lại.');
           this.notificationService.error(msg);
         },
       });

@@ -504,10 +504,10 @@
                       type="button"
                       (click)="openDeleteModal(category)"
                       class="p-1.5 rounded text-greyScale-600 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                      title="Xóa danh mục"
-                      aria-label="Xóa danh mục"
+                      title="Ngừng kích hoạt danh mục"
+                      aria-label="Ngừng kích hoạt danh mục"
                     >
-                      <i class="pi pi-trash text-sm"></i>
+                      <i class="pi pi-ban text-sm"></i>
                     </button>
                   </div>
                 } @else {
@@ -563,7 +563,7 @@
   ></app-category-adopt-modal>
 }
 
-<!-- Modal xác nhận xóa danh mục -->
+<!-- Modal xác nhận ngừng kích hoạt danh mục -->
 @if (isDeleteModalOpen() && selectedCategory()) {
   <app-product-delete-modal
     [isOpen]="isDeleteModalOpen()"

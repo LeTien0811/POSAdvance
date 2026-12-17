@@ -49,6 +49,7 @@ interface CashbookIntent {
   standalone: true,
   imports: [CommonModule, FormsModule, TableModule],
   templateUrl: './money-accounts.page.html',
+  styleUrls: ['../../../../../../shared/styles/operation-management.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class MoneyAccountsPage {

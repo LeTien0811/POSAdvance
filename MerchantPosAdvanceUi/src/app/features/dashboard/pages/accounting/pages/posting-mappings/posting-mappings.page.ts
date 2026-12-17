@@ -21,6 +21,7 @@ import {
   standalone: true,
   imports: [CommonModule, FormsModule, TableModule],
   templateUrl: './posting-mappings.page.html',
+  styleUrls: ['../../../../../../shared/styles/operation-management.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PostingMappingsPage {

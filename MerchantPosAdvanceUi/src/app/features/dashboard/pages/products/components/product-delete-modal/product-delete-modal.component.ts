@@ -11,7 +11,13 @@ import { Product } from '../../../../../../shared/interfaces/product.interface';
 })
 export class ProductDeleteModalComponent {
   @Input() isOpen = false;
-  @Input() expectedName = '';
+  private readonly targetName = signal('');
+  @Input()
+  set expectedName(value: string) {
+    if (value !== this.targetName()) this.confirmText.set('');
+    this.targetName.set(value);
+  }
+  get expectedName(): string { return this.targetName(); }
   @Input() isLoading = false;
 
   @Input()
@@ -27,7 +33,7 @@ export class ProductDeleteModalComponent {
 
   confirmText = signal('');
 
-  isMatch = computed(() => this.confirmText().trim() === this.expectedName.trim() && this.expectedName !== '');
+  isMatch = computed(() => this.confirmText().trim() === this.targetName().trim() && this.targetName().trim() !== '');
 
   onInput(event: Event) {
     this.confirmText.set((event.target as HTMLInputElement).value);

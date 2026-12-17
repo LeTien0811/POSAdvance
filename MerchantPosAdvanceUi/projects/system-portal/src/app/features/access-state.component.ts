@@ -31,6 +31,18 @@ export interface AccessStateData {
           [description]="state.description"
           [code]="state.code"
         />
+        @if (state.code === 'UNAUTHENTICATED' || state.code === 'ACCESS_DENIED' || state.code === 'BLOCKED_AUTHORIZATION_CATALOGUE') {
+          <details class="bootstrap-guide">
+            <summary>Chưa có System Admin? Hướng dẫn khởi tạo</summary>
+            <p>System Portal chỉ dành cho danh tính đã xác minh và có SystemMembership ACTIVE. Admin đầu tiên được cấp qua CLI bootstrap được phê duyệt, không phải form đăng ký web.</p>
+            <ol>
+              <li>Người vận hành xác minh cấu hình QA, trạng thái slot và vai trò chuẩn.</li>
+              <li>Thực hiện quy trình verify/claim với bằng chứng phê duyệt Owner hợp lệ và danh tính Keycloak đã xác minh.</li>
+              <li>Sau khi bootstrap thành công, đăng nhập System Portal và sử dụng mục Nhân viên hệ thống để cấp membership, gán role riêng cho các tài khoản tiếp theo.</li>
+            </ol>
+            <p>Xem runbook System Portal trong repository. Không gửi khóa riêng, mật khẩu hay token lên giao diện này.</p>
+          </details>
+        }
         <div class="access-state__actions">
           @if (state.code === 'UNAUTHENTICATED') {
             <button type="button" class="btn-md btn-primary" (click)="login()">Đăng nhập System Portal</button>
@@ -65,6 +77,10 @@ export interface AccessStateData {
       font-weight: 600;
       color: var(--text-muted, var(--color-text-secondary));
     }
+    .bootstrap-guide { padding:1rem; border:1px solid var(--border-subtle,var(--color-border-subtle)); border-radius:.6rem; background:var(--surface-card,var(--color-surface)); font-size:.875rem; line-height:1.6; }
+    .bootstrap-guide summary { cursor:pointer; font-weight:600; }
+    .bootstrap-guide p { margin:.65rem 0; }
+    .bootstrap-guide li { margin:.3rem 0; }
     .access-state__actions {
       display: flex;
       flex-wrap: wrap;

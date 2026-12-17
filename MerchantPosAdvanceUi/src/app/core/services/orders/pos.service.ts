@@ -7,8 +7,12 @@ import { CheckoutAttempt, CheckoutAttemptStatus, CreateOrderRequest, OrderRespon
 import { ProductManagementQueryService } from '../products/product-management-query.service';
 
 const ATTEMPT_STORAGE_KEY = 'posadvance_checkout_attempt';
-export interface PosProductDto { productId: string; productName: string; sku: string; unitCode: string; categoryId: string; categoryName: string; storeId: string; productStatus: string; effectivePrice: number; currencyCode: string; restrictedStoreId: string | null; productKind: string; trackInventory: boolean; vatClassification: string; sellingUnits: unknown[]; }
+export interface PosSellingUnit { unitCode: string; displayName: string; symbol: string; conversionFactor: number; isBaseUnit: boolean; allowFractional: boolean; decimalPrecision: number; effectivePrice: number | null; currencyCode: string | null; priceConfigured: boolean; conversionId: string | null; conversionVersion: number | null; }
+export interface PosProductDto { productId: string; productName: string; sku: string | null; unitCode: string | null; categoryId: string | null; categoryName: string | null; storeId: string; productStatus: string; effectivePrice: number | null; currencyCode: string | null; restrictedStoreId: string | null; productKind: string | null; trackInventory: boolean | null; vatClassification: string | null; sellingUnits: PosSellingUnit[] | null; }
+/** Sản phẩm POS đã qua kiểm tra Store/giá; name/effectiveDisplayPrice/storeTrackingMode suy ra từ DTO backend, không bịa trường quản trị. */
+export interface PosProduct extends PosProductDto { name: string; effectivePrice: number; currencyCode: string; effectiveDisplayPrice: number; sellingUnits: PosSellingUnit[]; storeTrackingMode: 'TRACKED' | 'UNTRACKED' | null; }
 interface PosProductPage { content: PosProductDto[]; totalElements: number; }
+interface ApiResponse<T> { success: boolean; message?: string; data: T; errorCode?: string | null; }
 
 @Injectable({ providedIn: 'root' })
 export class PosService {
@@ -48,19 +52,25 @@ export class PosService {
 
   /** DEC-QA-17: POS lookup riêng ORDER_CREATE, DTO tối thiểu. */
   getProducts(storeId: string, keyword: string, page: number) {
-    return this.api.get<PosProductPage>('/api/v1/pricing-management/pos-products',
+    return this.api.get<ApiResponse<PosProductPage>>('/api/v1/pricing-management/pos-products',
       { storeId, keyword: keyword || undefined, page, size: 20 })
-      .pipe(timeout(20000), map((data) => {
-        const rows = data?.content ?? [];
-        const sellable = rows.filter((r) => r.productStatus === 'ACTIVE' && r.effectivePrice != null)
-          .map((r) => ({ ...r, name: r.productName, effectiveDisplayPrice: r.effectivePrice }));
+      .pipe(timeout(20000), map((response) => {
+        const data = response?.data;
+        if (response?.success !== true || !data || !Array.isArray(data.content)) {
+          throw new Error('INVALID_POS_PRODUCTS_RESPONSE');
+        }
+        const rows = data.content;
+        const sellable: PosProduct[] = rows.flatMap((r) =>
+          r.productStatus === 'ACTIVE' && r.effectivePrice != null && r.currencyCode != null
+            ? [{ ...r, name: r.productName, effectivePrice: r.effectivePrice, currencyCode: r.currencyCode, effectiveDisplayPrice: r.effectivePrice, sellingUnits: r.sellingUnits ?? [], storeTrackingMode: r.trackInventory === true ? 'TRACKED' as const : r.trackInventory === false ? 'UNTRACKED' as const : null }]
+            : []);
         if (sellable.some((p) => p.storeId !== storeId ||
           (p.restrictedStoreId && p.restrictedStoreId !== storeId) ||
           p.currencyCode !== 'VND' ||
           !Number.isSafeInteger(p.effectiveDisplayPrice) || p.effectiveDisplayPrice <= 0)) {
           throw new Error('INVALID_SELLING_PRICE_OR_STORE');
         }
-        return { content: sellable, totalElements: data?.totalElements ?? sellable.length };
+        return { content: sellable, totalElements: data.totalElements ?? sellable.length };
       }));
   }
 

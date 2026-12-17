@@ -1,8 +1,8 @@
 import { signal } from '@angular/core';
 import { AuthService } from '../merchants/auth.service';
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
-import { PosService } from './pos.service';
+import { firstValueFrom, of, throwError } from 'rxjs';
+import { PosProduct, PosService } from './pos.service';
 import { OrderService } from './order.service';
 import { ApiService } from '../systems/api.service';
 
@@ -37,6 +37,7 @@ describe('POS checkout safety', () => {
   });
   it('never turns an invalid price into a zero-priced sellable product', () => {
     api.get.mockReturnValue(of({
+      success: true,
       data: {
         content: [{
           productId: 'p-null-price',
@@ -57,6 +58,7 @@ describe('POS checkout safety', () => {
     expect(count).toBe(0);
 
     api.get.mockReturnValue(of({
+      success: true,
       data: {
         content: [{
           productId: 'p-zero-price',
@@ -78,6 +80,7 @@ describe('POS checkout safety', () => {
   });
   it('rejects a product from a different store or store restriction mismatch', () => {
     api.get.mockReturnValue(of({
+      success: true,
       data: {
         content: [{
           productId: 'p-other-store',
@@ -100,6 +103,7 @@ describe('POS checkout safety', () => {
   });
   it('accepts GOODS tracked, GOODS untracked and SERVICE merchant-wide products resolved for current store', () => {
     api.get.mockReturnValue(of({
+      success: true,
       data: {
         content: [
           {
@@ -186,6 +190,41 @@ describe('POS checkout safety', () => {
     identity.set('owner@test');
     service.checkout(payload).subscribe({ error: () => undefined });
     expect(service.attempt()!.key).toBe(firstKey);
+  });
+
+  it('maps a valid wrapped POS response with selling units into a cart-compatible product', async () => {
+    api.get.mockReturnValue(of({
+      success: true,
+      data: {
+        content: [{
+          productId: 'p-valid', productName: 'Cà phê', sku: 'SKU-1', unitCode: 'Ly',
+          categoryId: null, categoryName: null, storeId: 'store-a', productStatus: 'ACTIVE',
+          effectivePrice: 25000, currencyCode: 'VND', restrictedStoreId: null,
+          productKind: 'GOODS', trackInventory: true, vatClassification: 'RATE_8',
+          sellingUnits: [{ unitCode: 'Ly', displayName: 'Ly', symbol: 'ly', conversionFactor: 1, isBaseUnit: true, allowFractional: false, decimalPrecision: 0, effectivePrice: 25000, currencyCode: 'VND', priceConfigured: true, conversionId: null, conversionVersion: null }],
+        }],
+        totalElements: 1,
+      },
+    }));
+    const res = await firstValueFrom(TestBed.inject(PosService).getProducts('store-a', '', 0));
+    const cart: { product: PosProduct; quantity: number }[] = [{ product: res.content[0], quantity: 2 }];
+    expect(cart[0].product.name).toBe('Cà phê');
+    expect(cart[0].product.effectiveDisplayPrice).toBe(25000);
+    expect(cart[0].product.sellingUnits[0].unitCode).toBe('Ly');
+    expect(cart[0].product.storeTrackingMode).toBe('TRACKED');
+  });
+  it('rejects a malformed envelope instead of returning an empty product list', async () => {
+    api.get.mockReturnValue(of({ success: true, data: null }));
+    await expect(firstValueFrom(TestBed.inject(PosService).getProducts('store-a', '', 0)))
+      .rejects.toThrow('INVALID_POS_PRODUCTS_RESPONSE');
+  });
+  it('rejects an invalid price through the Observable error channel', async () => {
+    api.get.mockReturnValue(of({
+      success: true,
+      data: { content: [{ productId: 'p-bad', productName: 'Lỗi giá', storeId: 'store-a', productStatus: 'ACTIVE', currencyCode: 'VND', effectivePrice: 0 }], totalElements: 1 },
+    }));
+    await expect(firstValueFrom(TestBed.inject(PosService).getProducts('store-a', '', 0)))
+      .rejects.toThrow('INVALID_SELLING_PRICE_OR_STORE');
   });
 
 });

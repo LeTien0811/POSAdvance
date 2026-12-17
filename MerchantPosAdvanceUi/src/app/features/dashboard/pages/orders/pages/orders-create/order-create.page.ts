@@ -18,9 +18,8 @@ import { PaginatorModule, PaginatorState } from 'primeng/paginator';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { catchError, finalize, of, switchMap } from 'rxjs';
 import { OrderService } from '../../../../../../core/services/orders/order.service';
-import { PosService } from '../../../../../../core/services/orders/pos.service';
+import { PosProduct, PosService } from '../../../../../../core/services/orders/pos.service';
 import { StoreContextService } from '../../../../../../core/services/merchants/store-context.service';
-import { StoreProductManagementItem } from '../../../../../../shared/interfaces/product-management.interface';
 import { AppModalComponent } from '../../../../../../shared/components/app-modal/app-modal.component';
 import { OrderReceiptComponent } from '../../components/order-receipt/order-receipt.component';
 import { OrderResponse } from '../../../../../../shared/interfaces/order.interface';
@@ -83,8 +82,8 @@ export class OrderCreatePage {
   readonly cashAccounts = signal<PosCashAccount[]>([]);
   readonly cashAccountId = signal('');
   private readonly destroyRef = inject(DestroyRef);
-  readonly products = signal<StoreProductManagementItem[]>([]);
-  readonly cartItems = signal<{ product: StoreProductManagementItem; quantity: number }[]>([]);
+  readonly products = signal<PosProduct[]>([]);
+  readonly cartItems = signal<{ product: PosProduct; quantity: number }[]>([]);
   readonly isLoading = signal(false);
   readonly submitting = signal(false);
   readonly errorMessage = signal<string | null>(null);
@@ -255,7 +254,7 @@ export class OrderCreatePage {
       this.pos.attempt()?.payload.storeId === this.storeContext.currentStoreId(),
   );
   readonly cartTotal = computed(() =>
-    this.cartItems().reduce((sum, i) => sum + i.quantity * i.product.effectiveDisplayPrice!, 0),
+    this.cartItems().reduce((sum, i) => sum + i.quantity * i.product.effectiveDisplayPrice, 0),
   );
   readonly totalCartCount = computed(() =>
     this.cartItems().reduce((sum, item) => sum + item.quantity, 0),
@@ -426,7 +425,7 @@ export class OrderCreatePage {
   retry() {
     this.refresh.update((v) => v + 1);
   }
-  addToCart(product: StoreProductManagementItem) {
+  addToCart(product: PosProduct) {
     if (this.locked()) return;
     this.cartItems.update((items) => {
       const existing = items.find((i) => i.product.productId === product.productId);

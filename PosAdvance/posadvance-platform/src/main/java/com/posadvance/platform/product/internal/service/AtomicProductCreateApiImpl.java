@@ -9,6 +9,7 @@ import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.utils.CleanNewEntityUtils;
 import com.posadvance.platform.price.api.enums.PriceTaxBasis;
 import com.posadvance.platform.product.api.AtomicProductCreateApi;
+import com.posadvance.platform.product.api.UnitOfMeasureApi;
 import com.posadvance.platform.product.api.enums.ProductKind;
 import com.posadvance.platform.product.api.enums.VatClassification;
 import com.posadvance.platform.product.internal.entity.MerchantProductAssignment;
@@ -17,6 +18,7 @@ import com.posadvance.platform.product.internal.repository.MerchantProductAssign
 import com.posadvance.platform.product.internal.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,16 +40,13 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
     private final ProductCategoryAssignmentQueryApi categoryAssignmentQueryApi;
     private final ProductPricingInitializationApi pricingInitializationApi;
     private final CurrentActorContextProvider actorProvider;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.posadvance.platform.product.api.UnitOfMeasureApi unitOfMeasureApi;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private ProductCapabilityService capabilityService;
+    private final ProductCapabilityService capabilityService;
+    private final UnitOfMeasureApi unitOfMeasureApi;
+    private final JdbcTemplate jdbcTemplate;
 
     // --- Hàm phụ trợ ---
 
-    private boolean isNullOrBlank(String value) {
+    private static boolean isNullOrBlank(String value) {
         return value == null || value.isBlank();
     }
 
@@ -78,13 +77,47 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
         }
     }
 
-    private void validateCommand(Command command) {
+    // Package-private de test truc tiep quy tac SERVICE khong theo doi ton kho.
+    static void validateCommand(Command command) {
         if (command == null || isNullOrBlank(command.name())
                 || isNullOrBlank(command.unitCode()) || isNullOrBlank(command.categoryId())
                 || command.vatClassification() == null
                 || command.initialPrice() == null || command.initialPrice().signum() <= 0) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
+        // SERVICE khong co ton kho: chan o diem tao nguyen tu de moi caller
+        // (create thuong, adopt, copy) deu khong tao duoc to hop sai, thay vi
+        // chi chan o tung controller/service rieng le.
+        if (command.productKind() == ProductKind.SERVICE && command.trackInventory()) {
+            throw new BusinessException("SERVICE_INVENTORY_TRACKING_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    /**
+     * Khôi phục kiểm tra ProductKind theo Business Capability tại điểm tạo
+     * nguyên tử, để mọi caller (tạo thường, adopt template, copy-on-customize)
+     * đều chịu cùng một quy tắc thay vì chỉ một số luồng tự kiểm tra:
+     * Merchant chưa cấu hình hoạt động kinh doanh thì fail-closed; không khai
+     * ProductKind thì chỉ dùng loại mặc định khi capability xác định duy nhất
+     * một loại (MIXED bắt buộc khai tường minh); loại đã khai phải được
+     * capability cho phép. Package-private để test trực tiếp không cần mock.
+     */
+    static ProductKind resolveProductKind(ProductKind requested, boolean trackInventory,
+            ProductCapabilityService.ProductKindCapability capability) {
+        if (capability == null || !capability.configured()) {
+            throw new BusinessException("BUSINESS_CAPABILITY_UNCONFIGURED", HttpStatus.CONFLICT);
+        }
+        ProductKind resolved = requested != null ? requested : capability.defaultKind();
+        if (resolved == null) {
+            throw new BusinessException("PRODUCT_KIND_REQUIRED", HttpStatus.BAD_REQUEST);
+        }
+        if (!capability.supports(resolved)) {
+            throw new BusinessException("PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY", HttpStatus.BAD_REQUEST);
+        }
+        if (resolved == ProductKind.SERVICE && trackInventory) {
+            throw new BusinessException("SERVICE_INVENTORY_TRACKING_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
+        }
+        return resolved;
     }
 
     // --- Nghiệp vụ chính ---
@@ -94,25 +127,18 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
     public Result create(Command command) {
         validateCommand(command);
         CurrentActorContext actor = requireMerchantActor();
-        if (command.productKind() == null) {
-            throw new BusinessException("PRODUCT_KIND_REQUIRED", HttpStatus.BAD_REQUEST);
-        }
-        if (command.productKind() == ProductKind.SERVICE && command.trackInventory()) {
-            throw new BusinessException("SERVICE_INVENTORY_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
-        }
-        if (capabilityService != null) {
-            var cap = capabilityService.resolveForMerchant(actor.merchantId());
-            if (!cap.configured()) {
-                throw new BusinessException("BUSINESS_CAPABILITY_UNCONFIGURED", HttpStatus.CONFLICT);
-            }
-            if (!cap.supports(command.productKind())) {
-                throw new BusinessException("PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY", HttpStatus.BAD_REQUEST);
-            }
-        }
-        String canonicalUnitCode = CleanNewEntityUtils.cleanField(command.unitCode());
-        if (unitOfMeasureApi != null) {
-            canonicalUnitCode = unitOfMeasureApi.requireActiveCanonicalUnit(canonicalUnitCode).code();
-        }
+        // ProductKind phải khớp Business Capability của Merchant (khôi phục
+        // validation bị mất do stale-base); loại đã phân giải được ghi xuống
+        // thay vì giá trị thô từ caller, kể cả khi caller không khai và
+        // capability có loại mặc định duy nhất.
+        ProductKind productKind = resolveProductKind(command.productKind(),
+                command.trackInventory(),
+                capabilityService.resolveForMerchant(actor.merchantId()));
+        // Đơn vị gốc phải thuộc danh mục UoM chuẩn SYSTEM đang ACTIVE
+        // (UNIT_NOT_FOUND / UNIT_INACTIVE từ UnitOfMeasureApi); lưu mã chuẩn
+        // hoá của danh mục thay vì chuỗi tự do từ client.
+        String canonicalUnitCode = unitOfMeasureApi
+                .requireActiveCanonicalUnit(command.unitCode()).code();
         String sku = CleanNewEntityUtils.cleanField(command.sku());
         String barcode = CleanNewEntityUtils.cleanField(command.barcode());
         requireSkuBarcodeUnique(actor.merchantId(), sku, barcode);
@@ -125,8 +151,16 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
                 .unitCode(canonicalUnitCode)
                 .status("ACTIVE")
                 .vatClassification(command.vatClassification().name())
-                .productKind(command.productKind().name())
                 .build());
+        // ProductType/ProductKind ghi bang JDBC de khong phu thuoc entity cu;
+        // merchant_products la bang mirror legacy, chi UPDATE neu co dong.
+        jdbcTemplate.update("UPDATE product_schema.products SET product_type = ?, product_kind = ? WHERE product_id = ?",
+                command.productType() == null ? null : command.productType().name(),
+                productKind.name(),
+                saved.getProductId());
+        jdbcTemplate.update("UPDATE product_schema.merchant_products SET product_type = ? WHERE product_id = ? AND merchant_id = ?",
+                command.productType() == null ? null : command.productType().name(),
+                saved.getProductId(), actor.merchantId());
         assignmentRepository.save(MerchantProductAssignment.builder()
                 .merchantId(actor.merchantId())
                 .productId(saved.getProductId())
@@ -141,7 +175,8 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
                 new ProductPricingInitializationApi.CreateInitialPriceCommand(
                         saved.getProductId(), null, command.initialPrice(),
                         isNullOrBlank(command.currencyCode()) ? "VND" : command.currencyCode().trim(),
-                        "MANUAL",
+                        (command.priceTaxBasis() == null
+                                ? PriceTaxBasis.INCLUSIVE_TAX : command.priceTaxBasis()).name(),
                         actor.membershipId()));
         return new Result(saved.getProductId(), command.categoryId().trim(), saved.getStatus());
     }
@@ -169,14 +204,17 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
         if (categories.size() != 1) {
             throw new BusinessException("PRODUCT_CATEGORY_NOT_CONFIGURED", HttpStatus.CONFLICT);
         }
-        boolean trackInventory = assignmentRepository
-                .findByMerchantIdAndProductId(actor.merchantId(), sourceProductId)
-                .map(a -> Boolean.TRUE.equals(a.getTrackInventory())).orElse(true);
-        ProductKind kind = isNullOrBlank(source.getProductKind())
-                ? null : ProductKind.valueOf(source.getProductKind().trim().toUpperCase());
+        ProductKind sourceKind = isNullOrBlank(source.getProductKind())
+                ? null
+                : ProductKind.valueOf(source.getProductKind().trim().toUpperCase(java.util.Locale.ROOT));
+        boolean trackInventory = sourceKind == ProductKind.SERVICE
+                ? false
+                : assignmentRepository
+                        .findByMerchantIdAndProductId(actor.merchantId(), sourceProductId)
+                        .map(a -> Boolean.TRUE.equals(a.getTrackInventory())).orElse(true);
         Result created = create(new Command(source.getName(), source.getDescription(),
                 null, null, source.getUnitCode(), categories.get(0).categoryId(),
-                trackInventory, vat, initialPrice, priceTaxBasis, currencyCode, kind));
+                trackInventory, vat, initialPrice, priceTaxBasis, currencyCode, sourceKind));
         productRepository.findByProductId(created.productId())
                 .ifPresent(copy -> copy.setInitialProduct(sourceProductId));
         return created;

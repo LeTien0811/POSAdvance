@@ -4,8 +4,17 @@ import {
   StockReceiptResult,
   StockTransferRequest,
   StockTransferResponse,
+  StockIssueRequest,
+  StockIssueResponse,
+  StockTakeRequest,
+  StockTakeResponse,
+  StockLotItem,
+  StoreLotPriorityItem,
+  LotAllocationPreviewResult,
+  StockDailyCloseRequest,
+  StockDailyCloseResponse,
 } from '../../../shared/interfaces/inventory-management.interface';
-import { ProductManagementQueryService } from './product-management-query.service';
+import { StoreProductManagementItem } from '../../../shared/interfaces/product-management.interface';
 import { inject, Injectable, signal } from '@angular/core';
 import { Observable, catchError, of, throwError } from 'rxjs';
 import { ApiService } from '../systems/api.service';
@@ -24,13 +33,10 @@ import {
 export class InventoryManagementService {
   private readonly apiService = inject(ApiService);
   private readonly logger = inject(NGXLogger);
-  private readonly productQuery = inject(ProductManagementQueryService);
 
-  /** Sản phẩm nhập kho qua contract thật pricing-management (BUG-004). */
   getReceiptProducts(storeId: string, keyword: string) {
-    return this.productQuery
-      .getStoreEffectiveProducts(storeId, { keyword, page: 0, size: 20 })
-      .pipe(timeout(20000));
+    return this.apiService.get<{data: {content: StoreProductManagementItem[]}}>('/api/v1/product-management/products', {view: 'STORE', storeId, keyword, page: 0, size: 20})
+      .pipe(timeout(20000), map(res => res.data.content));
   }
   createReceipt(payload: StockReceiptDraftRequest) {
     return this.apiService.post<{data: StockReceiptResult}>('/api/v1/catalog/stock-receipts', payload).pipe(timeout(20000), map(res => res.data));
@@ -233,5 +239,66 @@ export class InventoryManagementService {
       days: days ?? 30,
     });
   }
-}
 
+  // Phiếu xuất kho (backend StockIssueController, quyền STOCK_ISSUE_MANAGEMENT)
+  createStockIssue(payload: StockIssueRequest) {
+    return this.apiService.post<{data: StockIssueResponse}>('/api/v1/catalog/stock-issues', payload).pipe(timeout(20000), map(res => res.data));
+  }
+  postStockIssue(id: string) {
+    return this.apiService.post<{data: StockIssueResponse}>(`/api/v1/catalog/stock-issues/${encodeURIComponent(id)}/post`, {}).pipe(timeout(20000), map(res => res.data));
+  }
+  cancelStockIssue(id: string) {
+    return this.apiService.post<{data: StockIssueResponse}>(`/api/v1/catalog/stock-issues/${encodeURIComponent(id)}/cancel`, {}).pipe(timeout(20000), map(res => res.data));
+  }
+  getStockIssues(params: { storeId?: string; page?: number; size?: number }): Observable<any> {
+    return this.apiService.get<any>('/api/v1/catalog/stock-issues', params).pipe(timeout(20000), map(res => res?.data ?? res));
+  }
+
+  // Phiếu kiểm kê (backend StockTakeController, quyền STOCKTAKE_MANAGEMENT)
+  createStockTake(payload: StockTakeRequest) {
+    return this.apiService.post<{data: StockTakeResponse}>('/api/v1/catalog/stock-takes', payload).pipe(timeout(20000), map(res => res.data));
+  }
+  postStockTake(id: string) {
+    return this.apiService.post<{data: StockTakeResponse}>(`/api/v1/catalog/stock-takes/${encodeURIComponent(id)}/post`, {}).pipe(timeout(20000), map(res => res.data));
+  }
+  cancelStockTake(id: string) {
+    return this.apiService.post<{data: StockTakeResponse}>(`/api/v1/catalog/stock-takes/${encodeURIComponent(id)}/cancel`, {}).pipe(timeout(20000), map(res => res.data));
+  }
+  getStockTakes(params: { storeId?: string; page?: number; size?: number }): Observable<any> {
+    return this.apiService.get<any>('/api/v1/catalog/stock-takes', params).pipe(timeout(20000), map(res => res?.data ?? res));
+  }
+
+  // Danh sách lô theo cửa hàng + sản phẩm (backend StockLotController, quyền INVENTORY_LOT_MANAGEMENT; cả 2 param bắt buộc)
+  getStockLots(storeId: string, merchantProductId: string) {
+    return this.apiService.get<{data: StockLotItem[]}>('/api/v1/inventory/lots', { storeId, merchantProductId }).pipe(timeout(20000), map(res => res.data ?? []));
+  }
+
+  // Thứ tự ưu tiên xuất lô thủ công (chỉ các bản active, rank tăng dần).
+  getLotPriorities(storeId: string, merchantProductId: string) {
+    return this.apiService.get<{data: StoreLotPriorityItem[]}>('/api/v1/inventory/lots/priorities', { storeId, merchantProductId })
+      .pipe(timeout(20000), map(res => res.data ?? []));
+  }
+  // Upsert một lô: isActive=false để gỡ khỏi thứ tự thủ công (không xóa lịch sử).
+  setLotPriority(payload: { storeId: string; merchantProductId: string; lotId: string;
+      priorityRank: number; isActive: boolean; reason?: string }) {
+    return this.apiService.post<{data: StoreLotPriorityItem}>('/api/v1/inventory/lots/priorities', payload)
+      .pipe(timeout(20000), map(res => res.data));
+  }
+  // Mô phỏng phân bổ theo thứ tự ưu tiên thủ công + policy; không trừ kho.
+  // Tuyệt đối không dùng /allocate-smart (server khóa, trả 422).
+  previewLotAllocation(payload: { storeId: string; merchantProductId: string;
+      requestedQty: number; policy: 'FEFO' | 'FIFO' }) {
+    return this.apiService.post<{data: LotAllocationPreviewResult}>('/api/v1/inventory/lots/preview-allocation', payload)
+      .pipe(timeout(20000), map(res => res.data));
+  }
+  // Chốt sổ cuối ngày: tạo/lấy bản nháp theo ngày, ghi sổ chính thức khi xác nhận
+  createOrGetDailyClose(payload: StockDailyCloseRequest) {
+    return this.apiService.post<{data: StockDailyCloseResponse}>('/api/v1/catalog/stock-daily-closes', payload).pipe(timeout(20000), map(res => res.data));
+  }
+  postDailyClose(id: string) {
+    return this.apiService.post<{data: StockDailyCloseResponse}>(`/api/v1/catalog/stock-daily-closes/${encodeURIComponent(id)}/post`, {}).pipe(timeout(20000), map(res => res.data));
+  }
+  getDailyClose(id: string) {
+    return this.apiService.get<{data: StockDailyCloseResponse}>(`/api/v1/catalog/stock-daily-closes/${encodeURIComponent(id)}`).pipe(timeout(20000), map(res => res.data));
+  }
+}

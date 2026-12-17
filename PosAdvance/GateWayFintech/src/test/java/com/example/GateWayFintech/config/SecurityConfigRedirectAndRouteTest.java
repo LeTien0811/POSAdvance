@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 
 import java.net.URI;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.security.oauth2.client.registration.ReactiveClientRegistrationRepository;
@@ -77,5 +78,15 @@ class SecurityConfigRedirectAndRouteTest {
         assertFalse(SecurityConfig.isSameOrigin(URI.create("http://localhost:4201/dashboard"), allowed));
         assertFalse(SecurityConfig.isSameOrigin(URI.create("https://localhost:4200/dashboard"), allowed));
         assertFalse(SecurityConfig.isSameOrigin(URI.create("http://127.0.0.1:4200/dashboard"), allowed));
+    }
+
+    @Test
+    void csrfMatcherExemptsOnlyMobileExchangePost() {
+        assertFalse(SecurityConfig.requiresCsrfProtection(HttpMethod.POST, "/api/v1/auth/mobile/exchange"));
+        assertTrue(SecurityConfig.requiresCsrfProtection(HttpMethod.POST, "/api/v1/auth/mobile/exchange/"));
+        assertTrue(SecurityConfig.requiresCsrfProtection(HttpMethod.POST, "/api/v1/auth/mobile/start"));
+        assertTrue(SecurityConfig.requiresCsrfProtection(HttpMethod.DELETE, "/api/v1/auth/mobile/session"));
+        assertTrue(SecurityConfig.requiresCsrfProtection(HttpMethod.POST, "/api/v1/orders"));
+        assertFalse(SecurityConfig.requiresCsrfProtection(HttpMethod.GET, "/api/v1/orders"));
     }
 }

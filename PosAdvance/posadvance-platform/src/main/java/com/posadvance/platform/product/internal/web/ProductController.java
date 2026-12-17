@@ -123,7 +123,8 @@ public class ProductController {
                                 ? request.productKind() != com.posadvance.platform.product.api.enums.ProductKind.SERVICE
                                 : request.trackInventory(),
                         request.vatClassification(), request.initialPrice(),
-                        request.priceTaxBasis(), request.currencyCode(), request.productKind()));
+                        request.priceTaxBasis(), request.currencyCode(), request.productKind(),
+                        request.productType()));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.created(
                         ProductMutationResponse.created(result.productId(), result.categoryId(), result.status()),
@@ -138,11 +139,13 @@ public class ProductController {
             @PathVariable String productId,
             @Valid @RequestBody ProductUpdateRequest request) {
         if (productManagementService != null
-                && (request.productKind() != null || request.trackInventory() != null)) {
+                && (request.productKind() != null || request.trackInventory() != null
+                        || request.productType() != null)) {
             var updated = productManagementService.updateProduct(productId,
                     new ProductManagementService.UpdateProductWithKindCommand(
                             request.name(), request.description(), request.sku(), request.barcode(),
-                            request.unitCode(), request.status(), request.productKind(), request.trackInventory()));
+                            request.unitCode(), request.status(), request.productKind(), request.trackInventory(),
+                            request.productType()));
             return ResponseEntity.ok(ApiResponse.ok(new ProductMutationResponse(
                     updated.productId(), updated.categoryId(), updated.name(), updated.description(),
                     updated.sku(), updated.barcode(), updated.unitCode(), updated.status())));

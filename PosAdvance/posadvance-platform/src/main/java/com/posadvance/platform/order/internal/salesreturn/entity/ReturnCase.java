@@ -82,6 +82,18 @@ public class ReturnCase implements Persistable<UUID> {
     @Builder.Default
     private BigDecimal approvedRefundAmount = BigDecimal.ZERO;
 
+    /** BCR-03 VAT điều chỉnh đã duyệt của case này; lũy kế mọi case cùng đơn
+     *  không vượt VAT snapshot gốc (chặn điều chỉnh trùng khi trả nhiều lần). */
+    @Column(name = "approved_vat_amount", nullable = false, precision = 19, scale = 4)
+    @Builder.Default
+    private BigDecimal approvedVatAmount = BigDecimal.ZERO;
+
+    /** BCR-03 phần hoàn đã quyết toán bằng giảm nợ khách (đơn DEBT); phần còn
+     *  lại mới chi tiền mặt, tránh chi trùng. */
+    @Column(name = "debt_adjusted_amount", nullable = false, precision = 19, scale = 4)
+    @Builder.Default
+    private BigDecimal debtAdjustedAmount = BigDecimal.ZERO;
+
     @Column(name = "actual_refunded_amount", nullable = false, precision = 19, scale = 4)
     @Builder.Default
     private BigDecimal actualRefundedAmount = BigDecimal.ZERO;
@@ -114,6 +126,17 @@ public class ReturnCase implements Persistable<UUID> {
 
     @Column(name = "refund_transaction_id")
     private UUID refundTransactionId;
+
+    /** Phương thức quyết toán hoàn: CASH hoặc MANUAL_BANK_TRANSFER. */
+    @Column(name = "refund_method", length = 32)
+    private String refundMethod;
+
+    @Column(name = "refund_money_account_id")
+    private UUID refundMoneyAccountId;
+
+    /** Mã giao dịch ngân hàng bên ngoài (bằng chứng chuyển khoản thủ công). */
+    @Column(name = "refund_external_reference", length = 128)
+    private String refundExternalReference;
 
     @Column(name = "rejected_by")
     private String rejectedBy;

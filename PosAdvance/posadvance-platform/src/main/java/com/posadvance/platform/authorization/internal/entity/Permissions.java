@@ -58,6 +58,20 @@ public class Permissions {
     @Column(name = "permission_scope", length = 20)
     private PermissionScope permissionScope;
 
+    // Cột delegable legacy (V5_77): KHÔNG còn là căn cứ cấp/ủy quyền lại
+    // từ REVIEW-05. Quyết định grant/redelegate chỉ theo grantClassification
+    // bên dưới; delegable true/false đều không mở quyền khi chưa phân loại.
+    // Giữ cột cho tương thích dữ liệu, xem RbacPolicy.
+    @Column(name = "delegable")
+    private Boolean delegable;
+
+    // Phân loại cấp quyền tường minh (V5_82): REDELEGABLE / PROTECTED /
+    // SERVICE_ONLY / SYSTEM_ONLY; null = chưa phân loại (unknown),
+    // fail-closed cho grant mới. delegable=false không còn phải gánh cả
+    // nghĩa protected lẫn chưa phân loại. Xem RbacPolicy.
+    @Column(name = "grant_classification", length = 20)
+    private String grantClassification;
+
     @Column(name = "description", nullable = false, columnDefinition = "TEXT")
     private String description;
 

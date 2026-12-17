@@ -14,4 +14,6 @@ public class ConfirmDirectPaymentRequest {
 
     @NotBlank(message = "paymentMethod không được để trống")
     private String paymentMethod;
+    /** Quỹ nhận tiền (tùy chọn): trống thì backend chọn quỹ CASH/BANK duy nhất của Store. */
+    private java.util.UUID moneyAccountId;
 }

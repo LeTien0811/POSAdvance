@@ -141,8 +141,9 @@ public class StockLotService {
 
     @Transactional(readOnly = true)
     public List<StockLotResponse> listLots(String storeId, String merchantProductId) {
+        String merchantId = actorContextProvider.current().merchantId();
         List<StockLot> lots = lotRepository.findByStoreIdAndMerchantProductId(storeId, merchantProductId);
-        return lots.stream().map(lot -> {
+        return lots.stream().filter(lot -> merchantId != null && merchantId.equals(lot.getMerchantId())).map(lot -> {
             LotBalance balance = balanceRepository.findByLotId(lot.getLotId()).orElse(null);
             return mapToResponse(lot, balance);
         }).toList();
@@ -153,6 +154,18 @@ public class StockLotService {
         var actor = actorContextProvider.current();
         StockLot lot = lotRepository.findById(request.getLotId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lô hàng: " + request.getLotId()));
+        // Phân bổ thủ công chỉ áp dụng cho lô thuộc đúng Merchant của actor,
+        // đúng cửa hàng và sản phẩm trong yêu cầu; lệch scope coi như không tồn tại.
+        // Null-safe fail-closed: thiếu merchant/store/product coi như không tồn tại, không NPE.
+        if (actor.merchantId() == null || !actor.merchantId().equals(lot.getMerchantId())
+                || request.getStoreId() == null || !request.getStoreId().equals(lot.getStoreId())
+                || request.getMerchantProductId() == null
+                || !request.getMerchantProductId().equals(lot.getMerchantProductId())) {
+            throw new ResourceNotFoundException("Không tìm thấy lô hàng: " + request.getLotId());
+        }
+        if (request.getPriorityRank() == null || request.getPriorityRank() < 1) {
+            throw new BusinessException("priorityRank phải từ 1 trở lên", HttpStatus.BAD_REQUEST);
+        }
 
         Optional<StoreLotPriority> existing = priorityRepository.findByStoreIdAndMerchantProductIdAndLotId(
                 request.getStoreId(), request.getMerchantProductId(), request.getLotId());
@@ -184,8 +197,9 @@ public class StockLotService {
 
     @Transactional(readOnly = true)
     public List<StoreLotPriorityResponse> listPriorities(String storeId, String merchantProductId) {
+        String merchantId = actorContextProvider.current().merchantId();
         return priorityRepository.findByStoreIdAndMerchantProductIdAndIsActiveTrueOrderByPriorityRankAsc(storeId, merchantProductId)
-                .stream()
+                .stream().filter(pr -> merchantId != null && merchantId.equals(pr.getMerchantId()))
                 .map(this::mapToPriorityResponse)
                 .toList();
     }
@@ -193,8 +207,9 @@ public class StockLotService {
     @Transactional(readOnly = true)
     public List<StockLotResponse> getExpiryReport(String storeId, int days) {
         LocalDateTime threshold = LocalDateTime.now().plusDays(days > 0 ? days : 30);
+        String merchantId = actorContextProvider.current().merchantId();
         List<StockLot> lots = lotRepository.findExpiringLots(storeId, threshold);
-        return lots.stream().map(lot -> {
+        return lots.stream().filter(lot -> merchantId != null && merchantId.equals(lot.getMerchantId())).map(lot -> {
             LotBalance balance = balanceRepository.findByLotId(lot.getLotId()).orElse(null);
             return mapToResponse(lot, balance);
         }).toList();
@@ -238,7 +253,7 @@ public class StockLotService {
 
             boolean matched;
             String status;
-            if (trackingMode == com.posadvance.platform.product.api.enums.InventoryTrackingMode.LOT_TRACKED) {
+            if (trackingMode == com.posadvance.platform.catalog.api.enums.InventoryTrackingMode.LOT_TRACKED) {
                 matched = (difference.compareTo(BigDecimal.ZERO) == 0);
                 status = matched ? "MATCHED" : "MISMATCHED";
                 if (!matched) allMatched = false;

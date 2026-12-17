@@ -23,6 +23,11 @@ public class OrderItem implements Persistable<UUID> {
     @Column(name="inventory_tracking_mode",updatable=false) private String inventoryTrackingMode;
     @Column(name="cost_evidence_status") private String costEvidenceStatus;
     @Column(name="line_cogs",precision=19,scale=4) private java.math.BigDecimal lineCogs;
+    // Snapshot giá tại checkout (DEC-V2-08): giá gốc trước giảm, tổng giảm dòng,
+    // bằng chứng khuyến mãi JSON từ quote server; bất biến sau khi tạo đơn.
+    @Column(name="base_unit_price",precision=19,scale=4,updatable=false) private java.math.BigDecimal baseUnitPrice;
+    @Column(name="line_discount_total",precision=19,scale=4,updatable=false) private java.math.BigDecimal lineDiscountTotal;
+    @Column(name="promotion_snapshot",columnDefinition="TEXT",updatable=false) private String promotionSnapshot;
     @Id
     private UUID id;
 

@@ -1,11 +1,14 @@
 package com.posadvance.platform.store.internal.service;
 
 import com.posadvance.platform.store.api.StoreActivityApi;
+import com.posadvance.platform.store.api.StoreQueryApi;
 import com.posadvance.platform.store.internal.entity.StoreBusinessActivities;
 import com.posadvance.platform.store.internal.repository.StoreBusinessActivitiesRepository;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.merchant.api.activities.MerchantActivityQueryApi;
 import com.posadvance.platform.merchant.api.dto.ActivitiesRequest;
+import com.posadvance.platform.merchant.api.merchant.MerchantQueryApi;
+import com.posadvance.platform.merchant.api.merchant.MerchantStoreAssignmentApi;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -18,9 +21,13 @@ import java.util.*;
 class StoreActivityService implements StoreActivityApi {
     private final StoreBusinessActivitiesRepository storeBusinessActivitiesRepository;
     private final MerchantActivityQueryApi activityCatalog;
+    private final MerchantStoreAssignmentApi merchantStoreBindings;
+    private final MerchantQueryApi merchants;
+    private final StoreQueryApi stores;
 
     @Transactional
     public boolean matchStoreWithActivities(List<ActivitiesRequest> request, String storeId) {
+
         if (storeId == null || storeId.isBlank()) {
             throw new BusinessException("Thiếu mã cửa hàng để gán hoạt động kinh doanh", HttpStatus.BAD_REQUEST);
         }
@@ -28,8 +35,10 @@ class StoreActivityService implements StoreActivityApi {
             throw new BusinessException("Danh sách hoạt động kinh doanh không được để trống", HttpStatus.BAD_REQUEST);
         }
 
-        // Chuẩn hóa và kiểm tra từng phần tử trước khi truy vấn DB để tránh NPE hoặc dữ liệu rỗng.
+        // Chuẩn hóa và kiểm tra từng phần tử trước khi truy vấn DB để tránh NPE hoặc dữ
+        // liệu rỗng.
         Set<String> requestedIds = new LinkedHashSet<>();
+
         long primaryCountInRequest = 0;
         for (ActivitiesRequest item : request) {
             if (item == null || item.getActivitiesId() == null || item.getActivitiesId().isBlank()
@@ -45,9 +54,26 @@ class StoreActivityService implements StoreActivityApi {
             }
         }
 
-        var activities = activityCatalog.existingIds(requestedIds);
-        if (activities.size() != requestedIds.size()) {
+        var merchantStoreBinding = merchantStoreBindings.findActiveAssignmentByStoreId(storeId)
+                .orElseThrow(() -> new BusinessException("Cửa hàng không thuộc merchant", HttpStatus.FORBIDDEN));
+
+        String merchantId = merchantStoreBinding.merchantId();
+
+        // bao toan thu tu khoa merchant -> binding
+        merchants.lockActiveMerchant(merchantId);
+        merchantStoreBindings.lockActiveBinding(merchantId, storeId);
+        // Inactive/CLOSED Store must not receive new activities (lock order:
+        // merchant -> binding -> store, consistent with onboarding flow).
+        stores.lockActiveStore(storeId);
+
+        if (!activityCatalog.existingIds(requestedIds).containsAll(requestedIds)) {
             throw new BusinessException("Hoạt động bạn vừa chọn không tồn tại", HttpStatus.BAD_REQUEST);
+        }
+
+        Set<String> allowedActivityIds = activityCatalog.activeAssignedIds(merchantId);
+
+        if (!allowedActivityIds.containsAll(requestedIds)) {
+            throw new BusinessException("STORE_ACTIVITY_OUTSIDE_MERCHANT_SCOPE", HttpStatus.CONFLICT);
         }
 
         if (primaryCountInRequest > 1) {
@@ -61,7 +87,8 @@ class StoreActivityService implements StoreActivityApi {
             }
         }
 
-        Set<String> alreadyMappedIds = new HashSet<>(storeBusinessActivitiesRepository.findActivitiesIdByStoreId(storeId));
+        Set<String> alreadyMappedIds = new HashSet<>(
+                storeBusinessActivitiesRepository.findActivitiesIdByStoreId(storeId));
 
         List<StoreBusinessActivities> storeBusinessActivities = request.stream()
                 .filter(act -> !alreadyMappedIds.contains(act.getActivitiesId().trim()))

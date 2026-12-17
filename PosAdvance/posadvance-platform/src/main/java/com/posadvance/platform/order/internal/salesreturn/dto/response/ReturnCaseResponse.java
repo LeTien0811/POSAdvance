@@ -25,6 +25,9 @@ public class ReturnCaseResponse {
     private BigDecimal requestedAmount;
     private BigDecimal approvedRefundAmount;
     private BigDecimal actualRefundedAmount;
+    // BCR-03: phần đã giảm công nợ và phần còn phải chi tiền (approved - debtAdjusted).
+    private BigDecimal debtAdjustedAmount;
+    private BigDecimal remainingRefundAmount;
     private String requestedBy;
     private String approvedBy;
     private String approvalNotes;
@@ -34,6 +37,10 @@ public class ReturnCaseResponse {
     private UUID refundTransactionId;
     private UUID refundShiftId;
     private String disbursementBlockReason;
+    // Hoàn tiền thủ công: FE xác nhận REFUNDED theo phương thức + mã giao dịch.
+    private String refundMethod;
+    private UUID refundMoneyAccountId;
+    private String refundExternalReference;
     private String rejectedBy;
     private String rejectionReason;
     private String reason;

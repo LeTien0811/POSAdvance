@@ -355,6 +355,8 @@ export class CategoryService {
       status: (data as any).status ?? null,
       description: data.description || '',
       sortOrder: data.sortOrder ?? null,
+      // expectedVersion chỉ có nghĩa khi cập nhật (optimistic locking),
+      // không gửi khi tạo mới.
     };
 
     return this.apiService
@@ -381,6 +383,11 @@ export class CategoryService {
       status: (data as any).status ?? null,
       description: data.description ?? '',
       sortOrder: data.sortOrder ?? null,
+      // Optimistic locking end-to-end: page gửi version đã đọc, service phải
+      // chuyển tiếp vào payload PUT để backend so với version hiện tại;
+      // thiếu trường này thì kiểm tra CATEGORY_VERSION_CONFLICT không bao
+      // giờ kích hoạt. Caller cũ không gửi sẽ là null (backend bỏ qua).
+      expectedVersion: data.expectedVersion ?? null,
     };
     return this.apiService
       .put<ApiResponse<Category> | Category>(`${this.baseUrl}/${encodeURIComponent(categoryId)}`, payload)
@@ -411,6 +418,51 @@ export class CategoryService {
           }
           return typeof res === 'string' ? res : 'Đã ngừng kích hoạt danh mục.';
         }),
+        tap({
+          next: () => {
+            this._categories.update((cats) => cats.filter((c) => String(c.id) !== categoryId));
+          },
+        }),
+      );
+  }
+
+  public getReplacementPreview(
+    id: string | number,
+  ): Observable<{ categoryId: string; affectedProductCount: number }> {
+    return this.apiService
+      .get<ApiResponse<{ categoryId: string; affectedProductCount: number }>>(
+        `${this.baseUrl}/${encodeURIComponent(String(id))}/replacement-preview`,
+      )
+      .pipe(map((res) => {
+        const data = this.unwrapData(res);
+        return {
+          categoryId: String(data.categoryId),
+          affectedProductCount: Number(data.affectedProductCount || 0),
+        };
+      }));
+  }
+
+
+  /**
+   * Chuyển sản phẩm sang danh mục thay thế rồi ngừng kích hoạt danh mục cũ.
+   * Trả số sản phẩm đã chuyển; server là nơi chặn quyền và phạm vi Merchant.
+   */
+  public replaceAndInactivateCategory(
+    id: string | number,
+    replacementCategoryId: string | number,
+  ): Observable<number> {
+    const categoryId = String(id);
+    return this.apiService
+      .post<ApiResponse<number> | number>(
+        `${this.baseUrl}/${encodeURIComponent(categoryId)}/replace-and-inactivate`,
+        { replacementCategoryId: String(replacementCategoryId) },
+      )
+      .pipe(
+        map((res) =>
+          res && typeof res === 'object' && 'data' in res
+            ? Number((res as ApiResponse<number>).data || 0)
+            : Number(res || 0),
+        ),
         tap({
           next: () => {
             this._categories.update((cats) => cats.filter((c) => String(c.id) !== categoryId));

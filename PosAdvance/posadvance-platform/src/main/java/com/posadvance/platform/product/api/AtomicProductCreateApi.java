@@ -2,6 +2,7 @@ package com.posadvance.platform.product.api;
 
 import com.posadvance.platform.price.api.enums.PriceTaxBasis;
 import com.posadvance.platform.product.api.enums.ProductKind;
+import com.posadvance.platform.product.api.ProductType;
 import com.posadvance.platform.product.api.enums.VatClassification;
 
 import java.math.BigDecimal;
@@ -28,7 +29,8 @@ public interface AtomicProductCreateApi {
             BigDecimal initialPrice,
             PriceTaxBasis priceTaxBasis,
             String currencyCode,
-            ProductKind productKind) {
+            ProductKind productKind,
+            ProductType productType) {
 
         /** Constructor tương thích cho caller cũ chưa truyền productKind. */
         public Command(
@@ -36,7 +38,17 @@ public interface AtomicProductCreateApi {
                 String categoryId, boolean trackInventory, VatClassification vatClassification,
                 BigDecimal initialPrice, PriceTaxBasis priceTaxBasis, String currencyCode) {
             this(name, description, sku, barcode, unitCode, categoryId, trackInventory,
-                    vatClassification, initialPrice, priceTaxBasis, currencyCode, null);
+                    vatClassification, initialPrice, priceTaxBasis, currencyCode, null, null);
+        }
+
+        /** Constructor tuong thich caller da truyen productKind, chua co productType. */
+        public Command(
+                String name, String description, String sku, String barcode, String unitCode,
+                String categoryId, boolean trackInventory, VatClassification vatClassification,
+                BigDecimal initialPrice, PriceTaxBasis priceTaxBasis, String currencyCode,
+                ProductKind productKind) {
+            this(name, description, sku, barcode, unitCode, categoryId, trackInventory,
+                    vatClassification, initialPrice, priceTaxBasis, currencyCode, productKind, null);
         }
     }
 

@@ -58,6 +58,7 @@ export interface CategoryRequest {
   parentCategoryId?: string | number | null;
   sortOrder?: number;
   activityCode?: string;
+  status?: CategoryStatus;
   expectedVersion?: number;
 }
 

@@ -3,7 +3,17 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs/operators';
 import { ApiService } from '../../core/services/systems/api.service';
 
-type Capability = 'FINANCE' | 'SALES' | 'INVENTORY';
+/**
+ * WP-01 (DEC-GRAD-01/09): danh mục capability lấy từ backend, không hardcode
+ * ở frontend. GET /api/v1/groups/{groupId}/capability-selection trả `states`
+ * cho mọi capability_definition đang ACTIVE (gồm ACCOUNTING từ V5_75) cộng
+ * các capability đã chọn; frontend chỉ trình bày theo dữ liệu đó.
+ * Backend hiện chưa trả name/description/dependencies trong View — các trường
+ * optional dưới đây sẵn sàng dùng khi backend bổ sung; trong lúc chờ, nhãn
+ * tiếng Việt lấy từ bảng trình bày theo code (chỉ là nhãn, không quyết định
+ * capability nào tồn tại hay sẵn sàng).
+ */
+type Capability = string;
 
 interface CapabilityState {
   capability: Capability;
@@ -13,7 +23,51 @@ interface CapabilityState {
   effective: boolean;
   readinessReason?: string | null;
   remediationAction?: string | null;
+  /** Chưa có trong contract hiện tại; dùng ngay khi backend bổ sung. */
+  name?: string | null;
+  description?: string | null;
+  dependencies?: string[] | null;
 }
+
+interface CapabilityOption {
+  code: Capability;
+  label: string;
+  description: string;
+  dependencyHint: string | null;
+  state: CapabilityState | null;
+}
+
+/** Nhãn trình bày theo code đã biết; code lạ vẫn hiển thị theo catalogue. */
+const CAPABILITY_PRESENTATION: Readonly<Record<string, { label: string; description: string; dependencyHint: string | null }>> = {
+  SALES: {
+    label: 'Bán hàng & Đơn hàng',
+    description: 'Quầy bán hàng POS, đơn hàng và thanh toán tại điểm bán.',
+    dependencyHint: 'Cần điểm kinh doanh (Store) đang hoạt động.',
+  },
+  INVENTORY: {
+    label: 'Quản lý kho',
+    description: 'Theo dõi tồn kho, nhập hàng và kiểm kê tại các điểm bán.',
+    dependencyHint: 'Cần chi nhánh hoạt động và dữ liệu tồn kho hợp lệ.',
+  },
+  FINANCE: {
+    label: 'Thu chi & Dòng tiền',
+    description: 'Tài khoản tiền, thu chi và đối soát dòng tiền.',
+    dependencyHint: 'Cần tài khoản tiền hoặc tài khoản ngân hàng đang hoạt động.',
+  },
+  ACCOUNTING: {
+    label: 'Kế toán & Thuế',
+    description: 'Sổ kế toán, bút toán và tổng hợp dữ liệu phục vụ khai thuế.',
+    dependencyHint: 'Cần thiết lập hệ thống tài khoản (COA) và hồ sơ thuế đã phê duyệt trước khi kích hoạt.',
+  },
+};
+
+/** Diễn giải remediationAction của backend thành hướng dẫn tiếng Việt. */
+const REMEDIATION_LABELS: Readonly<Record<string, string>> = {
+  OPEN_MERCHANT_STORES: 'Mở quản lý cửa hàng để kiểm tra điểm kinh doanh.',
+  OPEN_INVENTORY: 'Mở quản lý kho để kiểm tra chi nhánh và tồn kho.',
+  CONFIGURE_PAYMENT_ACCOUNT: 'Thiết lập tài khoản tiền trong đơn vị kinh doanh.',
+  CONFIGURE_ACCOUNTING: 'Thiết lập hệ thống tài khoản và hồ sơ thuế trong phân hệ Kế toán.',
+};
 
 interface CapabilitySelection {
   selected: Capability[];
@@ -42,7 +96,7 @@ interface CapabilitySelection {
       }
       @if (snapshot(); as selection) {
         <ul class="divide-y divide-greyScale-100 m-0 p-0 list-none">
-          @for (option of options; track option.code) {
+          @for (option of optionsOf(selection); track option.code) {
             <li class="py-3 flex flex-col gap-1.5 text-sm">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <label class="inline-flex items-center gap-2 text-greyScale-800 cursor-pointer">
@@ -55,6 +109,7 @@ interface CapabilitySelection {
                   />
                   <span class="font-medium">{{ option.label }}</span>
                 </label>
+                <span class="sr-only">{{ option.code }}</span>
                 <div class="flex items-center gap-2">
                   @if (stateOf(selection, option.code); as capState) {
                     @if (capState.effective) {
@@ -87,7 +142,8 @@ interface CapabilitySelection {
                         <button
                           type="button"
                           class="btn-sm btn-secondary"
-                          [disabled]="busy()"
+                          [disabled]="busy() || !capState.readiness"
+                          [title]="capState.readiness ? '' : 'Chưa đủ điều kiện sẵn sàng nên chưa thể kích hoạt'"
                           (click)="configure(option.code, true)"
                         >
                           Kiểm tra &amp; kích hoạt
@@ -127,12 +183,16 @@ interface CapabilitySelection {
                   }
                 </div>
               </div>
-              @if (stateOf(selection, option.code); as capState) {
-                @if (capState.selected && !capState.readiness && capState.readinessReason) {
+              <p class="text-xs text-greyScale-500 m-0">{{ option.description }}</p>
+              @if (option.dependencyHint) {
+                <p class="text-xs text-greyScale-500 m-0">Điều kiện: {{ option.dependencyHint }}</p>
+              }
+              @if (option.state; as capState) {
+                @if (!capState.readiness && (capState.readinessReason || option.dependencyHint)) {
                   <p class="text-xs text-amber-700 bg-amber-50/70 rounded px-2.5 py-1.5 m-0">
-                    {{ capState.readinessReason }}
-                    @if (capState.remediationAction) {
-                      — {{ capState.remediationAction }}
+                    Chưa sẵn sàng{{ capState.readinessReason ? ': ' + capState.readinessReason : '.' }}
+                    @if (remediationLabel(capState.remediationAction); as remediation) {
+                      {{ remediation }}
                     }
                   </p>
                 }
@@ -150,14 +210,38 @@ export class GroupCapabilitySelectionComponent {
   readonly busy = signal(false);
   readonly error = signal('');
   readonly canEdit = computed(() => this.snapshot()?.actions.includes('EDIT_CAPABILITY_SELECTION') === true);
-  readonly options: ReadonlyArray<{ code: Capability; label: string }> = [
-    { code: 'SALES', label: 'Bán hàng & Đơn hàng' },
-    { code: 'INVENTORY', label: 'Quản lý kho' },
-    { code: 'FINANCE', label: 'Thu chi & Dòng tiền' },
-  ];
+  /**
+   * Danh sách hiển thị = catalogue backend (`states`: definition ACTIVE +
+   * đã chọn). Nếu backend cũ chưa trả `states`, suy ra từ selected/configured
+   * để không mất trạng thái đã lưu; capability mới chỉ xuất hiện khi backend
+   * có definition ACTIVE tương ứng.
+   */
+  optionsOf(selection: CapabilitySelection): CapabilityOption[] {
+    const states = selection.states ?? [];
+    const codes = states.length
+      ? states.map((item) => item.capability)
+      : [...new Set([...selection.selected, ...selection.configured])];
+    return codes.map((code) => {
+      const state = this.stateOf(selection, code);
+      const presentation = CAPABILITY_PRESENTATION[code];
+      return {
+        code,
+        label: state?.name?.trim() || presentation?.label || code,
+        description: state?.description?.trim() || presentation?.description || 'Phân hệ vận hành của hệ thống.',
+        dependencyHint: state?.dependencies?.length
+          ? `Phụ thuộc: ${state.dependencies.join(', ')}`
+          : presentation?.dependencyHint ?? null,
+        state,
+      };
+    });
+  }
 
   stateOf(selection: CapabilitySelection, code: Capability): CapabilityState | null {
     return selection.states?.find((item) => item.capability === code) ?? null;
+  }
+
+  remediationLabel(action: string | null | undefined): string | null {
+    return action ? REMEDIATION_LABELS[action] ?? null : null;
   }
 
   private readonly api = inject(ApiService);

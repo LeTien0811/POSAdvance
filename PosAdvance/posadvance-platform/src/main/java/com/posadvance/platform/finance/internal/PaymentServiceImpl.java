@@ -38,6 +38,67 @@ public class PaymentServiceImpl implements PaymentInitializationApi, FinanceApi 
     private final ApplicationEventPublisher eventPublisher;
 
     private final PaymentOrderLookup orderLookup;
+    // POS MoneyAccount linkage: setter optional để không phá constructor fixture cũ;
+    // thiếu bean thì confirm tiền mặt fail-closed, không ghi PAID không vào quỹ.
+    private com.posadvance.platform.finance.internal.money.MoneyAccountRepository moneyAccounts;
+    private com.posadvance.platform.finance.api.MoneyMovementApi moneyMovements;
+    @Autowired(required = false)
+    public void moneyAccountLinkage(
+            com.posadvance.platform.finance.internal.money.MoneyAccountRepository accounts,
+            com.posadvance.platform.finance.api.MoneyMovementApi movements) {
+        this.moneyAccounts = accounts; this.moneyMovements = movements;
+    }
+
+    /** Chọn quỹ nhận tiền POS: tường minh phải thuộc Merchant, đúng Store (hoặc cấp Merchant),
+     * ACTIVE, đúng loại (CASH→quỹ tiền mặt, MANUAL_TRANSFER→BANK/E_WALLET), VND.
+     * Không gửi: ưu tiên quỹ của Store, sau đó cấp Merchant; phải duy nhất. */
+    private UUID resolvePosMoneyAccount(String merchantId, String storeId, String method, UUID requested) {
+        if (moneyAccounts == null || moneyMovements == null)
+            throw new IllegalStateException("MONEY_ACCOUNT_LINKAGE_UNAVAILABLE");
+        java.util.function.Predicate<com.posadvance.platform.finance.internal.money.MoneyAccount> typeOk =
+            a -> "CASH".equalsIgnoreCase(method) ? "CASH".equals(a.getAccountType())
+                    : ("BANK".equals(a.getAccountType()) || "E_WALLET".equals(a.getAccountType()));
+        if (requested != null) {
+            var account = moneyAccounts.findById(requested)
+                    .filter(a -> merchantId.equals(a.getMerchantId()))
+                    .orElseThrow(() -> new IllegalArgumentException("MONEY_ACCOUNT_NOT_FOUND_IN_SCOPE"));
+            if (account.getStoreId() != null && !account.getStoreId().equals(storeId))
+                throw new IllegalArgumentException("MONEY_ACCOUNT_STORE_MISMATCH");
+            if (!"ACTIVE".equals(account.getStatus()) || !typeOk.test(account)
+                    || !"VND".equals(account.getCurrency()))
+                throw new IllegalArgumentException("MONEY_ACCOUNT_NOT_ELIGIBLE_FOR_POS");
+            return account.getId();
+        }
+        var eligible = moneyAccounts.findByMerchantIdOrderByNameAsc(merchantId).stream()
+                .filter(a -> "ACTIVE".equals(a.getStatus()) && typeOk.test(a) && "VND".equals(a.getCurrency()))
+                .toList();
+        var storeScoped = eligible.stream().filter(a -> storeId.equals(a.getStoreId())).toList();
+        var candidates = !storeScoped.isEmpty() ? storeScoped
+                : eligible.stream().filter(a -> a.getStoreId() == null).toList();
+        if (candidates.isEmpty())
+            throw new IllegalStateException("MONEY_ACCOUNT_REQUIRED: chưa có quỹ "
+                    + ("CASH".equalsIgnoreCase(method) ? "tiền mặt" : "ngân hàng/ví")
+                    + " ACTIVE cho cửa hàng, hãy thiết lập MoneyAccount trước khi xác nhận");
+        if (candidates.size() > 1)
+            throw new IllegalStateException("MONEY_ACCOUNT_AMBIGUOUS: cửa hàng có nhiều quỹ, hãy chọn moneyAccountId");
+        return candidates.get(0).getId();
+    }
+
+    /** Tiền POS vào sổ quỹ, idempotent theo đơn; chưa CONFIRMED thì không chốt PAID. */
+    private void confirmPosMoneyMovement(String orderId, String merchantId, String storeId,
+            BigDecimal amount, String method, UUID requested, String actorMembershipId) {
+        UUID accountId = resolvePosMoneyAccount(merchantId, storeId, method, requested);
+        var result = moneyMovements.confirm(merchantId, actorMembershipId,
+                new com.posadvance.platform.finance.api.MoneyMovementApi.ConfirmCommand(
+                        accountId,
+                        com.posadvance.platform.finance.api.MoneyMovementApi.Direction.IN,
+                        amount, "VND",
+                        com.posadvance.platform.finance.api.MoneyMovementApi.SourceType.MANUAL,
+                        "POS_SALE:" + orderId, orderId, null,
+                        "Thu tiền POS đơn " + orderId));
+        if (!"CONFIRMED".equals(result.status()))
+            throw new IllegalStateException("POS_MONEY_MOVEMENT_NOT_CONFIRMED: " + result.status());
+    }
 
     @Autowired
     public PaymentServiceImpl(PaymentService service, PaymentTransactionRepository repository,
@@ -121,6 +182,13 @@ public class PaymentServiceImpl implements PaymentInitializationApi, FinanceApi 
     @Transactional
     public void recordDirectPaymentTransaction(String orderId, String merchantId, String storeId,
                                               BigDecimal amount, String paymentMethod) {
+        recordDirectPaymentTransaction(orderId, merchantId, storeId, amount, paymentMethod, null, null);
+    }
+
+    @Override
+    @Transactional
+    public void recordDirectPaymentTransaction(String orderId, String merchantId, String storeId,
+            BigDecimal amount, String paymentMethod, UUID moneyAccountId, String actorMembershipId) {
         if (storeId == null || storeId.isBlank()) {
             throw new IllegalArgumentException("storeId must be verified and non-empty for direct payment transaction");
         }
@@ -144,6 +212,9 @@ public class PaymentServiceImpl implements PaymentInitializationApi, FinanceApi 
                         && storeId.equals(tx.getStoreId())) {
                     log.info("PaymentTransaction already recorded for orderId={}, method={}, amount={}, skipping duplicate creation",
                             orderId, tx.getPaymentMethod(), tx.getAmount());
+                    // Retry vẫn bảo đảm tiền đã vào quỹ (confirm idempotent theo đơn).
+                    confirmPosMoneyMovement(orderId, merchantId, storeId, amount, method,
+                            moneyAccountId, actorMembershipId);
                     return;
                 } else {
                     throw new IllegalStateException("Xung đột giao dịch tài chính: Đơn hàng " + orderId
@@ -167,6 +238,9 @@ public class PaymentServiceImpl implements PaymentInitializationApi, FinanceApi 
                 .status("SUCCESS")
                 .build();
 
+        // Tiền vào MoneyAccount cùng transaction: lỗi quỹ rollback cả PaymentTransaction/PAID.
+        confirmPosMoneyMovement(orderId, merchantId, storeId, amount, method,
+                moneyAccountId, actorMembershipId);
         transactionRepository.save(transaction);
 
         // Publish synchronous domain event for state synchronization

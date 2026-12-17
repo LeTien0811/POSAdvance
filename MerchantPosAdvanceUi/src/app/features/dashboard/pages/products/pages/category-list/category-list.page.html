@@ -493,6 +493,15 @@
                     </button>
                     <button *hasPermission="permissions.CATEGORY.MANAGEMENT"
                       type="button"
+                      (click)="openReplaceModal(category)"
+                      class="p-1.5 rounded text-greyScale-600 hover:text-amber-600 hover:bg-amber-50 transition cursor-pointer"
+                      title="Chuyển sản phẩm sang danh mục khác rồi ngừng kích hoạt"
+                      aria-label="Thay thế danh mục"
+                    >
+                      <i class="pi pi-arrow-right-arrow-left text-sm"></i>
+                    </button>
+                    <button *hasPermission="permissions.CATEGORY.MANAGEMENT"
+                      type="button"
                       (click)="openDeleteModal(category)"
                       class="p-1.5 rounded text-greyScale-600 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
                       title="Xóa danh mục"
@@ -565,3 +574,84 @@
     (close)="closeDeleteModal()"
   ></app-product-delete-modal>
 }
+
+<!-- Dialog thay thế danh mục: chuyển sản phẩm rồi ngừng kích hoạt danh mục cũ -->
+<p-dialog
+  header="Thay thế danh mục"
+  [visible]="showReplaceModal()"
+  (visibleChange)="$event ? null : closeReplaceModal()"
+  [modal]="true"
+  [closable]="!isReplacing()"
+  [style]="{ width: '28rem', maxWidth: '92vw' }"
+>
+  @if (categoryToReplace(); as target) {
+    <div class="flex flex-col gap-3">
+      <p class="text-sm text-greyScale-600">
+        Toàn bộ sản phẩm của danh mục <strong>{{ target.name }}</strong> sẽ được chuyển
+        sang danh mục thay thế, sau đó danh mục cũ bị ngừng kích hoạt. Thao tác này
+        thực hiện nguyên tử trên máy chủ.
+      </p>
+      <p class="text-sm rounded border border-greyScale-200 bg-greyScale-50 px-3 py-2">
+        @if (previewLoading()) {
+          Đang đếm sản phẩm bị ảnh hưởng…
+        } @else if (affectedProductCount() !== null) {
+          <strong>{{ affectedProductCount() }}</strong> sản phẩm sẽ được chuyển sang danh mục thay thế.
+        } @else {
+          Chưa đếm được số sản phẩm bị ảnh hưởng; máy chủ sẽ báo số thực tế sau khi chuyển.
+        }
+      </p>
+      <label class="text-sm font-medium" for="replacementSearch">Danh mục thay thế</label>
+      <input
+        id="replacementSearch"
+        type="search"
+        class="w-full rounded border border-greyScale-200 px-3 py-2 text-sm"
+        placeholder="Tìm theo tên hoặc mã danh mục…"
+        [ngModel]="replaceSearch()"
+        (ngModelChange)="onReplaceSearch($event)"
+        [disabled]="isReplacing()"
+      />
+      @if (selectedReplacement(); as chosen) {
+        <p class="text-xs text-greyScale-600">Đã chọn: <strong>{{ chosen.name }}</strong></p>
+      }
+      <div class="max-h-56 overflow-y-auto rounded border border-greyScale-200 divide-y divide-greyScale-100">
+        @for (option of replacementOptions(); track option.id) {
+          <button type="button"
+            class="w-full text-left px-3 py-2 text-sm hover:bg-greyScale-50"
+            [class.bg-primary-0]="replacementId() === '' + option.id"
+            (click)="selectReplacement(option)" [disabled]="isReplacing()">
+            {{ option.name }}
+            <span class="text-xs text-greyScale-500">({{ option.productCount || 0 }} sản phẩm)</span>
+          </button>
+        }
+        @if (replacementOptions().length === 0 && !replaceLoading()) {
+          <p class="px-3 py-2 text-xs text-greyScale-500">
+            Không có danh mục thay thế khả dụng ở trang này (cần danh mục khác đang hoạt động).
+          </p>
+        }
+        @if (replaceLoading()) {
+          <p class="px-3 py-2 text-xs text-greyScale-500">Đang tải…</p>
+        }
+      </div>
+      <div class="flex items-center justify-between text-xs text-greyScale-600">
+        <button type="button" class="px-2 py-1 rounded border disabled:opacity-50"
+          (click)="onReplacePage(-1)" [disabled]="replacePage() === 0 || replaceLoading()">Trang trước</button>
+        <span>Trang {{ replacePage() + 1 }}/{{ replaceTotalPages() }} · {{ replaceTotal() }} danh mục</span>
+        <button type="button" class="px-2 py-1 rounded border disabled:opacity-50"
+          (click)="onReplacePage(1)"
+          [disabled]="replacePage() + 1 >= replaceTotalPages() || replaceLoading()">Trang sau</button>
+      </div>
+      @if (replaceError()) {
+        <p class="text-sm text-red-600">{{ replaceError() }}</p>
+      }
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" class="px-3 py-2 rounded border text-sm"
+          (click)="closeReplaceModal()" [disabled]="isReplacing()">Hủy</button>
+        <button type="button"
+          class="px-3 py-2 rounded bg-primary-300 text-white text-sm disabled:opacity-50"
+          (click)="onConfirmReplace()" [disabled]="!replacementId() || isReplacing()">
+          {{ isReplacing() ? 'Đang chuyển…' : 'Chuyển và ngừng kích hoạt' }}
+        </button>
+      </div>
+    </div>
+  }
+</p-dialog>

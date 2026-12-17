@@ -64,9 +64,34 @@ export class OrderService {
     return this.apiService.get<OrderResponse>(`/api/v1/orders/${encodeURIComponent(orderId)}`).pipe(timeout(20000));
   }
 
-  /** Đọc chi tiết đơn hàng do chính thu ngân/nhân viên hiện tại tạo. */
+  // Khôi phục regression: chi tiết đơn của chính thu ngân (không cần ORDER_DIRECTORY).
   public getOwnOrder(orderId: string): Observable<OrderResponse> {
-    return this.apiService.get<OrderResponse>(`/api/v1/orders/${encodeURIComponent(orderId)}/own`).pipe(timeout(20000));
+    return this.apiService.get<any>(`/api/v1/orders/${encodeURIComponent(orderId)}/own`).pipe(
+      timeout(20000),
+      map((res) => (res && typeof res === 'object' && 'data' in res ? res.data : res) as OrderResponse),
+    );
+  }
+
+  // Danh sách đơn của chính thu ngân, cùng cơ chế signal như fetchOrders.
+  public fetchOwnOrders(params?: Record<string, any>): Observable<OrderResponse[]> {
+    this._orders.set([]); this._totalRecords.set(0); this._isLoading.set(true);
+    return this.apiService.get<any>('/api/v1/orders/own', params).pipe(
+      timeout(20000),
+      map((res) => {
+        const total = res?.totalElements ?? res?.data?.totalElements;
+        if (total !== undefined) this._totalRecords.set(Number(total) || 0);
+        return PrimeTableAdapter.extractArray<OrderResponse>(res);
+      }),
+      tap({
+        next: (items) => { this._orders.set(items); this._isLoading.set(false); },
+        error: (err) => { this.logger.error('Lỗi khi fetchOwnOrders:', err?.message || err?.status); this.clear(); },
+      }),
+    );
+  }
+
+  // Xóa trạng thái danh sách khi đổi ngữ cảnh/đăng xuất, tránh hiện đơn của ngữ cảnh cũ.
+  public clear(): void {
+    this._orders.set([]); this._totalRecords.set(0); this._isLoading.set(false);
   }
 
   public getOwnPaymentStatus(orderId: string): Observable<OwnOrderPaymentStatusResponse> {
@@ -98,26 +123,10 @@ export class OrderService {
   }
 
   public fetchOrders(params?: Record<string, any>): Observable<OrderResponse[]> {
-    return this.fetchOrderPage('/api/v1/orders/', params);
-  }
-
-  /** Đọc danh sách đơn hàng phân trang của chính nhân viên hiện tại trong Store. */
-  public fetchOwnOrders(params?: Record<string, any>): Observable<OrderResponse[]> {
-    return this.fetchOrderPage('/api/v1/orders/own', params);
-  }
-
-  /** Xóa dữ liệu danh sách đơn khỏi state trong bộ nhớ khi mất ca hoặc đổi ngữ cảnh. */
-  public clear(): void {
-    this._orders.set([]);
-    this._totalRecords.set(0);
-    this._isLoading.set(false);
-  }
-
-  private fetchOrderPage(endpoint: string, params?: Record<string, any>): Observable<OrderResponse[]> {
     this._orders.set([]);
     this._totalRecords.set(0);
     this._isLoading.set(true);
-    return this.apiService.get<any>(endpoint, params).pipe(
+    return this.apiService.get<any>('/api/v1/orders/', params).pipe(
       timeout(20000),
       map((res) => {
         if (res && typeof res === 'object' && 'totalElements' in res) {
@@ -169,10 +178,10 @@ export class OrderService {
     );
   }
 
-  public confirmDirectPayment(orderId: string, paymentMethod: string): Observable<OrderResponse> {
+  public confirmDirectPayment(orderId: string, paymentMethod: string, moneyAccountId?: string): Observable<OrderResponse> {
     this._isLoading.set(true);
     return this.apiService
-      .post<any>(`/api/v1/orders/${orderId}/confirm-direct-payment`, { paymentMethod })
+      .post<any>(`/api/v1/orders/${orderId}/confirm-direct-payment`, { paymentMethod, moneyAccountId: moneyAccountId || undefined })
       .pipe(
         timeout(30000),
         map((res) => (res && typeof res === 'object' && 'data' in res ? res.data : res) as OrderResponse),

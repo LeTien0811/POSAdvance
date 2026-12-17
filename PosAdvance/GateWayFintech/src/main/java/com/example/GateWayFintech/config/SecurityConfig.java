@@ -1,7 +1,10 @@
 package com.example.GateWayFintech.config;
 
+import com.example.GateWayFintech.security.MobileOneTimeCodeService;
+
 import java.net.URI;
 import java.util.Arrays;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -22,6 +25,7 @@ import org.springframework.security.web.server.csrf.CookieServerCsrfTokenReposit
 import org.springframework.security.web.server.csrf.CsrfToken;
 import org.springframework.security.web.server.csrf.ServerCsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.server.savedrequest.NoOpServerRequestCache;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.reactive.CorsConfigurationSource;
 import org.springframework.web.cors.reactive.UrlBasedCorsConfigurationSource;
@@ -39,14 +43,49 @@ public class SecurityConfig {
     private final URI webOrigin;
     private final URI mobileOrigin;
     private final ReactiveClientRegistrationRepository clientRegistrationRepository;
+    private final MobileOneTimeCodeService mobileCodes;
+    private final String mobileCallbackUri;
 
+    @Autowired
     public SecurityConfig(
             ReactiveClientRegistrationRepository clientRegistrationRepository,
             @Value("${app.web-url}") String webUrl,
-            @Value("${app.mobile-url}") String mobileUrl) {
+            @Value("${app.mobile-url}") String mobileUrl,
+            MobileOneTimeCodeService mobileCodes,
+            @Value("${app.mobile-callback-uri:posadvance://auth/callback}") String mobileCallbackUri) {
         this.clientRegistrationRepository = clientRegistrationRepository;
+        this.mobileCodes = mobileCodes;
+        this.mobileCallbackUri = mobileCallbackUri;
         this.webOrigin = parseAllowedOrigin(webUrl, "app.web-url");
         this.mobileOrigin = parseAllowedOrigin(mobileUrl, "app.mobile-url");
+    }
+
+    // Constructor tương thích cho test/bean cũ: mobile auth tắt (mobileCodes null, handler tự bỏ qua).
+    public SecurityConfig(
+            ReactiveClientRegistrationRepository clientRegistrationRepository,
+            String webUrl,
+            String mobileUrl) {
+        this(clientRegistrationRepository, webUrl, mobileUrl, null, "posadvance://auth/callback");
+    }
+
+    // CSRF chỉ miễn đúng POST exchange (code một lần + state); mọi mutation khác vẫn cần token.
+    static boolean requiresCsrfProtection(HttpMethod method, String path) {
+        boolean safeMethod = method == HttpMethod.GET || method == HttpMethod.HEAD
+                || method == HttpMethod.OPTIONS || method == HttpMethod.TRACE;
+        boolean mobileExchange = method == HttpMethod.POST
+                && "/api/v1/auth/mobile/exchange".equals(path);
+        return !safeMethod && !mobileExchange;
+    }
+
+    // Contract Spring Security: ServerWebExchangeMatcher.matches trả
+    // Mono<MatchResult>, không phải Mono<Boolean>. Lambda trả Boolean
+    // không compile với requireCsrfProtectionMatcher(ServerWebExchangeMatcher).
+    static ServerWebExchangeMatcher csrfProtectionMatcher() {
+        return exchange -> requiresCsrfProtection(
+                exchange.getRequest().getMethod(),
+                exchange.getRequest().getPath().value())
+                ? ServerWebExchangeMatcher.MatchResult.match()
+                : ServerWebExchangeMatcher.MatchResult.notMatch();
     }
 
     private static URI parseAllowedOrigin(String rawUrl, String propertyName) {
@@ -176,7 +215,9 @@ public class SecurityConfig {
 
         http.csrf(csrf -> csrf
                 .csrfTokenRepository(csrfRepository)
-                .csrfTokenRequestHandler(requestHandler))
+                .csrfTokenRequestHandler(requestHandler)
+                // A1: app native chưa có cookie/CSRF khi đổi one-time code; code dùng một lần + state là bằng chứng.
+                .requireCsrfProtectionMatcher(csrfProtectionMatcher())
                 .cors(Customizer.withDefaults())
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers(HttpMethod.OPTIONS).permitAll()
@@ -185,6 +226,7 @@ public class SecurityConfig {
                         .pathMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                         .pathMatchers("/actuator/**").denyAll()
                         .pathMatchers("/api/v1/public/**").permitAll()
+                        .pathMatchers("/api/v1/auth/mobile/start", "/api/v1/auth/mobile/exchange").permitAll()
                         .anyExchange().authenticated())
                 .requestCache(cache -> cache.requestCache(NoOpServerRequestCache.getInstance()))
                 // Lưu Portal đích vào session nếu người dùng đi thẳng tới /oauth2/authorization/* từ Portal mà chưa qua /api/* 401.
@@ -221,6 +263,33 @@ public class SecurityConfig {
                         .authenticationSuccessHandler((webFilterExchange, authentication) -> {
                             ServerWebExchange exchange = webFilterExchange.getExchange();
                             return exchange.getSession().flatMap(session -> {
+                                String mobileState = session.getAttribute(MobileOneTimeCodeService.STATE_SESSION_KEY);
+                                String mobileChallenge = session.getAttribute(MobileOneTimeCodeService.CHALLENGE_SESSION_KEY);
+                                if (mobileState != null && mobileCodes != null) {
+                                    session.getAttributes().remove(MobileOneTimeCodeService.STATE_SESSION_KEY);
+                                    session.getAttributes().remove(MobileOneTimeCodeService.CHALLENGE_SESSION_KEY);
+                                    if (!MobileOneTimeCodeService.isValidChallenge(mobileChallenge)) {
+                                        // Thiếu PKCE challenge: không phát code, báo lỗi về app.
+                                        return session.save().then(Mono.defer(() -> {
+                                            exchange.getResponse().setStatusCode(HttpStatus.FOUND);
+                                            exchange.getResponse().getHeaders().setLocation(URI.create(
+                                                    mobileCallbackUri + "?error=pkce_challenge_missing&state="
+                                                            + java.net.URLEncoder.encode(mobileState,
+                                                                    java.nio.charset.StandardCharsets.UTF_8)));
+                                            return exchange.getResponse().setComplete();
+                                        }));
+                                    }
+                                    return session.save()
+                                            .then(mobileCodes.issue(session.getId(), mobileState, mobileChallenge))
+                                            .flatMap(code -> Mono.defer(() -> {
+                                                String target = mobileCallbackUri + "?code=" + code
+                                                        + "&state=" + java.net.URLEncoder.encode(mobileState,
+                                                                java.nio.charset.StandardCharsets.UTF_8);
+                                                exchange.getResponse().setStatusCode(HttpStatus.FOUND);
+                                                exchange.getResponse().getHeaders().setLocation(URI.create(target));
+                                                return exchange.getResponse().setComplete();
+                                            }));
+                                }
                                 String rawStored = session.getAttribute(SPA_REDIRECT_SESSION_KEY);
                                 session.getAttributes().remove(SPA_REDIRECT_SESSION_KEY);
                                 URI validStored = matchAllowedPortalOrigin(rawStored);
@@ -236,7 +305,11 @@ public class SecurityConfig {
                             });
                         }))
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))
-                .exceptionHandling(ex -> ex.authenticationEntryPoint((exchange, e) -> {
+                .exceptionHandling(ex -> ex.accessDeniedHandler((exchange, denied) -> {
+                    exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
+                    exchange.getResponse().getHeaders().add("X-Auth-Error", "FORBIDDEN");
+                    return exchange.getResponse().setComplete();
+                }).authenticationEntryPoint((exchange, e) -> {
                     if (exchange.getRequest().getPath().value().startsWith("/api/")) {
                         String safeRedirectUrl = resolveSafePortalRedirect(exchange);
 
@@ -268,7 +341,7 @@ public class SecurityConfig {
         corsConfig.setMaxAge(3600L);
         corsConfig.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
         corsConfig.setAllowedHeaders(
-                Arrays.asList("Origin", "Content-Type", "Accept", "Authorization", "X-XSRF-TOKEN", "X-Requested-With", "X-Merchant-Id"));
+                Arrays.asList("Origin", "Content-Type", "Accept", "Authorization", "X-XSRF-TOKEN", "X-Requested-With", "X-Merchant-Id", "X-Store-Id", "X-Membership-Id", "X-Membership-Domain"));
         corsConfig.setAllowCredentials(true);
         corsConfig.setExposedHeaders(Arrays.asList("X-Auth-Login-Url"));
 

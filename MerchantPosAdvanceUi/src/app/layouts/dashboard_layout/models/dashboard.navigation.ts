@@ -73,16 +73,6 @@ function normalizeRoute(url: string): string {
 
 export const POS_ADVANCE_NAVIGATION: NavItem[] = [
   {
-    id: 'workspace-home',
-    label: 'Không gian làm việc',
-    icon: 'matDashboardCustomizeOutline',
-    route: '/dashboard/workspace',
-    access: {
-      contexts: CONTEXTS.ALL,
-    },
-    keywords: 'khong gian lam viec workspace home trang chu thao tac nhanh',
-  },
-  {
     id: 'ai-assistant',
     label: 'AI Assistant',
     icon: 'heroBookOpenMini',
@@ -118,7 +108,7 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
     hidden: true,
     access: {
       contexts: CONTEXTS.ALL,
-      anyOf: [P.ORDER.DIRECTORY, P.ORDER.PAYMENT_CONFIRM_OWN, P.ORDER.POS_OPERATION],
+      anyOf: [P.ORDER.DIRECTORY],
     },
   },
   {
@@ -188,7 +178,7 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         route: '/dashboard/orders/create',
         access: {
           contexts: CONTEXTS.STORE,
-          allOf: [P.ORDER.POS_OPERATION, P.PRICING.CATALOG],
+          allOf: [P.ORDER.POS_OPERATION, P.PRODUCT.CATALOG, P.PRICING.CATALOG],
           availableScope: true,
         },
         keywords: 'tao don moi ban hang pos pos counter thu ngan tinh tien quet ma',
@@ -200,7 +190,7 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         route: '/dashboard/orders/list',
         access: {
           contexts: CONTEXTS.ALL,
-          anyOf: [P.ORDER.DIRECTORY, P.ORDER.PAYMENT_CONFIRM_OWN, P.ORDER.POS_OPERATION],
+          anyOf: [P.ORDER.DIRECTORY],
         },
         keywords: 'don hang hoa don ban hang khach hang lich su don',
       },
@@ -287,6 +277,17 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         keywords: 'san pham hang hoa bien the gia ban ton kho sku barcode',
       },
       {
+        id: 'product-templates',
+        label: 'Mẫu sản phẩm',
+        icon: 'heroSquaresPlusMini',
+        route: '/dashboard/products/templates',
+        access: {
+          contexts: CONTEXTS.ALL,
+          anyOf: [P.PRODUCT.CATALOG, P.PRODUCT.ADOPTION, P.PRODUCT.MANAGEMENT],
+        },
+        keywords: 'mau san pham tham chieu template adopt dung mau',
+      },
+      {
         id: 'product-pricing',
         label: 'Giá bán & Khuyến mãi',
         icon: 'heroReceiptPercentMini',
@@ -358,6 +359,58 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         keywords: 'xuat kho chuyen kho dieu chuyen hang giua cac store',
       },
       {
+        id: 'inventory-issue',
+        label: 'Xuất kho',
+        icon: 'heroArrowUpOnSquareStackMini',
+        route: '/dashboard/products/issue',
+        access: {
+          contexts: CONTEXTS.OPERATION,
+          anyOf: [P.STOCK.ISSUE_MANAGEMENT, P.STOCK.DOCUMENT_HISTORY],
+        },
+        keywords: 'xuat kho phieu xuat hu hong su dung noi bo tra nha cung cap',
+      },
+      {
+        id: 'inventory-stocktake',
+        label: 'Kiểm kê kho',
+        icon: 'heroDocumentChartBarMini',
+        route: '/dashboard/products/stocktake',
+        access: {
+          contexts: CONTEXTS.OPERATION,
+          anyOf: [P.STOCK.STOCKTAKE_MANAGEMENT, P.STOCK.DOCUMENT_HISTORY],
+        },
+        keywords: 'kiem ke kho phieu kiem ke chenh lech ton kho thuc te',
+      },
+      {
+        id: 'inventory-lots',
+        label: 'Lô hàng',
+        icon: 'heroDocumentChartBarMini',
+        route: '/dashboard/products/lots',
+        access: {
+          contexts: CONTEXTS.OPERATION,
+          anyOf: [P.INVENTORY.LOT_MANAGEMENT],
+        },
+        keywords: 'lo hang batch han su dung fefo ton theo lo nha cung cap',
+      },
+      {
+        id: 'store-selling',
+        label: 'Bán tại cửa hàng',
+        icon: 'heroBanknotesMini',
+        route: '/dashboard/products/store-selling',
+        access: { contexts: CONTEXTS.MANAGEMENT, anyOf: [P.PRODUCT.CATALOG, P.PRODUCT.MANAGEMENT] },
+        keywords: 'ban tai cua hang tat ban store selling policy',
+      },
+      {
+        id: 'inventory-daily-close',
+        label: 'Chốt sổ cuối ngày',
+        icon: 'heroDocumentChartBarMini',
+        route: '/dashboard/products/daily-close',
+        access: {
+          contexts: CONTEXTS.OPERATION,
+          anyOf: ['INVENTORY_ADJUST'],
+        },
+        keywords: 'chot so cuoi ngay khoa so kho bien ban chot ngay',
+      },
+      {
         id: 'import-reports',
         label: 'Lịch sử & Báo cáo nhập',
         icon: 'heroDocumentChartBarMini',
@@ -410,6 +463,29 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         keywords: 'tai chinh dong tien doi soat ngan hang tien vao tien ra',
       },
       {
+        id: 'money-accounts',
+        label: 'Tài khoản tiền',
+        icon: 'heroBanknotesMini',
+        route: '/dashboard/settlements/money-accounts',
+        access: {
+          contexts: CONTEXTS.MANAGEMENT,
+          allOf: [P.FINANCE.PAYMENT_DIRECTORY],
+        },
+        keywords: 'tai khoan tien quy tien mat ngan hang vi dien tu so quy thu chi',
+      },
+
+      {
+        id: 'customer-debt',
+        label: 'Sổ nợ khách hàng',
+        icon: 'heroBookOpenMini',
+        route: '/dashboard/settlements/customer-debt',
+        access: {
+          contexts: CONTEXTS.MANAGEMENT,
+          allOf: [P.FINANCE.PAYMENT_DIRECTORY],
+        },
+        keywords: 'so no khach hang ghi no tra no cong no fin07',
+      },
+      {
         id: 'payment-reconciliation',
         label: 'Đối soát thanh toán',
         icon: 'heroBanknotesMini',
@@ -455,6 +531,50 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
           allOf: [P.ACCOUNTING.ACCOUNTING_REPORT],
         },
         keywords: 'so quy so cai ke toan nhat ky thu chi bien dong so du',
+      },
+      {
+        id: 'accounting-journal',
+        label: 'Sổ nhật ký kế toán',
+        icon: 'heroBookOpenMini',
+        route: '/dashboard/accounting/journal',
+        access: {
+          contexts: CONTEXTS.MANAGEMENT,
+          allOf: [P.ACCOUNTING.ACCOUNTING_REPORT],
+        },
+        keywords: 'ke toan nhat ky but toan so cai he thong tai khoan chart of accounts',
+      },
+      {
+        id: 'posting-obligations',
+        label: 'Đối soát nghĩa vụ ghi sổ',
+        icon: 'heroBookOpenMini',
+        route: '/dashboard/accounting/posting-obligations',
+        access: {
+          contexts: CONTEXTS.MANAGEMENT,
+          allOf: [P.ACCOUNTING.ACCOUNTING_RECONCILIATION],
+        },
+        keywords: 'ke toan doi soat nghia vu ghi so posting obligation thu lai retry snapshot',
+      },
+      {
+        id: 'posting-mappings',
+        label: 'Mapping tài khoản ghi sổ',
+        icon: 'heroBookOpenMini',
+        route: '/dashboard/accounting/posting-mappings',
+        access: {
+          contexts: CONTEXTS.MANAGEMENT,
+          allOf: [P.ACCOUNTING.ACCOUNTING_LEDGER_MANAGEMENT],
+        },
+        keywords: 'ke toan mapping tai khoan ghi so phien ban duyet thu hoi phai thu 131',
+      },
+      {
+        id: 'tax-aggregation',
+        label: 'Tổng hợp dữ liệu hỗ trợ khai thuế',
+        icon: 'heroClipboardDocumentListMini',
+        route: '/dashboard/accounting/tax-aggregation',
+        access: {
+          contexts: CONTEXTS.MANAGEMENT,
+          allOf: [P.ACCOUNTING.TAX_REPORT],
+        },
+        keywords: 'tong hop thue ky khai thue vat gtgt doi soat xuat csv',
       },
       {
         id: 'draft-tax-data',

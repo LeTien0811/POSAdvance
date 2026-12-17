@@ -69,6 +69,13 @@ public class MoneyController {
                 request.toAccountId(), request.amount(), request.fee(), request.currency(), request.idempotencyKey());
     }
 
+    /** Tra cứu kết quả theo idempotencyKey (BCR-01 Option A), chỉ đọc, scope Merchant từ WorkingContext. */
+    @GetMapping("/outcome")
+    @RequirePermission(action = FinancePermissions.PAYMENT_OPERATION, resourceType = "FINANCE")
+    public MoneyMovementConfirmService.Outcome outcome(@RequestParam String idempotencyKey) {
+        return confirmService.outcome(actors.current().merchantId(), idempotencyKey);
+    }
+
     @PostMapping("/transfers/{idempotencyKey}/confirm-receipt")
     @RequirePermission(action = FinancePermissions.PAYMENT_OPERATION, resourceType = "FINANCE")
     public MoneyMovementApi.ConfirmResult confirmReceipt(@PathVariable String idempotencyKey) {

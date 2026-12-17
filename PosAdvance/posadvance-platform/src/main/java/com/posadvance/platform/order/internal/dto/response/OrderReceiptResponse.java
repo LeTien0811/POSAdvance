@@ -11,5 +11,6 @@ public record OrderReceiptResponse(UUID orderId, String orderCode, String mercha
         String totalAmount, String orderDiscount, String vatAmount, String taxDisclosure,
         List<Line> items, List<String> warnings) {
     public record Line(UUID orderItemId, String name, String sku, String unit, String quantity,
-            String unitPrice, String lineTotal, String allocatedDiscount, String vatAmount) {}
+            String unitPrice, String lineTotal, String allocatedDiscount, String vatAmount,
+            String baseUnitPrice, String lineDiscountTotal) {}
 }

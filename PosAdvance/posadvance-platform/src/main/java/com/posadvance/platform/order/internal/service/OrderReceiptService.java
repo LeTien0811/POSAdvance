@@ -73,7 +73,8 @@ public class OrderReceiptService {
                     item.getUnitPrice().signum() < 0 || item.getLineTotal().signum() < 0) throw incomplete();
             return new OrderReceiptResponse.Line(item.getId(),item.getProductName(),item.getSku(),item.getBaseUnit(),
                     decimal(item.getQuantity()),decimal(item.getUnitPrice()),decimal(item.getLineTotal()),
-                    decimal(item.getAllocatedOrderDiscount()),recordedTax ? decimal(item.getVatAmount()) : null);
+                    decimal(item.getAllocatedOrderDiscount()),recordedTax ? decimal(item.getVatAmount()) : null,
+                    decimal(item.getBaseUnitPrice()),decimal(item.getLineDiscountTotal()));
         }).toList();
         var warnings = new ArrayList<String>();
         if("RESERVATION".equals(order.getInventoryFulfillmentMode()) && !java.util.Set.of("COMMITTED","NO_PHYSICAL_STOCK_REQUIRED").contains(order.getInventoryFulfillmentStatus()==null?"UNKNOWN":order.getInventoryFulfillmentStatus()))

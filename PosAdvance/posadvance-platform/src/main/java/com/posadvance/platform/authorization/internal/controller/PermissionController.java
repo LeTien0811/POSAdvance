@@ -20,7 +20,9 @@ public class PermissionController {
     @GetMapping
     @RequirePermission(action = "ROLE_MANAGEMENT", resourceType = "PERMISSION")
     public Page<PermissionsResponse> search(@RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String roleScope,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return permissions.search(keyword, PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 100))));
+        return permissions.search(keyword, roleScope,
+                PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 100))));
     }
 }

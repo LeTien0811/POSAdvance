@@ -20,6 +20,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.posadvance.platform.authorization.internal.service.StoreStaffBaseline;
 
 @Service
 @RequiredArgsConstructor
@@ -30,6 +31,7 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
     private final CurrentActorContextProvider actors;
     private final OrganizationBranchApi branches;
     private final com.posadvance.platform.membership.api.memberRole.SystemRoleAssignmentApi systemAssignments;
+    private final RbacPolicy policy;
 
     private List<PermissionScope> allowedScopes(String memberScope) {
         if ("SYSTEM".equals(memberScope)) {
@@ -57,11 +59,29 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
                 .permissionId(permission.getPermissionId())
                 .code(permission.getCode())
                 .resource(permission.getResource())
+                .requiredCapability(requiredCapability(permission))
                 .action(permission.getAction())
                 .permissionScope(permission.getPermissionScope())
                 .description(permission.getDescription())
                 .status(permission.getStatus().name())
+                // Cờ delegable/redelegable chỉ theo grant_classification;
+                // chưa phân loại (null) luôn false, không fallback cột delegable.
+                .delegable(permission.getStatus() == RoleStatus.ACTIVE
+                        && policy.isRedelegable(permission.getGrantClassification(),
+                                permission.getDelegable(), permission.getPermissionScope()))
+                .systemOnly(permission.getPermissionScope() == PermissionScope.SYSTEM)
+                .redelegable(permission.getStatus() == RoleStatus.ACTIVE
+                        && policy.isRedelegable(permission.getGrantClassification(),
+                                permission.getDelegable(), permission.getPermissionScope()))
                 .build();
+    }
+
+    private PermissionsResponse toResponse(Permissions permission, boolean verifiedOwner) {
+        PermissionsResponse response = toResponse(permission);
+        response.setGrantable(permission.getStatus() == RoleStatus.ACTIVE
+                && policy.isGrantableForActor(permission.getGrantClassification(),
+                        permission.getDelegable(), permission.getPermissionScope(), verifiedOwner));
+        return response;
     }
 
     @Override
@@ -75,6 +95,7 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
         }
         var roleId = memberContext.findOwnActiveRoleId(actor);
         var active = activePermissions(actor, roleId);
+        // Khôi phục baseline nhân viên cửa hàng (StoreStaffBaseline): nhân viên STORE đủ điều kiện nhận bổ sung tập action tối thiểu theo quyết định IAM hiện hành.
         if (roleId.isEmpty() || actor.storeId() == null || !"STORE".equals(actor.membershipScope())
                 || memberContext.findCurrentWorking(actor)
                     .filter(work -> StoreStaffBaseline.eligible(actor, work, actor.storeId())).isEmpty()) return active;
@@ -137,16 +158,76 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
     }
 
     @Override
-    public Page<PermissionsResponse> search(String keyword, Pageable pageable) {
+    public Page<PermissionsResponse> search(String keyword, String roleScope, Pageable pageable) {
         CurrentActorContext actor = actors.current();
-        List<PermissionScope> scopes = allowedScopes(actor.membershipScope());
+        // System Portal dùng cùng endpoint làm directory hệ thống: actor SYSTEM giữ contract cũ
+        // (chỉ scope SYSTEM), không áp bộ lọc delegable của nghiệp vụ.
+        boolean systemDirectory = "SYSTEM".equals(actor.membershipScope());
+        // Scope eligible của actor; tính redelegable lọc ở query bằng
+        // grant_classification (xem redelegableOnly bên dưới).
+        List<PermissionScope> scopes = new ArrayList<>(allowedScopes(actor.membershipScope()));
+        if (roleScope != null && !roleScope.isBlank()) {
+            com.posadvance.platform.common.enums.RoleScope target;
+            com.posadvance.platform.common.enums.MembershipScope member;
+            try {
+                target = com.posadvance.platform.common.enums.RoleScope.valueOf(
+                        roleScope.trim().toUpperCase(Locale.ROOT));
+                member = com.posadvance.platform.common.enums.MembershipScope.valueOf(
+                        actor.membershipScope());
+            } catch (IllegalArgumentException | NullPointerException ex) {
+                throw new BusinessException("ROLE_SCOPE_INVALID", HttpStatus.BAD_REQUEST);
+            }
+            // Lọc tiếp theo Role đích: quyền không gắn được vào Role đó không hiển thị.
+            scopes.retainAll(policy.eligiblePermissionScopes(member, target));
+        }
+        if (scopes.isEmpty()) {
+            return org.springframework.data.domain.Page.empty(pageable);
+        }
 
         String pattern = null;
         if (keyword != null && !keyword.isBlank()) {
             pattern = keyword.trim().toLowerCase(Locale.ROOT);
         }
 
-        return permissions.searchActiveByScopes(pattern, scopes, RoleStatus.ACTIVE, pageable).map(this::toResponse);
+        // Catalog theo actor (REVIEW-03/05): Owner thấy cả protected đã
+        // phân loại kèm cờ grantable/redelegable; non-owner chỉ thấy
+        // REDELEGABLE. Chưa phân loại grantable=false với mọi actor.
+        // SYSTEM giữ directory cũ (không lọc classification).
+        boolean verifiedOwner = "MERCHANT_OWNER".equals(actor.membershipType())
+                || "GROUP_OWNER".equals(actor.membershipType())
+                || "BUSINESS_OWNER".equals(actor.membershipType());
+        return permissions.searchActiveByScopes(pattern, scopes, RoleStatus.ACTIVE,
+                !systemDirectory && !verifiedOwner, pageable)
+                .map(permission -> toResponse(permission, verifiedOwner));
     }
 
+
+    // Ánh xạ xác định resource/code -> capability đã duyệt (FINANCE/SALES/
+    // INVENTORY/ACCOUNTING). Không suy diễn capability mới; không khớp = null.
+    static String requiredCapability(Permissions permission) {
+        String code = permission.getCode() == null ? ""
+                : permission.getCode().trim().toUpperCase(Locale.ROOT);
+        String resource = permission.getResource() == null ? ""
+                : permission.getResource().trim().toUpperCase(Locale.ROOT);
+        // Ưu tiên tiền tố mã quyền (chủ thể nghiệp vụ) trước từ khóa phụ:
+        // ORDER_PAYMENT_CONFIRM* là bán hàng, không phải FINANCE chỉ vì
+        // chứa PAYMENT; preset thu ngân không được đòi capability FINANCE.
+        if (code.startsWith("ACCOUNTING_") || code.startsWith("JOURNAL_")
+                || code.startsWith("TAX_")) return "ACCOUNTING";
+        if (code.startsWith("INVENTORY_") || code.startsWith("STOCK")
+                || code.startsWith("WAREHOUSE_")) return "INVENTORY";
+        if (code.startsWith("ORDER_") || code.startsWith("POS_")
+                || code.startsWith("SALES_") || code.startsWith("RETURN_")
+                || code.startsWith("REFUND_")) return "SALES";
+        if (code.startsWith("FINANCE_") || code.startsWith("PAYMENT_")
+                || code.startsWith("CASH") || code.startsWith("MONEY_")
+                || code.startsWith("DEBT_")) return "FINANCE";
+        // Mã không có tiền tố rõ ràng mới xét resource, vẫn theo thứ tự
+        // chủ thể trước từ khóa phụ để tránh khớp nhầm substring.
+        if (resource.contains("ACCOUNTING") || resource.contains("JOURNAL")) return "ACCOUNTING";
+        if (resource.contains("INVENTORY") || resource.contains("STOCK")) return "INVENTORY";
+        if (resource.contains("ORDER") || resource.contains("POS")) return "SALES";
+        if (resource.contains("FINANCE") || resource.contains("PAYMENT")) return "FINANCE";
+        return null;
+    }
 }

@@ -59,6 +59,16 @@ public class OrderServiceImpl implements OrderService {
     private com.posadvance.platform.order.internal.service.checkout.ReservationOrderLifecycle reservationLifecycle;
     @org.springframework.beans.factory.annotation.Autowired
     public void reservationLifecycle(com.posadvance.platform.order.internal.service.checkout.ReservationOrderLifecycle lifecycle){this.reservationLifecycle=lifecycle;}
+    private com.posadvance.platform.accounting.api.SalesPostingApi salesPostingApi;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) public void salesPostingApi(com.posadvance.platform.accounting.api.SalesPostingApi api){this.salesPostingApi=api;}
+    private void postSaleToAccounting(Order order,String actor){ if(salesPostingApi==null) return;
+        // COGS snapshot: cộng lineCogs bất biến; hàng hóa thiếu lineCogs thì null (chưa đủ bằng chứng).
+        java.math.BigDecimal cogs = java.math.BigDecimal.ZERO; boolean cogsKnown = order.getItems()!=null;
+        if (cogsKnown) for (OrderItem i : order.getItems()) {
+            if (i.getLineCogs()!=null) cogs=cogs.add(i.getLineCogs());
+            else if (!"SERVICE".equals(i.getProductKind())) { cogsKnown=false; break; }
+        }
+        salesPostingApi.postPaidSale(order.getMerchantId(),order.getStoreId(),order.getId().toString(),order.getTotalAmount(),order.getTotalTaxableBase(),order.getTotalVatAmount(),order.getPaymentMethod()==PaymentMethod.CASH,actor,order.getTaxPointAt()!=null?java.time.LocalDate.ofInstant(order.getTaxPointAt(),java.time.ZoneId.of("Asia/Ho_Chi_Minh")):(order.getCreatedAt()!=null?order.getCreatedAt().toLocalDate():java.time.LocalDate.now()), cogsKnown?cogs:null); }
 
     public OrderServiceImpl(OrderRepository orderRepository,PriceCalculationApi priceCalculationApi,org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.catalog.api.CatalogApi> catalogApi,InventoryReservationApi inventoryReservationApi,PaymentInitializationApi paymentInitializationApi,FinanceApi financeApi,AuthorizationApi authorizationApi,OrderCodeGenerator orderCodeGenerator,ObjectMapper objectMapper,OrderCheckoutTransactionService orderCheckoutTransactionService,OrderIdempotencyService orderIdempotencyService,com.posadvance.platform.order.internal.repository.OrderLotAllocationRepository orderLotAllocationRepository){
         this.orderRepository=orderRepository;
@@ -181,7 +191,7 @@ public class OrderServiceImpl implements OrderService {
             throw new IllegalArgumentException("Phương thức thanh toán không hợp lệ: " + request.getPaymentMethod());
         }
 
-        if (paymentMethod == PaymentMethod.CASH || paymentMethod == PaymentMethod.MANUAL_TRANSFER) {
+        if (paymentMethod == PaymentMethod.CASH || paymentMethod == PaymentMethod.MANUAL_TRANSFER || paymentMethod == PaymentMethod.DEBT) {
             // Thanh toán tại quầy: Toàn bộ quá trình là DB transaction local nguyên tử (kèm
             // bind idempotency key)
             try {
@@ -256,7 +266,7 @@ public class OrderServiceImpl implements OrderService {
 
         // 3. Xử lý thanh toán ngoài DB transaction (PayOS call is NEVER inside ACID DB
         // transaction)
-        if (paymentMethod == PaymentMethod.CASH || paymentMethod == PaymentMethod.MANUAL_TRANSFER) {
+        if (paymentMethod == PaymentMethod.CASH || paymentMethod == PaymentMethod.MANUAL_TRANSFER || paymentMethod == PaymentMethod.DEBT) {
             log.info("Đơn hàng thanh toán tại quầy (CASH/MANUAL_TRANSFER) hoàn tất bước tạo: orderId={}, orderCode={}",
                     savedOrder.getId(), savedOrder.getOrderCode());
             return mapToResponse(savedOrder);
@@ -697,7 +707,9 @@ public class OrderServiceImpl implements OrderService {
                     merchantId,
                     order.getStoreId(),
                     order.getTotalAmount(),
-                    targetMethod);
+                    targetMethod,
+                    request != null ? request.getMoneyAccountId() : null,
+                    confirmation.membershipId());
         } catch (Exception ex) {
             log.error("Lỗi khi ghi nhận giao dịch tài chính sang Finance cho orderId={}: {}", orderId, ex.getMessage(),
                     ex);
@@ -713,6 +725,7 @@ public class OrderServiceImpl implements OrderService {
 
         if("RESERVATION".equals(order.getInventoryFulfillmentMode()))reservationLifecycle.paid(order);
         Order saved = orderRepository.save(order);
+        postSaleToAccounting(saved, keycloakUserId);
         log.info(
                 "Cash confirmation recorded: orderId={}, merchantId={}, storeId={}, actor={}, membership={}, scope={}, paymentMethod={}, recordedAt={}",
                 orderId, merchantId, order.getStoreId(), keycloakUserId, confirmation.membershipId(),
@@ -831,6 +844,11 @@ public class OrderServiceImpl implements OrderService {
                 }
             }
             orderRepository.save(order);
+            // PayOS/webhook xác nhận thanh toán: ghi sổ như thanh toán trực tiếp
+            // (Nợ 1121 ngân hàng trừ khi phương thức là tiền mặt); idempotent theo
+            // event key nên callback lặp không tạo bút toán trùng, thất bại ghi sổ
+            // được lưu thành nghĩa vụ bền vững theo DEC-ACC-02.
+            postSaleToAccounting(order, "PAYMENT_CALLBACK");
             if("RESERVATION".equals(order.getInventoryFulfillmentMode())){
                 if(reservationLifecycle==null)throw new IllegalStateException("RESERVATION_LIFECYCLE_REQUIRED");reservationLifecycle.paid(order);
             }
@@ -1182,6 +1200,9 @@ public class OrderServiceImpl implements OrderService {
                         .unitPrice(i.getUnitPrice())
                         .baseCogs(i.getBaseCogs()).configurationId(i.getConfigurationId()).productKind(i.getProductKind()).inventoryTrackingMode(i.getInventoryTrackingMode()).costEvidenceStatus(i.getCostEvidenceStatus()).lineCogs(i.getLineCogs())
                         .lineTotal(i.getLineTotal())
+                        .baseUnitPrice(i.getBaseUnitPrice())
+                        .lineDiscountTotal(i.getLineDiscountTotal())
+                        .promotionSnapshot(i.getPromotionSnapshot())
                         .build()).collect(Collectors.toList())
                 : Collections.emptyList();
 
@@ -1201,3 +1222,4 @@ public class OrderServiceImpl implements OrderService {
                 .build();
     }
 }
+

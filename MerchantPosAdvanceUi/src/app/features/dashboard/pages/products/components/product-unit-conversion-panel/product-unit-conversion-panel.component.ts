@@ -75,6 +75,16 @@ import {
                     >
                       {{ c.status === 'ACTIVE' ? 'Đang dùng' : 'Ngưng dùng' }}
                     </span>
+                    @if (!c.referencedByOrders) {
+                      <button
+                        type="button"
+                        [disabled]="isSaving()"
+                        class="px-2 py-1 rounded border border-greyScale-300 text-greyScale-700 hover:bg-greyScale-100"
+                        (click)="startEditFactor(c)"
+                      >
+                        Sửa hệ số
+                      </button>
+                    }
                     <button
                       type="button"
                       [disabled]="isSaving()"
@@ -85,6 +95,39 @@ import {
                     </button>
                   </div>
                 </div>
+                @if (editingId() === c.id) {
+                  <div class="flex flex-wrap items-center gap-2 rounded-md border border-primary-100/40 bg-white px-3 py-2 text-xs">
+                    <span class="text-greyScale-700">1 {{ c.sellingUnitName }} =</span>
+                    <input
+                      type="number"
+                      min="0.000001"
+                      step="any"
+                      class="w-28 px-2 py-1 rounded border border-greyScale-300 bg-white text-greyScale-900"
+                      [ngModel]="editFactor()"
+                      (ngModelChange)="editFactor.set($event)"
+                    />
+                    <span class="text-greyScale-700">{{ baseUnitCode() }}</span>
+                    @if (editPreview(c)) {
+                      <span class="text-primary-100 font-medium">Xem trước: {{ editPreview(c) }}</span>
+                    }
+                    <button
+                      type="button"
+                      [disabled]="isSaving() || !canSaveFactor(c)"
+                      class="px-2.5 py-1 font-semibold rounded bg-primary-100 text-white disabled:opacity-50"
+                      (click)="saveFactor(c)"
+                    >
+                      {{ isSaving() ? 'Đang lưu...' : 'Lưu hệ số' }}
+                    </button>
+                    <button
+                      type="button"
+                      [disabled]="isSaving()"
+                      class="px-2 py-1 rounded border border-greyScale-300 text-greyScale-700 hover:bg-greyScale-100"
+                      (click)="cancelEditFactor()"
+                    >
+                      Hủy
+                    </button>
+                  </div>
+                }
               }
             </div>
           } @else {
@@ -147,6 +190,9 @@ export class ProductUnitConversionPanelComponent {
 
   readonly newSellingUnitCode = signal('');
   readonly newFactor = signal<number | null>(null);
+  // Chỉnh hệ số quy đổi tại chỗ; khóa khi đã có đơn hàng tham chiếu để không đổi lịch sử.
+  readonly editingId = signal<string | null>(null);
+  readonly editFactor = signal<number | null>(null);
 
   readonly availableUnits = computed(() => {
     const base = this.baseUnitCode().trim().toUpperCase();
@@ -219,6 +265,54 @@ export class ProductUnitConversionPanelComponent {
         },
         error: (err) => {
           const msg = err?.error?.message || err?.message || 'Không thể thêm quy đổi đơn vị bán.';
+          this.errorMessage.set(msg);
+        },
+      });
+  }
+
+  startEditFactor(item: ProductUnitConversion): void {
+    if (item.referencedByOrders) return;
+    this.editingId.set(item.id);
+    this.editFactor.set(item.conversionFactor);
+    this.errorMessage.set(null);
+  }
+
+  cancelEditFactor(): void {
+    this.editingId.set(null);
+    this.editFactor.set(null);
+  }
+
+  canSaveFactor(item: ProductUnitConversion): boolean {
+    const f = this.editFactor();
+    return !item.referencedByOrders && typeof f === 'number' && Number.isFinite(f) && f > 0
+      && f !== item.conversionFactor;
+  }
+
+  editPreview(item: ProductUnitConversion): string {
+    return formatConversionPreview(item.sellingUnitName, this.editFactor(), this.baseUnitCode());
+  }
+
+  saveFactor(item: ProductUnitConversion): void {
+    const f = this.editFactor();
+    if (!this.canSaveFactor(item) || f === null) return;
+    this.isSaving.set(true);
+    this.errorMessage.set(null);
+    this.uomService
+      .updateProductConversion(this.productId(), item.id, {
+        conversionFactor: f,
+        version: item.version,
+      })
+      .pipe(
+        finalize(() => this.isSaving.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.conversions.update((list) => list.map((c) => (c.id === updated.id ? updated : c)));
+          this.cancelEditFactor();
+        },
+        error: (err) => {
+          const msg = err?.error?.message || err?.message || 'Không thể cập nhật hệ số quy đổi.';
           this.errorMessage.set(msg);
         },
       });

@@ -8,7 +8,7 @@ import com.posadvance.platform.order.internal.salesreturn.dto.response.ReturnEvi
 import com.posadvance.platform.inventory.api.InventoryReservationApi;
 import com.posadvance.platform.inventory.api.dto.PosSaleDeductItemRequest;
 import com.posadvance.platform.inventory.api.dto.PosSaleRevertRequest;
-import com.posadvance.platform.merchant.api.merchant.MerchantQueryApi;
+import com.posadvance.platform.merchant.api1.MerchantQueryApi;
 import com.posadvance.platform.order.internal.entity.Order;
 import com.posadvance.platform.order.internal.entity.OrderItem;
 import com.posadvance.platform.order.internal.enums.OrderStatus;
@@ -53,6 +53,8 @@ import java.util.*;
 public class SalesReturnService {
 
     private final ObjectProvider<ProductRestockPolicyApi> restockPolicies;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.posadvance.platform.accounting.api.SalesPostingApi salesPosting;
     private final ReturnAccessPolicy access;
     private final MerchantQueryApi merchants;
     private final ReturnCaseRepository returnCaseRepository;
@@ -63,9 +65,6 @@ public class SalesReturnService {
     private final OrderItemRepository orderItemRepository;
     private final OrderLotAllocationRepository orderLotAllocationRepository;
     private final InventoryReservationApi inventoryReservationApi;
-    private org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.price.api.PromotionClaimApi> promotionClaimsProvider;
-    @org.springframework.beans.factory.annotation.Autowired
-    public void promotionClaimContract(org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.price.api.PromotionClaimApi> claims){this.promotionClaimsProvider=claims;}
 
     @Transactional
     public ReturnCaseResponse createReturnCase(CreateReturnCaseRequest request) {
@@ -81,7 +80,11 @@ public class SalesReturnService {
         if (request.getEvidences() != null && !request.getEvidences().isEmpty()) throw bad("USE_AUTHORIZED_EVIDENCE_UPLOAD_AFTER_CREATE");
         Set<UUID> uniqueLines = new HashSet<>();
 
-        if (order.getStatus() != OrderStatus.PAID && order.getStatus() != OrderStatus.COMPLETED) {
+        // BCR-03: đơn ghi nợ chưa thu đủ (AWAITING_PAYMENT + DEBT) cũng trả được;
+        // quyết toán bằng giảm phải thu thay vì chi tiền mặt.
+        boolean debtOrder = order.getStatus() == OrderStatus.AWAITING_PAYMENT
+                && order.getPaymentMethod() != null && "DEBT".equals(order.getPaymentMethod().name());
+        if (order.getStatus() != OrderStatus.PAID && order.getStatus() != OrderStatus.COMPLETED && !debtOrder) {
             throw new BusinessException("Chỉ có thể tạo yêu cầu trả hàng cho đơn hàng đã thanh toán (PAID). Trạng thái hiện tại: " + order.getStatus(), HttpStatus.BAD_REQUEST);
         }
 
@@ -187,6 +190,18 @@ public class SalesReturnService {
         if (request == null) throw bad("PRELIMINARY_INSPECTION_REQUIRED");
         validateInspection(request.getCondition(), request.getFaultType());
         if (request.getSuggestedDisposition() == ReturnDisposition.RESTOCK && request.getCondition() != ItemCondition.GOOD) throw bad("UNSAFE_RESTOCK_SUGGESTION");
+        // BCR-03 COGS theo sự kiện thực nhận: chỉ RESTOCK đã nhập kho thật mới
+        // hoàn giá vốn, idempotent theo case+item, cùng transaction inspect.
+        if (disposition == ReturnDisposition.RESTOCK && item.getUnitCost() != null
+                && item.getUnitCost().signum() > 0) {
+            if (salesPosting == null) throw conflict("RETURN_POSTING_UNAVAILABLE");
+            salesPosting.postSalesReturnCogsReversal(c.getMerchantId(), c.getStoreId(),
+                    c.getId().toString(), item.getId().toString(), c.getOrderId().toString(),
+                    item.getRequestedQty().multiply(item.getUnitCost())
+                            .setScale(4, RoundingMode.HALF_UP),
+                    actor.membershipId(),
+                    java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
+        }
         ReturnInspection inspection = inspection(item, actor.membershipId(), request.getCondition(), request.getFaultType(), request.getNotes());
         item.setInspection(inspection);
         inspection.setCustomerReportedAt(request.getCustomerReportedAt());
@@ -206,7 +221,9 @@ public class SalesReturnService {
         Order original = orderRepository.findByIdWithLock(observed.getOrderId()).orElseThrow(ReturnAccessPolicy::denied);
         ReturnCase c = returnCaseRepository.findByIdWithLock(caseId).orElseThrow(ReturnAccessPolicy::denied);
         if (!original.getId().equals(c.getOrderId()) || !original.getMerchantId().equals(c.getMerchantId()) || !original.getStoreId().equals(c.getStoreId())) throw ReturnAccessPolicy.denied();
-        if (original.getStatus() != OrderStatus.PAID && original.getStatus() != OrderStatus.COMPLETED) throw conflict("ORIGINAL_ORDER_NOT_PAID");
+        boolean debtOriginal = original.getStatus() == OrderStatus.AWAITING_PAYMENT
+                && original.getPaymentMethod() != null && "DEBT".equals(original.getPaymentMethod().name());
+        if (original.getStatus() != OrderStatus.PAID && original.getStatus() != OrderStatus.COMPLETED && !debtOriginal) throw conflict("ORIGINAL_ORDER_NOT_PAID");
         var actor = access.require(c.getMerchantId(), c.getStoreId(), caseId.toString(), "ORDER_RETURN_INSPECTION");
         ReturnCaseItem item = item(c, itemId);
         if (request == null) throw bad("FINAL_INSPECTION_REQUIRED");
@@ -259,17 +276,6 @@ public class SalesReturnService {
         if (received == null || received.signum() <= 0 || received.compareTo(purchased) > 0) throw conflict("RETURN_RECEIPT_QUANTITY_UNVERIFIED");
         original.setReturnStatus(received.compareTo(purchased) == 0 ? "FULLY_RETURNED" : "PARTIALLY_RETURNED");
         orderRepository.save(original); // payment lifecycle/status is intentionally unchanged
-        // Hoàn ngân sách promotion theo tỷ lệ tích lũy số lượng đã nhận kiểm
-        // hàng (dữ liệu bất biến: receivedQty + quantity gốc đã đóng băng),
-        // nguyên tử cùng transaction kiểm hàng. Quote không snapshot giảm giá
-        // promotion theo dòng nên tỷ lệ theo số lượng — cùng cơ sở với
-        // PARTIALLY/FULLY_RETURNED ở trên; claim tự chặn trần và lần trả toàn
-        // bộ (received = purchased) release đúng phần còn lại (DEC-08).
-        // Idempotent theo return item: kiểm hàng lại không release hai lần.
-        var provider = promotionClaimsProvider == null ? null : promotionClaimsProvider.getIfUnique();
-        if (provider == null) throw conflict("PROMOTION_CLAIM_PROVIDER_UNAVAILABLE");
-        provider.releasePartialForSource(original.getMerchantId(), "ORDER", original.getId().toString(),
-                "RETURN_ITEM:" + item.getId(), received, purchased);
         ReturnWorkflow.refresh(c);
         return mapToResponse(returnCaseRepository.save(c));
     }
@@ -311,6 +317,14 @@ public class SalesReturnService {
                 }).toList();
         if (stores.isEmpty()) return Page.empty(pageable);
         return returnCaseRepository.findByMerchantIdAndStoreIdIn(actor.merchantId(), stores, pageable).map(this::mapToResponse);
+    }
+
+    // Phần còn phải chi tiền = đã duyệt - đã giảm công nợ (không âm).
+    static java.math.BigDecimal remainingRefund(ReturnCase rc) {
+        var approved = rc.getApprovedRefundAmount() == null ? java.math.BigDecimal.ZERO : rc.getApprovedRefundAmount();
+        var adjusted = rc.getDebtAdjustedAmount() == null ? java.math.BigDecimal.ZERO : rc.getDebtAdjustedAmount();
+        var remaining = approved.subtract(adjusted);
+        return remaining.signum() < 0 ? java.math.BigDecimal.ZERO : remaining;
     }
 
     public ReturnCaseResponse mapToResponse(ReturnCase rc) {
@@ -356,9 +370,12 @@ public class SalesReturnService {
                 .requestedAmount(rc.getRequestedAmount())
                 .approvedRefundAmount(rc.getApprovedRefundAmount())
                 .actualRefundedAmount(rc.getActualRefundedAmount())
+                .debtAdjustedAmount(rc.getDebtAdjustedAmount() == null ? java.math.BigDecimal.ZERO : rc.getDebtAdjustedAmount())
+                .remainingRefundAmount(remainingRefund(rc))
                 .requestedBy(rc.getRequestedBy())
                 .approvedBy(rc.getApprovedBy()).approvalNotes(rc.getApprovalNotes()).rejectedAt(rc.getRejectedAt())
                 .disbursedBy(rc.getDisbursedBy()).disbursedAt(rc.getDisbursedAt()).refundTransactionId(rc.getRefundTransactionId()).refundShiftId(rc.getRefundShiftId()).disbursementBlockReason(rc.getDisbursementBlockReason())
+                .refundMethod(rc.getRefundMethod()).refundMoneyAccountId(rc.getRefundMoneyAccountId()).refundExternalReference(rc.getRefundExternalReference())
                 .rejectedBy(rc.getRejectedBy())
                 .rejectionReason(rc.getRejectionReason())
                 .reason(rc.getReason())

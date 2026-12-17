@@ -9,48 +9,16 @@
   @if (errorMessage()) { <div role="alert">{{ errorMessage() }} <button class="min-h-11 px-3 py-2 rounded border border-[var(--color-greyScale-600)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary-300)] disabled:opacity-50" type="button" (click)="loadReturnCases()">Thử lại</button></div> }
   @if (isDetailLoading()) { <p aria-live="polite">Đang tải chi tiết hồ sơ...</p><p-skeleton width="100%" height="3rem" /> }
   @if (isLoading()) { <p-skeleton width="100%" height="5rem" /> }
-  <!-- Mobile Card List (< md) -->
-  <div class="md:hidden space-y-2.5">
-    @for (c of returnCases(); track c.id) {
-      <article class="pos-surface p-3.5 space-y-2">
-        <div class="flex items-start justify-between gap-2">
-          <div class="min-w-0">
-            <div class="font-mono font-bold text-sm text-greyScale-900 truncate">{{ c.returnNo }}</div>
-            <div class="text-xs text-greyScale-500 truncate">Order: {{ c.orderId }}</div>
-          </div>
-          <span class="font-mono font-bold text-xs text-primary-400 tabular-nums shrink-0">{{ c.requestedAmount | number:'1.0-4' }} VND</span>
-        </div>
-        <div class="flex flex-wrap gap-1.5 text-[11px]">
-          <span class="pos-status">Hồ sơ: {{ c.returnStatus }}</span>
-          <span class="pos-status">Refund: {{ c.refundStatus }}</span>
-        </div>
-        <div class="flex items-center justify-between gap-2 pt-2 border-t border-greyScale-100 text-xs text-greyScale-600">
-          <span class="truncate">{{ c.requestedBy }} · {{ c.requestedAt | date:'short' }}</span>
-          <button class="min-h-11 px-3 py-2 rounded border border-[var(--color-greyScale-600)] font-medium shrink-0" type="button" (click)="openReview(c)">
-            Xem và xử lý
-          </button>
-        </div>
-      </article>
-    } @empty {
-      @if (!isLoading()) {
-        <div class="pos-surface p-6 text-center text-sm text-greyScale-500">Chưa có hồ sơ trong Store/trang đang chọn.</div>
-      }
-    }
-  </div>
-
-  <!-- Desktop Table (>= md) -->
-  <div class="hidden md:block">
-    <p-table [value]="returnCases()" [lazy]="true" [lazyLoadOnInit]="false" (onLazyLoad)="onPage($event)"
-      [first]="page() * pageSize()" [rows]="pageSize()" [totalRecords]="total()" [paginator]="true" [rowsPerPageOptions]="[10,25,50]"
-      [rowHover]="true" [scrollable]="true" [loading]="isLoading()">
-      <ng-template pTemplate="header"><tr><th>Hồ sơ / Order</th><th>Tiếp nhận</th><th>Hồ sơ</th><th>Refund</th><th>Yêu cầu</th><th>Đã duyệt</th><th>Thực chi</th><th>Thao tác</th></tr></ng-template>
-      <ng-template pTemplate="body" let-c><tr><td>{{ c.returnNo }}<br>{{ c.orderId }}</td><td>{{ c.requestedBy }}<br>{{ c.requestedAt | date:'short' }}</td>
-      <td>{{ c.returnStatus }}</td><td>{{ c.refundStatus }}</td><td class="tabular-nums">{{ c.requestedAmount | number:'1.0-4' }} VND</td>
-      <td class="tabular-nums">{{ c.approvedRefundAmount | number:'1.0-4' }} VND</td><td class="tabular-nums">{{ c.actualRefundedAmount | number:'1.0-4' }} VND</td>
-      <td><button class="min-h-11 px-3 py-2 rounded border border-[var(--color-greyScale-600)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary-300)] disabled:opacity-50" type="button" (click)="openReview(c)">Xem và xử lý</button></td></tr></ng-template>
-      <ng-template pTemplate="emptymessage"><tr><td colspan="8">Chưa có hồ sơ trong Store/trang đang chọn.</td></tr></ng-template>
-    </p-table>
-  </div>
+  <p-table [value]="returnCases()" [lazy]="true" [lazyLoadOnInit]="false" (onLazyLoad)="onPage($event)"
+    [first]="page() * pageSize()" [rows]="pageSize()" [totalRecords]="total()" [paginator]="true" [rowsPerPageOptions]="[10,25,50]"
+    [rowHover]="true" [scrollable]="true" [loading]="isLoading()">
+    <ng-template pTemplate="header"><tr><th>Hồ sơ / Order</th><th>Tiếp nhận</th><th>Hồ sơ</th><th>Refund</th><th>Yêu cầu</th><th>Đã duyệt</th><th>Thực chi</th><th>Thao tác</th></tr></ng-template>
+    <ng-template pTemplate="body" let-c><tr><td>{{ c.returnNo }}<br>{{ c.orderId }}</td><td>{{ c.requestedBy }}<br>{{ c.requestedAt | date:'short' }}</td>
+    <td>{{ c.returnStatus }}</td><td>{{ c.refundStatus }}</td><td class="tabular-nums">{{ c.requestedAmount | number:'1.0-4' }} VND</td>
+    <td class="tabular-nums">{{ c.approvedRefundAmount | number:'1.0-4' }} VND</td><td class="tabular-nums">{{ c.actualRefundedAmount | number:'1.0-4' }} VND</td>
+    <td><button class="min-h-11 px-3 py-2 rounded border border-[var(--color-greyScale-600)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary-300)] disabled:opacity-50" type="button" (click)="openReview(c)">Xem và xử lý</button></td></tr></ng-template>
+    <ng-template pTemplate="emptymessage"><tr><td colspan="8">Chưa có hồ sơ trong Store/trang đang chọn.</td></tr></ng-template>
+  </p-table>
   <p class="text-sm">Ảnh được tải riêng tư từ server. Chi CASH chỉ mở sau khi xác minh Core, JWT, quyền Store và ca thử nghiệm; hiện chưa bật rollout tài chính. Bộ lọc trạng thái/thời gian chưa có hợp đồng query từ Backend.</p>
 </section>
 <p-dialog header="Chi tiết hồ sơ" [visible]="!!selectedCase()" (visibleChange)="closeDetail()" [modal]="true" [style]="{width:'min(960px,96vw)'}" [closable]="!isActionSubmitting()">
@@ -59,8 +27,9 @@
       <p>{{ c.returnNo }} · Order {{ c.orderId }} · Store {{ c.storeId }}</p>
       <p>Người tiếp nhận: {{ c.requestedBy }} · Lý do: {{ c.reason }}</p>
       <p>Hồ sơ: {{ c.returnStatus }} · Refund: {{ c.refundStatus }}</p>
-      <p class="tabular-nums">Yêu cầu {{ c.requestedAmount | number:'1.0-4' }} · Đã duyệt {{ c.approvedRefundAmount | number:'1.0-4' }} · Thực chi {{ c.actualRefundedAmount | number:'1.0-4' }} VND</p>
+      <p class="tabular-nums">Yêu cầu {{ c.requestedAmount | number:'1.0-4' }} · Đã duyệt {{ c.approvedRefundAmount | number:'1.0-4' }} · Đã giảm nợ {{ (c.debtAdjustedAmount ?? 0) | number:'1.0-4' }} · Còn chi {{ remainingRefund(c) | number:'1.0-4' }} · Thực chi {{ c.actualRefundedAmount | number:'1.0-4' }} VND</p>
       @if (c.rejectionReason) { <p>Lý do từ chối: {{ c.rejectionReason }}</p> }
+      @if (c.refundMethod === 'MANUAL_BANK_TRANSFER') { <p>Hoàn chuyển khoản thủ công · Mã giao dịch: {{ c.refundExternalReference }} · Người chi: {{c.disbursedBy}} · Thời điểm: {{c.disbursedAt}}</p> }
       @if (c.refundTransactionId) { <p>Giao dịch hoàn: {{ c.refundTransactionId }} · Ca: {{c.refundShiftId}} · Người chi: {{c.disbursedBy}} · Thời điểm: {{c.disbursedAt}}</p> }
       @if(c.refundStatus==='PENDING_DISBURSEMENT'){<p role="status">Chưa chi tiền. {{c.disbursementBlockReason==='INSUFFICIENT_EVIDENCED_CASH' ? 'Quỹ có chứng cứ chưa đủ. Cần bổ sung và xác nhận quỹ.' : 'Cần đối soát điều kiện chi tiền.'}}</p>}
       <p-table [value]="c.items" [rowHover]="true" [scrollable]="true">
@@ -79,10 +48,33 @@
       } @empty { <p>Server chưa trả bằng chứng đã lưu. Ảnh bản nháp không được coi là đã upload.</p> }
       @if (canApprove(c)) { <button class="min-h-11 px-3 py-2 rounded border border-[var(--color-greyScale-600)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary-300)] disabled:opacity-50" type="button" (click)="openAction('approve')" [disabled]="isActionSubmitting()">Duyệt hoàn tiền</button> <button class="min-h-11 px-3 py-2 rounded border border-[var(--color-greyScale-600)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary-300)] disabled:opacity-50" type="button" (click)="openAction('reject')" [disabled]="isActionSubmitting()">Từ chối</button> }
       @if (c.refundStatus === 'APPROVED') { <p>Chưa chi tiền. Backend đã kiểm thử ledger/CASH_OUT; UI payout vẫn khóa đến khi runtime JWT/Store/ca được xác minh.</p> }
-      @if (canDisburse(c)) { <button class="min-h-11 px-3 py-2 rounded border border-[var(--color-greyScale-600)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary-300)] disabled:opacity-50" type="button" (click)="openAction('disburse')">Chi CASH</button> }
+      @if (canDisburse(c)) { <button class="min-h-11 px-3 py-2 rounded border border-[var(--color-greyScale-600)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary-300)] disabled:opacity-50" type="button" (click)="openAction('disburse')">Chi hoàn tiền</button> }
       @if (action()) {
         <fieldset class="border p-3 space-y-2" [disabled]="isActionSubmitting()">
           <legend>Xác nhận {{ action() }} cho {{ c.returnNo }}</legend>
+          @if (action() === 'disburse') {
+            <p class="tabular-nums">Số tiền chi hoàn: {{ remainingRefund(c) | number:'1.0-4' }} VND (đã duyệt {{ c.approvedRefundAmount | number:'1.0-4' }} − đã giảm nợ {{ (c.debtAdjustedAmount ?? 0) | number:'1.0-4' }}).</p>
+            <label class="block">Phương thức hoàn
+              <select class="block w-full border border-[var(--color-greyScale-600)] rounded p-2" [ngModel]="refundMethod()" (ngModelChange)="refundMethod.set($event)">
+                <option value="MANUAL_BANK_TRANSFER">Chuyển khoản thủ công (ghi nhận kèm mã giao dịch)</option>
+                <option value="CASH" [disabled]="!cashDisbursementAvailable">Tiền mặt tại quầy{{ cashDisbursementAvailable ? '' : ' (chưa mở rollout ca)' }}</option>
+              </select>
+            </label>
+            @if (refundMethod() === 'MANUAL_BANK_TRANSFER') {
+              <p class="text-sm">Chuyển tiền cho khách ngoài hệ thống trước, sau đó ghi nhận tại đây. Hệ thống không tự gọi ngân hàng/PayOS.</p>
+              @if (refundAccountsLoading()) { <p aria-live="polite">Đang tải quỹ ngân hàng/ví...</p> }
+              @if (refundAccountsError()) { <p role="alert">{{ refundAccountsError() }}</p> }
+              <label class="block">Quỹ chi hoàn (ngân hàng/ví)
+                <select class="block w-full border border-[var(--color-greyScale-600)] rounded p-2" [ngModel]="refundMoneyAccountId()" (ngModelChange)="refundMoneyAccountId.set($event)" [disabled]="refundAccountsLoading() || !refundAccounts().length">
+                  <option value="">— Chọn quỹ —</option>
+                  @for (a of refundAccounts(); track a.id) { <option [value]="a.id">{{ a.name }} · {{ a.accountType }} · {{ a.currency }} · Số dư {{ a.balance | number:'1.0-0' }}</option> }
+                </select>
+              </label>
+              <label class="block">Mã giao dịch ngân hàng (bằng chứng đối soát)
+                <input class="block w-full border border-[var(--color-greyScale-600)] rounded p-2" type="text" maxlength="128" [ngModel]="refundExternalReference()" (ngModelChange)="refundExternalReference.set($event)" placeholder="Ví dụ: FT26123456789" />
+              </label>
+            }
+          }
           @if (action() === 'approve') { <label>Số tiền duyệt (VND)<input class="p-2 border border-[var(--color-greyScale-600)] rounded" type="number" min="0" [max]="c.requestedAmount" [ngModel]="amount()" (ngModelChange)="amount.set($event)" /></label> }
           @if (action() === 'inspect') {
             <p>Thao tác có thể thay đổi kho ngay. RESTOCK bị khóa vì chưa có Product policy được duyệt. QUARANTINE là cách ly; DISPOSAL mới là đề xuất, chưa phải chứng từ tiêu hủy.</p>

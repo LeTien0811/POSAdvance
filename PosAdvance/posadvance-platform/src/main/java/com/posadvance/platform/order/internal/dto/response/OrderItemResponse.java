@@ -37,4 +37,9 @@ public class OrderItemResponse {
     /** Snapshot cost per unit; multiply by quantity for the line cost. */
     private BigDecimal baseCogs;
     private BigDecimal lineTotal;
+    // Snapshot giá/khuyến mãi tại checkout (V5_89): đơn cũ chưa có snapshot
+    // thì null, không suy diễn 0 để tránh hiểu nhầm là không giảm giá.
+    private BigDecimal baseUnitPrice;
+    private BigDecimal lineDiscountTotal;
+    private String promotionSnapshot;
 }

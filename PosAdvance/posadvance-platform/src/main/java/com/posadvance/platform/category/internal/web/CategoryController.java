@@ -4,6 +4,8 @@ import com.posadvance.platform.category.api.CategoryQueryApi;
 import com.posadvance.platform.category.api.CategoryWriteApi;
 import com.posadvance.platform.category.api.MerchantCategoryAssignmentQueryApi;
 import com.posadvance.platform.category.api.MerchantCategoryAssignmentWriteApi;
+import com.posadvance.platform.category.api.dto.CategoryReplacementPreview;
+import com.posadvance.platform.category.api.dto.CategoryReplacementRequest;
 import com.posadvance.platform.category.api.dto.CategoryResponse;
 import com.posadvance.platform.category.api.dto.ManagerCategoryMerchantRequest;
 import com.posadvance.platform.category.api.dto.MerchantCategoryDto;
@@ -89,6 +91,23 @@ public class CategoryController {
     public ResponseEntity<ApiResponse<Void>> active(@PathVariable String categoryId) {
         categoryWriteApi.activeCategory(categoryId);
         return ResponseEntity.ok(ApiResponse.ok(null));
+    }
+
+    @GetMapping("/{categoryId}/replacement-preview")
+    @RequirePermission(action = "CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    public ResponseEntity<ApiResponse<CategoryReplacementPreview>> replacementPreview(
+            @PathVariable String categoryId) {
+        return ResponseEntity.ok(ApiResponse.ok(categoryWriteApi.previewReplacement(categoryId)));
+    }
+
+    @PostMapping("/{categoryId}/replace-and-inactivate")
+    @RequirePermission(action = "CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    public ResponseEntity<ApiResponse<Integer>> replaceAndInactivate(
+            @PathVariable String categoryId,
+            @RequestBody CategoryReplacementRequest request) {
+        int moved = categoryWriteApi.replaceAndInactivate(
+                categoryId, request == null ? null : request.replacementCategoryId());
+        return ResponseEntity.ok(ApiResponse.ok(moved));
     }
 
     @PostMapping("/{categoryId}/use-initial")

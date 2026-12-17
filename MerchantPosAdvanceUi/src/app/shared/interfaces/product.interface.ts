@@ -1,3 +1,5 @@
+import type { ProductTypeCode } from './product-type.interface';
+
 export interface Product {
   id: string | number;
   merchantId?: string | number;
@@ -15,7 +17,7 @@ export interface Product {
   baseUnit?: string;
   description?: string;
   type?: string;
-  productKind?: 'GOODS' | 'SERVICE' | null;
+  productType?: ProductTypeCode | null;
   trackInventory?: boolean;
   status?: string;
   creationSource?: string;
@@ -28,7 +30,6 @@ export interface Product {
 }
 
 export interface ProductRequest {
-  productKind?: 'GOODS' | 'SERVICE';
   initialPricing?: { baseSalePrice: number };
   name: string;
   categoryId: string | number;
@@ -43,6 +44,7 @@ export interface ProductRequest {
   barcode?: string;
   trackInventory?: boolean;
   status?: string;
+  productType?: ProductTypeCode;
 }
 
 export interface ProductVariant {

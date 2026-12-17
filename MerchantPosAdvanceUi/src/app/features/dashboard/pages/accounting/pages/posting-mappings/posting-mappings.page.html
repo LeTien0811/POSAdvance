@@ -1,0 +1,52 @@
+<section class="p-4 md:p-6 space-y-4">
+  <h1 class="title-h2">Mapping tài khoản ghi sổ</h1>
+  <p>Mỗi phiên bản mapping xác định tài khoản tiền mặt, ngân hàng, doanh thu, VAT đầu ra,
+     giá vốn/tồn kho, phải thu khách hàng và giảm trừ/clearing trả hàng (BCR-03). Tạo ở trạng thái nháp, duyệt mới áp dụng;
+     bản đã duyệt không sửa tại chỗ — muốn đổi hãy tạo phiên bản mới, bản cũ thu hồi khi không còn dùng.</p>
+  @if (!allowed()) {
+    <p role="alert">Bạn chưa có quyền quản trị sổ kế toán (ACCOUNTING_LEDGER_MANAGEMENT) trong ngữ cảnh hiện tại.</p>
+  } @else {
+    @if (notice()) { <p role="status">{{ notice() }}</p> }
+    @if (error()) { <p role="alert">{{ error() }} <button (click)="load()">Tải lại</button></p> }
+    <form (ngSubmit)="create()" class="flex flex-wrap gap-3">
+      <label>Phiên bản <input name="policyVersion" [(ngModel)]="form.policyVersion" required placeholder="Ví dụ: v2-2027" /></label>
+      <label>Tiền mặt <input name="cash" [(ngModel)]="form.cashAccountCode" required /></label>
+      <label>Ngân hàng <input name="bank" [(ngModel)]="form.bankAccountCode" required /></label>
+      <label>Doanh thu <input name="revenue" [(ngModel)]="form.revenueAccountCode" required /></label>
+      <label>VAT đầu ra <input name="vat" [(ngModel)]="form.vatOutputAccountCode" required /></label>
+      <label>Giá vốn <input name="cogs" [(ngModel)]="form.cogsAccountCode" placeholder="632" /></label>
+      <label>Tồn kho <input name="inventory" [(ngModel)]="form.inventoryAccountCode" placeholder="1561" /></label>
+      <label>Giảm trừ doanh thu trả hàng (BCR-03) <input name="salesReturns" [(ngModel)]="form.salesReturnsAccountCode" placeholder="Theo chế độ kế toán, vd 521" /></label>
+      <label>Phải trả hoàn tiền (clearing) <input name="refundClearing" [(ngModel)]="form.refundClearingAccountCode" placeholder="Tài khoản clearing cấu hình" /></label>
+      <label>Phải thu khách hàng <input name="receivable" [(ngModel)]="form.receivableAccountCode" placeholder="131 (bỏ trống = mặc định)" /></label>
+      <label>Hiệu lực từ <input type="date" name="from" [(ngModel)]="form.effectiveFrom" required /></label>
+      <label>Hiệu lực đến <input type="date" name="to" [(ngModel)]="form.effectiveTo" /></label>
+      <button [disabled]="creating()">Tạo bản nháp</button>
+    </form>
+    <p-table [value]="rows()" [loading]="loading()" [rowHover]="true" [scrollable]="true">
+      <ng-template pTemplate="header"><tr>
+        <th>Phiên bản</th><th>Trạng thái</th><th>Tiền mặt/Ngân hàng</th><th>Doanh thu/VAT</th>
+        <th>Giá vốn/Tồn kho</th><th>Phải thu</th><th>Trả hàng/Clearing</th><th>Hiệu lực</th><th>Người duyệt</th><th></th>
+      </tr></ng-template>
+      <ng-template pTemplate="body" let-r><tr>
+        <td>{{ r.policyVersion }}</td>
+        <td>{{ r.status }}</td>
+        <td>{{ r.cashAccountCode }} / {{ r.bankAccountCode }}</td>
+        <td>{{ r.revenueAccountCode }} / {{ r.vatOutputAccountCode }}</td>
+        <td>{{ r.cogsAccountCode || '—' }} / {{ r.inventoryAccountCode || '—' }}</td>
+        <td>{{ r.receivableAccountCode || '131 (mặc định)' }}</td>
+        <td>{{ r.salesReturnsAccountCode || '—' }} / {{ r.refundClearingAccountCode || '—' }}</td>
+        <td>{{ r.effectiveFrom }} → {{ r.effectiveTo || '∞' }}</td>
+        <td>{{ r.approvedBy || '—' }}</td>
+        <td>
+          @if (r.status === 'DRAFT') {
+            <button [disabled]="busyId() === r.id" (click)="approve(r)">Duyệt</button>
+          }
+          @if (r.status === 'APPROVED') {
+            <button [disabled]="busyId() === r.id" (click)="retire(r)">Thu hồi</button>
+          }
+        </td>
+      </tr></ng-template>
+    </p-table>
+  }
+</section>

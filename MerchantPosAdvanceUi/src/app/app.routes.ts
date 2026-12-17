@@ -100,13 +100,6 @@ export const routes: Routes = [
         pathMatch: 'full',
       },
       {
-        path: 'workspace',
-        loadComponent: () =>
-          import('./features/dashboard/pages/workspace-home/workspace-home.page').then(
-            (m) => m.WorkspaceHomePage,
-          ),
-      },
-      {
         path: 'business',
         loadComponent: () =>
           import('./features/dashboard/pages/business/business.page').then((m) => m.BusinessPage),
@@ -156,6 +149,13 @@ export const routes: Routes = [
             component: CategoryListPage,
           },
           {
+            path: 'templates',
+            loadComponent: () =>
+              import('./features/dashboard/pages/products/pages/product-templates/product-templates.page').then(
+                (m) => m.ProductTemplatesPage,
+              ),
+          },
+          {
             path: 'pricing',
             component: PricingHubPage,
           },
@@ -168,6 +168,41 @@ export const routes: Routes = [
             loadComponent: () =>
               import('./features/dashboard/pages/products/pages/stock-receipt/stock-receipt.page').then(
                 (m) => m.StockReceiptPage,
+              ),
+          },
+          {
+            path: 'issue',
+            loadComponent: () =>
+              import('./features/dashboard/pages/products/pages/stock-issue/stock-issue.page').then(
+                (m) => m.StockIssuePage,
+              ),
+          },
+          {
+            path: 'stocktake',
+            loadComponent: () =>
+              import('./features/dashboard/pages/products/pages/stock-take/stock-take.page').then(
+                (m) => m.StockTakePage,
+              ),
+          },
+          {
+            path: 'lots',
+            loadComponent: () =>
+              import('./features/dashboard/pages/products/pages/stock-lots/stock-lots.page').then(
+                (m) => m.StockLotsPage,
+              ),
+          },
+          {
+            path: 'store-selling',
+            loadComponent: () =>
+              import('./features/dashboard/pages/products/pages/store-selling/store-selling.page').then(
+                (m) => m.StoreSellingPage,
+              ),
+          },
+          {
+            path: 'daily-close',
+            loadComponent: () =>
+              import('./features/dashboard/pages/products/pages/stock-daily-close/stock-daily-close.page').then(
+                (m) => m.StockDailyClosePage,
               ),
           },
           {
@@ -251,6 +286,20 @@ export const routes: Routes = [
             component: MoneyOverviewPage,
           },
           {
+            path: 'money-accounts',
+            loadComponent: () =>
+              import('./features/dashboard/pages/settlements/pages/money-accounts/money-accounts.page').then(
+                (m) => m.MoneyAccountsPage,
+              ),
+          },
+          {
+            path: 'customer-debt',
+            loadComponent: () =>
+              import('./features/dashboard/pages/settlements/pages/customer-debt/customer-debt.page').then(
+                (m) => m.CustomerDebtPage,
+              ),
+          },
+          {
             path: 'config',
             component: PayOsConfigPage,
           },
@@ -278,6 +327,34 @@ export const routes: Routes = [
       {
         path: 'merchant_settings',
         component: MerchantSettingsPage,
+      },
+      {
+        path: 'accounting/journal',
+        loadComponent: () =>
+          import('./features/dashboard/pages/accounting/pages/journal/journal.page').then(
+            (m) => m.JournalPage,
+          ),
+      },
+      {
+        path: 'accounting/posting-obligations',
+        loadComponent: () =>
+          import(
+            './features/dashboard/pages/accounting/pages/posting-obligations/posting-obligations.page'
+          ).then((m) => m.PostingObligationsPage),
+      },
+      {
+        path: 'accounting/posting-mappings',
+        loadComponent: () =>
+          import(
+            './features/dashboard/pages/accounting/pages/posting-mappings/posting-mappings.page'
+          ).then((m) => m.PostingMappingsPage),
+      },
+      {
+        path: 'accounting/tax-aggregation',
+        loadComponent: () =>
+          import('./features/dashboard/pages/accounting/pages/tax-aggregation/tax-aggregation.page').then(
+            (m) => m.TaxAggregationPage,
+          ),
       },
       {
         path: 'tax-profiles',

@@ -114,14 +114,19 @@ public interface PermissionRepository extends JpaRepository<Permissions, String>
     @Query("""
             select permission from Permissions permission
             where permission.status = :status and permission.permissionScope in :scopes
+              and (:redelegableOnly = false or permission.grantClassification = 'REDELEGABLE')
               and (cast(:keyword as string) is null or locate(cast(:keyword as string), lower(permission.code)) > 0
                    or locate(cast(:keyword as string), lower(permission.resource)) > 0
                    or locate(cast(:keyword as string), lower(permission.action)) > 0
                    or locate(cast(:keyword as string), lower(permission.description)) > 0)
             """)
+    // redelegableOnly=true cho catalog nghiệp vụ non-owner: chỉ permission
+    // grant_classification=REDELEGABLE; chưa phân loại (null) không hiện
+    // và không cấp mới được (REVIEW-05, không fallback cột delegable).
+    // Directory hệ thống (System Portal) truyền false để giữ contract cũ.
     Page<Permissions> searchActiveByScopes(@Param("keyword") String keyword,
             @Param("scopes") Collection<PermissionScope> scopes, @Param("status") RoleStatus status,
-            Pageable pageable);
+            @Param("redelegableOnly") boolean redelegableOnly, Pageable pageable);
 
     @Query("""
             select permission from RolePermissionsAssignment link

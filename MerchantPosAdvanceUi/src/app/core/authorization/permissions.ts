@@ -39,7 +39,9 @@ export const PERMISSIONS = {
     ROLE_ASSIGNMENT_REQUEST: 'ROLE_ASSIGNMENT_REQUEST',
     ROLE_REQUEST_APPROVAL: 'ROLE_REQUEST_APPROVAL',
     RESOURCE_SHARING_MANAGEMENT: 'RESOURCE_SHARING_MANAGEMENT',
-    AUTHORIZATION_AUDIT: 'AUTHORIZATION_AUDIT',
+    // ALIAS đã migrate: gate FE dùng mã canonical đã seed ROLE_AUDIT_READ (backend không consume AUTHORIZATION_AUDIT).
+    AUTHORIZATION_AUDIT: 'ROLE_AUDIT_READ',
+    ROLE_AUDIT_READ: 'ROLE_AUDIT_READ',
     PERMISSION_CATALOG_MANAGEMENT: 'PERMISSION_CATALOG_MANAGEMENT',
   },
   CATEGORY: {
@@ -89,12 +91,14 @@ export const PERMISSIONS = {
     POS_OPERATION: 'POS_OPERATION',
     DIRECTORY: 'ORDER_DIRECTORY',
     CANCELLATION: 'ORDER_CANCELLATION',
-    PAYMENT_CONFIRM: 'ORDER_PAYMENT_CONFIRM',
-    PAYMENT_CONFIRM_OWN: 'ORDER_PAYMENT_CONFIRM_OWN',
     RETURN_REQUEST: 'ORDER_RETURN_REQUEST',
     RETURN_APPROVAL: 'ORDER_RETURN_APPROVAL',
     RETURN_INSPECTION: 'ORDER_RETURN_INSPECTION',
     PAYMENT_EXCEPTION: 'ORDER_PAYMENT_EXCEPTION',
+    // Thu ngân chỉ xác nhận thanh toán cho đơn do chính mình tạo; không thay thế quyền rộng PAYMENT_OPERATION.
+    // Quyền rộng xác nhận thanh toán mọi đơn trong phạm vi cửa hàng (quản lý), tách khỏi quyền OWN của thu ngân.
+    PAYMENT_CONFIRM: 'ORDER_PAYMENT_CONFIRM',
+    PAYMENT_CONFIRM_OWN: 'ORDER_PAYMENT_CONFIRM_OWN',
     RECEIPT: 'ORDER_RECEIPT',
     SALES_REPORT: 'SALES_REPORT',
   },
@@ -127,6 +131,8 @@ export const PERMISSIONS = {
     TAX_EVIDENCE_VIEW: 'TAX_EVIDENCE_VIEW',
     ACCOUNTING_LEDGER_MANAGEMENT: 'ACCOUNTING_LEDGER_MANAGEMENT',
     ACCOUNTING_RECONCILIATION: 'ACCOUNTING_RECONCILIATION',
+    // DEC-AUTH-11: mutation thử lại ghi sổ tách khỏi quyền đọc đối soát/báo cáo.
+    ACCOUNTING_POSTING_RETRY: 'ACCOUNTING_POSTING_RETRY',
     ACCOUNTING_REPORT: 'ACCOUNTING_REPORT',
     TAX_REPORT: 'TAX_REPORT',
     INVOICE_MANAGEMENT: 'INVOICE_MANAGEMENT',
@@ -185,18 +191,14 @@ export const ACTION_POLICIES = {
   UNIMPLEMENTED: { unsupported: true },
 } as const satisfies Record<string, AuthorizationPolicy>;
 
-// Phát hành và gửi lại cần quyền mời và gán vai trò.
+// Existing invite command assigns roles atomically; keep assignment and delegation requirements.
 export const STAFF_INVITE_POLICY = {
   contexts: ['MERCHANT', 'STORE'],
   allOf: [
     PERMISSIONS.MEMBERSHIP.INVITATION,
     PERMISSIONS.AUTHORIZATION.ROLE_ASSIGNMENT,
+    LEGACY_PERMISSION_CONSTRAINTS.DELEGATE,
   ],
-} as const satisfies AuthorizationPolicy;
-
-export const STAFF_INVITE_REVOKE_POLICY = {
-  contexts: ['MERCHANT', 'STORE'],
-  allOf: [PERMISSIONS.MEMBERSHIP.INVITATION],
 } as const satisfies AuthorizationPolicy;
 
 export const STAFF_ASSIGN_POLICY = {
@@ -207,3 +209,27 @@ export const STAFF_ASSIGN_POLICY = {
     LEGACY_PERMISSION_CONSTRAINTS.DELEGATE,
   ],
 } as const satisfies AuthorizationPolicy;
+
+/**
+ * ALIAS -> canonical (DEC-AUTH-01/06, evidence CANONICAL_CATALOG_CONSUMER_EVIDENCE).
+ * Chỉ để tra cứu/migrate dần: các mã dưới đây còn được backend ViewAction/endpoint
+ * consume nên KHÔNG đổi giá trị hằng FE cho tới khi backend đồng bộ, tránh vỡ gate.
+ * AUTHORIZATION_AUDIT là ngoại lệ đã migrate ở trên vì backend không consume.
+ */
+export const PERMISSION_ALIAS_TO_CANONICAL = {
+  CATEGORY_CATALOG: 'CATEGORY_READ',
+  MEMBERSHIP_DIRECTORY: 'STAFF_READ',
+  ORDER_CANCELLATION: 'ORDER_CANCEL',
+  ORDER_DIRECTORY: 'ORDER_READ',
+  ORDER_RETURN_INSPECTION: 'SALES_RETURN_INSPECT',
+  ORDER_RETURN_REQUEST: 'SALES_RETURN_REQUEST_CREATE',
+  PRICE_CATALOG: 'PRICING_READ',
+  PRODUCT_CATALOG: 'PRODUCT_READ',
+  PROMOTION_CATALOG: 'PROMOTION_READ',
+  REFUND_APPROVAL: 'SALES_RETURN_REFUND_APPROVE',
+  REFUND_DISBURSEMENT: 'SALES_REFUND_EXECUTE',
+  ROLE_ASSIGNMENT: 'ROLE_ASSIGN',
+  ROLE_DIRECTORY: 'ROLE_READ',
+  STOCK_ADJUSTMENT_MANAGEMENT: 'INVENTORY_ADJUST',
+  STORE_DIRECTORY: 'STORE_READ',
+} as const;

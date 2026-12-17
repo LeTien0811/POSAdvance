@@ -1,10 +1,9 @@
 package com.posadvance.platform.category.internal.service;
 
+import com.posadvance.platform.category.api.CategoryWriteApi;
 import com.posadvance.platform.category.api.ProductCategoryAssignmentWriteApi;
 import com.posadvance.platform.category.api.dto.ProductCategoryDto;
 import com.posadvance.platform.category.internal.entity.ProductCategoryAssignment;
-import com.posadvance.platform.category.internal.repository.CategoryRepository;
-import com.posadvance.platform.category.internal.repository.MerchantCategoryRepository;
 import com.posadvance.platform.category.internal.repository.ProductCategoryAssignmentRepository;
 import com.posadvance.platform.product.api.MerchantProductQueryApi;
 import com.posadvance.platform.common.context.CurrentActorContext;
@@ -25,8 +24,7 @@ import java.time.ZoneId;
 public class ProductCategoryAssignmentWriteApiImpl implements ProductCategoryAssignmentWriteApi {
 
     private final ProductCategoryAssignmentRepository repository;
-    private final CategoryRepository categoryRepository;
-    private final MerchantCategoryRepository merchantCategoryRepository;
+    private final CategoryWriteApi categoryWriteApi;
     private final MerchantProductQueryApi merchantProductQueryApi;
     private final CurrentActorContextProvider catProvider;
 
@@ -90,15 +88,12 @@ public class ProductCategoryAssignmentWriteApiImpl implements ProductCategoryAss
         if (!merchantProductQueryApi.existsProduct(actor.merchantId(), productId)) {
             throw new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND);
         }
-        var category = categoryRepository.findByCategoryId(categoryId)
-                .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
-        if (!"ACTIVE".equals(category.getStatus())) {
-            throw new BusinessException("CATEGORY_INACTIVE", HttpStatus.BAD_REQUEST);
-        }
-        if (!category.isInitialCategory()
-                && !merchantCategoryRepository.existsByMerchantIdAndCategoryId(actor.merchantId(), categoryId)) {
-            throw new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND);
-        }
+        // Khóa hàng danh mục + kiểm tra ACTIVE/thuộc Merchant qua contract
+        // của Category; khóa giữ tới hết transaction nên tắt/thay thế
+        // danh mục không chạy xen giữa kiểm tra và ghi assignment.
+        // Đường tạo Product, adopt template (qua AtomicProductCreateApi)
+        // và đổi danh mục đều đi qua đây.
+        categoryWriteApi.lockActiveCategory(actor.merchantId(), categoryId);
     }
 
     private boolean isNullOrBlank(String value) {

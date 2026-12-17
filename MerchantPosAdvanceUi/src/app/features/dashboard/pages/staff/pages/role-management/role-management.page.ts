@@ -10,13 +10,16 @@ import { RoleManagementService } from '../../../../../../core/services/merchants
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
 import { HasPermissionDirective } from '../../../../../../core/authorization/has-permission.directive';
 import { PERMISSIONS } from '../../../../../../core/authorization/permissions';
-import { BusinessRoleDefinition, SystemPermission, RoleAudit, permissionGroups } from '../../../../../../core/models/staff-access.model';
+import { BusinessRoleDefinition, SystemPermission, RoleAudit, permissionGroups, capabilityLabel } from '../../../../../../core/models/staff-access.model';
 import { SearchBarComponent } from '../../../../../../shared/components/search-bar/search-bar.component';
+import { permissionLabel } from '../../../../../../core/models/permission-labels';
 import { ROLE_AUDIT_LABELS } from '../../models/role-audit.labels';
 @Component({selector: 'app-role-management', standalone: true, imports: [CommonModule, FormsModule, TableModule, DialogModule, SkeletonModule, HasPermissionDirective, SearchBarComponent], templateUrl: './role-management.page.html', changeDetection: ChangeDetectionStrategy.OnPush})
 export class RoleManagementPage {
   readonly authorization = inject(AuthorizationFacade);
   get permissions() { return PERMISSIONS; }
+  readonly capabilityLabel = capabilityLabel;
+  readonly permissionLabel = permissionLabel;
   get auditLabels() { return ROLE_AUDIT_LABELS; }
   private readonly service = inject(RoleManagementService);
   private readonly destroy = inject(DestroyRef);
@@ -51,7 +54,7 @@ export class RoleManagementPage {
     const filtered = q
       ? list.filter(
           p =>
-            p.code.toLowerCase().includes(q) ||
+            p.code.toLowerCase().includes(q) || permissionLabel(p).toLowerCase().includes(q) ||
             p.action.toLowerCase().includes(q) ||
             (p.description && p.description.toLowerCase().includes(q)) ||
             (this.resourceLabels[p.resource] && this.resourceLabels[p.resource].toLowerCase().includes(q))

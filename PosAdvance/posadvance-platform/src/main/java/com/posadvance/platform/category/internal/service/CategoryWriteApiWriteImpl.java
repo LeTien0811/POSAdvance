@@ -1,6 +1,7 @@
 package com.posadvance.platform.category.internal.service;
 
 import com.posadvance.platform.category.api.CategoryWriteApi;
+import com.posadvance.platform.category.api.dto.CategoryReplacementPreview;
 import com.posadvance.platform.category.api.dto.CategoryResponse;
 import com.posadvance.platform.category.api.dto.ManagerCategoryMerchantRequest;
 import com.posadvance.platform.category.api.enums.ScopeEnum;
@@ -13,6 +14,7 @@ import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.utils.CleanNewEntityUtils;
 import lombok.RequiredArgsConstructor;
+import com.posadvance.platform.product.api.MerchantProductCategoryApi;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +26,7 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
     private final CategoryRepository categoryRepository;
     private final MerchantCategoryRepository assignmentRepository;
     private final CurrentActorContextProvider catProvider;
+    private final MerchantProductCategoryApi merchantProductCategoryApi;
 
     @Override
     @Transactional
@@ -98,13 +101,18 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
         CurrentActorContext actor = requireMerchantActor();
-        Category category = categoryRepository.findByCategoryId(categoryId)
-                .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
+        Category category = lockCategory(categoryId);
 
         if (category.isInitialCategory()) {
             throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
         }
         requireOwned(actor, categoryId);
+        // Optimistic locking: client gửi phiên bản đã đọc; lệch nghĩa là
+        // danh mục đã bị sửa ở nơi khác, không ghi đè âm thầm.
+        if (request.expectedVersion() != null
+                && !request.expectedVersion().equals(category.getVersion())) {
+            throw new BusinessException("CATEGORY_VERSION_CONFLICT", HttpStatus.CONFLICT);
+        }
         // CAT-02: code is immutable in a normal update.
         if (!isNullOrBlank(request.code())
                 && !request.code().trim().equalsIgnoreCase(category.getCode())) {
@@ -114,7 +122,12 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         category.setName(CleanNewEntityUtils.checkFieldUpdate(request.name(), category.getName()));
         category.setDescription(CleanNewEntityUtils.checkFieldUpdate(request.description(), category.getDescription()));
         if (!isNullOrBlank(request.status())) {
-            category.setStatus(normalizeStatus(request.status()));
+            String newStatus = normalizeStatus(request.status());
+            // Không cho tắt danh mục còn sản phẩm qua đường update; phải dùng thay thế.
+            if ("INACTIVE".equals(newStatus) && !"INACTIVE".equals(category.getStatus())) {
+                requireNoAssignedProducts(actor, categoryId);
+            }
+            category.setStatus(newStatus);
         }
         if (request.sortOrder() != null) {
             category.setSortOrder(request.sortOrder());
@@ -135,7 +148,9 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         updateStatus(categoryId, "ACTIVE");
     }
 
-    private void updateStatus(String categoryId, String status) {
+    @Override
+    @Transactional(readOnly = true)
+    public CategoryReplacementPreview previewReplacement(String categoryId) {
         if (isNullOrBlank(categoryId)) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
@@ -146,7 +161,97 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
             throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
         }
         requireOwned(actor, categoryId);
+        // Chỉ đếm trong phạm vi Merchant của WorkingContext, như lúc chuyển thật.
+        return new CategoryReplacementPreview(categoryId, countAssignedProducts(actor, categoryId));
+    }
+
+    @Override
+    @Transactional
+    public int replaceAndInactivate(String categoryId, String replacementCategoryId) {
+        if (isNullOrBlank(categoryId) || isNullOrBlank(replacementCategoryId)
+                || categoryId.equals(replacementCategoryId)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        CurrentActorContext actor = requireMerchantActor();
+        // Khóa cả hai hàng theo thứ tự categoryId để tránh deadlock khi
+        // hai replacement ngược chiều chạy đồng thời.
+        String firstId = categoryId.compareTo(replacementCategoryId) < 0 ? categoryId : replacementCategoryId;
+        String secondId = firstId.equals(categoryId) ? replacementCategoryId : categoryId;
+        Category first = lockCategory(firstId);
+        Category second = lockCategory(secondId);
+        Category category = firstId.equals(categoryId) ? first : second;
+        Category replacement = firstId.equals(categoryId) ? second : first;
+        if (category.isInitialCategory()) {
+            throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
+        }
+        requireOwned(actor, categoryId);
+        // Danh mục thay thế phải thuộc Merchant (hoặc SYSTEM đã adopt) và đang ACTIVE.
+        requireOwned(actor, replacementCategoryId);
+        if (!"ACTIVE".equals(replacement.getStatus())) {
+            throw new BusinessException("CATEGORY_INACTIVE", HttpStatus.BAD_REQUEST);
+        }
+        // Chuyển sản phẩm qua contract của Product trong cùng transaction;
+        // merchant chỉ từ WorkingContext, Category không chạm bảng Catalog.
+        int moved = merchantProductCategoryApi.reassignCategory(
+                actor.merchantId(), categoryId, replacementCategoryId, actor.membershipId());
+        category.setStatus("INACTIVE");
+        return moved;
+    }
+
+    @Override
+    @Transactional
+    public void lockActiveCategory(String merchantId, String categoryId) {
+        if (isNullOrBlank(merchantId) || isNullOrBlank(categoryId)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        // Khóa trước, kiểm tra sau: trạng thái đọc được là trạng thái đã khóa,
+        // tắt/thay thế đồng thời phải chờ transaction gán sản phẩm kết thúc.
+        // @Transactional mặc định REQUIRED nên khóa tham gia transaction của
+        // caller (gán sản phẩm) và giữ tới khi transaction đó kết thúc.
+        Category category = lockCategory(categoryId.trim());
+        if (!"ACTIVE".equals(category.getStatus())) {
+            throw new BusinessException("CATEGORY_INACTIVE", HttpStatus.BAD_REQUEST);
+        }
+        if (!category.isInitialCategory()
+                && !assignmentRepository.existsByMerchantIdAndCategoryId(merchantId, categoryId.trim())) {
+            // Không lộ tồn tại danh mục của Merchant khác.
+            throw new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND);
+        }
+    }
+
+    private Category lockCategory(String categoryId) {
+        return categoryRepository.findByCategoryIdForUpdate(categoryId)
+                .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
+    }
+
+    private void updateStatus(String categoryId, String status) {
+        if (isNullOrBlank(categoryId)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        CurrentActorContext actor = requireMerchantActor();
+        Category category = lockCategory(categoryId);
+        if (category.isInitialCategory()) {
+            throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
+        }
+        requireOwned(actor, categoryId);
+        // Tắt danh mục còn sản phẩm bị chặn: dùng replace-and-inactivate để
+        // chuyển sản phẩm sang danh mục thay thế trong cùng transaction.
+        if ("INACTIVE".equals(status) && !"INACTIVE".equals(category.getStatus())) {
+            requireNoAssignedProducts(actor, categoryId);
+        }
         category.setStatus(status);
+    }
+
+    private long countAssignedProducts(CurrentActorContext actor, String categoryId) {
+        return merchantProductCategoryApi.countByMerchantAndCategory(
+                actor.merchantId(), categoryId);
+    }
+
+    private void requireNoAssignedProducts(CurrentActorContext actor, String categoryId) {
+        if (countAssignedProducts(actor, categoryId) > 0) {
+            throw new BusinessException(
+                    "CATEGORY_HAS_PRODUCTS_USE_REPLACEMENT", HttpStatus.CONFLICT);
+        }
     }
 
     private CurrentActorContext requireMerchantActor() {

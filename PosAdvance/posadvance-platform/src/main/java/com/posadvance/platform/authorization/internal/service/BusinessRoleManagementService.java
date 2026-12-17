@@ -29,6 +29,7 @@ import com.posadvance.platform.membership.api.memberRole.MemberRoleImpactApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantQueryApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantStoreAssignmentApi;
 import com.posadvance.platform.store.api.StoreQueryApi;
+import com.posadvance.platform.group.api.GroupCapabilityApi;
 import com.posadvance.platform.group.api.GroupQueryApi;
 import com.posadvance.platform.group.api.GroupWriteApi;
 import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
@@ -71,6 +72,7 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
     private final GroupQueryApi groups;
     private final GroupWriteApi groupWriter;
     private final OrganizationBranchApi branches;
+    private final GroupCapabilityApi capabilities;
 
     @Value("${app.authorization.group-owner-role-code:}")
     private String groupOwnerRoleCode;
@@ -92,6 +94,14 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
             throw new BusinessException("ROLE_MANAGEMENT_DENIED", HttpStatus.FORBIDDEN);
         }
         return actor;
+    }
+
+    /** Tín hiệu Owner thật: membershipType do provider phân giải (cùng
+     *  semantics SecurityUtils/MemberContextApiImpl), không suy từ ROLE_MANAGEMENT. */
+    private boolean isVerifiedOwner(CurrentActorContext actor) {
+        return actor != null && ("MERCHANT_OWNER".equals(actor.membershipType())
+                || "GROUP_OWNER".equals(actor.membershipType())
+                || "BUSINESS_OWNER".equals(actor.membershipType()));
     }
 
     private String required(String value, String error) {
@@ -118,7 +128,21 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
     }
 
     private List<Permissions> lockPermissions(List<PermissionRequest> requested, MembershipScope memberScope,
-            RoleScope roleScope) {
+            RoleScope roleScope, boolean verifiedOwner) {
+        return lockPermissions(requested, memberScope, roleScope, verifiedOwner, java.util.Set.of());
+    }
+
+    /**
+     * existingIds: assignment đang active của Role khi cập nhật. Quyền đã
+     * gán từ trước được bảo toàn nguyên trạng kể cả khi actor hiện tại
+     * không cấp mới được (vd protected do Owner cấp, nay quản lý sửa tên
+     * Role): không phải grant mới nên không qua canGrantPermission, nhưng
+     * vẫn phải ACTIVE và không thuộc scope SYSTEM. Tập
+     * quyền thay đổi vẫn bị chặn ở caller (ROLE_PERMISSION_COPY_REQUIRED)
+     * nên đường này không mở rộng quyền âm thầm.
+     */
+    private List<Permissions> lockPermissions(List<PermissionRequest> requested, MembershipScope memberScope,
+            RoleScope roleScope, boolean verifiedOwner, java.util.Set<String> existingIds) {
         if (requested == null || requested.isEmpty() || requested.size() > 200) {
             throw invalid("ROLE_PERMISSIONS_REQUIRED");
         }
@@ -132,9 +156,29 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         for (String id : ids) {
             Permissions permission = permissions.lockById(id).orElseThrow(() -> invalid("PERMISSION_NOT_FOUND"));
             entityManager.refresh(permission, LockModeType.PESSIMISTIC_WRITE);
+            // Assignment hiện hữu được bảo toàn nhưng không bypass kiểm tra
+            // trạng thái/phạm vi (REVIEW-05): permission đã INACTIVE hoặc
+            // scope SYSTEM không được giữ lại qua đường cập nhật Role.
+            if (existingIds.contains(id)) {
+                if (permission.getStatus() != RoleStatus.ACTIVE
+                        || permission.getPermissionScope()
+                                == com.posadvance.platform.authorization.api.permission.PermissionScope.SYSTEM) {
+                    throw new BusinessException("ROLE_PERMISSION_NOT_DELEGABLE", HttpStatus.FORBIDDEN);
+                }
+                selected.add(permission);
+                continue;
+            }
+            // Grant mới chỉ theo grant_classification (REVIEW-05): chưa phân
+            // loại (null) bị chặn với mọi actor kể cả Owner, bất kể cột
+            // delegable; SYSTEM/chưa phân loại scope cũng luôn bị chặn, kể
+            // cả gọi API trực tiếp bỏ qua frontend.
+            if (!policy.isClassifiedBusinessScope(permission.getPermissionScope())) {
+                throw new BusinessException("ROLE_PERMISSION_NOT_DELEGABLE", HttpStatus.FORBIDDEN);
+            }
             if (permission.getStatus() != RoleStatus.ACTIVE
-                    || !policy.canIncludePermissionInRole(true, memberScope, roleScope,
-                            permission.getPermissionScope())) {
+                    || !policy.canGrantPermission(true, verifiedOwner, memberScope, roleScope,
+                            permission.getPermissionScope(), permission.getDelegable(),
+                            permission.getGrantClassification())) {
                 throw new BusinessException("ROLE_PERMISSION_SCOPE_DENIED", HttpStatus.FORBIDDEN);
             }
             selected.add(permission);
@@ -146,7 +190,16 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         return PermissionsResponse.builder().permissionId(permission.getPermissionId()).code(permission.getCode())
                 .resource(permission.getResource()).action(permission.getAction())
                 .permissionScope(permission.getPermissionScope()).description(permission.getDescription())
-                .status(permission.getStatus().name()).build();
+                .status(permission.getStatus().name())
+                .delegable(permission.getStatus() == RoleStatus.ACTIVE
+                        && policy.isRedelegable(permission.getGrantClassification(),
+                                permission.getDelegable(), permission.getPermissionScope()))
+                .redelegable(permission.getStatus() == RoleStatus.ACTIVE
+                        && policy.isRedelegable(permission.getGrantClassification(),
+                                permission.getDelegable(), permission.getPermissionScope()))
+                .systemOnly(permission.getPermissionScope()
+                        == com.posadvance.platform.authorization.api.permission.PermissionScope.SYSTEM)
+                .build();
     }
 
     private record RoleOwner(String scope, String id, String groupId) {}
@@ -222,7 +275,7 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         String name = required(request.getName(), "ROLE_NAME_REQUIRED");
         String description = required(request.getDescription(), "ROLE_DESCRIPTION_REQUIRED");
         if (roles.existsByCode(code)) throw new BusinessException("ROLE_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
-        List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope);
+        List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope, isVerifiedOwner(actor));
 
         BusinessRoles role = roles.saveAndFlush(BusinessRoles.builder().code(code).name(name).description(description)
                 .createdByDomain(actor.membershipScope()).roleScope(roleScope.name()).initialRole(false)
@@ -293,7 +346,8 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
             entityManager.refresh(link, LockModeType.PESSIMISTIC_WRITE);
             if (link.isActive()) beforeIds.add(link.getPermissionId());
         }
-        List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope);
+        List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope,
+                isVerifiedOwner(actor), new java.util.HashSet<>(beforeIds));
         String before = roleState(role, beforeIds);
         java.util.Set<String> wanted = new java.util.HashSet<>();
         for (Permissions permission : selected) wanted.add(permission.getPermissionId());
@@ -421,7 +475,8 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
             if (roleScope != RoleScope.GROUP && roleScope != RoleScope.MERCHANT && roleScope != RoleScope.STORE) {
                 throw new BusinessException("ROLE_ACCESS_DENIED", HttpStatus.FORBIDDEN);
             }
-            List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope);
+            List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope, isVerifiedOwner(actor));
+            requireCapabilitiesForPresetCopy(actor, owner, selected);
             String name = required(request.getName(), "ROLE_NAME_REQUIRED");
             String description = required(request.getDescription(), "ROLE_DESCRIPTION_REQUIRED");
             String code = "CUSTOM_" + UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT);
@@ -448,6 +503,39 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
                     .roleScope(copy.getRoleScope()).status(RoleStatus.ACTIVE).createdAt(copy.getCreatedAt())
                     .version(copy.getVersion()).permissions(responsePermissions).build();
         });
+    }
+
+    /**
+     * Capability-aware preset copy (DEC-AUTH): quyền có requiredCapability
+     * chỉ được sao chép khi capability đã được chọn cho Group/Merchant
+     * (Selected cho phép chuẩn bị trước khi Effective; chưa chọn = chặn
+     * fail-closed, không cấp quyền của module chưa bật). Backend vẫn
+     * enforce capability tại endpoint nghiệp vụ khi thực thi.
+     */
+    private void requireCapabilitiesForPresetCopy(CurrentActorContext actor, RoleOwner owner,
+            List<Permissions> selected) {
+        java.util.Set<String> required = new java.util.TreeSet<>();
+        for (Permissions permission : selected) {
+            String capability = PermissionQueryApiImpl.requiredCapability(permission);
+            if (capability != null) required.add(capability);
+        }
+        if (required.isEmpty()) return;
+        String groupId = owner.groupId();
+        String merchantId = actor.merchantId();
+        if (groupId == null && merchantId != null) {
+            groupId = branches.findActiveMerchantBranch(merchantId)
+                    .map(branch -> branch.groupId()).orElse(null);
+        }
+        if (groupId == null) {
+            throw new BusinessException("CAPABILITY_NOT_SELECTED", HttpStatus.FORBIDDEN);
+        }
+        for (String capability : required) {
+            var state = capabilities.state(groupId, merchantId, actor.storeId(),
+                    GroupCapabilityApi.Capability.valueOf(capability));
+            if (state == null || (!state.selected() && !state.effective())) {
+                throw new BusinessException("CAPABILITY_NOT_SELECTED:" + capability, HttpStatus.FORBIDDEN);
+            }
+        }
     }
 
     private BusinessRolesResponse statusResponse(BusinessRoles role, String merchantId) {

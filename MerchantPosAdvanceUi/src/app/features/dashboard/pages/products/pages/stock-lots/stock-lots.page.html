@@ -1,0 +1,165 @@
+<div class="h-full flex flex-col bg-greyScale-0 flex-1 min-h-0">
+  <header class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-4 border-b border-greyScale-100 flex-shrink-0">
+    <div>
+      <h1 class="title-h2">Lô Hàng</h1>
+      <p class="body-small mt-1 text-greyScale-500">
+        Tra cứu lô theo sản phẩm tại {{ storeContext.currentStoreName() }}, sắp xếp hạn gần nhất trước (FEFO).
+        Có thể sắp thứ tự xuất lô thủ công bên dưới; phân bổ thật khi bán/xuất vẫn do server thực hiện theo thứ tự đã lưu rồi tới FEFO/FIFO.
+      </p>
+    </div>
+    <a routerLink="/dashboard/products/inventory"
+      class="px-3 py-2 rounded-lg border border-greyScale-300 hover:bg-greyScale-50 text-greyScale-700 text-xs font-medium transition cursor-pointer">
+      Tra cứu tồn kho
+    </a>
+  </header>
+
+  @if (error()) {
+    <div role="alert" class="m-4 mb-0 p-4 rounded-xl bg-alertError-25 border border-alertError-100 flex items-center justify-between">
+      <span class="text-xs sm:text-sm text-alertError-200 font-medium">{{ error() }}</span>
+      <button type="button" (click)="loadLots()" class="px-3 py-1.5 rounded-lg bg-alertError-200 text-white text-xs font-semibold hover:bg-alertError-300 transition">Tải lại</button>
+    </div>
+  }
+
+  <div class="p-4 flex flex-col gap-4 flex-1 min-h-0 overflow-auto">
+    @if (!canView()) {
+      <p class="text-xs sm:text-sm">Tra cứu lô hàng cần quyền INVENTORY_LOT_MANAGEMENT trong ngữ cảnh hiện tại.</p>
+    } @else {
+      <div class="rounded-xl bg-white border border-greyScale-100 shadow-xs p-4 flex flex-wrap gap-3 items-end">
+        @if (!storeContext.currentStoreId()) {
+          <p role="alert" class="text-xs sm:text-sm w-full">Hãy chọn cửa hàng cụ thể ở bộ chuyển ngữ cảnh trước khi tra cứu lô.</p>
+        }
+        <label class="text-xs">Tìm sản phẩm
+          <input name="keyword" [(ngModel)]="keyword" (ngModelChange)="search()" class="block mt-1 border rounded-lg px-2 py-1.5"
+            placeholder="Tên hoặc SKU" /></label>
+        <label class="text-xs flex-1 min-w-48">Sản phẩm
+          <select name="productId" [(ngModel)]="productId" (ngModelChange)="loadLots()" class="block mt-1 w-full border rounded-lg px-2 py-1.5">
+            <option value="">— Chọn sản phẩm để xem lô —</option>
+            @for (p of products(); track p.productId) {
+              <option [value]="p.productId">{{ p.name }} ({{ p.sku }})</option>
+            }
+          </select></label>
+      </div>
+
+      <div class="rounded-xl bg-white border border-greyScale-100 overflow-hidden shadow-xs">
+        <p-table [value]="lots()" [loading]="loading()" [rowHover]="true" [scrollable]="true"
+          responsiveLayout="scroll" styleClass="p-datatable-sm w-full bg-white text-slate-800">
+          <ng-template pTemplate="header"><tr class="bg-greyScale-50 border-b border-greyScale-100">
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">Mã lô</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">Nhà cung cấp</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">Ngày nhập</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">Hạn sử dụng</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap text-right">Nhập ban đầu</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap text-right">Tồn thực tế</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap text-right">Đã giữ chỗ</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap text-right">Khả dụng</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap text-right">Giá vốn</th>
+            <th class="p-3 font-bold text-greyScale-900 text-xs sm:text-sm whitespace-nowrap">Trạng thái</th>
+          </tr></ng-template>
+          <ng-template pTemplate="body" let-lot><tr class="border-b border-greyScale-100 hover:bg-greyScale-25 transition-colors">
+            <td class="p-3 font-mono font-semibold text-primary-300">{{ lot.lotCode || '—' }}</td>
+            <td class="p-3 text-greyScale-600 text-xs whitespace-nowrap">{{ lot.supplierName || '—' }}</td>
+            <td class="p-3 text-greyScale-600 text-xs whitespace-nowrap">{{ lot.receivedAt ? (lot.receivedAt | date:'dd/MM/yyyy') : '—' }}</td>
+            <td class="p-3 whitespace-nowrap">
+              @if (lot.expiryAt) {
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                  [ngClass]="{ 'bg-alertError-25 text-alertError-200': expiryState(lot) === 'expired',
+                    'bg-alertWarning-25 text-alertWarning-200': expiryState(lot) === 'near',
+                    'bg-alertSuccess-25 text-alertSuccess-200': expiryState(lot) === 'ok' }">
+                  {{ lot.expiryAt | date:'dd/MM/yyyy' }}{{ expiryState(lot) === 'expired' ? ' · đã hết hạn' : expiryState(lot) === 'near' ? ' · sắp hết hạn' : '' }}
+                </span>
+              } @else { <span class="text-greyScale-400 text-xs">Không hạn</span> }
+            </td>
+            <td class="p-3 text-right whitespace-nowrap">{{ lot.initialQty ?? '—' }}</td>
+            <td class="p-3 text-right whitespace-nowrap font-semibold">{{ lot.onHandQty ?? '—' }}</td>
+            <td class="p-3 text-right whitespace-nowrap">{{ lot.reservedQty ?? '—' }}</td>
+            <td class="p-3 text-right whitespace-nowrap">{{ availableQty(lot) ?? '—' }}</td>
+            <td class="p-3 text-right whitespace-nowrap">{{ lot.unitCost != null ? (lot.unitCost | number:'1.0-0') + ' ₫' : '—' }}</td>
+            <td class="p-3 whitespace-nowrap text-xs">{{ statusLabel(lot.status) }}</td>
+          </tr></ng-template>
+          <ng-template pTemplate="emptymessage"><tr><td colspan="10" class="text-center py-12 text-greyScale-400">
+            <p class="text-sm font-medium text-greyScale-600">
+              {{ loading() ? 'Đang tải…'
+                : !selectedProduct() ? 'Chọn sản phẩm để xem các lô của sản phẩm tại cửa hàng đang chọn'
+                : 'Sản phẩm này chưa có lô nào tại cửa hàng đang chọn' }}
+            </p>
+          </td></tr></ng-template>
+        </p-table>
+      </div>
+
+      @if (selectedProduct() && lots().length) {
+        <div class="rounded-xl bg-white border border-greyScale-100 shadow-xs p-4 flex flex-col gap-3">
+          <div>
+            <h2 class="text-sm font-bold text-greyScale-900">Phân bổ lô thủ công — thứ tự xuất trước</h2>
+            <p class="text-xs text-greyScale-500 mt-1">
+              Đưa lô vào danh sách và sắp xếp: server xuất các lô này theo đúng thứ tự khi bán/xuất,
+              phần còn lại theo FEFO/FIFO. Chỉ lô đang dùng, chưa hết hạn và còn khả dụng mới chọn được.
+            </p>
+          </div>
+          @if (orderMessage()) {
+            <p role="status" class="text-xs sm:text-sm rounded-lg bg-greyScale-50 border border-greyScale-100 px-3 py-2">{{ orderMessage() }}</p>
+          }
+          <ol class="flex flex-col gap-2">
+            @for (lot of orderedLots(); track lot.lotId; let i = $index) {
+              <li class="flex flex-wrap items-center gap-2 rounded-lg border border-greyScale-100 px-3 py-2">
+                <span class="text-xs font-bold w-6">{{ i + 1 }}.</span>
+                <span class="font-mono font-semibold text-primary-300 text-sm">{{ lot.lotCode || lot.lotId }}</span>
+                <span class="text-xs text-greyScale-500">Khả dụng {{ availableQty(lot) }}
+                  @if (lot.expiryAt) { · HSD {{ lot.expiryAt | date:'dd/MM/yyyy' }} }</span>
+                <span class="ml-auto flex gap-1">
+                  <button type="button" (click)="moveLot(lot.lotId, -1)" [disabled]="i === 0 || savingOrder()"
+                    class="px-2 py-1 rounded-lg border border-greyScale-300 text-xs disabled:opacity-40">↑ Trước</button>
+                  <button type="button" (click)="moveLot(lot.lotId, 1)" [disabled]="i === orderedLots().length - 1 || savingOrder()"
+                    class="px-2 py-1 rounded-lg border border-greyScale-300 text-xs disabled:opacity-40">↓ Sau</button>
+                  <button type="button" (click)="excludeLot(lot.lotId)" [disabled]="savingOrder()"
+                    class="px-2 py-1 rounded-lg border border-greyScale-300 text-xs disabled:opacity-40">Gỡ</button>
+                </span>
+              </li>
+            } @empty {
+              <li class="text-xs text-greyScale-500">Chưa có lô ưu tiên thủ công — xuất theo FEFO/FIFO mặc định.</li>
+            }
+          </ol>
+          @if (unorderedLots().length) {
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs text-greyScale-500">Thêm lô vào thứ tự:</span>
+              @for (lot of unorderedLots(); track lot.lotId) {
+                <button type="button" (click)="includeLot(lot.lotId)" [disabled]="savingOrder()"
+                  class="px-2 py-1 rounded-lg border border-greyScale-300 text-xs hover:bg-greyScale-50 disabled:opacity-40">
+                  + {{ lot.lotCode || lot.lotId }} (khả dụng {{ availableQty(lot) }})
+                </button>
+              }
+            </div>
+          }
+          <div class="flex flex-wrap items-end gap-3 border-t border-greyScale-100 pt-3">
+            <button type="button" (click)="saveOrder()" [disabled]="!orderDirty() || savingOrder()"
+              class="px-3 py-2 rounded-lg bg-primary-300 text-white text-xs font-semibold disabled:opacity-40">
+              {{ savingOrder() ? 'Đang lưu…' : 'Lưu thứ tự thủ công' }}
+            </button>
+            <label class="text-xs">Số lượng mô phỏng
+              <input name="requestedQty" type="number" min="0" step="any" [(ngModel)]="requestedQty"
+                class="block mt-1 border rounded-lg px-2 py-1.5 w-32" placeholder="VD: 10" /></label>
+            <label class="text-xs">Chính sách phần còn lại
+              <select name="policy" [(ngModel)]="policy" class="block mt-1 border rounded-lg px-2 py-1.5">
+                <option value="FEFO">FEFO — hạn gần nhất trước</option>
+                <option value="FIFO">FIFO — nhập trước xuất trước</option>
+              </select></label>
+            <button type="button" (click)="runPreview()" [disabled]="previewing()"
+              class="px-3 py-2 rounded-lg border border-greyScale-300 text-xs font-medium disabled:opacity-40">
+              {{ previewing() ? 'Đang mô phỏng…' : 'Mô phỏng phân bổ (không trừ kho)' }}
+            </button>
+          </div>
+          @if (preview(); as pv) {
+            <div class="rounded-lg bg-greyScale-50 border border-greyScale-100 px-3 py-2 text-xs flex flex-col gap-1">
+              <p>Cần {{ pv.requestedQty }} · phân bổ được {{ pv.totalAllocatedQty }}
+                @if (pv.shortageQty > 0) { · <span class="font-semibold text-alertError-200">thiếu {{ pv.shortageQty }}</span> }
+                · chính sách {{ pv.pickingPolicy }}</p>
+              @for (a of pv.allocatedLots; track a.lotId) {
+                <p>· {{ a.lotCode || a.lotId }}: lấy {{ a.allocatedQty }}
+                  @if (a.expiryAt) { (HSD {{ a.expiryAt | date:'dd/MM/yyyy' }}) }</p>
+              } @empty { <p>Không lô nào được phân bổ.</p> }
+            </div>
+          }
+        </div>
+      }
+    }
+  </div>
+</div>

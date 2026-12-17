@@ -51,6 +51,12 @@ public class OrderCheckoutTransactionService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.posadvance.platform.product.api.UnitOfMeasureApi unitOfMeasureApi;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.posadvance.platform.product.api.StoreSellingPolicyApi storeSellingPolicy;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.posadvance.platform.finance.api.CustomerDebtApi customerDebt;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.posadvance.platform.accounting.api.SalesPostingApi salesPosting;
 
 
     @jakarta.persistence.PersistenceContext
@@ -265,8 +271,11 @@ public class OrderCheckoutTransactionService {
         String orderCode = orderCodeGenerator.nextOrderCode();
         PaymentMethod paymentMethod = PaymentMethod.valueOf(request.getPaymentMethod().toUpperCase());
 
+        if (paymentMethod == PaymentMethod.DEBT && (request.getCustomerId() == null || request.getCustomerId().isBlank()))
+            throw new IllegalArgumentException("Ghi nợ yêu cầu khách hàng");
         OrderStatus initialStatus = (paymentMethod == PaymentMethod.CASH
-                || paymentMethod == PaymentMethod.MANUAL_TRANSFER)
+                || paymentMethod == PaymentMethod.MANUAL_TRANSFER
+                || paymentMethod == PaymentMethod.DEBT)
                         ? OrderStatus.AWAITING_PAYMENT
                         : OrderStatus.PENDING;
 
@@ -305,6 +314,17 @@ public class OrderCheckoutTransactionService {
                         "Sản phẩm " + variantId + " đã bị vô hiệu hóa hoặc ngừng kinh doanh");
             }
 
+            // 2a. Store Selling Policy: tắt bán tường minh tại Store thì chặn checkout.
+            // Bean cùng deployment: thiếu bean là lỗi cấu hình, fail-closed 503
+            // thay vì bán qua chính sách đã tắt (như promotion claim provider).
+            if (storeSellingPolicy == null)
+                throw new BusinessException("STORE_SELLING_POLICY_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+            if (!storeSellingPolicy.isSellingEnabled(
+                    UUID.fromString(merchantId), UUID.fromString(storeId), UUID.fromString(variantId))) {
+                throw new ProductNotAvailableException(
+                        "Sản phẩm " + variantId + " đang tắt bán tại chi nhánh " + storeId);
+            }
+
             // 2. Strict Store Visibility Validation
             Map<String, Boolean> enabledMap = catalogApi().checkProductsEnabledAtStore(storeId,
                     Collections.singletonList(variantId));
@@ -337,6 +357,9 @@ public class OrderCheckoutTransactionService {
             // 3. Strict Server-Side Pricing (No silent 0 VND or catalog fallback)
             BigDecimal unitPrice;
             BigDecimal lineTotal;
+            BigDecimal snapshotBaseUnitPrice = null;
+            BigDecimal snapshotLineDiscount = null;
+            String snapshotPromotionJson = null;
             if (unitResolution != null && !unitResolution.isBaseUnit()) {
                 // Đơn vị quy cách khác đơn vị cơ sở dùng giá tường minh đã xác minh (không tự nhân giá cơ sở).
                 unitPrice = unitResolution.explicitSellingUnitPrice();
@@ -351,6 +374,9 @@ public class OrderCheckoutTransactionService {
                 currencyCode = explicitCurr;
                 lineTotal = unitPrice.multiply(quantity);
                 totalAmount = totalAmount.add(lineTotal);
+                // Giá tường minh theo đơn vị bán: không qua quote khuyến mãi.
+                snapshotBaseUnitPrice = unitPrice;
+                snapshotLineDiscount = BigDecimal.ZERO;
             } else {
                 PriceQuoteResponse quote;
                 try {
@@ -397,6 +423,17 @@ public class OrderCheckoutTransactionService {
                 lineTotal = frozen == null ? unitPrice.multiply(quantity) : quote.getLineTotal();
                 totalAmount = totalAmount.add(lineTotal);
                 collectPromotionDiscounts(quote, quantity, promotionDiscounts);
+                // Snapshot bằng chứng giá/khuyến mãi từ quote server lên dòng đơn.
+                snapshotBaseUnitPrice = quote.getBaseUnitPrice();
+                snapshotLineDiscount = quote.getLineDiscountTotal() != null
+                        ? quote.getLineDiscountTotal() : BigDecimal.ZERO;
+                if (quote.getAppliedPromotions() != null && !quote.getAppliedPromotions().isEmpty()) {
+                    try {
+                        snapshotPromotionJson = objectMapper.writeValueAsString(quote.getAppliedPromotions());
+                    } catch (Exception e) {
+                        throw new IllegalStateException("PROMOTION_SNAPSHOT_SERIALIZE_FAILED", e);
+                    }
+                }
             }
 
             String sku = (summary.sku() != null) ? summary.sku() : variantId;
@@ -417,6 +454,9 @@ public class OrderCheckoutTransactionService {
                     .productKind(productKind)
                     .quantity(quantity)
                     .unitPrice(unitPrice)
+                    .baseUnitPrice(snapshotBaseUnitPrice)
+                    .lineDiscountTotal(snapshotLineDiscount)
+                    .promotionSnapshot(snapshotPromotionJson)
                     .lineTotal(lineTotal)
                     .batchDeductionMetadata("[]")
                     .build();
@@ -538,6 +578,28 @@ public class OrderCheckoutTransactionService {
             }
         }
         Order saved = orderRepository.saveAndFlush(order);
+        if (paymentMethod == PaymentMethod.DEBT) {
+            // Ghi nợ cùng transaction checkout: lỗi ghi nợ rollback cả đơn/trừ kho.
+            if (customerDebt == null) throw new BusinessException("CUSTOMER_DEBT_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+            customerDebt.chargeForOrder(UUID.fromString(merchantId), UUID.fromString(request.getCustomerId()),
+                    saved.getId(), saved.getTotalAmount(), "Ghi nợ đơn " + saved.getOrderCode());
+            // Doanh thu ghi nhận khi bán ghi nợ: Nợ 131/Có doanh thu+VAT
+            // (nghĩa vụ cùng transaction, ghi sổ sau commit). Trả nợ sau này
+            // chỉ Nợ tiền/Có 131, đóng đơn không ghi lại doanh thu.
+            if (salesPosting != null) {
+                java.math.BigDecimal cogs = java.math.BigDecimal.ZERO;
+                boolean cogsKnown = saved.getItems() != null;
+                if (cogsKnown) for (OrderItem i : saved.getItems()) {
+                    if (i.getLineCogs() != null) cogs = cogs.add(i.getLineCogs());
+                    else if (!"SERVICE".equals(i.getProductKind())) { cogsKnown = false; break; }
+                }
+                salesPosting.postReceivableSale(merchantId, storeId, saved.getId().toString(),
+                        saved.getTotalAmount(), saved.getTotalTaxableBase(), saved.getTotalVatAmount(),
+                        saved.getCashierKeycloakUserId(),
+                        java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")),
+                        cogsKnown ? cogs : null, request.getCustomerId());
+            }
+        }
         if (reservation && saved.getReservationId() != null) {
             cartEntityManager.lock(saved, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
             var stock = saved.getItems().stream().filter(i -> !"UNTRACKED".equals(i.getInventoryTrackingMode()))

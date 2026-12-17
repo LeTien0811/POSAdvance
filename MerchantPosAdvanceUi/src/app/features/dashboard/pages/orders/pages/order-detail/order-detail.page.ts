@@ -40,6 +40,8 @@ export class OrderDetailPage {
     const subjectId = this.authorization.subjectId();
     return !!ord?.cashierKeycloakUserId && !!subjectId && ord.cashierKeycloakUserId === subjectId;
   });
+  // Xác nhận thanh toán: quyền rộng ORDER_PAYMENT_CONFIRM (CASH/MANUAL_TRANSFER) hoặc
+  // thu ngân ORDER_PAYMENT_CONFIRM_OWN chỉ đơn của mình + CASH; không dùng PAYMENT_OPERATION.
   readonly canConfirm = computed(() => {
     const ord = this.order();
     if (!ord || ord.status !== 'AWAITING_PAYMENT') return false;

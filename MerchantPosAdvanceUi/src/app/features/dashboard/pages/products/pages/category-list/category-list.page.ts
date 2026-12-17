@@ -19,6 +19,7 @@ import { TableLazyLoadEvent, TableModule } from 'primeng/table';
 import { ButtonModule } from 'primeng/button';
 import { TagModule } from 'primeng/tag';
 import { SkeletonModule } from 'primeng/skeleton';
+import { DialogModule } from 'primeng/dialog';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize, switchMap, tap } from 'rxjs/operators';
 import { SearchBarComponent } from '../../../../../../shared/components/search-bar/search-bar.component';
@@ -49,6 +50,7 @@ import { StoreContextService } from '../../../../../../core/services/merchants/s
     ButtonModule,
     TagModule,
     SkeletonModule,
+    DialogModule,
     SearchBarComponent,
     ProductDeleteModalComponent,
     CategoryCreateEditModalComponent,
@@ -116,6 +118,28 @@ export class CategoryListPage implements OnInit {
   // Modal Tiếp nhận danh mục (Category Adoption Wizard)
   readonly showAdoptModal = signal<boolean>(false);
   readonly selectedCategoryForAdopt = signal<Category | null>(null);
+
+  // Dialog chuyển sản phẩm sang danh mục thay thế rồi ngừng kích hoạt
+  readonly showReplaceModal = signal<boolean>(false);
+  readonly categoryToReplace = signal<Category | null>(null);
+  readonly replacementOptions = signal<Category[]>([]);
+  readonly replacementId = signal<string>('');
+  readonly isReplacing = signal<boolean>(false);
+  readonly replaceError = signal<string | null>(null);
+  // Tìm kiếm + phân trang phía máy chủ cho danh mục thay thế (không giới hạn 100 đầu).
+  readonly replaceSearch = signal<string>('');
+  readonly replacePage = signal<number>(0);
+  readonly replaceTotal = signal<number>(0);
+  readonly replaceLoading = signal<boolean>(false);
+  readonly selectedReplacement = signal<Category | null>(null);
+  // Số sản phẩm bị ảnh hưởng từ máy chủ; null = chưa rõ, không suy diễn 0.
+  readonly affectedProductCount = signal<number | null>(null);
+  readonly previewLoading = signal<boolean>(false);
+  private replaceSearchTimer?: ReturnType<typeof setTimeout>;
+  private replaceRequestSeq = 0;
+  readonly replacePageSize = 20;
+  readonly replaceTotalPages = computed(() =>
+    Math.max(1, Math.ceil(this.replaceTotal() / this.replacePageSize)));
 
   // Modal Xóa an toàn
   readonly isDeleteModalOpen = signal<boolean>(false);
@@ -357,10 +381,23 @@ export class CategoryListPage implements OnInit {
       const parentId = payload.parentCategoryId == null ? null : String(payload.parentCategoryId);
       const parentChanged = parentId !== (currentCat.parentCategoryId == null
         ? null : String(currentCat.parentCategoryId));
+      // Mọi trường modal cho sửa đều phải được so sánh và gửi đi; trước đây
+      // status/code/activityCode bị bỏ qua âm thầm (đổi trạng thái đóng modal
+      // như đã lưu nhưng backend không nhận được gì).
       const detailsChanged = payload.name !== currentCat.name
-        || (payload.description ?? '') !== (currentCat.description ?? '');
+        || (payload.description ?? '') !== (currentCat.description ?? '')
+        || (payload.code ?? '') !== (currentCat.code ?? '')
+        || (payload.activityCode ?? '') !== (currentCat.activityCode ?? '')
+        || (payload.status ?? currentCat.status ?? 'ACTIVE') !== (currentCat.status ?? 'ACTIVE');
       const updateDetails = (expectedVersion: number) => this.categoryService.updateCategory(
-        currentCat.id, { name: payload.name, description: payload.description, expectedVersion },
+        currentCat.id, {
+          name: payload.name,
+          description: payload.description,
+          code: payload.code ?? null,
+          activityCode: payload.activityCode,
+          status: payload.status,
+          expectedVersion,
+        },
       );
       let parentSaved = false;
       let save: Observable<Category>;
@@ -395,7 +432,7 @@ export class CategoryListPage implements OnInit {
           },
           error: (err: any) => {
             this.logger.error('Lỗi khi cập nhật danh mục:', err);
-            const msg = err?.error?.message || err?.message || 'Không thể cập nhật danh mục.';
+            const msg = this.categoryErrorMessage(err, 'Không thể cập nhật danh mục.');
             if (parentSaved) {
               this.closeCreateEditModal();
               this.loadData();
@@ -427,6 +464,125 @@ export class CategoryListPage implements OnInit {
     }
   }
 
+  openReplaceModal(category: Category): void {
+    if (!this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
+    if (category.scope === 'SYSTEM') return;
+    this.categoryToReplace.set(category);
+    this.replacementId.set('');
+    this.selectedReplacement.set(null);
+    this.replaceError.set(null);
+    this.replacementOptions.set([]);
+    this.replaceSearch.set('');
+    this.replacePage.set(0);
+    this.replaceTotal.set(0);
+    this.affectedProductCount.set(null);
+    this.showReplaceModal.set(true);
+    this.loadReplacementOptions(0);
+    this.loadReplacementPreview(category);
+  }
+
+  /** Nạp một trang danh mục thay thế theo từ khóa; máy chủ phân trang/tìm kiếm. */
+  loadReplacementOptions(page: number): void {
+    const target = this.categoryToReplace();
+    if (!target) return;
+    const seq = ++this.replaceRequestSeq;
+    this.replaceLoading.set(true);
+    this.categoryService
+      .getCategoriesPaged(
+        { page, size: this.replacePageSize, search: this.replaceSearch().trim() || undefined },
+        { view: 'MERCHANT' },
+      )
+      .pipe(finalize(() => { if (seq === this.replaceRequestSeq) this.replaceLoading.set(false); }),
+        takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (result) => {
+          if (seq !== this.replaceRequestSeq) return;
+          this.replacePage.set(page);
+          this.replaceTotal.set(result.totalElements);
+          this.replacementOptions.set(
+            result.items.filter((c) => c.status === 'ACTIVE' && c.scope !== 'SYSTEM'
+              && String(c.id) !== String(target.id)),
+          );
+        },
+        error: () => {
+          if (seq === this.replaceRequestSeq) {
+            this.replaceError.set('Không thể tải danh sách danh mục thay thế.');
+          }
+        },
+      });
+  }
+
+  onReplaceSearch(value: string): void {
+    this.replaceSearch.set(value);
+    clearTimeout(this.replaceSearchTimer);
+    this.replaceSearchTimer = setTimeout(() => this.loadReplacementOptions(0), 300);
+  }
+
+  onReplacePage(delta: number): void {
+    const next = this.replacePage() + delta;
+    if (next < 0 || next >= this.replaceTotalPages() || this.replaceLoading()) return;
+    this.loadReplacementOptions(next);
+  }
+
+  selectReplacement(option: Category): void {
+    this.replacementId.set(String(option.id));
+    this.selectedReplacement.set(option);
+  }
+
+  private loadReplacementPreview(category: Category): void {
+    this.previewLoading.set(true);
+    this.categoryService
+      .getReplacementPreview(category.id)
+      .pipe(finalize(() => this.previewLoading.set(false)), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (preview) => {
+          if (String(this.categoryToReplace()?.id) === String(category.id)) {
+            this.affectedProductCount.set(preview.affectedProductCount);
+          }
+        },
+        // Lỗi xem trước không chặn thao tác; số lượng hiển thị là chưa rõ.
+        error: () => this.affectedProductCount.set(null),
+      });
+  }
+
+  closeReplaceModal(): void {
+    if (this.isReplacing()) return;
+    clearTimeout(this.replaceSearchTimer);
+    this.replaceRequestSeq++;
+    this.showReplaceModal.set(false);
+    this.categoryToReplace.set(null);
+    this.replacementId.set('');
+    this.selectedReplacement.set(null);
+    this.affectedProductCount.set(null);
+  }
+
+  onConfirmReplace(): void {
+    if (!this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
+    const category = this.categoryToReplace();
+    const replacementId = this.replacementId();
+    if (!category || !replacementId || this.isReplacing()) return;
+    this.isReplacing.set(true);
+    this.replaceError.set(null);
+    this.categoryService
+      .replaceAndInactivateCategory(category.id, replacementId)
+      .pipe(finalize(() => this.isReplacing.set(false)), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (moved) => {
+          this.notificationService.success(
+            `Đã chuyển ${moved} sản phẩm và ngừng kích hoạt danh mục "${category.name}".`,
+          );
+          this.showReplaceModal.set(false);
+          this.categoryToReplace.set(null);
+          this.loadData();
+        },
+        error: (err: any) => {
+          this.logger.error('Lỗi khi thay thế danh mục:', err);
+          this.replaceError.set(err?.error?.message || err?.message
+            || 'Không thể thay thế danh mục. Vui lòng thử lại.');
+        },
+      });
+  }
+
   openDeleteModal(category: Category): void {
     if (!this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
     this.selectedCategory.set(category);
@@ -436,6 +592,19 @@ export class CategoryListPage implements OnInit {
   closeDeleteModal(): void {
     this.isDeleteModalOpen.set(false);
     this.selectedCategory.set(null);
+  }
+
+  // Backend trả mã lỗi nghiệp vụ thô; dịch sang hướng dẫn hành động được.
+  private categoryErrorMessage(err: any, fallback: string): string {
+    const raw = String(err?.error?.message || err?.error?.code || err?.message || '');
+    if (raw.includes('CATEGORY_VERSION_CONFLICT')) {
+      return 'Danh mục vừa được người khác cập nhật. Vui lòng tải lại danh sách rồi thử lại.';
+    }
+    if (raw.includes('CATEGORY_HAS_PRODUCTS_USE_REPLACEMENT')) {
+      return 'Danh mục đang có sản phẩm nên không thể ngừng kích hoạt trực tiếp. '
+        + 'Hãy dùng chức năng thay thế danh mục để chuyển sản phẩm sang danh mục khác trước.';
+    }
+    return raw || fallback;
   }
 
   onConfirmDelete(): void {
@@ -458,7 +627,7 @@ export class CategoryListPage implements OnInit {
         },
         error: (err: any) => {
           this.logger.error('Lỗi khi xóa danh mục:', err);
-          const msg = err?.message || 'Không thể xóa danh mục. Vui lòng thử lại.';
+          const msg = this.categoryErrorMessage(err, 'Không thể xóa danh mục. Vui lòng thử lại.');
           this.notificationService.error(msg);
         },
       });

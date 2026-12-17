@@ -18,4 +18,16 @@ public class PermissionsResponse {
     private PermissionScope permissionScope;
     private String description;
     private String status;
+    // Backend tính theo grant_classification: chưa phân loại (null) thì
+    // delegable/redelegable/grantable đều false. Frontend không tự suy diễn.
+    private Boolean delegable;
+    private Boolean systemOnly;
+    // Tách grant khỏi redelegate (DEC-AUTH-02/07): protected grantable cho
+    // Owner nhưng redelegable=false; frontend hiển thị cờ protected.
+    private Boolean grantable;
+    private Boolean redelegable;
+    // Capability (DEC-AUTH) permission này thuộc về; null = không gắn capability.
+    // FE/role preset dùng để ẩn/gắn nhãn khi capability chưa Effective;
+    // backend vẫn enforce capability tại endpoint nghiệp vụ, không thay thế.
+    private String requiredCapability;
 }

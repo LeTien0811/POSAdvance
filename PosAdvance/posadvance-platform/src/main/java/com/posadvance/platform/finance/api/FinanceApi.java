@@ -5,6 +5,7 @@ import com.posadvance.platform.finance.api.dto.FinanceSummaryDto;
 import com.posadvance.platform.finance.api.dto.PaymentLinkResult;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
 /**
  * Public Contract for Finance operations accessible by other modules (Analytics, Order).
@@ -33,6 +34,13 @@ public interface FinanceApi {
      * Record a direct payment transaction (e.g. CASH / Manual at counter) with verified storeId.
      */
     void recordDirectPaymentTransaction(String orderId, String merchantId, String storeId, BigDecimal amount, String paymentMethod);
+
+    /** POS cash confirm gắn MoneyAccount: tiền vào sổ quỹ cùng transaction với
+     * PaymentTransaction; moneyAccountId null = tự chọn quỹ duy nhất của Store. */
+    default void recordDirectPaymentTransaction(String orderId, String merchantId, String storeId,
+            BigDecimal amount, String paymentMethod, UUID moneyAccountId, String actorMembershipId) {
+        recordDirectPaymentTransaction(orderId, merchantId, storeId, amount, paymentMethod);
+    }
 
     /**
      * Get aggregate financial summary (revenue and transaction count) for one store (all historical SUCCESS transactions).

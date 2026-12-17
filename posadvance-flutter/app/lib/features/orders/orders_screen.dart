@@ -52,30 +52,23 @@ class _OrdersScreenState extends State<OrdersScreen> {
             itemBuilder: (context, i) {
               final o = orders[i];
               return PosCard(
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            o.code,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          Text(
-                            '${o.customer} · ${o.createdLabel}',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                          PosBadge(label: o.status, tone: _tone(o.status)),
-                        ],
+                child: PosAdaptivePair(
+                  leading: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(o.code, style: Theme.of(context).textTheme.titleMedium),
+                      Text(
+                        '${o.customer} · ${o.createdLabel}',
+                        style: Theme.of(context).textTheme.bodyMedium,
                       ),
-                    ),
-                    Text(
+                      const SizedBox(height: AppSpacing.sm),
+                      PosBadge(label: o.status, tone: _tone(o.status)),
+                    ],
+                  ),
+                  trailing: PosValueText(
                       formatVnd(o.total),
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
-                  ],
                 ),
               );
             },

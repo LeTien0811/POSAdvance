@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_tokens.dart';
@@ -37,23 +39,27 @@ class PosButton extends StatelessWidget {
         AppColors.error,
       ),
     };
-    final button = FilledButton.icon(
-      onPressed: onPressed,
-      icon: icon == null ? const SizedBox.shrink() : Icon(icon, size: 18),
-      label: Text(label),
-      style: FilledButton.styleFrom(
-        backgroundColor: bg,
-        foregroundColor: fg,
-        disabledBackgroundColor: p.surfaceSubtle,
-        disabledForegroundColor: p.textMuted,
-        minimumSize: const Size(110, 48),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.button),
-          side: BorderSide(color: border),
-        ),
-        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+    final style = FilledButton.styleFrom(
+      backgroundColor: bg,
+      foregroundColor: fg,
+      disabledBackgroundColor: p.surfaceSubtle,
+      disabledForegroundColor: p.textMuted,
+      minimumSize: const Size(0, 48),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.button),
+        side: BorderSide(color: border),
       ),
+      textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
     );
+    final labelWidget = Text(label, textAlign: TextAlign.center);
+    final button = icon == null
+        ? FilledButton(onPressed: onPressed, style: style, child: labelWidget)
+        : FilledButton.icon(
+            onPressed: onPressed,
+            icon: Icon(icon, size: 18),
+            label: labelWidget,
+            style: style,
+          );
     return expand ? SizedBox(width: double.infinity, child: button) : button;
   }
 }
@@ -132,15 +138,14 @@ class PosSectionHeader extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: Text(title, style: Theme.of(context).textTheme.titleMedium),
-      ),
-      if (actionLabel != null)
-        TextButton(onPressed: onAction, child: Text(actionLabel!)),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final heading = Text(title, style: Theme.of(context).textTheme.titleMedium);
+    if (actionLabel == null) return heading;
+    return PosAdaptivePair(
+      leading: heading,
+      trailing: TextButton(onPressed: onAction, child: Text(actionLabel!)),
+    );
+  }
 }
 
 /// Thẻ KPI Dashboard, dùng chung light/dark theo palette.
@@ -182,7 +187,7 @@ class PosStatCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-          Text(value, style: Theme.of(context).textTheme.headlineSmall),
+          PosValueText(value, style: Theme.of(context).textTheme.headlineSmall),
           if (caption != null) ...[
             const SizedBox(height: 2),
             Text(caption!, style: Theme.of(context).textTheme.bodySmall),
@@ -207,7 +212,7 @@ class PosEmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -269,6 +274,115 @@ class PosAsyncBuilder<T> extends StatelessWidget {
         return PosErrorState(message: '${snapshot.error}');
       }
       return builder(context, snapshot.data as T);
+    },
+  );
+}
+
+/// Natural-height rows: no aspect-ratio constraint on content. The sliver
+/// builds only visible rows and uses actual parent width, including padding.
+class PosAdaptiveSliverGrid extends StatelessWidget {
+  const PosAdaptiveSliverGrid({
+    super.key,
+    required this.itemCount,
+    required this.itemBuilder,
+    required this.minItemWidth,
+    required this.maxColumns,
+  });
+
+  final int itemCount, maxColumns;
+  final double minItemWidth;
+  final IndexedWidgetBuilder itemBuilder;
+
+  @override
+  Widget build(BuildContext context) => SliverLayoutBuilder(
+    builder: (context, constraints) {
+      const gap = AppSpacing.md;
+      final width = constraints.crossAxisExtent;
+      final scale = math.max(1.0, MediaQuery.textScalerOf(context).scale(14) / 14);
+      final columns = ((width + gap) / (minItemWidth * scale + gap))
+          .floor()
+          .clamp(1, maxColumns)
+          .toInt();
+      final cellWidth = math.max(0.0, (width - gap * (columns - 1)) / columns);
+      return SliverList.builder(
+        itemCount: (itemCount + columns - 1) ~/ columns,
+        itemBuilder: (context, row) => Padding(
+          padding: const EdgeInsets.only(bottom: gap),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var col = 0; col < columns && row * columns + col < itemCount; col++) ...[
+                if (col > 0) const SizedBox(width: gap),
+                SizedBox(
+                  width: cellWidth,
+                  child: itemBuilder(context, row * columns + col),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// At narrow widths (or large accessibility text) keep both values readable
+/// by stacking. On wide screens neither side gets unbounded horizontal space.
+class PosAdaptivePair extends StatelessWidget {
+  const PosAdaptivePair({
+    super.key,
+    required this.leading,
+    required this.trailing,
+  });
+
+  final Widget leading, trailing;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final scale = math.max(1.0, MediaQuery.textScalerOf(context).scale(14) / 14);
+      if (constraints.maxWidth < 420 * scale) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [leading, const SizedBox(height: AppSpacing.sm), trailing],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(flex: 3, child: leading),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(flex: 2, child: Align(alignment: Alignment.centerRight, child: trailing)),
+        ],
+      );
+    },
+  );
+}
+
+/// Avoid an orphaned currency symbol without modifying the domain formatter.
+/// On very narrow constraints allow the full value to wrap instead of clipping.
+class PosValueText extends StatelessWidget {
+  const PosValueText(this.value, {super.key, this.style});
+  final String value;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final resolved = DefaultTextStyle.of(context).style.merge(style);
+      final painter = TextPainter(
+        text: TextSpan(text: value, style: resolved),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final fits = painter.width <= constraints.maxWidth;
+      painter.dispose();
+      // Preserve exact existing text when it fits (including semantic value).
+      // Otherwise permit a break at thousands separators, keeping ₫ attached.
+      final display = fits || !value.endsWith(' ₫') ? value : value.replaceAll('.', '.\u200b').replaceAll(' ₫', '\u00a0₫');
+      return Text(display, style: style, semanticsLabel: value);
     },
   );
 }

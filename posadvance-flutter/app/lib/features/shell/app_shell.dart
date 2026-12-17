@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../core/auth/auth_service.dart';
@@ -68,7 +70,7 @@ class _AppShellState extends State<AppShell> {
     final index = _index.clamp(0, tabs.length - 1);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('POSAdvance Merchant'),
+        title: const Text('POSAdvance Merchant', maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(
             tooltip: 'Chuyển giao diện sáng/tối',
@@ -101,13 +103,10 @@ class _AppShellState extends State<AppShell> {
       body: _body(tabs[index].$1),
       bottomNavigationBar: tabs.length < 2
           ? null
-          : NavigationBar(
+          : _AdaptiveNavigation(
+              tabs: tabs,
               selectedIndex: index,
-              onDestinationSelected: (i) => setState(() => _index = i),
-              destinations: [
-                for (final t in tabs)
-                  NavigationDestination(icon: Icon(t.$3), label: t.$2),
-              ],
+              onSelected: (i) => setState(() => _index = i),
             ),
     );
   }
@@ -129,59 +128,139 @@ class _MenuGrid extends StatelessWidget {
         message: 'Danh sách chức năng do Backend cấp theo View/Action của tài khoản.',
       );
     }
-    return GridView.builder(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: MediaQuery.sizeOf(context).width >= 700 ? 4 : 3,
-        mainAxisSpacing: AppSpacing.md,
-        crossAxisSpacing: AppSpacing.md,
-        childAspectRatio: 0.95,
-      ),
-      itemCount: modules.length,
-      itemBuilder: (context, i) {
-        final m = modules[i];
-        return InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.card),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => switch (m.id) {
-                'customer-debt' when mobileApi != null => DebtScreen(api: mobileApi!),
-                'work-queue' when mobileApi != null => TasksScreen(api: mobileApi!),
-                'products' => Scaffold(
-                  appBar: AppBar(title: Text(m.label)),
-                  body: ProductsScreen(repository: repository),
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          sliver: PosAdaptiveSliverGrid(
+            minItemWidth: 140,
+            maxColumns: 4,
+            itemCount: modules.length,
+            itemBuilder: (context, i) {
+              final m = modules[i];
+              return InkWell(
+                borderRadius: BorderRadius.circular(AppRadius.card),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => switch (m.id) {
+                      'customer-debt' when mobileApi != null => DebtScreen(api: mobileApi!),
+                      'work-queue' when mobileApi != null => TasksScreen(api: mobileApi!),
+                      'products' => Scaffold(
+                        appBar: AppBar(title: Text(m.label)),
+                        body: ProductsScreen(repository: repository),
+                      ),
+                      'dashboard' ||
+                      'pos' ||
+                      'orders' ||
+                      'inventory' => ModulePlaceholderScreen(
+                        title: m.label,
+                        description: 'Module này nằm ở thanh điều hướng chính.',
+                      ),
+                      _ => ModulePlaceholderScreen(
+                        title: m.label,
+                        description:
+                            '${m.description}. Màn hình sẽ tích hợp khi có API contract chính thức.',
+                      ),
+                    },
+                  ),
                 ),
-                'dashboard' ||
-                'pos' ||
-                'orders' ||
-                'inventory' => ModulePlaceholderScreen(
-                  title: m.label,
-                  description: 'Module này nằm ở thanh điều hướng chính.',
+                child: PosCard(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(m.icon, size: 28, color: context.palette.brand),
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        m.label,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
+                  ),
                 ),
-                _ => ModulePlaceholderScreen(
-                  title: m.label,
-                  description:
-                      '${m.description}. Màn hình sẽ tích hợp khi có API contract chính thức.',
-                ),
-              },
-            ),
+              );
+            },
           ),
-          child: PosCard(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+        ),
+      ],
+    );
+  }
+}
+
+class _AdaptiveNavigation extends StatelessWidget {
+  const _AdaptiveNavigation({
+    required this.tabs,
+    required this.selectedIndex,
+    required this.onSelected,
+  });
+  final List<(String, String, IconData)> tabs;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final scale = math.max(1.0, MediaQuery.textScalerOf(context).scale(12) / 12);
+      if (constraints.maxWidth >= tabs.length * 104 * scale && scale <= 1.2) {
+        return NavigationBar(
+          selectedIndex: selectedIndex,
+          onDestinationSelected: onSelected,
+          destinations: [
+            for (final t in tabs)
+              NavigationDestination(icon: Icon(t.$3), label: t.$2),
+          ],
+        );
+      }
+      final width = math.max(constraints.maxWidth / tabs.length, 64.0 * scale);
+      final palette = context.palette;
+      return Material(
+        color: palette.surface,
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
               children: [
-                Icon(m.icon, size: 28, color: context.palette.brand),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  m.label,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
+                for (var i = 0; i < tabs.length; i++)
+                  SizedBox(
+                    width: width,
+                    child: Semantics(
+                      selected: i == selectedIndex,
+                      button: true,
+                      child: InkWell(
+                        onTap: () => onSelected(i),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: i == selectedIndex ? palette.brandSubtle : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                                  child: Icon(tabs[i].$3, color: palette.textPrimary),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                tabs[i].$2,
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
-        );
-      },
-    );
-  }
+        ),
+      );
+    },
+  );
 }

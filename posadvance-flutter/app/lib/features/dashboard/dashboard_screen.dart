@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_tokens.dart';
@@ -39,60 +41,72 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget build(BuildContext context) {
     return PosAsyncBuilder<DashboardSummary>(
       future: _future,
-      builder: (context, s) => ListView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        children: [
-          Text(
-            widget.workspaceName ?? 'Tổng quan hoạt động',
-            style: Theme.of(context).textTheme.headlineMedium,
+      builder: (context, s) {
+        final cards = [
+          PosStatCard(
+            label: 'Doanh thu hôm nay',
+            value: formatVnd(s.revenueToday),
+            icon: Icons.trending_up,
+            caption: '${s.orderCount} đơn hàng',
           ),
-          const SizedBox(height: 4),
-          Text(
-            'Doanh thu, đơn hàng và tồn kho trong ngày.',
-            style: Theme.of(context).textTheme.bodyMedium,
+          PosStatCard(
+            label: 'Đơn hàng',
+            value: '${s.orderCount}',
+            icon: Icons.receipt_long_outlined,
+            caption: 'Trong ngày',
           ),
-          const SizedBox(height: AppSpacing.lg),
-          GridView.count(
-            crossAxisCount: MediaQuery.sizeOf(context).width >= 700 ? 3 : 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: AppSpacing.md,
-            crossAxisSpacing: AppSpacing.md,
-            childAspectRatio: 1.25,
-            children: [
-              PosStatCard(
-                label: 'Doanh thu hôm nay',
-                value: formatVnd(s.revenueToday),
-                icon: Icons.trending_up,
-                caption: '${s.orderCount} đơn hàng',
-              ),
-              PosStatCard(
-                label: 'Đơn hàng',
-                value: '${s.orderCount}',
-                icon: Icons.receipt_long_outlined,
-                caption: 'Trong ngày',
-              ),
-              PosStatCard(
-                label: 'Sắp hết hàng',
-                value: '${s.lowStockCount}',
-                icon: Icons.inventory_2_outlined,
-                caption: 'Cần nhập thêm',
-              ),
-            ],
+          PosStatCard(
+            label: 'Sắp hết hàng',
+            value: '${s.lowStockCount}',
+            icon: Icons.inventory_2_outlined,
+            caption: 'Cần nhập thêm',
           ),
-          const SizedBox(height: AppSpacing.lg),
-          PosCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const PosSectionHeader(title: 'Doanh thu 7 ngày'),
-                const SizedBox(height: AppSpacing.lg),
-                _RevenueBars(values: s.revenueLast7Days),
-              ],
+        ];
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              sliver: SliverList.list(
+                children: [
+                  Text(
+                    widget.workspaceName ?? 'Tổng quan hoạt động',
+                    style: Theme.of(context).textTheme.headlineMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Doanh thu, đơn hàng và tồn kho trong ngày.',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
-      ),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              sliver: PosAdaptiveSliverGrid(
+                itemCount: cards.length,
+                minItemWidth: 180,
+                maxColumns: 3,
+                itemBuilder: (context, index) => cards[index],
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              sliver: SliverToBoxAdapter(
+                child: PosCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const PosSectionHeader(title: 'Doanh thu 7 ngày'),
+                      const SizedBox(height: AppSpacing.lg),
+                      _RevenueBars(values: s.revenueLast7Days),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -103,38 +117,54 @@ class _RevenueBars extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final max = values.fold<int>(1, (a, b) => a > b ? a : b);
-    return SizedBox(
-      height: 140,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          for (final v in values)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Container(
-                      height: 110 * v / max,
-                      decoration: BoxDecoration(
-                        color: p.brand,
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(6),
+    if (values.isEmpty) return const Text('Chưa có dữ liệu doanh thu');
+    final max = values.fold<int>(1, (a, b) => math.max(a, b));
+    final labels = values.map((v) => '${(v / 1000000).toStringAsFixed(1)}tr').toList();
+    final style = Theme.of(context).textTheme.bodySmall!;
+    final scaler = MediaQuery.textScalerOf(context);
+    var labelWidth = 0.0;
+    for (final label in labels) {
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      labelWidth = math.max(labelWidth, painter.width);
+      painter.dispose();
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: SizedBox(
+          width: math.max(constraints.maxWidth, (labelWidth + 12) * values.length),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (var i = 0; i < values.length; i++)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: double.infinity,
+                          height: (110 * values[i] / max).clamp(0.0, 110.0).toDouble(),
+                          decoration: BoxDecoration(
+                            color: p.brand,
+                            borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+                          ),
                         ),
-                      ),
+                        const SizedBox(height: 6),
+                        Text(labels[i], style: style, softWrap: false),
+                      ],
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '${(v / 1000000).toStringAsFixed(1)}tr',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }

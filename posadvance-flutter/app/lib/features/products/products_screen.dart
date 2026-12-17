@@ -26,65 +26,61 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: PosSearchField(
-          hint: 'Tìm theo tên hoặc SKU',
-          onChanged: _onQueryChanged,
+  Widget build(BuildContext context) => CustomScrollView(
+    slivers: [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: PosSearchField(hint: 'Tìm theo tên hoặc SKU', onChanged: _onQueryChanged),
         ),
       ),
-      Expanded(
-        child: PosAsyncBuilder<List<ProductItem>>(
-          future: _future,
-          builder: (context, products) => products.isEmpty
-              ? const PosEmptyState(
-                  icon: Icons.inventory_2_outlined,
-                  title: 'Không có sản phẩm',
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.lg,
-                    0,
-                    AppSpacing.lg,
-                    AppSpacing.lg,
-                  ),
-                  itemCount: products.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: AppSpacing.md),
-                  itemBuilder: (context, i) {
-                    final p = products[i];
-                    return PosCard(
-                      child: Row(
+      FutureBuilder<List<ProductItem>>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (!snapshot.hasData) {
+            return SliverToBoxAdapter(
+              child: snapshot.hasError
+                  ? PosErrorState(message: '${snapshot.error}')
+                  : const Center(child: CircularProgressIndicator()),
+            );
+          }
+          final products = snapshot.data!;
+          if (products.isEmpty) {
+            return const SliverToBoxAdapter(
+              child: PosEmptyState(icon: Icons.inventory_2_outlined, title: 'Không có sản phẩm'),
+            );
+          }
+          return SliverPadding(
+            padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.lg),
+            sliver: SliverList.builder(
+              itemCount: products.length,
+              itemBuilder: (context, i) {
+                final p = products[i];
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                  child: PosCard(
+                    child: PosAdaptivePair(
+                      leading: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  p.name,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleMedium,
-                                ),
-                                Text(
-                                  '${p.sku} · ${p.category} · Tồn ${p.stock}',
-                                  style: Theme.of(context).textTheme.bodyMedium,
-                                ),
-                              ],
-                            ),
-                          ),
+                          Text(p.name, style: Theme.of(context).textTheme.titleMedium),
                           Text(
-                            formatVnd(p.price),
-                            style: const TextStyle(fontWeight: FontWeight.w700),
+                            '${p.sku} · ${p.category} · Tồn ${p.stock}',
+                            style: Theme.of(context).textTheme.bodyMedium,
                           ),
                         ],
                       ),
-                    );
-                  },
-                ),
-        ),
+                      trailing: PosValueText(
+                        formatVnd(p.price),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          );
+        },
       ),
     ],
   );

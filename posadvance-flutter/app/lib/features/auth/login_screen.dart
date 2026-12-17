@@ -38,6 +38,7 @@ class LoginScreen extends StatelessWidget {
                   const SizedBox(height: AppSpacing.lg),
                   Text(
                     'POSAdvance',
+                    textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.headlineLarge,
                   ),
                   const SizedBox(height: AppSpacing.sm),

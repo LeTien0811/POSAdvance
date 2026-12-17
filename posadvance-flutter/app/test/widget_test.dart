@@ -41,7 +41,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Doanh thu hôm nay'), findsOneWidget);
-    expect(find.text('12.840.000 ₫'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((w) => w is PosValueText && w.value == '12.840.000 ₫'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('AppShell: bottom navigation đủ 5 mục khi được cấp quyền', (

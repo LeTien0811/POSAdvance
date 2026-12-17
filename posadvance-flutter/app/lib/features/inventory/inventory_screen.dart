@@ -39,27 +39,21 @@ class _InventoryScreenState extends State<InventoryScreen> {
       itemBuilder: (context, i) {
         final s = items[i];
         return PosCard(
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      s.productName,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    Text(
-                      '${s.sku} · Tồn ${s.onHand} · Đang giữ ${s.reserved}',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                  ],
+          child: PosAdaptivePair(
+            leading: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(s.productName, style: Theme.of(context).textTheme.titleMedium),
+                Text(
+                  '${s.sku} · Tồn ${s.onHand} · Đang giữ ${s.reserved}',
+                  style: Theme.of(context).textTheme.bodyMedium,
                 ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
+              ],
+            ),
+            trailing: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  PosValueText(
                     '${s.available}',
                     style: Theme.of(context).textTheme.headlineSmall,
                   ),
@@ -70,7 +64,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     ),
                 ],
               ),
-            ],
           ),
         );
       },

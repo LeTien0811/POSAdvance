@@ -89,6 +89,7 @@ public final class ViewActionCatalogue {
 
         // Bán hàng, POS & Đổi trả
         registerBusinessView("POS_OPERATION", "POS");
+        registerBusinessView("ORDER_CREATE", "POS");
         registerBusinessView("ORDER_PAYMENT_CONFIRM", "POS");
         registerBusinessView("ORDER_PAYMENT_CONFIRM_OWN", "POS");
         registerBusinessView("ORDER_DIRECTORY", "ORDERS");

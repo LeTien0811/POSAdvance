@@ -1,6 +1,7 @@
 package com.posadvance.platform.authorization.api.workspace;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import org.junit.jupiter.api.Test;
 
@@ -13,6 +14,15 @@ class ViewActionCatalogueCanonicalTest {
                 .anyMatch(v -> v.permission().equals("PRODUCT_READ")
                         && v.viewId().equals("PRODUCTS")
                         && v.action().equals("PRODUCT_CATALOG")));
+    }
+
+    @Test
+    void canonicalCreateActionIsNotGrantedByCashConfirmation() {
+        var views = ViewActionCatalogue.merchantBusinessPermissionViews();
+        assertTrue(views.stream().anyMatch(v -> v.permission().equals("ORDER_CREATE")
+                && v.viewId().equals("POS") && v.action().equals("ORDER_CREATE")));
+        assertFalse(views.stream().anyMatch(v -> v.action().equals("ORDER_CREATE")
+                && !v.permission().equals("ORDER_CREATE")));
     }
 
     @Test

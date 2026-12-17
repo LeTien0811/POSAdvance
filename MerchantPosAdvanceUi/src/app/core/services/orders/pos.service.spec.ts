@@ -156,11 +156,11 @@ describe('POS checkout safety', () => {
     TestBed.inject(PosService).getProducts('store-a', '', 0).subscribe({ next: (res) => loaded = res.content });
     expect(loaded.length).toBe(3);
     expect(loaded[0].productKind).toBe('GOODS');
-    expect(loaded[0].storeTrackingMode).toBe('TRACKED');
+    expect(loaded[0].trackInventory).toBe(true);
     expect(loaded[1].productKind).toBe('GOODS');
-    expect(loaded[1].storeTrackingMode).toBe('UNTRACKED');
+    expect(loaded[1].trackInventory).toBe(false);
     expect(loaded[2].productKind).toBe('SERVICE');
-    expect(loaded[2].storeTrackingMode).toBe('UNTRACKED');
+    expect(loaded[2].trackInventory).toBe(false);
     expect(loaded[2].vatClassification).toBe('RATE_10');
   });
   it('cannot abandon an unknown checkout result', () => {
@@ -192,6 +192,23 @@ describe('POS checkout safety', () => {
     expect(service.attempt()!.key).toBe(firstKey);
   });
 
+  it('persists uncertain cash confirmation across reload and cannot park or finish it', () => {
+    const service = TestBed.inject(PosService);
+    service.resume({ id: 'o-1', storeId: 'store-a', orderCode: 'O-1', totalAmount: 10000,
+      status: 'AWAITING_PAYMENT', paymentMethod: 'CASH', createdAt: '2026-12-18' }, 'store-a');
+    expect(service.attempt()!.payload.idempotencyKey).toBe(service.attempt()!.key);
+    expect(service.setCashConfirmationPending('o-1', true)).toBe(true);
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: AuthService, useValue: { sessionIdentity: identity } }, PosService, { provide: OrderService, useValue: orders }, { provide: ApiService, useValue: api }] });
+    const restored = TestBed.inject(PosService);
+    expect(restored.attempt()?.cashConfirmationPending).toBe(true);
+    restored.park();
+    restored.finish();
+    expect(restored.attempt()?.order?.id).toBe('o-1');
+    expect(restored.setCashConfirmationPending('another-order', false)).toBe(false);
+    expect(restored.attempt()?.cashConfirmationPending).toBe(true);
+  });
+
   it('maps a valid wrapped POS response with selling units into a cart-compatible product', async () => {
     api.get.mockReturnValue(of({
       success: true,
@@ -211,7 +228,7 @@ describe('POS checkout safety', () => {
     expect(cart[0].product.name).toBe('Cà phê');
     expect(cart[0].product.effectiveDisplayPrice).toBe(25000);
     expect(cart[0].product.sellingUnits[0].unitCode).toBe('Ly');
-    expect(cart[0].product.storeTrackingMode).toBe('TRACKED');
+    expect(cart[0].product.trackInventory).toBe(true);
   });
   it('rejects a malformed envelope instead of returning an empty product list', async () => {
     api.get.mockReturnValue(of({ success: true, data: null }));

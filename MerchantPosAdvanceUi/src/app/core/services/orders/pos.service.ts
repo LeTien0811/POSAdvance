@@ -4,13 +4,12 @@ import { map, tap, timeout } from 'rxjs/operators';
 import { ApiService } from '../systems/api.service';
 import { OrderService } from './order.service';
 import { CheckoutAttempt, CheckoutAttemptStatus, CreateOrderRequest, OrderResponse } from '../../../shared/interfaces/order.interface';
-import { ProductManagementQueryService } from '../products/product-management-query.service';
 
 const ATTEMPT_STORAGE_KEY = 'posadvance_checkout_attempt';
 export interface PosSellingUnit { unitCode: string; displayName: string; symbol: string; conversionFactor: number; isBaseUnit: boolean; allowFractional: boolean; decimalPrecision: number; effectivePrice: number | null; currencyCode: string | null; priceConfigured: boolean; conversionId: string | null; conversionVersion: number | null; }
 export interface PosProductDto { productId: string; productName: string; sku: string | null; unitCode: string | null; categoryId: string | null; categoryName: string | null; storeId: string; productStatus: string; effectivePrice: number | null; currencyCode: string | null; restrictedStoreId: string | null; productKind: string | null; trackInventory: boolean | null; vatClassification: string | null; sellingUnits: PosSellingUnit[] | null; }
-/** Sản phẩm POS đã qua kiểm tra Store/giá; name/effectiveDisplayPrice/storeTrackingMode suy ra từ DTO backend, không bịa trường quản trị. */
-export interface PosProduct extends PosProductDto { name: string; effectivePrice: number; currencyCode: string; effectiveDisplayPrice: number; sellingUnits: PosSellingUnit[]; storeTrackingMode: 'TRACKED' | 'UNTRACKED' | null; }
+/** Operational POS product: trackInventory remains the product attribute, not Store policy. */
+export interface PosProduct extends PosProductDto { name: string; effectivePrice: number; currencyCode: string; effectiveDisplayPrice: number; sellingUnits: PosSellingUnit[]; }
 interface PosProductPage { content: PosProductDto[]; totalElements: number; }
 interface ApiResponse<T> { success: boolean; message?: string; data: T; errorCode?: string | null; }
 
@@ -24,7 +23,6 @@ export class PosService {
   private storageKey() { return `${ATTEMPT_STORAGE_KEY}:${this.attemptIdentity}`; }
   private readonly api = inject(ApiService);
   private readonly orders = inject(OrderService);
-  private readonly productQuery = inject(ProductManagementQueryService);
   readonly attempt = signal<CheckoutAttempt | null>(this.restore());
   readonly resolution = signal<CheckoutAttemptStatus | null>(null);
 
@@ -62,7 +60,7 @@ export class PosService {
         const rows = data.content;
         const sellable: PosProduct[] = rows.flatMap((r) =>
           r.productStatus === 'ACTIVE' && r.effectivePrice != null && r.currencyCode != null
-            ? [{ ...r, name: r.productName, effectivePrice: r.effectivePrice, currencyCode: r.currencyCode, effectiveDisplayPrice: r.effectivePrice, sellingUnits: r.sellingUnits ?? [], storeTrackingMode: r.trackInventory === true ? 'TRACKED' as const : r.trackInventory === false ? 'UNTRACKED' as const : null }]
+            ? [{ ...r, name: r.productName, effectivePrice: r.effectivePrice, currencyCode: r.currencyCode, effectiveDisplayPrice: r.effectivePrice, sellingUnits: r.sellingUnits ?? [] }]
             : []);
         if (sellable.some((p) => p.storeId !== storeId ||
           (p.restrictedStoreId && p.restrictedStoreId !== storeId) ||
@@ -84,7 +82,10 @@ export class PosService {
       attempt.payload.idempotencyKey = attempt.key;
       this.save(attempt); // Persist before HTTP; a lost response must retain the original payload and key.
     }
-    return this.orders.createOrder(attempt.payload, attempt.key).pipe(timeout(30000), tap(order => { if (identity === this.resolveIdentity()) this.recordOrder(order); }));
+    const key = attempt.key;
+    return this.orders.createOrder(attempt.payload, key).pipe(timeout(30000), tap(order => {
+      if (identity === this.resolveIdentity() && this.attempt()?.key === key) this.recordOrder(order);
+    }));
   }
 
   recordOrder(order: OrderResponse): void {
@@ -92,12 +93,24 @@ export class PosService {
       throw new Error('INVALID_ORDER_RESPONSE');
     }
     const attempt = this.attempt();
-    if (attempt) this.save({ ...attempt, order });
+    if (this.attemptIdentity !== this.resolveIdentity() || !attempt ||
+        order.storeId !== attempt.payload.storeId || (attempt.order && attempt.order.id !== order.id)) {
+      throw new Error('INVALID_ORDER_CONTEXT');
+    }
+    this.save({ ...attempt, order });
+  }
+
+  /** Persist before sending cash confirmation; a reload must not unlock an uncertain payment. */
+  setCashConfirmationPending(orderId: string, pending: boolean): boolean {
+    const attempt = this.attempt();
+    if (this.attemptIdentity !== this.resolveIdentity() || !attempt || attempt.order?.id !== orderId) return false;
+    this.save({ ...attempt, cashConfirmationPending: pending });
+    return true;
   }
 
   finish(): void {
     const status = this.attempt()?.order?.status;
-    if (!status || !['PAID', 'FULFILLED', 'COMPLETED', 'CANCELLED', 'EXPIRED', 'FAILED'].includes(status)) return;
+    if (this.attempt()?.cashConfirmationPending || !status || !['PAID', 'FULFILLED', 'COMPLETED', 'CANCELLED', 'EXPIRED', 'FAILED'].includes(status)) return;
     sessionStorage.removeItem(this.storageKey());
     this.attempt.set(null);
   }
@@ -107,6 +120,7 @@ export class PosService {
    * Xóa attempt tích cực khỏi quầy thu ngân mà không làm thay đổi trạng thái Order trên backend.
    */
   park(): void {
+    if (this.attempt()?.cashConfirmationPending || this.attempt()?.order?.status !== 'AWAITING_PAYMENT') return;
     sessionStorage.removeItem(this.storageKey());
     this.attempt.set(null);
     this.resolution.set(null);
@@ -116,13 +130,16 @@ export class PosService {
    * Khôi phục đơn hàng đã tạm giữ để kiểm tra hoặc xác nhận thanh toán tại quầy.
    */
   resume(order: OrderResponse, storeId: string): void {
+    if (this.attempt()) throw new Error('CHECKOUT_ALREADY_ACTIVE');
+    if (order.storeId !== storeId || order.status !== 'AWAITING_PAYMENT') throw new Error('INVALID_ORDER_CONTEXT');
+    const key = crypto.randomUUID();
     const attempt: CheckoutAttempt = {
-      key: crypto.randomUUID(),
+      key,
       payload: {
         storeId,
         paymentMethod: 'CASH',
         items: [],
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: key,
       },
       order,
     };

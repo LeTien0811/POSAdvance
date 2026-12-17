@@ -71,6 +71,8 @@ export interface CheckoutAttempt {
   payload: CreateOrderRequest;
   key: string;
   order?: OrderResponse;
+  /** Persisted locally until authoritative payment status is reconciled. */
+  cashConfirmationPending?: boolean;
 }
 
 export interface CheckoutAttemptStatus {

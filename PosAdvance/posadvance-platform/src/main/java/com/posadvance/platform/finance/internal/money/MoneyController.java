@@ -52,7 +52,8 @@ public class MoneyController {
     public List<PosCashAccount> posCashAccounts() {
         var actor = actors.current();
         return accountService.list(actor.merchantId()).stream()
-                .filter(a -> "ACTIVE".equals(a.getStatus()) && "CASH".equals(a.getAccountType()))
+                .filter(a -> "ACTIVE".equals(a.getStatus()) && "CASH".equals(a.getAccountType())
+                        && "VND".equals(a.getCurrency()))
                 .filter(a -> a.getStoreId() == null || a.getStoreId().equals(actor.storeId()))
                 .map(a -> new PosCashAccount(a.getId(), a.getName(), a.getStoreId(), a.getAccountType(), a.getStatus()))
                 .toList();

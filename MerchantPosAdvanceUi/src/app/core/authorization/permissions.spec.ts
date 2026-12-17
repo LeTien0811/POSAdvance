@@ -19,11 +19,10 @@ describe('staff invitation action policies', () => {
   });
 });
 
-// QA-FIX-05: POS journey is gated by POS_OPERATION + Store access/shift
-// server-side; admin catalog permissions must not block Sales/Cashier presets.
+// POS create requires canonical ORDER_CREATE, not the shared legacy alias.
 describe('POS access policy', () => {
-  it('requires POS_OPERATION only in STORE context', () => {
-    expect([...POS_ACCESS_POLICY.allOf]).toEqual(['POS_OPERATION']);
+  it('requires ORDER_CREATE only in STORE context', () => {
+    expect([...POS_ACCESS_POLICY.allOf]).toEqual(['ORDER_CREATE']);
     expect([...POS_ACCESS_POLICY.contexts]).toEqual(['STORE']);
   });
 });

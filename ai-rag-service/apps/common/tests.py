@@ -160,3 +160,30 @@ class BusinessFactsTests(SimpleTestCase):
             normalize_business_facts(
                 {"merchantId": "m1", "facts": [
                     {"key": "revenue", "value": "1"}]}, ["revenue"], "m1")
+
+
+class ChatBoundaryRegressionTests(SimpleTestCase):
+    def test_core_malformed_response_is_unavailable(self):
+        from apps.common.authorization import _parse_context, AuthorizationUnavailable
+        for body in ([], {"subject": "u1", "permissions": "machine.ai.request.create"},
+                     {"subject": "u1", "permissions": [], "isSystemActor": "false"}):
+            with self.subTest(body=body), self.assertRaises(AuthorizationUnavailable):
+                _parse_context(body)
+
+    def test_kafka_flush_without_ack_is_failure(self):
+        from unittest.mock import MagicMock
+        from apps.common.events import KafkaEventPublisher, PublisherNotConfigured
+        publisher = KafkaEventPublisher("fixture")
+        publisher._producer = MagicMock()
+        publisher._producer.flush.return_value = 0
+        with self.assertRaises(PublisherNotConfigured):
+            publisher.publish("fixture", "evt1", {"fixture": True})
+
+    def test_kafka_ack_success(self):
+        from unittest.mock import MagicMock
+        from apps.common.events import KafkaEventPublisher
+        publisher = KafkaEventPublisher("fixture")
+        publisher._producer = MagicMock()
+        publisher._producer.produce.side_effect = lambda *args, **kwargs: kwargs["callback"](None, None)
+        publisher._producer.flush.return_value = 0
+        publisher.publish("fixture", "evt1", {"fixture": True})

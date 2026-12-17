@@ -66,8 +66,8 @@ class KafkaEventPublisher:
         producer.produce(topic, key=event_id.encode(),
                          value=json.dumps(payload).encode(),
                          callback=_on_delivery)
-        producer.flush(timeout=10)
-        if delivered.get("error") is not None:
+        remaining = producer.flush(timeout=10)
+        if remaining or "error" not in delivered or delivered["error"] is not None:
             raise PublisherNotConfigured(f"Kafka không ack sự kiện {event_id}")
 
 

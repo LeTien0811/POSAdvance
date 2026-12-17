@@ -102,14 +102,27 @@ class AuthService {
   String? _pendingState;
   String? _pendingVerifier;
   bool _signingIn = false;
+  bool _exchanging = false;
+  int _attempt = 0;
+  String? _validatedCode;
+
+  void _clearPending() {
+    _pendingState = null;
+    _pendingVerifier = null;
+    _validatedCode = null;
+  }
 
   Future<AuthCallback> signIn() async {
-    if (_signingIn) {
+    if (_signingIn || _exchanging) {
       return const AuthCallback(error: 'Đăng nhập đang diễn ra.');
     }
     _signingIn = true;
     try {
+      _clearPending();
       return await _signIn();
+    } catch (_) {
+      _clearPending();
+      rethrow;
     } finally {
       _signingIn = false;
     }
@@ -121,6 +134,9 @@ class AuthService {
         error: 'Chưa cấu hình Gateway URL (POSADVANCE_GATEWAY_URL).',
       );
     }
+    final attempt = ++_attempt;
+    await apiClient.invalidateSession();
+    if (attempt != _attempt) return const AuthCallback(error: 'Đăng nhập đã bị huỷ.');
     final state = generateAuthState();
     final pkce = generatePkcePair();
     _pendingState = state;
@@ -136,11 +152,18 @@ class AuthService {
       loginUri: loginUri,
       callbackScheme: config.authCallbackScheme,
     );
-    return parseAuthCallback(
+    if (attempt != _attempt) return const AuthCallback(error: 'Đăng nhập đã bị huỷ.');
+    final callback = parseAuthCallback(
       callbackUri,
       expectedState: state,
       expectedScheme: config.authCallbackScheme,
     );
+    if (callback.isSuccess) {
+      _validatedCode = callback.oneTimeCode;
+    } else {
+      _clearPending();
+    }
+    return callback;
   }
 
   /// Đổi one-time code + state lấy cookie SESSION (Gateway A1), rồi nạp
@@ -148,57 +171,57 @@ class AuthService {
   Future<SessionInfo> exchangeOneTimeCode(String code) async {
     final state = _pendingState;
     final verifier = _pendingVerifier;
-    _pendingState = null;
-    _pendingVerifier = null;
-    if (state == null || verifier == null) {
-      throw const ApiException('Thiếu state đăng nhập.', code: 'AUTH_STATE_MISSING');
+    if (_exchanging || state == null || verifier == null || code != _validatedCode) {
+      throw const ApiException('Thiếu state đăng nhập hợp lệ.', code: 'AUTH_STATE_MISSING');
     }
+    _clearPending();
+    _exchanging = true;
+    final attempt = _attempt;
     try {
       await apiClient.post('/api/v1/auth/mobile/exchange',
           body: {'code': code, 'state': state, 'codeVerifier': verifier});
+      final raw = await apiClient.get('/api/v1/me');
+      if (attempt != _attempt) {
+        throw const ApiException('Phiên đã thay đổi.', code: 'STALE_CONTEXT');
+      }
+      final me = raw is Map && raw['data'] is Map ? raw['data'] : raw;
+      if (me is! Map) {
+        throw const ApiException('Phản hồi phiên không hợp lệ.', code: 'INVALID_RESPONSE');
+      }
+      final rawHeaders = me['contextHeaders'];
+      final rawFeatures = me['allowedFeatureIds'];
+      if (rawHeaders is! Map || rawHeaders.values.any((v) => v is! String) ||
+          rawFeatures is! List || rawFeatures.any((f) => f is! String)) {
+        throw const ApiException('Phản hồi phiên thiếu allowedFeatureIds/contextHeaders.', code: 'INVALID_RESPONSE');
+      }
+      final headers = <String, String>{
+        for (final e in rawHeaders.entries) '${e.key}': e.value as String,
+      };
+      apiClient.setContextHeaders(headers);
+      return SessionInfo(
+        displayName: '${me['membershipType'] ?? 'Người dùng'}',
+        workspaceName: me['merchantId']?.toString(),
+        allowedFeatureIds: rawFeatures.cast<String>().toSet(),
+      );
     } catch (_) {
-      // Exchange thất bại: không giữ cookie/context dở dang của phiên khác.
-      apiClient.clearContextHeaders();
-      await apiClient.cookieStore.clear();
+      await apiClient.invalidateSession();
       rethrow;
+    } finally {
+      _exchanging = false;
     }
-    final me = await apiClient.get('/api/v1/me');
-    if (me is! Map) {
-      throw const ApiException('Phản hồi phiên không hợp lệ.', code: 'INVALID_RESPONSE');
-    }
-    final rawHeaders = me['contextHeaders'];
-    final rawFeatures = me['allowedFeatureIds'];
-    if (rawHeaders is! Map || rawFeatures is! List ||
-        rawFeatures.any((f) => f is! String)) {
-      apiClient.clearContextHeaders();
-      await apiClient.cookieStore.clear();
-      throw const ApiException('Phản hồi phiên thiếu allowedFeatureIds/contextHeaders.',
-          code: 'INVALID_RESPONSE');
-    }
-    final headers = <String, String>{
-      for (final e in rawHeaders.entries)
-        if (e.value != null) '${e.key}': '${e.value}',
-    };
-    apiClient.setContextHeaders(headers);
-    final features = rawFeatures.cast<String>().toSet();
-    return SessionInfo(
-      displayName: '${me['membershipType'] ?? 'Người dùng'}',
-      workspaceName: me['merchantId']?.toString(),
-      allowedFeatureIds: features,
-    );
   }
 
   Future<void> signOut() async {
+    _attempt++;
+    _clearPending();
+    apiClient.clearContextHeaders();
     try {
       // POST /api/v1/auth/logout là contract hiện hữu của Gateway (CSRF cookie).
       await apiClient.delete('/api/v1/auth/mobile/session');
     } finally {
       // Luôn xoá session local kể cả khi Gateway không phản hồi, tránh
       // request sau vẫn gửi cookie phiên cũ.
-      _pendingState = null;
-      _pendingVerifier = null;
-      apiClient.clearContextHeaders();
-      await apiClient.cookieStore.clear();
+      await apiClient.invalidateSession();
     }
   }
 }

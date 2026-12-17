@@ -22,9 +22,16 @@ class ConversationTests(SimpleTestCase):
         self.assertFalse(apply_archive(conversation))
 
     def test_get_list_scope_denies_other_tenant(self):
-        other = SimpleNamespace(status="ACTIVE", owner_subject="u1",
+        other = SimpleNamespace(status="ACTIVE", purpose=Conversation.Purpose.CHAT, owner_subject="u1",
                                 group_id="g1", merchant_id="m2", store_id="s2")
         self.assertFalse(conversation_visible(make_context(), other))
         self.assertEqual(
             conversation_scope_filters(make_context())["merchant_id__in"],
             ["", "m1"])
+
+    def test_chat_store_history_is_exact_scope(self):
+        conversation = SimpleNamespace(status="ACTIVE", purpose=Conversation.Purpose.CHAT,
+                                       owner_subject="u1", group_id="g1", merchant_id="m1", store_id="s2")
+        self.assertFalse(conversation_visible(make_context(), conversation))
+        self.assertTrue(conversation_visible(VerifiedContext(subject="u1", group_id="g1",
+                            merchant_id="m1", store_id="s2"), conversation))

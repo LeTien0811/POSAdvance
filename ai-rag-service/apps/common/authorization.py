@@ -19,6 +19,8 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
+from pathlib import Path
+from urllib.parse import urlencode, urlsplit
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -48,6 +50,7 @@ class VerifiedContext:
     # Phiên bản WorkingContext/authorization tại thời điểm xác minh (nếu Core
     # cấp) để phát hiện context cũ; rỗng nghĩa là Core chưa cấp, không đoán.
     context_version: str = ""
+    chat_delegation: str = field(default="", repr=False, compare=False)
 
     def has(self, permission: str) -> bool:
         return permission in self.permissions
@@ -63,14 +66,22 @@ class AuthorizationUnavailable(Exception):
 
 def _parse_context(body: dict, expected_subject: str = "") -> VerifiedContext:
     """Dựng VerifiedContext từ phản hồi Core; subject lệch là từ chối 403."""
-    subject = str(body.get("subject") or "")
-    if not subject:
+    if not isinstance(body, dict):
+        raise AuthorizationUnavailable("Phản hồi Authorization không hợp lệ")
+    subject = body.get("subject")
+    if not isinstance(subject, str) or not subject.strip():
         raise AuthorizationUnavailable("Phản hồi Authorization thiếu subject")
     if expected_subject and subject != expected_subject:
         raise AuthorizationDenied("Subject Authorization không khớp actor gốc")
-    permissions = frozenset(
-        str(item) for item in (body.get("permissions") or [])
-        if str(item).startswith("machine."))
+    raw_permissions = body.get("permissions")
+    if not isinstance(raw_permissions, list) or any(not isinstance(p, str) for p in raw_permissions):
+        raise AuthorizationUnavailable("Phản hồi Authorization thiếu permission hợp lệ")
+    for key in ("groupId", "merchantId", "storeId", "chatDelegation"):
+        if body.get(key) is not None and not isinstance(body[key], str):
+            raise AuthorizationUnavailable("Phản hồi Authorization sai kiểu dữ liệu")
+    if not isinstance(body.get("isSystemActor", False), bool):
+        raise AuthorizationUnavailable("Phản hồi Authorization sai actor type")
+    permissions = frozenset(p for p in raw_permissions if p.startswith("machine."))
     return VerifiedContext(
         subject=subject,
         group_id=body.get("groupId") or None,
@@ -78,7 +89,8 @@ def _parse_context(body: dict, expected_subject: str = "") -> VerifiedContext:
         store_id=body.get("storeId") or None,
         permissions=permissions,
         is_system_actor=bool(body.get("isSystemActor")),
-        context_version=str(body.get("contextVersion") or ""))
+        context_version=str(body.get("contextVersion") or ""),
+        chat_delegation=str(body.get("chatDelegation") or ""))
 
 
 class CoreAuthorizationClient(Protocol):
@@ -127,17 +139,19 @@ class HttpCoreAuthorizationClient:
         self.url = url
         self.timeout = timeout
         self.service_token = service_token
+        self.selector_headers = {}
 
-    def _post(self, bearer_token: str, payload: dict) -> dict:
-        """POST kiểm quyền; 401/403 là deny, lỗi còn lại là unavailable."""
+    def _post(self, bearer_token: str, payload: dict, *, url=None, selectors=False) -> dict:
+        """POST kiểm quyền; không redirect bearer/proof sang host khác."""
         request = urllib.request.Request(
-            self.url, data=json.dumps(payload).encode(),
+            url or self.url, data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json",
-                     "Authorization": f"Bearer {bearer_token}"},
+                     "Authorization": f"Bearer {bearer_token}",
+                     **(self.selector_headers if selectors else {})},
             method="POST")
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                return json.loads(response.read().decode())
+            with _private_opener().open(request, timeout=self.timeout) as response:
+                return json.loads(response.read(1_048_577).decode())
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
                 raise AuthorizationDenied(
@@ -157,7 +171,10 @@ class HttpCoreAuthorizationClient:
             # Chỉ là yêu cầu chọn phạm vi; Core phải xác minh membership hiện thời.
             "requestedMerchantId": requested_merchant_id,
         }
-        return _parse_context(self._post(bearer_token, payload))
+        if (permission == PERMISSION_AI_REQUEST_CREATE and resource_type == "ai_request"
+                and resource_id):
+            payload["delegationMode"] = "CHAT_V1"
+        return _parse_context(self._post(bearer_token, payload, selectors=True))
 
     def verify_for_actor(self, actor_subject, permission, resource_type="",
                          resource_id="", merchant_id=None, group_id=None,
@@ -186,6 +203,67 @@ class HttpCoreAuthorizationClient:
         }
         return _parse_context(self._post(self.service_token, payload),
                               expected_subject=actor_subject)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _private_opener():
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
+def _chat_service_token() -> str:
+    """Short-lived confidential cloud service credential; never sent to the worker."""
+    try:
+        url = settings.CORE_CHAT_TOKEN_URL
+        uri = urlsplit(url)
+        if (uri.scheme != "https" or not uri.hostname or uri.username or uri.password
+                or uri.query or uri.fragment or not settings.CORE_CHAT_CLIENT_ID):
+            raise ValueError("invalid service identity configuration")
+        path = Path(settings.CORE_CHAT_SECRET_FILE)
+        if path.stat().st_mode & 0o077:
+            raise ValueError("service secret permissions")
+        secret = path.read_text().strip()
+        if not secret:
+            raise ValueError("missing service secret")
+        body = urlencode({"grant_type": "client_credentials",
+                          "client_id": settings.CORE_CHAT_CLIENT_ID,
+                          "client_secret": secret,
+                          "scope": PERMISSION_AI_REQUEST_EXECUTE + " " + PERMISSION_AI_RESULT_PUBLISH})
+        request = urllib.request.Request(url, data=body.encode(), headers={
+            "Content-Type": "application/x-www-form-urlencoded"}, method="POST")
+        with _private_opener().open(request, timeout=settings.CORE_AUTH_TIMEOUT_SECONDS) as response:
+            token = json.loads(response.read(65536))["access_token"]
+        if not isinstance(token, str) or not token:
+            raise ValueError("missing token")
+        return token
+    except Exception:
+        raise AuthorizationUnavailable("Không lấy được danh tính cloud Machine CHAT") from None
+
+
+def revalidate_chat_request(ai_request, permission: str) -> VerifiedContext:
+    """Core-signed request-bound proof; service action and live actor permission are independent."""
+    if permission not in (PERMISSION_AI_REQUEST_EXECUTE, PERMISSION_AI_RESULT_PUBLISH):
+        raise AuthorizationDenied("CHAT continuation action not allowed")
+    if not ai_request.chat_delegation:
+        raise AuthorizationDenied("CHAT request lacks authenticated delegation")
+    client = get_core_authorization_client()
+    if not isinstance(client, HttpCoreAuthorizationClient):
+        raise AuthorizationUnavailable("Core CHAT authorization unavailable")
+    if not client.url.rstrip("/").endswith("/authorization"):
+        raise AuthorizationUnavailable("Core authorization URL is not canonical")
+    url = client.url.rstrip("/").rsplit("/", 1)[0] + "/chat-continuation"
+    context = _parse_context(client._post(_chat_service_token(), {
+        "requestId": str(ai_request.id), "actorSubject": ai_request.owner_subject,
+        "groupId": ai_request.group_id or None, "merchantId": ai_request.merchant_id or None,
+        "storeId": ai_request.store_id or None, "permission": permission,
+        "delegation": ai_request.chat_delegation,
+    }, url=url), expected_subject=ai_request.owner_subject)
+    if context.is_system_actor or not context.has(permission):
+        raise AuthorizationDenied("Core did not authorize CHAT continuation")
+    return context
 
 
 def get_core_authorization_client() -> CoreAuthorizationClient:
@@ -226,7 +304,14 @@ def require_permission(request, permission: str, resource_type: str = "",
             "AUTH_REQUIRED", "Cần đăng nhập để thực hiện thao tác này.",
             status.HTTP_401_UNAUTHORIZED)
     try:
-        context = get_core_authorization_client().verify(
+        client = get_core_authorization_client()
+        if isinstance(client, HttpCoreAuthorizationClient):
+            # Selectors are not authority; Core resolves them against the verified user JWT.
+            headers = getattr(request, "headers", {})
+            client.selector_headers = {name: headers[name] for name in
+                ("X-Membership-Domain", "X-Membership-Id", "X-Merchant-Id", "X-Store-Id")
+                if headers.get(name)}
+        context = client.verify(
             token, permission, resource_type, resource_id, requested_merchant_id)
     except AuthorizationDenied as exc:
         raise MachineServiceError(

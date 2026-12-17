@@ -141,8 +141,9 @@ public class StockLotService {
 
     @Transactional(readOnly = true)
     public List<StockLotResponse> listLots(String storeId, String merchantProductId) {
+        String merchantId = actorContextProvider.current().merchantId();
         List<StockLot> lots = lotRepository.findByStoreIdAndMerchantProductId(storeId, merchantProductId);
-        return lots.stream().map(lot -> {
+        return lots.stream().filter(lot -> merchantId != null && merchantId.equals(lot.getMerchantId())).map(lot -> {
             LotBalance balance = balanceRepository.findByLotId(lot.getLotId()).orElse(null);
             return mapToResponse(lot, balance);
         }).toList();
@@ -194,8 +195,9 @@ public class StockLotService {
 
     @Transactional(readOnly = true)
     public List<StoreLotPriorityResponse> listPriorities(String storeId, String merchantProductId) {
+        String merchantId = actorContextProvider.current().merchantId();
         return priorityRepository.findByStoreIdAndMerchantProductIdAndIsActiveTrueOrderByPriorityRankAsc(storeId, merchantProductId)
-                .stream()
+                .stream().filter(pr -> merchantId != null && merchantId.equals(pr.getMerchantId()))
                 .map(this::mapToPriorityResponse)
                 .toList();
     }
@@ -203,8 +205,9 @@ public class StockLotService {
     @Transactional(readOnly = true)
     public List<StockLotResponse> getExpiryReport(String storeId, int days) {
         LocalDateTime threshold = LocalDateTime.now().plusDays(days > 0 ? days : 30);
+        String merchantId = actorContextProvider.current().merchantId();
         List<StockLot> lots = lotRepository.findExpiringLots(storeId, threshold);
-        return lots.stream().map(lot -> {
+        return lots.stream().filter(lot -> merchantId != null && merchantId.equals(lot.getMerchantId())).map(lot -> {
             LotBalance balance = balanceRepository.findByLotId(lot.getLotId()).orElse(null);
             return mapToResponse(lot, balance);
         }).toList();

@@ -64,6 +64,36 @@ export class OrderService {
     return this.apiService.get<OrderResponse>(`/api/v1/orders/${encodeURIComponent(orderId)}`).pipe(timeout(20000));
   }
 
+  // Khôi phục regression: chi tiết đơn của chính thu ngân (không cần ORDER_DIRECTORY).
+  public getOwnOrder(orderId: string): Observable<OrderResponse> {
+    return this.apiService.get<any>(`/api/v1/orders/${encodeURIComponent(orderId)}/own`).pipe(
+      timeout(20000),
+      map((res) => (res && typeof res === 'object' && 'data' in res ? res.data : res) as OrderResponse),
+    );
+  }
+
+  // Danh sách đơn của chính thu ngân, cùng cơ chế signal như fetchOrders.
+  public fetchOwnOrders(params?: Record<string, any>): Observable<OrderResponse[]> {
+    this._orders.set([]); this._totalRecords.set(0); this._isLoading.set(true);
+    return this.apiService.get<any>('/api/v1/orders/own', params).pipe(
+      timeout(20000),
+      map((res) => {
+        const total = res?.totalElements ?? res?.data?.totalElements;
+        if (total !== undefined) this._totalRecords.set(Number(total) || 0);
+        return PrimeTableAdapter.extractArray<OrderResponse>(res);
+      }),
+      tap({
+        next: (items) => { this._orders.set(items); this._isLoading.set(false); },
+        error: (err) => { this.logger.error('Lỗi khi fetchOwnOrders:', err?.message || err?.status); this.clear(); },
+      }),
+    );
+  }
+
+  // Xóa trạng thái danh sách khi đổi ngữ cảnh/đăng xuất, tránh hiện đơn của ngữ cảnh cũ.
+  public clear(): void {
+    this._orders.set([]); this._totalRecords.set(0); this._isLoading.set(false);
+  }
+
   public getOwnPaymentStatus(orderId: string): Observable<OwnOrderPaymentStatusResponse> {
     return this.apiService
       .get<unknown>(`/api/v1/orders/${encodeURIComponent(orderId)}/own-payment-status`)

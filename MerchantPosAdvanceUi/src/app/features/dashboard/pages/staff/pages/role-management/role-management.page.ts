@@ -10,7 +10,7 @@ import { RoleManagementService } from '../../../../../../core/services/merchants
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
 import { HasPermissionDirective } from '../../../../../../core/authorization/has-permission.directive';
 import { PERMISSIONS } from '../../../../../../core/authorization/permissions';
-import { BusinessRoleDefinition, SystemPermission, RoleAudit, permissionGroups } from '../../../../../../core/models/staff-access.model';
+import { BusinessRoleDefinition, SystemPermission, RoleAudit, permissionGroups, capabilityLabel } from '../../../../../../core/models/staff-access.model';
 import { PERMISSION_RESOURCE_LABELS, permissionLabel } from '../../../../../../core/models/permission-labels';
 import { SearchBarComponent } from '../../../../../../shared/components/search-bar/search-bar.component';
 import { ROLE_AUDIT_LABELS } from '../../models/role-audit.labels';
@@ -31,6 +31,7 @@ export class RoleManagementPage {
   readonly collapsedGroups = signal<Record<string, boolean>>({});
   readonly resourceLabels = PERMISSION_RESOURCE_LABELS;
   readonly permissionLabel = permissionLabel;
+  readonly capabilityLabel = capabilityLabel;
   readonly matrix = computed(() => {
     const list = this.catalog();
     const q = this.permSearch().trim().toLowerCase();

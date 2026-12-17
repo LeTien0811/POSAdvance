@@ -381,40 +381,40 @@ describe('StockTransferPage (Fine-Grained Stock Transfer Permissions Wave 0.9)',
       isOwnerSignal.set(true);
     });
 
-    it('chặn Owner xuất kho khi thiếu capability INVENTORY_TRANSFER_DISPATCH tại kho xuất', () => {
+    it('chặn Owner xuất kho khi thiếu capability STOCK_TRANSFER_DISPATCH tại kho xuất', () => {
       currentStoreIdSignal.set('store-a');
       mockAuthorization.canAtStore.mockReturnValue(false);
 
       const check = component.canDispatch(mockTransferDocAtoB);
       expect(check.allowed).toBe(false);
-      expect(check.reason).toContain('INVENTORY_TRANSFER_DISPATCH');
+      expect(check.reason).toContain('STOCK_TRANSFER_DISPATCH');
     });
 
-    it('chặn Owner nhận hàng khi thiếu capability INVENTORY_TRANSFER_RECEIVE tại kho nhận', () => {
+    it('chặn Owner nhận hàng khi thiếu capability STOCK_TRANSFER_RECEIVING tại kho nhận', () => {
       currentStoreIdSignal.set('store-b');
       mockAuthorization.canAtStore.mockReturnValue(false);
 
       const check = component.canReceive(mockTransferDocInTransit);
       expect(check.allowed).toBe(false);
-      expect(check.reason).toContain('INVENTORY_TRANSFER_RECEIVE');
+      expect(check.reason).toContain('STOCK_TRANSFER_RECEIVING');
     });
 
-    it('chặn Owner hủy nháp khi thiếu capability INVENTORY_TRANSFER_CANCEL_DRAFT tại kho xuất', () => {
+    it('chặn Owner hủy nháp khi thiếu capability STOCK_TRANSFER_MANAGEMENT tại kho xuất', () => {
       currentStoreIdSignal.set('store-a');
       mockAuthorization.canAtStore.mockReturnValue(false);
 
       const check = component.canCancelDraft(mockTransferDocAtoB);
       expect(check.allowed).toBe(false);
-      expect(check.reason).toContain('INVENTORY_TRANSFER_CANCEL_DRAFT');
+      expect(check.reason).toContain('STOCK_TRANSFER_MANAGEMENT');
     });
 
-    it('chặn Owner hủy đang chuyển khi thiếu capability INVENTORY_TRANSFER_CANCEL_IN_TRANSIT tại kho xuất', () => {
+    it('chặn Owner hủy đang chuyển khi thiếu capability STOCK_TRANSFER_REVERSAL tại kho xuất', () => {
       currentStoreIdSignal.set('store-a');
       mockAuthorization.canAtStore.mockReturnValue(false);
 
       const check = component.canCancelInTransit(mockTransferDocInTransit);
       expect(check.allowed).toBe(false);
-      expect(check.reason).toContain('INVENTORY_TRANSFER_CANCEL_IN_TRANSIT');
+      expect(check.reason).toContain('STOCK_TRANSFER_REVERSAL');
     });
 
     it('cho phép Owner thực hiện mọi thao tác khi backend thực sự cấp capability tương ứng', () => {

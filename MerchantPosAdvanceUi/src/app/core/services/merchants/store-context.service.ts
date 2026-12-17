@@ -138,14 +138,14 @@ export class StoreContextService {
     return this.selectMerchantScope();
   }
 
-  reset(): void {
+  reset(clearRequestStore = true): void {
     this.active.set(null);
     this.choices.set([]);
     this.merchantId.set(null);
     this.merchantViewAllowed.set(false);
     this.businessViewAllowed.set(false);
     this.scopeMode.set('UNRESOLVED');
-    this.auth.workspace?.syncResolvedStore?.(null);
+    if (clearRequestStore) this.auth.workspace?.syncResolvedStore?.(null);
   }
   // Kept for existing read-only consumers; authoritative loading belongs to AuthorizationFacade.
   loadStores(): Observable<StoreResponse[]> {

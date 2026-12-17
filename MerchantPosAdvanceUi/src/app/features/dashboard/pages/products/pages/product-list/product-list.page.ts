@@ -158,7 +158,7 @@ export class ProductListPage implements OnInit {
   }
 
   ngOnInit(): void {
-    if (this.authorization.can(this.permissions.PRODUCT.MANAGEMENT)) this.checkOnboardingStatus();
+    if (this.onboardingService.isBackendImplemented() && this.authorization.can(this.permissions.PRODUCT.MANAGEMENT)) this.checkOnboardingStatus();
     this.loadData();
   }
 
@@ -422,12 +422,20 @@ export class ProductListPage implements OnInit {
   // --- Thư viện mẫu & Onboarding ---
   openTemplateLibrary(): void {
     if (!this.authorization.canAccess({ allOf: [this.permissions.PRODUCT.MANAGEMENT, this.permissions.PRODUCT.CATALOG] })) return;
+    if (!this.onboardingService.isBackendImplemented()) {
+      this.messageService.add({severity: 'warn', summary: 'Chưa khả dụng', detail: 'Thư viện onboarding chưa kết nối API được hỗ trợ. Có thể tạo sản phẩm thủ công.'});
+      return;
+    }
     this.isTemplateLibraryModalOpen.set(true);
   }
 
   onUseTemplateFromOnboarding(): void {
     if (!this.authorization.canAccess({ allOf: [this.permissions.PRODUCT.MANAGEMENT, this.permissions.PRODUCT.CATALOG] })) return;
     this.isOnboardingModalOpen.set(false);
+    if (!this.onboardingService.isBackendImplemented()) {
+      this.openAddModal();
+      return;
+    }
     this.isTemplateLibraryModalOpen.set(true);
   }
 
@@ -438,11 +446,15 @@ export class ProductListPage implements OnInit {
   }
 
   onSkipOnboarding(): void {
-    if (!this.authorization.can(this.permissions.PRODUCT.MANAGEMENT)) return;
+    if (!this.authorization.can(this.permissions.PRODUCT.MANAGEMENT) || !this.onboardingService.isBackendImplemented()) return;
     this.isSkippingOnboarding.set(true);
     this.onboardingService.skipOnboarding().subscribe({
-      next: () => {
+      next: (status) => {
         this.isSkippingOnboarding.set(false);
+        if (!status || status.onboardingStatus !== 'SKIPPED') {
+          this.messageService.add({severity: 'warn', summary: 'Chưa xác nhận', detail: 'Máy chủ chưa xác nhận bỏ qua thiết lập.'});
+          return;
+        }
         this.isOnboardingModalOpen.set(false);
         this.messageService.add({
           severity: 'info',

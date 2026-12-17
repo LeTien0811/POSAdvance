@@ -59,7 +59,8 @@ describe('AuthorizationFacade canonical /api/v1/authorization/views contract (GR
 
   it('calls ONLY canonical /api/v1/authorization/views and never legacy /api/v1/authorization/context', () => {
     facade.ensureLoaded().subscribe();
-    expect(api.get).toHaveBeenCalledWith('/api/v1/authorization/views', {});
+    expect(api.get).toHaveBeenCalledWith('/api/v1/authorization/views', {}, expect.anything());
+    expect(api.get.mock.calls[0][2].get('X-Merchant-Id')).toBe('merchant-1');
     const calledUrls = api.get.mock.calls.map((c) => String(c[0]));
     expect(calledUrls.some((u) => u.includes('/authorization/context'))).toBe(false);
     expect(facade.ready()).toBe(true);
@@ -67,11 +68,11 @@ describe('AuthorizationFacade canonical /api/v1/authorization/views contract (GR
     expect(facade.canViewAction('GROUP_WORKSPACE', 'EDIT_CAPABILITY_SELECTION')).toBe(true);
   });
 
-  it('routes GROUP_OWNER with only GROUP_WORKSPACE view to /workspace-start without fabricating permissions', () => {
+  it('routes GROUP_OWNER with only GROUP_WORKSPACE view to /dashboard/workspace without fabricating permissions', () => {
     facade.ensureLoaded().subscribe();
     expect(facade.permissionCodes().size).toBe(0);
     expect(facade.commands()).toEqual([]);
-    expect(facade.landingRoute()).toBe('/workspace-start');
+    expect(facade.landingRoute()).toBe('/dashboard/workspace');
   });
 
   it('routes to /dashboard/workspace when Backend grants MERCHANT_OVERVIEW view', () => {

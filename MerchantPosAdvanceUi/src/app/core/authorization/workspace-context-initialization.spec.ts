@@ -81,7 +81,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
     meReq.flush(meResponse);
 
     TestBed.tick();
-    const viewsReq = httpMock.expectOne('/api/v1/authorization/views');
+    const viewsReq = httpMock.expectOne('/api/v1/authorization/views?storeId=str-2');
     expect(viewsReq.request.headers.get('X-Merchant-Id')).toBe('mrc-1');
     expect(viewsReq.request.headers.get('X-Membership-Domain')).toBe('STORE');
     expect(viewsReq.request.headers.get('X-Membership-Id')).toBe('mem-store-1');
@@ -90,7 +90,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
     TestBed.tick();
 
     // Không phát sinh request views thứ 2 (không loop).
-    httpMock.expectNone('/api/v1/authorization/views');
+    httpMock.expectNone(req => req.url === '/api/v1/authorization/views');
     expect(facade.ready()).toBe(true);
     expect(facade.errorMessage()).toBeNull();
     expect(facade.context.currentStoreId()).toBe('str-2');
@@ -136,9 +136,10 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
     httpMock.expectOne('/api/v1/me').flush(meResponse);
     TestBed.tick();
 
-    const viewsReq = httpMock.expectOne('/api/v1/authorization/views');
+    const viewsReq = httpMock.expectOne('/api/v1/authorization/views?storeId=str-2');
     expect(viewsReq.request.headers.get('X-Membership-Domain')).toBe('MERCHANT');
     expect(viewsReq.request.headers.get('X-Membership-Id')).toBe('mem-mrc-store');
+    expect(viewsReq.request.headers.get('X-Store-Id')).toBe('str-2');
     viewsReq.flush(
       storeStaffViews({
         membershipId: 'mem-mrc-store',
@@ -148,7 +149,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
     );
     TestBed.tick();
 
-    httpMock.expectNone('/api/v1/authorization/views');
+    httpMock.expectNone(req => req.url === '/api/v1/authorization/views');
     expect(facade.ready()).toBe(true);
     expect(facade.context.currentStoreId()).toBe('str-2');
     expect(facade.landingRoute()).toBe('/dashboard/workspace');
@@ -234,7 +235,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
     });
     TestBed.tick();
 
-    httpMock.expectOne('/api/v1/authorization/views').flush(
+    httpMock.expectOne('/api/v1/authorization/views?storeId=str-2').flush(
       storeStaffViews({ membershipDomain: 'MERCHANT' }),
     );
     TestBed.tick();
@@ -276,7 +277,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
     // Không tự chọn khi cùng merchantId có 2 domain khác nhau -> fail-closed yêu cầu chọn rõ ràng.
     expect(auth.activeMerchantId()).toBeNull();
     expect(auth.selectMerchant('mrc-1')).toBe(false);
-    httpMock.expectNone('/api/v1/authorization/views');
+    httpMock.expectNone(req => req.url === '/api/v1/authorization/views');
 
     // Chọn Workspace 1 (STORE domain) nhưng chưa flush phản hồi.
     expect(
@@ -287,7 +288,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
       }),
     ).toBe(true);
     TestBed.tick();
-    const storeReq = httpMock.expectOne('/api/v1/authorization/views');
+    const storeReq = httpMock.expectOne('/api/v1/authorization/views?storeId=str-2');
     expect(storeReq.request.headers.get('X-Membership-Domain')).toBe('STORE');
     expect(storeReq.request.headers.get('X-Membership-Id')).toBe('mem-store');
 
@@ -372,7 +373,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
     ).toBe(true);
     TestBed.tick();
     httpMock
-      .expectOne('/api/v1/authorization/views')
+      .expectOne('/api/v1/authorization/views?storeId=str-2')
       .flush(storeStaffViews({ membershipId: 'mem-store', membershipDomain: 'STORE' }));
     TestBed.tick();
 
@@ -380,6 +381,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
     auth.workspace.selectWorkspace(null);
     TestBed.tick();
     expect(facade.ready()).toBe(false);
+    httpMock.expectNone(req => req.url === '/api/v1/authorization/views');
 
     auth.verifySession().subscribe();
     httpMock.expectOne('/api/v1/me').flush(multiDomainMe);
@@ -388,7 +390,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
     expect(auth.activeMembershipDomain()).toBe('STORE');
     expect(auth.activeMembershipId()).toBe('mem-store');
     expect(auth.workspace.storeId()).toBe('str-2');
-    const reloadReq = httpMock.expectOne('/api/v1/authorization/views');
+    const reloadReq = httpMock.expectOne('/api/v1/authorization/views?storeId=str-2');
     expect(reloadReq.request.headers.get('X-Membership-Domain')).toBe('STORE');
     expect(reloadReq.request.headers.get('X-Membership-Id')).toBe('mem-store');
     expect(reloadReq.request.headers.get('X-Store-Id')).toBe('str-2');
@@ -419,6 +421,10 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
     });
     TestBed.tick();
     expect(auth.activeMerchantId()).toBeNull();
+    // Group is a valid first-class context; capture its single initial request.
+    const groupReq = httpMock.expectOne('/api/v1/authorization/views');
+    expect(groupReq.request.headers.has('X-Merchant-Id')).toBe(false);
+    expect(groupReq.request.headers.has('X-Store-Id')).toBe(false);
 
     expect(auth.selectMerchant('mrc-1')).toBe(true);
     TestBed.tick();
@@ -443,6 +449,18 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
     });
     TestBed.tick();
     expect(facade.ready()).toBe(true);
+
+    // A late Group response must not replace the newly verified Merchant.
+    if (!groupReq.cancelled) {
+      groupReq.flush({ merchantId: null, storeId: null, groupId: 'grp-1',
+        membershipId: 'mem-group', membershipType: 'GROUP_OWNER', membershipDomain: 'GROUP',
+        membershipScope: 'GROUP', merchantViewAllowed: false, businessViewAllowed: true,
+        owner: true, stores: [], views: [{ id: 'GROUP_WORKSPACE', actions: [] }] });
+      TestBed.tick();
+    }
+    expect(facade.ready()).toBe(true);
+    expect(facade.merchantId()).toBe('mrc-1');
+    httpMock.expectNone(req => req.url === '/api/v1/authorization/views');
 
     // Chuyển sang Store -> gắn X-Store-Id.
     facade.context.setCurrentStore('str-2');
@@ -512,12 +530,12 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
     TestBed.tick();
 
     httpMock
-      .expectOne('/api/v1/authorization/views')
+      .expectOne('/api/v1/authorization/views?storeId=str-2')
       .flush({ message: 'USER_CONTEXT_NOT_FOUND' }, { status: 403, statusText: 'Forbidden' });
     TestBed.tick();
 
     // Không tự gọi lại /api/v1/authorization/views sau khi 403.
-    httpMock.expectNone('/api/v1/authorization/views');
+    httpMock.expectNone(req => req.url === '/api/v1/authorization/views');
     expect(facade.ready()).toBe(false);
     expect(facade.errorMessage()).toContain('Không thể xác minh quyền truy cập');
   });

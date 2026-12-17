@@ -4,6 +4,7 @@ import { of,Subject,throwError } from 'rxjs';
 import { CashShiftsPage } from './cash-shifts.page';
 import { CashShiftService } from '../../../../../../core/services/finance/cash-shift.service';
 import { StoreManagementService } from '../../../../../../core/services/merchants/store-management.service';
+import { PERMISSIONS as P } from '../../../../../../core/authorization/permissions';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
 import { TEST_SHIFT } from '../../../../../../shared/interfaces/cash-shift.fixture';
 import { CashShift } from '../../../../../../shared/interfaces/cash-shift.interface';
@@ -11,7 +12,7 @@ describe('Cashier count/locked UI',()=>{
   let api:Record<string,ReturnType<typeof vi.fn>>;const allowed=signal(true);
   beforeEach(()=>{
     allowed.set(true);api={floatDefault:vi.fn().mockReturnValue(of(null)),funding:vi.fn().mockReturnValue(of([])),capability:vi.fn().mockReturnValue(of({enabled:true,zoneId:'Asia/Ho_Chi_Minh',businessDate:'2026-11-16',multipleShiftsPerDay:false,boundaryStatus:'CONFIGURED',warning:'CASH receipts only'})),list:vi.fn().mockReturnValue(of({content:[TEST_SHIFT],totalElements:1})),pending:vi.fn().mockReturnValue(of({content:[],totalElements:0})),reviews:vi.fn().mockReturnValue(of([])),count:vi.fn(),close:vi.fn(),open:vi.fn().mockReturnValue(of(TEST_SHIFT)),review:vi.fn().mockReturnValue(of({}))};
-    TestBed.configureTestingModule({imports:[CashShiftsPage],providers:[{provide:CashShiftService,useValue:api},{provide:StoreManagementService,useValue:{}},{provide:AuthorizationFacade,useValue:{ready:signal(true),merchantId:signal('merchant'),userId:signal('cashier'),canAtStore:()=>allowed(),can:()=>allowed(),isOwner:signal(false),context:{currentStoreId:signal('store'),merchantId:signal('merchant')}}}]});
+    TestBed.configureTestingModule({imports:[CashShiftsPage],providers:[{provide:CashShiftService,useValue:api},{provide:StoreManagementService,useValue:{}},{provide:AuthorizationFacade,useValue:{ready:signal(true),merchantId:signal('merchant'),membershipId:signal('cashier'),canAtStore:(p:string,s:string)=>allowed() && s==='store' && new Set<string>([P.FINANCE.PAYMENT_DIRECTORY,P.FINANCE.CASH_SHIFT_OPERATION]).has(p),can:(p:string)=>allowed() && new Set<string>([P.FINANCE.PAYMENT_DIRECTORY,P.FINANCE.CASH_SHIFT_OPERATION]).has(p),isOwner:signal(false),context:{currentStoreId:signal('store'),merchantId:signal('merchant')}}}]});
   });
   it('uses Store businessDate returned by backend',()=>{const f=TestBed.createComponent(CashShiftsPage);f.detectChanges();expect(f.componentInstance.businessDate).toBe('2026-11-16');expect(f.nativeElement.textContent).toContain('Asia/Ho_Chi_Minh');});
   it('keeps locked shift read-only without reopen or upload/count forms',()=>{

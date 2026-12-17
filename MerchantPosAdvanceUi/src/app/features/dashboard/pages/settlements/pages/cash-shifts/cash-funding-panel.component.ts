@@ -118,7 +118,9 @@ export class CashFundingPanelComponent {
       s.id === f.shiftId &&
       s.storeId === this.store() &&
       f.storeId === s.storeId &&
-      f.merchantId === this.auth.merchantId() &&
+      s.merchantId === this.auth.merchantId() &&
+      f.merchantId === s.merchantId &&
+      f.cashierId === s.cashierId &&
       s.cashierId === this.auth.membershipId() &&
       this.canRead() &&
       !s.cashPosition?.entries.some((e) => e.sourceKey === `FUND:${f.id}`)

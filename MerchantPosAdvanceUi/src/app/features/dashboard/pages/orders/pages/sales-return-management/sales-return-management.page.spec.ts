@@ -4,6 +4,8 @@ import { of, Subject, throwError } from 'rxjs';
 import { SalesReturnManagementPage } from './sales-return-management.page';
 import { RETURN_CASE } from './sales-return-contract.fixture';
 import { SalesReturnService } from '../../../../../../core/services/orders/sales-return.service';
+import { PERMISSIONS as P } from '../../../../../../core/authorization/permissions';
+import { MoneyService, MoneyAccount } from '../../../../../../core/services/finance/money.service';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
 import { StoreContextService } from '../../../../../../core/services/merchants/store-context.service';
 import { NotificationService } from '../../../../../../core/notifications/notification.service';
@@ -18,13 +20,17 @@ describe('Live Sales Return management (offline contract)', () => {
   const merchant = signal('merchant-1');
   const api = { getReturnCases: vi.fn(), getReturnCaseById: vi.fn(), approveRefund: vi.fn(), rejectRefund: vi.fn(), inspectItem: vi.fn(), disburseRefund: vi.fn() };
   const notifications = { success: vi.fn(), info: vi.fn() };
+  const money = { listAccounts: vi.fn() };
+  const bank: MoneyAccount = { id: 'bank-1', merchantId: 'merchant-1', storeId: 'store-1', accountType: 'BANK', name: 'Bank', currency: 'VND', status: 'ACTIVE', balance: 50000, version: 1 };
   beforeEach(async () => {
     vi.clearAllMocks(); store.set('store-1'); merchant.set('merchant-1'); permissions.clear();
-    permissions.add('SALES_RETURN_REFUND_APPROVE'); permissions.add('SALES_RETURN_INSPECT');
+    permissions.add(P.FINANCE.REFUND_APPROVAL); permissions.add(P.ORDER.RETURN_INSPECTION);
     api.getReturnCases.mockReturnValue(of({content:[RETURN_CASE],totalElements:31,totalPages:4,number:0,size:10}));
     api.getReturnCaseById.mockReturnValue(of(RETURN_CASE));
+    money.listAccounts.mockReturnValue(of([bank, {...bank,id:'foreign',merchantId:'foreign-merchant'}, {...bank,id:'foreign-store',storeId:'other-store'}]));
     await TestBed.configureTestingModule({ imports:[SalesReturnManagementPage], providers:[
       {provide:SalesReturnService,useValue:api},
+      {provide:MoneyService,useValue:money},
       {provide:AuthorizationFacade,useValue:{merchantId:merchant,canAtStore:(p:string,s:string)=>s==='store-1' && permissions.has(p)}},
       {provide:StoreContextService,useValue:{currentStoreId:store,merchantId:signal('merchant-1')}},
       {provide:NotificationService,useValue:notifications},
@@ -42,7 +48,7 @@ describe('Live Sales Return management (offline contract)', () => {
     c.onPage({first:20,rows:10}); expect(api.getReturnCases).toHaveBeenLastCalledWith({storeId:'store-1',page:2,size:10,sort:'requestedAt,desc'});
   });
   it('denies cashier approval even via direct handler',()=>{
-    permissions.delete('SALES_RETURN_REFUND_APPROVE'); c.selectedCase.set(RETURN_CASE); c.action.set('approve');c.amount.set(16000);c.executeAction();
+    permissions.delete(P.FINANCE.REFUND_APPROVAL); permissions.add('SALES_RETURN_REFUND_APPROVE'); c.selectedCase.set(RETURN_CASE); c.action.set('approve');c.amount.set(16000);c.executeAction();
     expect(api.approveRefund).not.toHaveBeenCalled();
   });
   it.each([{...RETURN_CASE,storeId:'other'},{...RETURN_CASE,merchantId:'foreign'}])('denies foreign scope',target=>{
@@ -70,8 +76,8 @@ describe('Live Sales Return management (offline contract)', () => {
     result.error({status:0});c.executeAction();expect(api.approveRefund).toHaveBeenCalledTimes(1);
   });
   it('does not use cashier inspection or reinspect an already processed item',()=>{
-    permissions.delete('SALES_RETURN_INSPECT');c.selectedCase.set(RETURN_CASE);c.openAction('inspect',RETURN_CASE.items[0]);expect(c.action()).toBeNull();
-    permissions.add('SALES_RETURN_INSPECT');c.openAction('inspect',{...RETURN_CASE.items[0],inspection:{id:'i',condition:'GOOD',faultType:'UNKNOWN'}});expect(c.action()).toBeNull();
+    permissions.delete(P.ORDER.RETURN_INSPECTION);c.selectedCase.set(RETURN_CASE);c.openAction('inspect',RETURN_CASE.items[0]);expect(c.action()).toBeNull();
+    permissions.add(P.ORDER.RETURN_INSPECTION);c.openAction('inspect',{...RETURN_CASE.items[0],inspection:{id:'i',condition:'GOOD',faultType:'UNKNOWN'}});expect(c.action()).toBeNull();
   });
   it('manager inspection uses persisted ReturnCaseItem ID, not OrderItem ID',()=>{
     api.inspectItem.mockReturnValue(of(RETURN_CASE)); c.selectedCase.set(RETURN_CASE);c.openAction('inspect',RETURN_CASE.items[0]);c.executeAction();
@@ -80,9 +86,12 @@ describe('Live Sales Return management (offline contract)', () => {
   it('blocks MOLDY restock before HTTP',()=>{
     c.selectedCase.set(RETURN_CASE);c.openAction('inspect',RETURN_CASE.items[0]);c.condition.set('MOLDY');c.disposition.set('RESTOCK');c.executeAction();expect(api.inspectItem).not.toHaveBeenCalled();
   });
-  it('never enables payout without verified Finance/CashShift linkage',()=>{
-    const approved={...RETURN_CASE,refundStatus:'APPROVED',approvedRefundAmount:16000};
-    permissions.add('SALES_REFUND_EXECUTE');c.selectedCase.set(approved);c.action.set('disburse');c.executeAction();expect(c.canDisburse(approved)).toBe(false);expect(api.disburseRefund).not.toHaveBeenCalled();
+  it('blocks CASH payout until CashShift rollout is verified even with canonical disbursement permission',()=>{
+    const approved: ReturnCaseResponse={...RETURN_CASE,refundStatus:'APPROVED',approvedRefundAmount:16000};
+    permissions.add(P.FINANCE.REFUND_DISBURSEMENT);
+    c.selectedCase.set(approved);c.openAction('disburse');c.refundMethod.set('CASH');c.executeAction();
+    expect(c.cashDisbursementAvailable).toBe(false);expect(c.actionError()).toContain('CASH chưa mở');
+    expect(api.disburseRefund).not.toHaveBeenCalled();
   });
   it('preserves a draft while permissions refresh, without permitting commands',()=>{
     c.isCreateModalOpen.set(true);c.selectedCase.set(RETURN_CASE);merchant.set('');fixture.detectChanges();expect(c.isCreateModalOpen()).toBe(true);expect(c.selectedCase()?.id).toBe('ret-1');expect(c.canApprove(RETURN_CASE)).toBe(false);
@@ -108,9 +117,22 @@ describe('Live Sales Return management (offline contract)', () => {
     api.getReturnCaseById.mockReturnValue(detail);c.openReview(RETURN_CASE);store.set('other');api.getReturnCases.mockReturnValue(of({content:[],totalElements:0}));fixture.detectChanges();
     list.next({content:[RETURN_CASE],totalElements:1});detail.next(RETURN_CASE);expect(c.returnCases()).toEqual([]);expect(c.selectedCase()).toBeNull();
   });
-  it('denies payout even with execute permission until Finance/CashShift proof is available',()=>{
-    permissions.add('SALES_REFUND_EXECUTE');const approved={...RETURN_CASE,refundStatus:'APPROVED',approvedRefundAmount:16000};
-    expect(c.canDisburse(approved)).toBe(false);c.selectedCase.set(approved);c.action.set('disburse');c.executeAction();expect(api.disburseRefund).not.toHaveBeenCalled();
+  it('manual bank disbursement requires eligible account and external evidence; legacy permission is insufficient',()=>{
+    const approved: ReturnCaseResponse={...RETURN_CASE,refundStatus:'APPROVED',approvedRefundAmount:16000};
+    permissions.add('SALES_REFUND_EXECUTE');
+    expect(c.canDisburse(approved)).toBe(false);
+    permissions.add(P.FINANCE.REFUND_DISBURSEMENT);
+    c.selectedCase.set(approved);c.openAction('disburse');expect(c.refundAccounts().map(a=>a.id)).toEqual([bank.id]);c.refundMoneyAccountId.set('foreign');
+    c.executeAction();expect(api.disburseRefund).not.toHaveBeenCalled();
+    c.refundMoneyAccountId.set(bank.id);c.executeAction();expect(api.disburseRefund).not.toHaveBeenCalled();
+    expect(c.actionError()).toContain('mã giao dịch ngân hàng');
+  });
+  it('submits only the outstanding manual bank amount with explicit evidence and does not claim an unconfirmed payout',()=>{
+    const approved: ReturnCaseResponse={...RETURN_CASE,refundStatus:'APPROVED',approvedRefundAmount:16000,debtAdjustedAmount:6000,remainingRefundAmount:10000};
+    permissions.add(P.FINANCE.REFUND_DISBURSEMENT);c.selectedCase.set(approved);c.openAction('disburse');
+    c.refundExternalReference.set('bank-evidence-1');api.disburseRefund.mockReturnValue(of(approved));c.executeAction();
+    expect(api.disburseRefund).toHaveBeenCalledWith('ret-1',{amount:10000,paymentMethod:'MANUAL_BANK_TRANSFER',moneyAccountId:bank.id,externalReference:'bank-evidence-1',notes:''});
+    expect(notifications.success).not.toHaveBeenCalled();expect(c.actionError()).toContain('chưa xác nhận');
   });
 
 });

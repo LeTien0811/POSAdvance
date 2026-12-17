@@ -4,6 +4,7 @@ import 'package:posadvance_merchant/core/auth/auth_service.dart';
 import 'package:posadvance_merchant/core/theme/app_theme.dart';
 import 'package:posadvance_merchant/data/mock/mock_repository.dart';
 import 'package:posadvance_merchant/features/auth/login_screen.dart';
+import 'package:posadvance_merchant/features/products/products_screen.dart';
 import 'package:posadvance_merchant/features/shell/app_shell.dart';
 import 'package:posadvance_merchant/shared/widgets/pos_widgets.dart';
 
@@ -113,9 +114,24 @@ void main() {
       await tab('Thêm');
       await reveal(find.text('Nhân sự & Phân quyền'));
       final product = find.text('Sản phẩm');
-      await tester.scrollUntilVisible(product, -120, scrollable: verticalScroll());
-      await tester.tap(product);
+      // A lazily built sliver child can be in the cache above the viewport.
+      // Scroll back in bounded steps until its center really receives a hit.
+      // Jumping the scroll position avoids residual fling/overscroll in tests.
+      final menuPosition = tester.state<ScrollableState>(verticalScroll()).position;
+      for (var step = 0;
+          step < 100 && product.hitTestable().evaluate().isEmpty;
+          step++) {
+        final next = (menuPosition.pixels - 64)
+            .clamp(menuPosition.minScrollExtent, menuPosition.maxScrollExtent)
+            .toDouble();
+        if (next == menuPosition.pixels) break;
+        menuPosition.jumpTo(next);
+        await verify();
+      }
+      expect(product.hitTestable(), findsOneWidget);
+      await tester.tap(product.hitTestable());
       await verify();
+      expect(find.byType(ProductsScreen), findsOneWidget);
       await reveal(find.text('Cà phê hạt Arabica 500g'));
       await tester.scrollUntilVisible(find.byType(TextField), -120, scrollable: verticalScroll());
       await tester.enterText(find.byType(TextField), 'CF-ARA');

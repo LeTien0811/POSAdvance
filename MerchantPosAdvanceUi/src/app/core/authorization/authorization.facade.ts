@@ -179,7 +179,12 @@ export class AuthorizationFacade {
         }
         // B01: activation đang chạy là orchestrator duy nhất; effect không
         // invalidate/reset/phát request thứ hai cho cùng lần chuyển context.
-        if (this.activationState() === 'activating') return;
+        if (this.activationState() === 'activating') {
+          if (this.activatingIdentity === identity) return;
+          // A session/context change outside the coordinator must retire the old target.
+          this.invalidate();
+          this.context.reset();
+        }
         if (this.identity() && this.identity() !== identity) {
           this.invalidate();
           this.context.reset();
@@ -316,9 +321,13 @@ export class AuthorizationFacade {
     this.loadedAt = 0;
     this.loadedKey = '';
     this.pending = undefined;
+    this.loading.set(false);
     // External invalidation also retires an in-flight activation. New activation
     // clears its predecessor before calling invalidate().
-    if (this.activatingRequest) this.finishActivation(this.activationSequence, null);
+    if (this.activatingRequest) {
+      this.finishActivation(this.activationSequence, null);
+      this.activationSequence++;
+    }
   }
   refresh() {
     // Background refresh không được invalidate activation do người dùng khởi tạo.
@@ -593,7 +602,9 @@ export class AuthorizationFacade {
           // Pure Group: thiếu groupId là invalid, không fail-open.
           (expectedGroupId && visibility?.groupId !== expectedGroupId) ||
           !storeMatches ||
-          !Array.isArray(visibility.views)
+          !Array.isArray(visibility.views) ||
+          !Array.isArray(visibility.stores) ||
+          (actualStoreId !== null && !visibility.stores.some(s => s.storeId === actualStoreId))
         ) {
           throw new Error('INVALID_AUTHORIZATION_CONTEXT');
         }
@@ -652,9 +663,7 @@ export class AuthorizationFacade {
         this.loadedAt = Date.now();
         this.loadedKey = resolvedKey;
         this.context.applyAuthorization(snapshot);
-        if (snapshot.storeId !== null) {
-          this.auth.workspace?.syncResolvedStore?.(snapshot.storeId);
-        }
+        this.auth.workspace?.syncResolvedStore?.(snapshot.storeId);
         this.loading.set(false);
         if (this.restoredIdentity !== identity) {
           this.restoredIdentity = identity;

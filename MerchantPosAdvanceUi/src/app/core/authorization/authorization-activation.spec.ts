@@ -156,6 +156,58 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
     expect(facade.activationState()).toBe('failed');
   });
 
+  it('refresh bypasses the fresh Group cache and retains the verified snapshot until response', () => {
+    const { facade, api, responses } = setup();
+    let initial: unknown;
+    facade.activateGroupWorkspace().subscribe(s => initial = s);
+    const first = responses[responses.length - 1];
+    first.next(groupViews); first.complete();
+    const before = api.get.mock.calls.length;
+    let cached: unknown;
+    facade.ensureLoaded().subscribe(s => cached = s);
+    expect(cached).toBe(initial);
+    expect(api.get.mock.calls.length).toBe(before);
+    const seen: unknown[] = [];
+    facade.refresh().subscribe(s => seen.push(s));
+    expect(api.get.mock.calls.length).toBe(before + 1);
+    expect(api.get).toHaveBeenLastCalledWith('/api/v1/authorization/views', {}, expect.anything());
+    expect(facade.ready()).toBe(true);
+    const second = responses[responses.length - 1];
+    second.next(groupViews); second.complete();
+    expect(seen.length).toBe(1);
+    expect(facade.ready()).toBe(true);
+  });
+
+  it('supports a Merchant with no Store without guessing a Store ID', () => {
+    const { facade, responses } = setup();
+    const seen: unknown[] = [];
+    facade.activateWorkspace('merchant-1').subscribe(s => seen.push(s));
+    const last = responses[responses.length - 1];
+    last.next({
+      ...groupViews, merchantId: 'merchant-1', membershipScope: 'MERCHANT',
+      merchantViewAllowed: true, stores: [], views: [{ id: 'MERCHANT_OVERVIEW', actions: [] }],
+    });
+    last.complete();
+    expect(seen.length).toBe(1);
+    expect(facade.ready()).toBe(true);
+    expect(facade.activationState()).toBe('idle');
+  });
+
+  it('rejects a selected Store missing from the authoritative Store directory', () => {
+    const { facade, responses } = setup();
+    const seen: unknown[] = [];
+    facade.activateWorkspace('merchant-1', 'store-1').subscribe(s => seen.push(s));
+    const last = responses[responses.length - 1];
+    last.next({
+      ...groupViews, merchantId: 'merchant-1', storeId: 'store-1',
+      membershipScope: 'MERCHANT', merchantViewAllowed: true, stores: [],
+    });
+    last.complete();
+    expect(seen).toEqual([null]);
+    expect(facade.ready()).toBe(false);
+    expect(facade.activationState()).toBe('failed');
+  });
+
   it('superseded response không emit cho caller cũ', () => {
     const { facade, responses, auth } = setup();
     const seen: unknown[] = [];

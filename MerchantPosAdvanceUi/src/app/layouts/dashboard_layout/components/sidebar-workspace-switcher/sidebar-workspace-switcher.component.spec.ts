@@ -49,6 +49,7 @@ describe('WS-PKG-01 — SidebarWorkspaceSwitcherComponent', () => {
     },
     directoryContext: vi.fn(),
     activateWorkspace: vi.fn(),
+    activateGroupWorkspace: vi.fn(),
     invalidate: vi.fn(),
     landingRoute: signal('/dashboard/workspace'),
   };
@@ -230,10 +231,43 @@ describe('WS-PKG-01 — SidebarWorkspaceSwitcherComponent', () => {
     expect(component.storesFor(choices()[1])).toEqual([]);
   });
 
-  it('returns to /workspace-start for Group node without creating an independent Group dashboard context', () => {
+  it('waits for authoritative Group activation before navigating to unified workspace', () => {
+    const result = new Subject<Partial<WorkspaceAuthorization> | null>();
+    authzStub.activateGroupWorkspace.mockReturnValue(result);
     component.enterGroupWorkspace();
-    expect(authStub.enterGroupSpace).toHaveBeenCalled();
-    expect(authzStub.invalidate).toHaveBeenCalled();
-    expect(router.navigateByUrl).toHaveBeenCalledWith('/workspace-start');
+    expect(authzStub.activateGroupWorkspace).toHaveBeenCalledOnce();
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
+    result.next({ groupId: 'grp-1' });
+    result.complete();
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/dashboard/workspace');
+    expect(component.switching()).toBe(false);
+  });
+
+  it('uses the coordinator even when selecting a Store in the active Merchant', () => {
+    const result = new Subject<Partial<WorkspaceAuthorization> | null>();
+    authzStub.activateWorkspace.mockReturnValue(result);
+    component.chooseStore(choices()[0], 'str-2');
+    expect(authzStub.context.setCurrentStore).not.toHaveBeenCalled();
+    expect(authzStub.activateWorkspace).toHaveBeenCalledWith('mrc-1', 'str-2', {
+      membershipId: 'mem-1', membershipDomain: 'GROUP', storeId: null,
+    });
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
+    result.next({ merchantId: 'mrc-1', storeId: 'str-2' });
+    result.complete();
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/dashboard/workspace');
+  });
+
+  it('does not navigate on a denied Merchant-scope activation', () => {
+    currentStoreId.set('str-2');
+    isMerchantScope.set(false);
+    authzStub.activateWorkspace.mockReturnValue(of(null));
+    component.chooseMerchantScope(choices()[0]);
+    expect(authzStub.context.selectMerchantScope).not.toHaveBeenCalled();
+    expect(authzStub.activateWorkspace).toHaveBeenCalledWith('mrc-1', undefined, {
+      membershipId: 'mem-1', membershipDomain: 'GROUP', storeId: null,
+    });
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
+    expect(component.error()).toBeTruthy();
+    expect(component.switching()).toBe(false);
   });
 });

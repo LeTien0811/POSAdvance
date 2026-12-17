@@ -238,9 +238,7 @@ export class SidebarWorkspaceSwitcherComponent {
 
     if (this.isChoiceActive(choice)) {
       if (!this.authorization.context.merchantViewAllowed()) return;
-      this.authorization.context.selectMerchantScope();
-      this.expanded.set(false);
-      this.switched.emit();
+      this.activateTarget({ choice });
       return;
     }
 
@@ -255,9 +253,8 @@ export class SidebarWorkspaceSwitcherComponent {
     }
 
     if (this.isChoiceActive(choice)) {
-      if (this.authorization.context.setCurrentStore(storeId)) {
-        this.expanded.set(false);
-        this.switched.emit();
+      if (this.authorization.context.stores().some(store => store.storeId === storeId)) {
+        this.activateTarget({ choice, storeId });
       }
       return;
     }
@@ -296,6 +293,10 @@ export class SidebarWorkspaceSwitcherComponent {
     const target = this.pending();
     if (!target || this.switching()) return;
     this.pending.set(null);
+    this.activateTarget(target);
+  }
+
+  private activateTarget(target: PendingSwitch): void {
     this.switching.set(true);
     this.error.set(null);
 

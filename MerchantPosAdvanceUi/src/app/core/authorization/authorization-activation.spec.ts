@@ -92,6 +92,70 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
     expect(facade.ready()).toBe(false);
   });
 
+  it('guard joins the in-flight explicit Store activation without loading Merchant scope', () => {
+    const { facade, api, responses } = setup();
+    const before = api.get.mock.calls.length;
+    const activation: unknown[] = [];
+    const guard: unknown[] = [];
+    facade.activateWorkspace('merchant-1', 'store-1').subscribe(s => activation.push(s));
+    facade.ensureLoaded().subscribe(s => guard.push(s));
+    expect(api.get.mock.calls.length).toBe(before + 1);
+    expect(api.get).toHaveBeenLastCalledWith(
+      '/api/v1/authorization/views', { storeId: 'store-1' }, expect.anything(),
+    );
+    const last = responses[responses.length - 1];
+    last.next({
+      ...groupViews,
+      merchantId: 'merchant-1', storeId: 'store-1', merchantViewAllowed: true,
+      stores: [{ storeId: 'store-1', storeName: 'Store 1' }],
+    });
+    last.complete();
+    expect(activation.length).toBe(1);
+    expect(guard).toEqual(activation);
+    expect(facade.ready()).toBe(true);
+    expect(facade.activationState()).toBe('idle');
+  });
+
+  it('duplicate activation joins the same request and completes the shared lifecycle', () => {
+    const { facade, api, responses } = setup();
+    const before = api.get.mock.calls.length;
+    const first = facade.activateGroupWorkspace();
+    const second = facade.activateGroupWorkspace();
+    expect(first).toBe(second);
+    const seen: unknown[] = [];
+    second.subscribe(s => seen.push(s));
+    expect(api.get.mock.calls.length).toBe(before + 1);
+    const last = responses[responses.length - 1];
+    last.next(groupViews); last.complete();
+    expect(seen.length).toBe(1);
+    expect(facade.activationState()).toBe('idle');
+  });
+
+  it('drops an in-flight result after identity changes even without another load', () => {
+    const { facade, responses, auth } = setup();
+    const seen: unknown[] = [];
+    facade.activateGroupWorkspace().subscribe(s => seen.push(s));
+    const last = responses[responses.length - 1];
+    auth.workspaceContextKey.set('other@example.com|group:other');
+    last.next(groupViews); last.complete();
+    expect(seen).toEqual([]);
+    expect(facade.ready()).toBe(false);
+    expect(facade.activationState()).toBe('failed');
+  });
+
+  it('external invalidation retires the pending activation without replaying it', () => {
+    const { facade, responses } = setup();
+    const seen: unknown[] = [];
+    const request = facade.activateGroupWorkspace();
+    request.subscribe(s => seen.push(s));
+    const last = responses[responses.length - 1];
+    facade.invalidate();
+    last.next(groupViews); last.complete();
+    expect(seen).toEqual([]);
+    expect(facade.ready()).toBe(false);
+    expect(facade.activationState()).toBe('failed');
+  });
+
   it('superseded response không emit cho caller cũ', () => {
     const { facade, responses, auth } = setup();
     const seen: unknown[] = [];

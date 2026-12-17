@@ -919,6 +919,9 @@ public class OrderServiceImpl implements OrderService {
             if (!owner && !storeId.equals(actor.storeId())) {
                 throw new StoreAccessDeniedException("Đơn hàng ngoài Store đang chọn");
             }
+            if (isOwnOrderOnly(merchantId, userId) && !userId.equals(order.getCashierKeycloakUserId())) {
+                throw new StoreAccessDeniedException("Không có quyền đọc đơn hàng của thu ngân khác");
+            }
             requireBackendStoreAccess(userId, storeId);
             var storeDecision = authorizationApi.authorize("ORDER_READ", "STORE", storeId, merchantId, storeId);
             if (storeDecision == null || !storeDecision.allowed() || !merchantId.equals(storeDecision.merchantId())
@@ -1077,13 +1080,9 @@ public class OrderServiceImpl implements OrderService {
     }
 
 
-    /** DEC-QA-10: thu ngân chỉ xác nhận đơn của mình thì chỉ đọc đơn mình tạo. */
+    /** DEC-QA-10: ORDER_READ phạm vi Store chỉ đọc đơn mình tạo; đọc rộng cần ORDER_READ tại Merchant. */
     private boolean isOwnOrderOnly(String merchantId, String keycloakUserId) {
-        if (hasMerchantWideReadScope(merchantId)) return false;
-        var broad = authorizationApi.checkPermission(merchantId, keycloakUserId, "ORDER_PAYMENT_CONFIRM");
-        if (broad != null && broad.allowed()) return false;
-        var own = authorizationApi.checkPermission(merchantId, keycloakUserId, "ORDER_PAYMENT_CONFIRM_OWN");
-        return own != null && own.allowed();
+        return !hasMerchantWideReadScope(merchantId);
     }
 
     private boolean hasMerchantWideReadScope(String merchantId) {
@@ -1098,8 +1097,7 @@ public class OrderServiceImpl implements OrderService {
             // caller sẽ authorize ORDER_READ tại đúng Store (fail-closed ở đó).
             return false;
         }
-        String type = decision.membershipType();
-        return "MERCHANT_OWNER".equals(type) || "GROUP_OWNER".equals(type);
+        return true; // ORDER_READ được cấp tại resource MERCHANT là quyền đọc rộng tường minh.
     }
 
     private void validateStoreAccess(String merchantId, String storeId) {

@@ -23,6 +23,7 @@ import { SkeletonModule } from 'primeng/skeleton';
 import { DialogModule } from 'primeng/dialog';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
+import { HttpHeaders } from '@angular/common/http';
 import { AuthService, MerchantWorkspace } from '../../../../core/services/merchants/auth.service';
 import { AuthorizationFacade } from '../../../../core/authorization/authorization.facade';
 import { WorkspaceDirectoryComponent } from '../../../../shared/components/workspace-directory/workspace-directory.component';
@@ -50,7 +51,7 @@ export interface BusinessKpiSummary {
   totalStores: number | null;
   activeStaffCount: number | null;
   pendingApprovals: number | null;
-  systemStatus: 'OPTIMAL' | 'DEGRADED';
+  systemStatus: string | null;
 }
 
 export interface BusinessTargetItem {
@@ -89,6 +90,7 @@ export class BusinessPage implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly api = inject(ApiService);
   readonly registering = signal(false);
+  private registerIdempotencyKey: string | null = null;
 
   readonly activeTab = signal<BusinessTab>('overview');
   readonly loading = signal(false);
@@ -111,7 +113,7 @@ export class BusinessPage implements OnInit {
   readonly kpi = computed<BusinessKpiSummary>(() => ({
     // DEC-QA-11/12: chỉ số liệu thật từ workspace directory; không ước lượng giả.
     totalMerchants: this.auth.merchantChoices().length,
-    totalStores: null, activeStaffCount: null, pendingApprovals: null, systemStatus: 'OPTIMAL',
+    totalStores: null, activeStaffCount: null, pendingApprovals: null, systemStatus: null,
   }));
 
   // Targets & Alerts List
@@ -167,7 +169,7 @@ export class BusinessPage implements OnInit {
   }
 
   openRegisterDialog(): void {
-    this.registerForm.reset({ businessType: 'RETAIL' });
+    this.registerForm.reset({ businessType: 'RETAIL' }); this.registerIdempotencyKey = crypto.randomUUID();
     this.registerDialogOpen.set(true);
   }
 
@@ -186,8 +188,8 @@ export class BusinessPage implements OnInit {
       displayName: v.businessName, legalName: v.businessName, legalAddress: v.address,
       representativeName: v.representativeName, taxCode: v.taxCode, phone: v.contactPhone,
       email: v.contactEmail, timeZoneId: 'Asia/Ho_Chi_Minh',
-    }).pipe(finalize(() => this.registering.set(false)), takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: () => { this.closeRegisterDialog(); this.refresh(); },
+    }, new HttpHeaders().set('Idempotency-Key', this.registerIdempotencyKey ??= crypto.randomUUID())).pipe(finalize(() => this.registering.set(false)), takeUntilDestroyed(this.destroyRef))
+      .subscribe({ next: () => { this.registerIdempotencyKey = null; this.closeRegisterDialog(); this.refresh(); this.authorization.refresh().subscribe(); },
         error: (e) => this.error.set(e?.message ?? 'Không thể tạo doanh nghiệp. Vui lòng kiểm tra lại thông tin.') });
   }
 

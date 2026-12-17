@@ -166,7 +166,7 @@ export class AuthorizationFacade {
     let subscription: Subscription | undefined;
     effect(() => {
       const identity = this.contextIdentity();
-      const storeId = requestedStoreId !== undefined ? requestedStoreId : this.context.currentStoreId();
+      const storeId = this.context.currentStoreId();
       untracked(() => {
         if (!identity) {
           this.invalidate();
@@ -319,7 +319,7 @@ export class AuthorizationFacade {
     if (this.activationState() === 'activating') return of(this.snapshot());
     this.loadedAt = 0;
     this.loadedKey = '';
-    return this.ensureLoaded();
+    return this.ensureLoaded(snapshot.storeId);
   }
   /** View vận hành nghiệp vụ công bố actions được Backend AuthorizationApi kiểm chứng theo phạm vi. */
   private static readonly OPERATIONAL_VIEW_IDS = new Set<string>([
@@ -499,7 +499,7 @@ export class AuthorizationFacade {
       this.invalidate();
       this.context.reset();
     }
-    const storeId = this.context.currentStoreId();
+    const storeId = requestedStoreId !== undefined ? requestedStoreId : this.context.currentStoreId();
     const merchantId = this.auth.activeMerchantId() ?? '';
     const expectedDomain =
       this.auth.workspace?.membershipDomain?.() ??
@@ -556,8 +556,7 @@ export class AuthorizationFacade {
           !domainMatches ||
           !membershipMatches ||
           // Pure Group: thiếu groupId là invalid, không fail-open.
-          (!merchantId && expectedGroupId && visibility?.groupId !== expectedGroupId) ||
-          (merchantId && expectedGroupId && visibility?.groupId && visibility.groupId !== expectedGroupId) ||
+          (expectedGroupId && visibility?.groupId !== expectedGroupId) ||
           !storeMatches ||
           !Array.isArray(visibility.views)
         ) {

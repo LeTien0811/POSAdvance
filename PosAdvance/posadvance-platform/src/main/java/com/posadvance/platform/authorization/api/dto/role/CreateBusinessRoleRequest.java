@@ -33,7 +33,7 @@ public class CreateBusinessRoleRequest {
     @jakarta.validation.constraints.Size(max = 200)
     private List<@jakarta.validation.constraints.NotNull PermissionRequest> permissionCodes;
     /** Optional owner selector; the backend derives actual tenant/Store from the authenticated context. */
-    @jakarta.validation.constraints.Pattern(regexp="MERCHANT|STORE")
+    @jakarta.validation.constraints.Pattern(regexp="GROUP|MERCHANT|STORE")
     private String ownerDomain;
     @jakarta.validation.constraints.Pattern(regexp="GROUP|MERCHANT|STORE")
     private String roleScope;

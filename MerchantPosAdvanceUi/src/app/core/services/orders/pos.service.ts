@@ -7,6 +7,8 @@ import { CheckoutAttempt, CheckoutAttemptStatus, CreateOrderRequest, OrderRespon
 import { ProductManagementQueryService } from '../products/product-management-query.service';
 
 const ATTEMPT_STORAGE_KEY = 'posadvance_checkout_attempt';
+export interface PosProductDto { productId: string; productName: string; sku: string; unitCode: string; categoryId: string; categoryName: string; storeId: string; productStatus: string; effectivePrice: number; currencyCode: string; restrictedStoreId: string | null; productKind: string; trackInventory: boolean; vatClassification: string; sellingUnits: unknown[]; }
+interface PosProductPage { content: PosProductDto[]; totalElements: number; }
 
 @Injectable({ providedIn: 'root' })
 export class PosService {
@@ -46,15 +48,13 @@ export class PosService {
 
   /** DEC-QA-17: POS lookup riêng ORDER_CREATE, DTO tối thiểu. */
   getProducts(storeId: string, keyword: string, page: number) {
-    return this.api.get<any>('/api/v1/pricing-management/pos-products',
+    return this.api.get<PosProductPage>('/api/v1/pricing-management/pos-products',
       { storeId, keyword: keyword || undefined, page, size: 20 })
-      .pipe(timeout(20000), map((res: any) => {
-        const data = res?.data ?? res;
-        const rows = (data?.content ?? []) as any[];
+      .pipe(timeout(20000), map((data) => {
+        const rows = data?.content ?? [];
         const sellable = rows.filter((r) => r.productStatus === 'ACTIVE' && r.effectivePrice != null)
-          .map((r) => ({ ...r, name: r.productName, isSellable: true, isAvailableAtStore: true,
-            effectiveDisplayPrice: r.effectivePrice }));
-        if (sellable.some((p: any) => p.storeId !== storeId ||
+          .map((r) => ({ ...r, name: r.productName, effectiveDisplayPrice: r.effectivePrice }));
+        if (sellable.some((p) => p.storeId !== storeId ||
           (p.restrictedStoreId && p.restrictedStoreId !== storeId) ||
           p.currencyCode !== 'VND' ||
           !Number.isSafeInteger(p.effectiveDisplayPrice) || p.effectiveDisplayPrice <= 0)) {

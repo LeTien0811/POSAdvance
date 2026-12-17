@@ -25,7 +25,7 @@ import { AppModalComponent } from '../../../../../../shared/components/app-modal
 import { OrderReceiptComponent } from '../../components/order-receipt/order-receipt.component';
 import { OrderResponse } from '../../../../../../shared/interfaces/order.interface';
 import { CustomersService, CustomerView } from '../../../../../../core/services/customers/customers.service';
-import { MoneyAccount, MoneyService } from '../../../../../../core/services/finance/money.service';
+import { PosCashAccount, MoneyService } from '../../../../../../core/services/finance/money.service';
 
 export type ConfirmCapabilityStatus =
   | 'ALLOWED_STORE_WIDE'
@@ -80,7 +80,7 @@ export class OrderCreatePage {
   private readonly orders = inject(OrderService);
   private readonly customers = inject(CustomersService);
   private readonly money = inject(MoneyService);
-  readonly cashAccounts = signal<MoneyAccount[]>([]);
+  readonly cashAccounts = signal<PosCashAccount[]>([]);
   readonly cashAccountId = signal('');
   private readonly destroyRef = inject(DestroyRef);
   readonly products = signal<StoreProductManagementItem[]>([]);
@@ -273,7 +273,7 @@ export class OrderCreatePage {
   constructor() {
     this.restoreParkedOrders();
     // Quỹ tiền mặt nhận tiền POS: chỉ ACTIVE/CASH; backend vẫn validate scope.
-    this.money.listAccounts().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.money.listPosCashAccounts().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (a) => {
         // Chỉ quỹ cấp Merchant hoặc đúng Store hiện tại; backend vẫn validate scope.
         const storeId = this.storeContext.currentStoreId();

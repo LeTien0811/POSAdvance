@@ -33,6 +33,7 @@ export class RoleManagementPage {
   readonly roleScope = signal<'GROUP' | 'MERCHANT' | 'STORE'>('STORE');
   readonly catalog = signal<SystemPermission[]>([]); readonly selectedIds = signal<string[]>([]);
   readonly permSearch = signal('');
+  readonly showTechnicalCodes = signal(false); // DEC-QA-16: mã kỹ thuật là tùy chọn
   readonly collapsedGroups = signal<Record<string, boolean>>({});
   readonly matrix = computed(() => {
     const list = this.catalog();

@@ -52,14 +52,35 @@ public record TaxAggregationResponse(
             List<String> sourceOrderIds) {
     }
 
-    /** Tổng toàn kỳ để đối soát với chứng từ nguồn. */
+    /**
+     * Tổng toàn kỳ để đối soát với chứng từ nguồn. Các trường đầu là số gộp
+     * (gross) của đơn trong kỳ; trả hàng được cấn trừ (netting) theo kỳ ghi
+     * nhận giảm trừ (recognition date = approved_at của ReturnCase, BCR-03),
+     * không theo kỳ của đơn gốc. {@code returnsNetAmount} là phần giảm trừ
+     * chưa gồm VAT (approved - approvedVat) — chưa phân loại được vào
+     * taxable/non-taxable/outside-scope vì approved_vat_amount lưu ở cấp case,
+     * nên không suy diễn netTaxableRevenue. Chỉ netVatAmount và
+     * netCustomerPayable là số ròng xác định được từ bằng chứng đã lưu.
+     */
     public record Totals(
             BigDecimal taxableRevenue,
             BigDecimal vatAmount,
             BigDecimal nonTaxableAmount,
             BigDecimal outsideScopeAmount,
             BigDecimal customerPayable,
-            long orderCount) {
+            long orderCount,
+            /** Số ReturnCase đã duyệt ghi nhận giảm trừ trong kỳ. */
+            long returnCaseCount,
+            /** Tổng số tiền hoàn đã duyệt (gồm VAT) ghi nhận trong kỳ. */
+            BigDecimal returnsApprovedAmount,
+            /** Tổng VAT điều chỉnh đã duyệt (approved_vat_amount) trong kỳ. */
+            BigDecimal returnsVatAmount,
+            /** returnsApprovedAmount - returnsVatAmount. */
+            BigDecimal returnsNetAmount,
+            /** vatAmount - returnsVatAmount. */
+            BigDecimal netVatAmount,
+            /** customerPayable - returnsApprovedAmount. */
+            BigDecimal netCustomerPayable) {
     }
 
     /**
@@ -72,6 +93,9 @@ public record TaxAggregationResponse(
             List<String> unclassifiedOrderIds,
             long missingTaxPointCount,
             long returnedOrAdjustedOrderCount,
+            /** Case trả hàng trong kỳ có approved_vat_amount = 0 nhưng đơn gốc có VAT:
+             *  có thể là dữ liệu trước BCR-03/V5_101 chưa có bằng chứng VAT điều chỉnh. */
+            long returnsVatEvidenceMissingCount,
             List<String> warnings) {
     }
 }

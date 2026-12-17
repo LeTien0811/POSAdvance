@@ -36,6 +36,12 @@ import java.util.List;
  * DraftTaxDataService) mới vào tổng. Đơn UNCLASSIFIED_LEGACY/FAILED_CLOSED
  * được liệt kê riêng ở completeness để đối soát, không cộng vào tổng.</p>
  *
+ * <p>Trả hàng (BCR-03) được cấn trừ theo kỳ ghi nhận giảm trừ: ReturnCase đã
+ * duyệt (refund_status APPROVED/PENDING_DISBURSEMENT/REFUNDED) với approved_at
+ * trong kỳ, dùng approved_refund_amount/approved_vat_amount đã lưu — không
+ * tính lại, không trừ vào kỳ của đơn gốc. Phân loại theo dòng vẫn là số gộp;
+ * chỉ tổng VAT/khách phải trả có số ròng (xem Totals).</p>
+ *
  * <p>Kỳ hỗ trợ tháng {@code YYYY-MM} và quý {@code YYYY-Qn} (n=1..4), lọc
  * theo created_at trong khoảng nửa mở [đầu kỳ, đầu kỳ sau). Đây CHƯA phải
  * căn cứ ghi nhận thuế chính thức: tax_point_at chưa được phê duyệt/xác minh
@@ -93,8 +99,8 @@ public class TaxAggregationService {
                         toStringList(rs.getArray("source_order_ids"))),
                 merchantId, Timestamp.valueOf(from), Timestamp.valueOf(to));
 
-        // Tổng cấp đơn để đối soát chéo với tổng cấp dòng.
-        TaxAggregationResponse.Totals totals = jdbc.queryForObject("""
+        // Tổng cấp đơn (gross) để đối soát chéo với tổng cấp dòng.
+        var gross = jdbc.queryForObject("""
                 SELECT COALESCE(SUM(total_taxable_base), 0)       AS taxable_revenue,
                        COALESCE(SUM(total_vat_amount), 0)         AS vat_amount,
                        COALESCE(SUM(total_non_taxable_amount), 0) AS non_taxable_amount,
@@ -107,14 +113,48 @@ public class TaxAggregationService {
                   AND tax_calculation_status = 'CALCULATED'
                   AND created_at >= ? AND created_at < ?
                 """,
-                (rs, rowNum) -> new TaxAggregationResponse.Totals(
-                        rs.getBigDecimal("taxable_revenue"),
-                        rs.getBigDecimal("vat_amount"),
-                        rs.getBigDecimal("non_taxable_amount"),
-                        rs.getBigDecimal("outside_scope_amount"),
-                        rs.getBigDecimal("customer_payable"),
-                        rs.getLong("order_count")),
+                (rs, rowNum) -> new Object[]{
+                        rs.getBigDecimal("taxable_revenue"), rs.getBigDecimal("vat_amount"),
+                        rs.getBigDecimal("non_taxable_amount"), rs.getBigDecimal("outside_scope_amount"),
+                        rs.getBigDecimal("customer_payable"), rs.getLong("order_count")},
                 merchantId, Timestamp.valueOf(from), Timestamp.valueOf(to));
+
+        // Cấn trừ trả hàng theo kỳ ghi nhận (recognition date = approved_at,
+        // thời điểm duyệt giảm trừ BCR-03), không theo created_at đơn gốc:
+        // đơn bán kỳ trước, trả kỳ này thì giảm trừ thuộc kỳ này. Chỉ case đã
+        // duyệt mới có recognition; REJECTED/PENDING_APPROVAL không cấn trừ.
+        // Số tiền lấy từ snapshot đã duyệt, không tính lại từ cấu hình hiện tại.
+        var returns = jdbc.queryForObject("""
+                SELECT COUNT(*)                                   AS case_count,
+                       COALESCE(SUM(approved_refund_amount), 0) AS approved_amount,
+                       COALESCE(SUM(approved_vat_amount), 0)    AS vat_amount,
+                       COUNT(*) FILTER (WHERE approved_vat_amount = 0
+                           AND approved_refund_amount > 0
+                           AND EXISTS (SELECT 1 FROM order_schema.orders o
+                                       WHERE o.id = rc.order_id
+                                         AND o.total_vat_amount > 0)) AS vat_evidence_missing
+                FROM order_schema.return_cases rc
+                WHERE rc.merchant_id = ?
+                  AND rc.refund_status IN ('APPROVED', 'PENDING_DISBURSEMENT', 'REFUNDED')
+                  AND rc.approved_at >= ? AND rc.approved_at < ?
+                """,
+                (rs, rowNum) -> new Object[]{
+                        rs.getLong("case_count"), rs.getBigDecimal("approved_amount"),
+                        rs.getBigDecimal("vat_amount"), rs.getLong("vat_evidence_missing")},
+                merchantId, Timestamp.valueOf(from), Timestamp.valueOf(to));
+
+        BigDecimal grossVat = (BigDecimal) gross[1];
+        BigDecimal grossPayable = (BigDecimal) gross[4];
+        BigDecimal returnsApproved = (BigDecimal) returns[1];
+        BigDecimal returnsVat = (BigDecimal) returns[2];
+        long returnsVatEvidenceMissing = (Long) returns[3];
+        TaxAggregationResponse.Totals totals = new TaxAggregationResponse.Totals(
+                (BigDecimal) gross[0], grossVat, (BigDecimal) gross[2], (BigDecimal) gross[3],
+                grossPayable, (Long) gross[5],
+                (Long) returns[0], returnsApproved, returnsVat,
+                returnsApproved.subtract(returnsVat),
+                grossVat.subtract(returnsVat),
+                grossPayable.subtract(returnsApproved));
 
         // Đơn đã chốt tài chính nhưng chưa có snapshot thuế CALCULATED: báo riêng, không cộng tổng.
         List<String> unclassifiedIds = jdbc.queryForList("""
@@ -135,8 +175,9 @@ public class TaxAggregationService {
                   AND created_at >= ? AND created_at < ?
                 """, Long.class, merchantId, Timestamp.valueOf(from), Timestamp.valueOf(to));
 
-        // Trả hàng/điều chỉnh: return_status mặc định 'NOT_RETURNED' (Order entity);
-        // giá trị khác chưa có quy tắc cấn trừ đã duyệt nên chỉ đếm cảnh báo, không tự trừ vào tổng.
+        // Đơn trong kỳ có dấu hiệu trả hàng (return_status khác NOT_RETURNED):
+        // chỉ để đối soát độ phủ; số cấn trừ thật lấy theo approved_at ở trên,
+        // hai tập này không nhất thiết trùng nhau (khác căn cứ kỳ).
         Long returned = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM order_schema.orders
                 WHERE merchant_id = ?
@@ -154,8 +195,14 @@ public class TaxAggregationService {
         if (missingTaxPoint != null && missingTaxPoint > 0) {
             warnings.add("TAX_POINT_MISSING_ON_CALCULATED_ORDERS");
         }
-        if (returned != null && returned > 0) {
-            warnings.add("RETURNS_OR_ADJUSTMENTS_NOT_NETTED_REQUIRES_RECONCILIATION");
+        if (totals.returnCaseCount() > 0) {
+            warnings.add("RETURNS_NETTED_BY_RECOGNITION_DATE_APPROVED_AT_NOT_ORIGINAL_ORDER_PERIOD");
+            warnings.add("CLASSIFICATIONS_ARE_GROSS_RETURNS_NETTED_AT_TOTALS_ONLY");
+        }
+        if (returnsVatEvidenceMissing > 0) {
+            // Case duyệt trước BCR-03/V5_101 có approved_vat_amount mặc định 0:
+            // netVat có thể cao hơn thực tế, cần đối soát chứng từ điều chỉnh.
+            warnings.add("RETURNS_VAT_EVIDENCE_MISSING_NET_VAT_MAY_BE_OVERSTATED");
         }
         warnings.add("INPUT_TAX_NOT_INCLUDED_NO_ELIGIBLE_SOURCE_EVIDENCE");
 
@@ -179,6 +226,7 @@ public class TaxAggregationService {
                         unclassifiedIds,
                         missingTaxPoint == null ? 0 : missingTaxPoint,
                         returned == null ? 0 : returned,
+                        returnsVatEvidenceMissing,
                         List.copyOf(warnings)));
     }
 
@@ -225,11 +273,14 @@ public class TaxAggregationService {
                 agg.merchantId(), vatAccounts, fromDate, toDate);
         BigDecimal journal = movement.netCredit();
         long entries = movement.journalEntryCount();
-        BigDecimal vat = agg.totals().vatAmount();
+        // VAT ròng sau cấn trừ trả hàng ghi nhận trong kỳ: sổ kế toán cũng ghi
+        // Nợ TK VAT đầu ra tại recognition (BCR-03) nên hai phía cùng căn cứ.
+        BigDecimal vat = agg.totals().netVatAmount();
         BigDecimal diff = vat.subtract(journal);
         List<String> warnings = new ArrayList<>(List.of(
                 "RECONCILIATION_ONLY_NOT_OFFICIAL_TAX_DECLARATION",
                 "PERIOD_BASIS_DIFFERS_ORDER_CREATED_AT_VS_JOURNAL_ENTRY_DATE",
+                "RETURNS_NETTED_BY_RECOGNITION_DATE_APPROVED_AT",
                 "VAT_ACCOUNT_FROM_VERSIONED_POSTING_MAPPING"));
         if (diff.signum() != 0) warnings.add("VAT_AGGREGATION_JOURNAL_VAT_ACCOUNT_DIFFERENCE_REQUIRES_REVIEW");
         // Thiếu nguồn sổ: có đơn/VAT trong kỳ nhưng không bút toán VAT đầu ra nào.
@@ -239,15 +290,17 @@ public class TaxAggregationService {
         // Cảnh báo độ phủ từ aggregate: tổng bằng nhau (kể cả cùng bằng 0) không
         // đủ kết luận khớp khi còn đơn bị loại/thiếu tax point/trả hàng chưa cấn trừ.
         var completeness = agg.completeness();
+        // Trả hàng đã cấn trừ theo recognition date nên không còn tự làm mất
+        // độ phủ; chỉ thiếu bằng chứng VAT điều chỉnh mới chặn kết luận khớp.
         boolean coverageIncomplete = completeness.unclassifiedOrderCount() > 0
                 || completeness.missingTaxPointCount() > 0
-                || completeness.returnedOrAdjustedOrderCount() > 0;
+                || completeness.returnsVatEvidenceMissingCount() > 0;
         if (coverageIncomplete) {
             warnings.add("COVERAGE_INCOMPLETE_TOTALS_NOT_RELIABLE_FOR_MATCH");
             completeness.warnings().stream()
                     .filter(w -> w.equals("UNCLASSIFIED_ORDERS_EXCLUDED_FROM_TOTALS")
                             || w.equals("TAX_POINT_MISSING_ON_CALCULATED_ORDERS")
-                            || w.equals("RETURNS_OR_ADJUSTMENTS_NOT_NETTED_REQUIRES_RECONCILIATION"))
+                            || w.equals("RETURNS_VAT_EVIDENCE_MISSING_NET_VAT_MAY_BE_OVERSTATED"))
                     .forEach(warnings::add);
         }
         boolean matched = diff.signum() == 0 && !missingJournalSource && !coverageIncomplete;
@@ -285,6 +338,25 @@ public class TaxAggregationService {
                     .append(c.lineCount()).append(',')
                     .append(c.orderCount()).append(',')
                     .append(cell(String.join(";", c.sourceOrderIds())))
+                    .append("\r\n");
+        }
+        // Dòng cấn trừ trả hàng theo kỳ ghi nhận: số âm để cộng trực tiếp với
+        // các dòng phân loại (gross) ra số ròng; sourceOrderIds để trống vì
+        // chứng từ nguồn là ReturnCase, không phải đơn bán trong kỳ.
+        var t = r.totals();
+        if (t.returnCaseCount() > 0) {
+            csv.append("SUPPORTING_DATA_FOR_TAX_DECLARATION_NOT_OFFICIAL_FILING,")
+                    .append(cell(r.merchantId())).append(',')
+                    .append(cell(r.period())).append(',')
+                    .append(cell(r.periodType())).append(',')
+                    .append(cell(r.status())).append(',')
+                    .append(cell("RETURN_RECOGNITION_DATE_APPROVED_AT")).append(',')
+                    .append(cell(r.inputTaxEvidence())).append(',')
+                    .append(cell("RETURN_NETTING")).append(",,")
+                    .append(',').append(cell(decimal(t.returnsNetAmount().negate()))).append(',')
+                    .append(cell(decimal(t.returnsVatAmount().negate())))
+                    .append(",0,0,0,").append(t.returnCaseCount()).append(',')
+                    .append(cell(""))
                     .append("\r\n");
         }
         return csv.toString();

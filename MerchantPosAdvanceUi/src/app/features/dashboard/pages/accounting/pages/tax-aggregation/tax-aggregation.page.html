@@ -68,7 +68,16 @@
           <td>{{ d.totals.nonTaxableAmount | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
           <td>{{ d.totals.outsideScopeAmount | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
           <td>Khách phải trả: {{ d.totals.customerPayable | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
-        </tr></ng-template>
+        </tr>
+        @if (d.totals.returnCaseCount) {
+          <tr>
+            <td>Trả hàng ghi nhận trong kỳ ({{ d.totals.returnCaseCount }} case)</td><td></td>
+            <td>-{{ d.totals.returnsNetAmount | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
+            <td>-{{ d.totals.returnsVatAmount | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
+            <td colspan="2">VAT ròng: {{ d.totals.netVatAmount | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
+            <td>Khách phải trả ròng: {{ d.totals.netCustomerPayable | currency:'VND':'symbol':'1.0-0':'vi' }}</td>
+          </tr>
+        }</ng-template>
       </p-table>
       <section class="space-y-2">
         <h2 class="title-h3">Đối soát với sổ kế toán (TK VAT đầu ra theo mapping)</h2>

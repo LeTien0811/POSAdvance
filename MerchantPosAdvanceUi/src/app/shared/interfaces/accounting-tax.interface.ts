@@ -39,10 +39,14 @@ export interface TaxAggregation {
   merchantId: string; period: string; periodFrom: string; periodToExclusive: string;
   status: string; classifications: TaxClassification[];
   totals: { taxableRevenue: number; vatAmount: number; nonTaxableAmount: number;
-    outsideScopeAmount: number; customerPayable: number; orderCount: number };
+    outsideScopeAmount: number; customerPayable: number; orderCount: number;
+    // Cấn trừ trả hàng theo kỳ ghi nhận (approved_at, BCR-03); optional cho tương thích bản cũ.
+    returnCaseCount?: number; returnsApprovedAmount?: number; returnsVatAmount?: number;
+    returnsNetAmount?: number; netVatAmount?: number; netCustomerPayable?: number };
   completeness: { eligibleOrderCount: number; unclassifiedOrderCount: number;
     unclassifiedOrderIds: string[]; missingTaxPointCount: number;
-    returnedOrAdjustedOrderCount: number; warnings: string[] };
+    returnedOrAdjustedOrderCount: number; returnsVatEvidenceMissingCount?: number;
+    warnings: string[] };
 }
 
 export interface TaxReconciliation {

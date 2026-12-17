@@ -1,6 +1,7 @@
 package com.posadvance.platform.authorization.internal.controller;
 
 import com.posadvance.platform.authorization.api.AuthorizationApi;
+import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
 import java.util.List;

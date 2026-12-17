@@ -205,6 +205,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
   private reloadTimer?: ReturnType<typeof setTimeout>;
   private availabilityTimer?: ReturnType<typeof setInterval>;
   private polling = false;
+  private resultLoading = false;
   private destroyed = false;
   private retryDraft?: { prompt: string; conversationId?: string; key: string };
   private conversationKey?: string;
@@ -219,7 +220,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     });
     this.reloadAll();
     this.availabilityTimer = setInterval(() => {
-      this.scope.add(this.ai.refreshAvailability().subscribe({error: (e) => this.ai.noteError(e)}));
+      this.scope.add(this.ai.refreshAvailability().subscribe({error: (e) => this.handleError(e)}));
     }, 15000);
     window.addEventListener('online', this.onOnline);
   }
@@ -233,11 +234,20 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     this.resetScope();
   }
 
+  private handleError(error: { status?: number }): void {
+    if (error?.status === 401 || error?.status === 403) {
+      // No previously displayed CHAT content survives a denied session.
+      this.resetScope();
+    }
+    this.ai.noteError(error);
+  }
+
   private resetScope(): void {
     clearTimeout(this.pollTimer);
     this.scope.unsubscribe();
     this.scope = new Subscription();
     this.polling = false;
+    this.resultLoading = false;
     this.pending.set(null); this.result.set(null); this.selected.set(null);
     this.retryDraft = undefined; this.conversationKey = undefined;
     this.prompt = ''; this.busy.set(false);
@@ -256,13 +266,13 @@ export class AiAssistantPage implements OnInit, OnDestroy {
 
   canSubmit(): boolean {
     const availability = this.ai.availability();
-    return !this.busy() && !this.activeRequest() && !this.ai.accessDenied() &&
+    return !this.busy() && !this.resultLoading && !this.activeRequest() && !this.ai.accessDenied() &&
       !this.ai.unauthenticated() && (!this.selected() || this.selected()?.status === 'ACTIVE') &&
       !!availability && aiAcceptsRequest(availability.status);
   }
 
   open(conversation: AiConversation): void {
-    if (this.busy() || this.activeRequest()) return;
+    if (this.busy() || this.resultLoading || this.activeRequest()) return;
     this.selected.set(conversation); this.result.set(null); this.pending.set(null);
     this.retryDraft = undefined;
     this.ai.clearMessages();
@@ -270,7 +280,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
   }
 
   private loadMessages(id: string): void {
-    this.scope.add(this.ai.loadMessages(id).subscribe({ error: (e) => this.ai.noteError(e) }));
+    this.scope.add(this.ai.loadMessages(id).subscribe({ error: (e) => this.handleError(e) }));
   }
 
   standalone(): void {
@@ -291,9 +301,9 @@ export class AiAssistantPage implements OnInit, OnDestroy {
         this.conversationKey = undefined;
         this.selected.set(conversation); this.result.set(null); this.pending.set(null);
         this.retryDraft = undefined; this.ai.clearMessages();
-        this.scope.add(this.ai.loadConversations().subscribe({error: (e) => this.ai.noteError(e)}));
+        this.scope.add(this.ai.loadConversations().subscribe({error: (e) => this.handleError(e)}));
       },
-      error: (e) => this.ai.noteError(e),
+      error: (e) => this.handleError(e),
     }));
   }
 
@@ -315,7 +325,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
         if (conversationId) this.loadMessages(conversationId);
         this.applyState(request);
       },
-      error: (e) => this.ai.noteError(e),
+      error: (e) => this.handleError(e),
     }));
   }
 
@@ -325,14 +335,14 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     this.busy.set(true);
     this.scope.add(this.ai.cancelRequest(request).pipe(finalize(() => this.busy.set(false))).subscribe({
       next: (state) => this.applyState(state),
-      error: (e) => { this.ai.noteError(e); this.schedulePoll(); },
+      error: (e) => { this.handleError(e); this.schedulePoll(); },
     }));
   }
 
   reloadAll(): void {
     if (!this.ai.configured || this.destroyed) return;
-    this.scope.add(this.ai.refreshAvailability().subscribe({error: (e) => this.ai.noteError(e)}));
-    this.scope.add(this.ai.loadConversations().subscribe({error: (e) => this.ai.noteError(e)}));
+    this.scope.add(this.ai.refreshAvailability().subscribe({error: (e) => this.handleError(e)}));
+    this.scope.add(this.ai.loadConversations().subscribe({error: (e) => this.handleError(e)}));
     if (this.pending()) { this.reconnect(); return; }
     this.scope.add(this.ai.listRequests().subscribe({
       next: (requests) => {
@@ -344,7 +354,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
           this.applyState(latest);
         }
       },
-      error: (e) => this.ai.noteError(e),
+      error: (e) => this.handleError(e),
     }));
   }
 
@@ -354,7 +364,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
 
   reconnect(): void {
     if (this.destroyed || !this.ai.configured) return;
-    this.scope.add(this.ai.refreshAvailability().subscribe({error: (e) => this.ai.noteError(e)}));
+    this.scope.add(this.ai.refreshAvailability().subscribe({error: (e) => this.handleError(e)}));
     if (this.pending()) this.pollOnce();
     else this.reloadAll();
   }
@@ -365,8 +375,9 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     this.pending.set(state);
     clearTimeout(this.pollTimer);
     if (state.status === 'COMPLETED') {
-      if (this.result()?.requestId === state.requestId) return;
-      this.scope.add(this.ai.requestResult(state.requestId).subscribe({
+      if (this.resultLoading) return;
+      this.resultLoading = true;
+      this.scope.add(this.ai.requestResult(state.requestId).pipe(finalize(() => this.resultLoading = false)).subscribe({
         next: (answer) => {
           if (this.pending()?.requestId !== answer.requestId) return;
           this.result.set(answer);
@@ -375,7 +386,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
           }
         },
         error: (e) => {
-          this.ai.noteError(e);
+          this.handleError(e);
           if (this.pending()?.requestId === state.requestId && (e?.status === 0 || e?.status >= 500)) {
             this.pollTimer = setTimeout(() => this.pollOnce(), 3000);
           }
@@ -399,7 +410,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     this.scope.add(this.ai.requestStatus(request.requestId).pipe(finalize(() => this.polling = false)).subscribe({
       next: (state) => this.applyState(state),
       error: (e) => {
-        this.ai.noteError(e);
+        this.handleError(e);
         if (e?.status !== 401 && e?.status !== 403 && e?.status !== 404) this.schedulePoll();
       },
     }));

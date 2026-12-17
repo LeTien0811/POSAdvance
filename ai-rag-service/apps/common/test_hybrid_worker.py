@@ -43,3 +43,15 @@ class WorkerClientTests(TestCase):
         self.assertEqual(worker.cloud.call_count, 3)
         for call in worker.cloud.call_args_list:
             self.assertEqual(call.args, ("/ai-requests/test/result", payload))
+
+    def test_cloud_refreshes_once_on_unauthorized(self):
+        from urllib.error import HTTPError
+        worker = HybridChat("https://cloud.example.test/worker/v1",
+                            "https://identity.example.test/token",
+                            "fixture", "fixture", "http://127.0.0.1:11434", "model")
+        worker._cloud_once = MagicMock(side_effect=[HTTPError("fixture", 401, "expired", {}, None),
+                                                   {"request": None}])
+        worker.token_deadline = 123
+        self.assertEqual(worker.cloud("/ai-requests/claim", {"requestTypes": ["CHAT"]}), {"request": None})
+        self.assertEqual(worker.token_deadline, 0)
+        self.assertEqual(worker._cloud_once.call_count, 2)

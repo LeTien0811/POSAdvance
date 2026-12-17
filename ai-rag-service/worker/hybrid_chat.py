@@ -59,6 +59,15 @@ class HybridChat:
             return json.loads(response.read(1_048_577))
 
     def cloud(self, path, payload):
+        for attempt in range(2):
+            try:
+                return self._cloud_once(path, payload)
+            except HTTPError as exc:
+                if exc.code != 401 or attempt:
+                    raise
+                self.token_deadline = 0
+
+    def _cloud_once(self, path, payload):
         if time.monotonic() >= self.token_deadline:
             response = self.post(self.token_url, {
                 "grant_type": "client_credentials", "client_id": self.client_id,
@@ -173,7 +182,9 @@ class HybridChat:
                     future.result()
                 except (OSError, ValueError, KeyError, TypeError):
                     pass
-        if cancelled or self.cloud(path + "/heartbeat", payload)["cancelRequested"]:
+        # The server checks live cancellation/fence/lease on final submission.
+        # An extra heartbeat here can lose an otherwise complete answer on a transient outage.
+        if cancelled:
             self.submit_result(path, {**payload, "errorCode": "CANCELLED_BY_REQUEST"})
         elif error_code:
             self.submit_result(path, {**payload, "errorCode": error_code})
@@ -200,10 +211,8 @@ def main():
             try:
                 worker.run_once(executor)
             except HTTPError as exc:
-                if exc.code == 403:
+                if exc.code in (401, 403):
                     raise SystemExit("Cloud từ chối danh tính worker") from None
-                if exc.code == 401:
-                    worker.token_deadline = 0
                 print(f"Worker retry after HTTP {exc.code}", flush=True)
             except (OSError, ValueError, KeyError):
                 print("Worker retry after provider or protocol failure", flush=True)

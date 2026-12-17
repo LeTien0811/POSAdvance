@@ -26,6 +26,27 @@ describe('AiAssistantService (Same-origin BFF relative URL contract)', () => {
     httpMock.expectOne('/api/v1/ai/requests/r1/result').flush({data: {requestId: 'r1', status: 'COMPLETED', answer: 'Hello', citations: []}});
   });
 
+  it('loads conversations and messages independently', () => {
+    service.loadConversations().subscribe();
+    service.loadMessages('c1').subscribe();
+    httpMock.expectOne('/api/v1/conversations/c1/messages').flush({data: {items: [{messageId: 'm1'}]}});
+    httpMock.expectOne('/api/v1/conversations').flush({data: {items: [{conversationId: 'c1'}]}});
+    expect(service.conversations().length).toBe(1);
+    expect(service.messages().length).toBe(1);
+    expect(service.loading()).toBe(false);
+  });
+
+  it('ignores stale messages after clear or switching context', () => {
+    service.loadMessages('old').subscribe();
+    service.clearMessages();
+    httpMock.expectOne('/api/v1/conversations/old/messages').flush({data: {items: [{messageId: 'old'}]}});
+    expect(service.messages().length).toBe(0);
+    service.refreshAvailability().subscribe();
+    service.clear();
+    httpMock.expectOne('/api/v1/runtime/availability').flush({status: 'READY'});
+    expect(service.availability()).toBeNull();
+  });
+
   it('preserves explicit idempotency key for submit retries', () => {
     service.submitRequest('Hello', undefined, 'stable-key').subscribe();
     const req = httpMock.expectOne('/api/v1/ai/requests');

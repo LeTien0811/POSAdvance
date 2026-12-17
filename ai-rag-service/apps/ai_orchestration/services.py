@@ -93,7 +93,7 @@ def accept_ai_request(context: VerifiedContext, conversation_id, request_type: s
     if len(prompt) > settings.AI_MAX_PROMPT_CHARS:
         raise MachineServiceError("PAYLOAD_TOO_LARGE", "prompt vượt giới hạn.",
                                   http_status=413)
-    if request_type == AiRequest.RequestType.CHAT and request_id and not context.chat_delegation:
+    if request_type == AiRequest.RequestType.CHAT and (not request_id or not context.chat_delegation):
         raise MachineServiceError("CHAT_DELEGATION_UNAVAILABLE", "Thiếu bằng chứng ủy quyền.", http_status=503)
     if request_type == AiRequest.RequestType.CHAT:
         # Serialize admission per merchant/group in PostgreSQL, then check the actual count.
@@ -235,6 +235,13 @@ def relay_outbox(publisher, batch_size: int = 50, relay_id: str = "relay") -> di
                                       "updated_at"])
     sent = failed = dead = 0
     for event in pending:
+        # Compare the original claim lease on every settlement. A late relay
+        # cannot overwrite a newer relay's SENT/retry decision.
+        owned = EventOutbox.objects.filter(id=event.id, claimed_by=relay_id,
+            lease_expires_at=event.lease_expires_at,
+            status__in=[EventOutbox.Status.PENDING, EventOutbox.Status.RETRY_SCHEDULED])
+        if not owned.exists() or event.lease_expires_at <= timezone.now():
+            continue
         payload = dict(event.payload)
         payload.setdefault("eventId", str(event.id))
         try:
@@ -243,9 +250,9 @@ def relay_outbox(publisher, batch_size: int = 50, relay_id: str = "relay") -> di
             event.status = EventOutbox.Status.QUARANTINED
             event.last_error_code = "EVENT_CONTRACT_INVALID"
             event.lease_expires_at = None
-            event.save(update_fields=["status", "last_error_code",
-                                      "lease_expires_at", "updated_at"])
-            dead += 1
+            if owned.update(status=event.status, last_error_code=event.last_error_code,
+                            lease_expires_at=None, claimed_by="", updated_at=timezone.now()):
+                dead += 1
             continue
         try:
             publisher.publish(event.topic, str(event.id), payload)
@@ -255,22 +262,22 @@ def relay_outbox(publisher, batch_size: int = 50, relay_id: str = "relay") -> di
             event.lease_expires_at = None
             if should_dead_letter(event.attempt_no, event.max_attempts):
                 event.status = EventOutbox.Status.DEAD_LETTER
-                dead += 1
             else:
                 event.status = EventOutbox.Status.RETRY_SCHEDULED
                 event.next_retry_at = timezone.now() + timedelta(
                     seconds=event_retry_delay_seconds(event.attempt_no))
-                failed += 1
-            event.save(update_fields=["status", "attempt_no", "next_retry_at",
-                                      "last_error_code", "lease_expires_at",
-                                      "updated_at"])
+            if owned.update(status=event.status, attempt_no=event.attempt_no,
+                            next_retry_at=event.next_retry_at, last_error_code=event.last_error_code,
+                            lease_expires_at=None, claimed_by="", updated_at=timezone.now()):
+                if event.status == EventOutbox.Status.DEAD_LETTER:
+                    dead += 1
+                else:
+                    failed += 1
             continue
-        event.status = EventOutbox.Status.SENT
-        event.sent_at = timezone.now()
-        event.lease_expires_at = None
-        event.save(update_fields=["status", "sent_at", "lease_expires_at",
-                                  "updated_at"])
-        sent += 1
+        if owned.update(status=EventOutbox.Status.SENT, sent_at=timezone.now(),
+                        lease_expires_at=None, claimed_by="", last_error_code="",
+                        updated_at=timezone.now()):
+            sent += 1
     return {"sent": sent, "failed": failed, "deadLetter": dead}
 
 
@@ -410,6 +417,11 @@ def complete_request(request_id, draft_answer: str) -> AiRequest:
             request.save(update_fields=["status", "error_code", "lease_expires_at", "version", "updated_at"])
             _record_delivery(request)
             return request
+    if request.request_type == AiRequest.RequestType.CHAT:
+        now = timezone.now()
+        if not request.lease_expires_at or request.lease_expires_at <= now or (
+                request.deadline_at and request.deadline_at <= now):
+            raise conflict("LEASE_EXPIRED", "Lease đã hết hạn, không lưu kết quả.")
     snapshot = request.evidence_snapshots.order_by("-created_at").first()
     facts_snapshot = request.business_fact_snapshots.order_by(
         "-created_at").first()
@@ -647,7 +659,8 @@ def claim_ai_request(worker_subject: str, revalidator=None, *, worker_client_id=
             stage.attempt_no += 1
             stage.started_at = claimed_at
             stage.finished_at = None
-            stage.save(update_fields=["status", "attempt_no", "started_at", "finished_at", "updated_at"])
+            stage.error_code = ""
+            stage.save(update_fields=["status", "attempt_no", "started_at", "finished_at", "error_code", "updated_at"])
         _record_delivery(request)
         return request
     return None
@@ -722,7 +735,7 @@ def _commit_ai_result(request_id, worker_subject: str, fencing_token: int,
         id=request_id).first()
     if existing is None:
         raise not_found("Không tìm thấy AI request.")
-    if (not worker_subject or existing.fencing_token != int(fencing_token)
+    if (not worker_subject or int(fencing_token) < 1 or existing.fencing_token != int(fencing_token)
             or existing.claimed_by_worker != worker_subject):
         raise conflict("STALE_FENCING_TOKEN", "Lease đã thuộc worker khác.")
     if existing.status == AiRequest.Status.CANCELLED:
@@ -905,7 +918,7 @@ def fail_chat_request(request_id, worker_subject, fencing_token, error_code):
     if existing.request_type != AiRequest.RequestType.CHAT:
         raise conflict("INVALID_STATE", "Worker chỉ hỗ trợ CHAT.")
     if ((existing.status == AiRequest.Status.FAILED and existing.error_code == error_code)
-            or (existing.status == AiRequest.Status.CANCELLED and error_code == "CANCELLED_BY_REQUEST")):
+            or (existing.status == AiRequest.Status.CANCELLED and not existing.error_code)):
         return existing
     request = _locked_claimed_request(request_id, worker_subject, fencing_token)
     if request.status not in (AiRequest.Status.GPU_RUNNING, AiRequest.Status.CANCEL_REQUESTED):

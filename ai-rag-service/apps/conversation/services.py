@@ -74,7 +74,8 @@ def save_user_message(context: VerifiedContext, conversation_id, content: str,
     if conversation.status == Conversation.Status.ARCHIVED:
         raise conflict("CONVERSATION_ARCHIVED",
                        "Cuộc trò chuyện đã lưu trữ, chỉ đọc lịch sử.")
-    if client_message_id.startswith("ai-request:") and client_message_id != "ai-request:" + str(ai_request_id):
+    if (client_message_id or "").startswith("ai-request:") and (
+            ai_request_id is None or client_message_id != "ai-request:" + str(ai_request_id)):
         raise conflict("RESERVED_CLIENT_MESSAGE_ID", "clientMessageId dành riêng cho AI request.")
     if client_message_id:
         existing = conversation.messages.filter(

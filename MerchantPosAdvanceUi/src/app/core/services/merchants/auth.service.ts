@@ -103,19 +103,18 @@ export class AuthService {
     return this.authState();
   }
   public readonly isAppInitializing = computed(() => this.appInitializing());
-  public readonly sessionIdentity = computed(() =>
-    this.userProfile()?.email && this.activeMerchantId()
-      ? `${this.userProfile()!.email}:${this.activeMerchantId()}`
-      : '',
-  );
+  // Định danh xác thực độc lập lựa chọn tổ chức: Group thuần (activeMerchantId=null,
+  // GROUP_WORKSPACE_READY) vẫn có identity; context tổ chức nằm ở workspaceContextKey.
+  public readonly sessionIdentity = computed(() => this.userProfile()?.email ?? '');
   /** Khóa ngữ cảnh phân biệt rõ Merchant, MembershipDomain và MembershipId để cô lập cache/store. */
   public readonly workspaceContextKey = computed(() => {
     const email = this.userProfile()?.email;
-    const merchantId = this.activeMerchantId();
-    if (!email || !merchantId) return '';
+    if (!email) return '';
+    const merchantId = this.activeMerchantId() ?? '';
+    const groupId = this.groupInfo()?.id ?? this.groupWorkspace()?.id ?? '';
     const domain = this.workspace.membershipDomain() ?? this.activeWorkspace()?.membershipDomain ?? '';
     const membershipId = this.workspace.membershipId() ?? this.activeWorkspace()?.membershipId ?? '';
-    return `${email}:${merchantId}:${domain}:${membershipId}`;
+    return `${email}:group:${groupId}:merchant:${merchantId}:${domain}:${membershipId}`;
   });
   public readonly userName = computed(() => this.userProfile()?.username);
   public readonly userEmail = computed(() => this.userProfile()?.email ?? '');
@@ -385,6 +384,7 @@ export class AuthService {
       // Bỏ qua lỗi storage bị khóa ở chế độ riêng tư
     }
     this.groupWorkspace.set(null);
+    this.groupInfo.set(null);
     this.authState.set(AuthState.UNAUTHENTICATED);
     this.userProfile.set(null);
     this.sessionStatus.set(undefined);

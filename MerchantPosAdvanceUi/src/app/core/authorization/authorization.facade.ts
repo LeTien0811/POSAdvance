@@ -46,15 +46,8 @@ export class AuthorizationFacade {
   private readonly contextIdentity = computed(() => {
     const sessionId = this.auth.sessionIdentity();
     if (!sessionId) return '';
-    const domain =
-      this.auth.workspace?.membershipDomain?.() ??
-      this.auth.activeWorkspace?.()?.membershipDomain ??
-      '';
-    const membershipId =
-      this.auth.workspace?.membershipId?.() ??
-      this.auth.activeWorkspace?.()?.membershipId ??
-      '';
-    return `${sessionId}:${domain}:${membershipId}`;
+    // Khóa gồm identity + Group/Merchant/domain/membership; Store tách ở ensureLoaded key.
+    return this.auth.workspaceContextKey?.() || sessionId;
   });
   readonly hasContext = computed(
     () =>
@@ -109,7 +102,11 @@ export class AuthorizationFacade {
       : new Set<string>(),
   );
 
-  readonly personaLabel = computed(() => (this.isOwner() ? 'Chủ Merchant' : 'Nhân viên'));
+  readonly personaLabel = computed(() => {
+    if (!this.ready()) return 'Đang xác minh quyền';
+    if (this.membershipType() === 'GROUP_OWNER') return 'Chủ hệ thống kinh doanh';
+    return this.isOwner() ? 'Chủ Merchant' : 'Nhân viên';
+  });
 
   /** Xác định phiên hiện tại có ít nhất một view vận hành/tổng quan (ngoài GROUP_WORKSPACE thuần) hay không. */
   private readonly hasWorkspaceAccess = computed(() => {

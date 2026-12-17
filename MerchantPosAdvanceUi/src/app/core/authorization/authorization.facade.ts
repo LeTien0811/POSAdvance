@@ -573,7 +573,7 @@ export class AuthorizationFacade {
       if (expectedMembershipId) headers = headers.set('X-Membership-Id', expectedMembershipId);
       if (storeId) headers = headers.set('X-Store-Id', storeId);
     }
-    const request = this.api.get<WorkspaceViews>('/api/v1/authorization/views', params, headers).pipe(
+    const validated: Observable<WorkspaceAuthorization> = this.api.get<WorkspaceViews>('/api/v1/authorization/views', params, headers).pipe(
       timeout(10000),
       filter<WorkspaceViews>(() => generation === this.generation && identity === this.contextIdentity()),
       map((visibility): WorkspaceAuthorization => {
@@ -683,6 +683,8 @@ export class AuthorizationFacade {
           this.context.setCurrentStore(snapshot.stores[0].storeId);
         }
       }),
+    );
+    const request: Observable<WorkspaceAuthorization | null> = validated.pipe(
         // Response superseded không emit cho caller, không lái orchestration tiếp.
         filter<WorkspaceAuthorization>(() => generation === this.generation && identity === this.contextIdentity()),
         switchMap((snapshot: WorkspaceAuthorization): Observable<WorkspaceAuthorization | null> => {

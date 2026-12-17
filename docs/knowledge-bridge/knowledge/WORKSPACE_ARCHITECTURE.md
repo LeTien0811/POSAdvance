@@ -1,0 +1,9 @@
+# Workspace architecture
+Sources: [Core](https://app.notion.com/p/433185022afc808cbae9e177722c3778), [ARCH-01](https://app.notion.com/p/437185022afc81059658db3a88b72083), [Member](https://app.notion.com/p/42f185022afc81f9b21ae5dede0d8374), DEC-QA-11/12/13.
+Approved organization: Group → Merchant → Store. Group Owner uses Group membership; zero-Store Merchant valid. Group management scope has no fake merchant ID. Identity independent of selected workspace.
+Activation requirements: single coordinator, full target identity and explicit headers, verify authoritative destination before navigation, reject stale emissions and state updates, dedupe, protect against refresh/guard races, fail closed on missing expected identity fields. Store selection may need separate verified snapshot; directory is not authority. Restore selection safely, not revoked permissions. No F5 workaround.
+## Design proposal — not yet approved implementation
+Adaptive Business Workspace: one store has simple shell, one merchant with multiple stores shows chain, multi-merchant shows full hierarchy. Same backend and canonical identities; never union permissions across contexts. Each command resolves authorized target.
+Group dashboards: governance, personnel, roles, capability selection; per-Merchant revenue/debt/approvals/catalog/pricing/promotion/inventory/finance/accounting status. Read projections preserve Merchant isolation; do not combine statutory ledgers across subjects.
+Merchant: shared catalog, price, staff, stores, inventory/finance oversight, approvals. Store: POS, own or explicitly broad orders, service tasks, stock, shifts, receipts, requests.
+Work queue reuses domain workflow; approvals go to actually authorized scope, no automatic three-tier escalation. No fake KPIs. Full feature inventory and design review before implementing this proposal.

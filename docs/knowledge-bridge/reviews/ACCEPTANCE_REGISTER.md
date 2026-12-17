@@ -1,0 +1,4 @@
+# Acceptance register
+2026-12-17, source 2a560ab0b88c9d72f08b9225052c04832e0431eb: IMPLEMENTED_UNVERIFIED. Build/tests NOT_RUN in this documentation task; latest Muse handover reports NOT_RUN. Local QA and production release remain BLOCKED pending independent review.
+Historical 95dbecb: invitation lifecycle passed observed Owner UAT, Group identity initially passed but switching reopened (F5 required); POS screen opened, product lookup failed; order access and negative security tests unresolved. These are baseline-specific observations, not PASS for new HEAD.
+Gates: requirements → source/contract → security → verified build/tests → LOC04 UAT → deployment readiness. Record exact SHA, environment, command/result, artifact or Owner observation, unverified cases and verdict. No fabricated PASS. No main merge/deploy/reset from this bridge.

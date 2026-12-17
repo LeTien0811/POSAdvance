@@ -1,0 +1,3 @@
+# Stock and inventory
+Sources: https://app.notion.com/p/433185022afc81c19666e3fd68fb6649 ; https://app.notion.com/p/433185022afc81e1b71edbf782a52b1f ; https://app.notion.com/p/434185022afc81758b88df84bc065445.
+Stock documents receipt/issue/transfer/stocktake/return; inventory balances/lots/value per Store. Base units, conversion snapshots, posted-document evidence, physical FEFO for expiry/FIFO for non-expiry with controlled manual selection; physical allocation separate from valuation. Tenant and store checks, lock/recheck and concurrent reservation integrity; do not infer COGS from current prices or edit historical records. No stock required for non-tracked items unless actual policy requires it. Validate source for outbound/closing/valuation.

@@ -1,0 +1,9 @@
+# Authorization contract
+Sources: [DEC-V2](https://app.notion.com/p/434185022afc81758b88df84bc065445), [Member design](https://app.notion.com/p/42f185022afc81f9b21ae5dede0d8374), [ORDER V2](https://app.notion.com/p/437185022afc81059658db3a88b72083), DEC-QA-10/14/17.
+- Verified subject, membership, organization binding, explicit target resource, action, scope, capability, readiness, shift. Backend is authoritative; UI visibility is not permission.
+- Keycloak subject differs from membership ID and WorkingContext. Compare creator to authoritative subject namespace; membership used for assignment/fences. Never infer identity from role label.
+- Canonical permission grants distinct from View/Action projections. POS_OPERATION may be aggregated UI entry; must not automatically grant ORDER_CREATE or broad payment/read authority. No global alias expansion or umbrella seeding without verified semantics. Verify seed + role version + effective resolver + actual consumers.
+- Cashier default own-order read only. Do not derive read scope from confirmation permissions. Separate explicit own/broad read and own/broad payment; confirm-only cannot create. Verify every list/detail/summary/receipt/recovery endpoint. Existing preset copies/custom roles require compatibility design; no silent revocation of valid grants.
+- Dedicated POS lookup must enforce assigned store, minimal sellable-product/price data, no admin pricing/history; server reprices checkout. Cash account selection minimal eligible accounts, no balances, separate finance authority.
+- Role scope and grant ceiling must be validated on backend; SYSTEM/SERVICE-only not business assignable; protected grants restricted, unclassified fail closed. Catalog grantable metadata may not establish current actor grant authority. Preserve role stewardship/version/audit.
+- Group custom roles permitted but no blanket child-resource authority. Invitation/assignment and effective scope must align.

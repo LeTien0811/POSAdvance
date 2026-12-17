@@ -1,0 +1,3 @@
+# Price and promotion
+Source: https://app.notion.com/p/433185022afc81e1b036dfc45bcaafd2 ; https://app.notion.com/p/434185022afc81758b88df84bc065445; https://app.notion.com/p/437185022afc81059658db3a88b72083.
+Default listed price VAT-inclusive; explicit pre-tax basis possible. Multiple pricebooks, store effective price, selling-unit price; cost only informs suggestions. Server calculates authoritative price and tax; preserve snapshots. Promotion conditions and budget claims by owner module. No default auto+coupon stacking on same target; override permissions/limits/reason/approval. Dedicated POS read separate from pricing admin (DEC-QA-17).

@@ -1,0 +1,3 @@
+# Accounting and tax
+Source: https://app.notion.com/p/433185022afc81e5be1bdd4b9e58e547 ; https://app.notion.com/p/433185022afc808cbae9e177722c3778.
+Ledger/journal, mappings, posting obligations, periods and tax profiles by actual accounting subject and regime. Preserve trace from source event to posting, reversals/adjustments, reconciliation and closed-period rules. Revenue, cash, inventory valuation and tax not interchangeable. Group monitoring by Merchant does not imply combined statutory books. Historical VAT/rules/TT examples in Notion are research, not verified legal production rules; verify current authoritative legal sources, subject and effective dates before statutory implementation.

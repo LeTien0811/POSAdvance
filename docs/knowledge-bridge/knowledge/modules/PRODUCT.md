@@ -1,0 +1,3 @@
+# Product
+Sources: https://app.notion.com/p/433185022afc81658667e1cdcedd4031 ; https://app.notion.com/p/437185022afc81059658db3a88b72083; https://app.notion.com/p/434185022afc81758b88df84bc065445.
+Merchant ownership, store selling eligibility separately. GOODS/SERVICE independent of tracking and accounting purpose. Exactly one category; create with price/tax selection atomically. Optional SKU/barcode unique within Merchant where present, no fake GS1. Fixed base unit; positive dimension-compatible conversion and independent selling-unit price; inventory in base quantities; transaction snapshots. Accounting classification (156/155/152/153 references only) depends on purpose and applicable regime, not category. No arbitrary backfill of legacy unknown kind.

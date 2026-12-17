@@ -149,6 +149,17 @@ describe('Order receipt preview and printing', () => {
     expect(print).toHaveBeenCalled();
   });
 
+  it('routes own CASH receipt to own endpoint even when legacy receipt alias is also projected', () => {
+    userPerms.set([PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN, PERMISSIONS.ORDER.RECEIPT]);
+    fixture.componentRef.setInput('isOwnOrder', true);
+    fixture.componentRef.setInput('orderStatus', 'PAID');
+    fixture.componentRef.setInput('paymentMethod', 'CASH');
+    fixture.detectChanges();
+    fixture.componentInstance.preview();
+    expect(getOwnReceipt).toHaveBeenCalledWith('order');
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it('chặn thu ngân in phiếu khi trạng thái là FULFILLED hoặc COMPLETED và giải thích rõ chờ duyệt Owner', () => {
     userPerms.set([PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN]);
     fixture.componentRef.setInput('isOwnOrder', true);

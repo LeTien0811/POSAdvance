@@ -188,6 +188,29 @@ describe('OrderCreatePage', () => {
     expect(component.cashLoading()).toBe(false);
   });
 
+  it('never confirms a different Order returned by the server', () => {
+    const order = { id: 'o-expected', storeId: 'store-1', orderCode: 'O-1', totalAmount: 25000,
+      status: 'AWAITING_PAYMENT', paymentMethod: 'CASH', cashierKeycloakUserId: 'cashier-001' };
+    mockPosService.attempt.set({ key: 'expected', payload: { storeId: 'store-1', paymentMethod: 'CASH', items: [] }, order });
+    fixture.detectChanges();
+    mockOrderService.confirmDirectPayment.mockReturnValue(of({ ...order, id: 'o-other', status: 'PAID' }));
+    expect(component.canSubmitCash()).toBe(true);
+    component.confirmDirectPayment();
+    expect(mockOrderService.confirmDirectPayment).toHaveBeenCalledWith('o-expected', 'CASH', 'cash-1');
+    expect(mockPosService.recordOrder).not.toHaveBeenCalled();
+    expect(component.cashConfirmationPending()).toBe(true);
+  });
+
+  it('does not request accounts when only ORDER_CREATE is available', () => {
+    const before = listPosCashAccounts.mock.calls.length;
+    mockAuth.can.mockImplementation((code: string) => code === PERMISSIONS.ORDER.CREATE);
+    mockAuth.membershipId.set('create-only');
+    fixture.detectChanges();
+    expect(listPosCashAccounts.mock.calls.length).toBe(before);
+    expect(component.cashAccounts()).toEqual([]);
+    expect(component.cashLoading()).toBe(false);
+  });
+
   it('requires an eligible explicit account when several cash accounts exist', () => {
     listPosCashAccounts.mockReturnValue(of([cashAccount, { ...cashAccount, id: 'cash-2' }]));
     component.retryCashAccounts();

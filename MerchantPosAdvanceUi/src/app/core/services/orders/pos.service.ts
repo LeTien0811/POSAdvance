@@ -78,7 +78,7 @@ export class PosService {
     this.resolution.set(null);
     let attempt = this.attempt();
     if (!attempt) {
-      attempt = { key: crypto.randomUUID(), payload: { ...payload } };
+      attempt = { key: crypto.randomUUID(), payload: { ...payload, items: payload.items.map(item => ({ ...item })) } };
       attempt.payload.idempotencyKey = attempt.key;
       this.save(attempt); // Persist before HTTP; a lost response must retain the original payload and key.
     }
@@ -142,7 +142,7 @@ export class PosService {
       key,
       payload: {
         storeId,
-        paymentMethod: 'CASH',
+        paymentMethod: order.paymentMethod,
         items: [],
         idempotencyKey: key,
       },

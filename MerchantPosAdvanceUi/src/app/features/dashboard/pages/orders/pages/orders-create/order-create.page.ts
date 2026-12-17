@@ -430,7 +430,7 @@ export class OrderCreatePage {
     const merchantId = this.authorization.merchantId();
     const storeId = this.storeContext.currentStoreId();
     if (!this.workspaceKey() || !userId || !merchantId || !storeId) return null;
-    return `${PARKED_ORDERS_STORAGE_PREFIX}_${merchantId || 'm'}_${storeId}_${userId}`;
+    return `${PARKED_ORDERS_STORAGE_PREFIX}_${merchantId}_${this.authorization.membershipDomain() ?? ''}_${userId}_${storeId}_${this.authorization.subjectId()}`;
   }
 
   retryCashAccounts(): void {
@@ -444,13 +444,16 @@ export class OrderCreatePage {
       return;
     }
     try {
-      const raw = sessionStorage.getItem(key);
+      const current = sessionStorage.getItem(key);
+      const legacyKey = `${PARKED_ORDERS_STORAGE_PREFIX}_${this.authorization.merchantId()}_${this.storeContext.currentStoreId()}_${this.authorization.membershipId()}`;
+      const raw = current ?? sessionStorage.getItem(legacyKey);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
           const currentStoreId = this.storeContext.currentStoreId();
           const valid = parsed.filter(
-            (o) => o && typeof o.id === 'string' && o.storeId === currentStoreId,
+            (o) => o && typeof o.id === 'string' && o.storeId === currentStoreId
+              && (current !== null || o.createdByUserId === this.authorization.subjectId()),
           );
           this.parkedOrders.set(valid);
           return;
@@ -677,8 +680,12 @@ export class OrderCreatePage {
             if (result.id !== order.id || result.storeId !== this.storeContext.currentStoreId()) {
               this.actionError.set('Phản hồi trạng thái không khớp đơn hàng đang đối soát.'); return;
             }
-            this.pos.recordOrder(result);
-            this.reconcileCashConfirmation(result);
+            try {
+              this.pos.recordOrder(result);
+              this.reconcileCashConfirmation(result);
+            } catch {
+              this.actionError.set('Không thể lưu trạng thái đối soát hợp lệ. Giữ nguyên giao dịch.'); return;
+            }
             this.parkedOrders.update((list) =>
               list.map((o) => (o.id === result.id ? { ...o, status: result.status } : o)),
             );
@@ -730,8 +737,12 @@ export class OrderCreatePage {
               reservationId: statusRes.reservationId ?? undefined,
               inventoryFulfillmentError: statusRes.inventoryFulfillmentError ?? undefined,
             };
-            this.pos.recordOrder(updatedOrder);
-            this.reconcileCashConfirmation(updatedOrder);
+            try {
+              this.pos.recordOrder(updatedOrder);
+              this.reconcileCashConfirmation(updatedOrder);
+            } catch {
+              this.actionError.set('Không thể lưu trạng thái đối soát hợp lệ. Giữ nguyên giao dịch.'); return;
+            }
             this.parkedOrders.update((list) =>
               list.map((o) =>
                 o.id === statusRes.orderId ? { ...o, status: statusRes.orderStatus } : o,
@@ -830,7 +841,8 @@ export class OrderCreatePage {
   }
 
   private reconcileCashConfirmation(order: OrderResponse): void {
-    if (['AWAITING_PAYMENT', 'PAID', 'COMPLETED', 'FULFILLED', 'CANCELLED', 'FAILED', 'EXPIRED'].includes(order.status)) {
+    if ((this.cashConfirmationPending() || this.cashConfirmationAccountId())
+        && ['AWAITING_PAYMENT', 'PAID', 'COMPLETED', 'FULFILLED', 'CANCELLED', 'FAILED', 'EXPIRED'].includes(order.status)) {
       this.pos.setCashConfirmationPending(order.id, false);
     }
   }
@@ -868,9 +880,13 @@ export class OrderCreatePage {
               result.status === 'COMPLETED' ||
               result.status === 'FULFILLED')
           ) {
-            this.pos.recordOrder(result);
-            this.pos.setCashConfirmationPending(order.id, false);
-            this.removeParkedOrder(result.id);
+            try {
+              this.pos.recordOrder(result);
+              this.pos.setCashConfirmationPending(order.id, false);
+              this.removeParkedOrder(result.id);
+            } catch {
+              this.actionError.set('Máy chủ đã phản hồi nhưng không thể lưu kết quả tại quầy. Kiểm tra trạng thái trước khi tiếp tục.');
+            }
           } else {
             this.actionError.set(
               'Máy chủ phản hồi trạng thái chưa hoàn tất: ' + (result?.status || 'UNKNOWN'),
@@ -914,7 +930,9 @@ export class OrderCreatePage {
   }
 
   cancelCurrentOrder() {
-    if (!this.canCancel() || this.cashConfirmationPending() || !this.workspaceKey()) return;
+    const key = this.workspaceKey();
+    const attemptKey = this.pos.attempt()?.key;
+    if (!this.canCancel() || this.cashConfirmationPending() || !key || !attemptKey) return;
     const order = this.order();
     if (!order || order.status !== 'AWAITING_PAYMENT' || !this.sameStore() || this.submitting())
       return;
@@ -928,10 +946,15 @@ export class OrderCreatePage {
       )
       .subscribe({
         next: (result) => {
-          this.pos.recordOrder(result);
-          this.removeParkedOrder(result.id);
+          if (!this.paymentResponseCurrent(key, order.id, attemptKey)) return;
+          if (result.id !== order.id || result.storeId !== order.storeId || result.status !== 'CANCELLED') {
+            this.actionError.set('Chưa xác minh được kết quả hủy đơn. Kiểm tra trạng thái.'); return;
+          }
+          try { this.pos.recordOrder(result); this.removeParkedOrder(result.id); }
+          catch { this.actionError.set('Không thể lưu kết quả hủy. Kiểm tra trạng thái.'); }
         },
         error: (err) => {
+          if (!this.paymentResponseCurrent(key, order.id, attemptKey)) return;
           if (err?.status === 403) {
             this.actionError.set('Bạn không có quyền ORDER_CANCELLATION để hủy đơn hàng.');
           } else if (err?.status === 409) {

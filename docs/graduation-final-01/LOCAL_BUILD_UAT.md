@@ -1,6 +1,6 @@
 # POS ADVANCE — Local Build / UAT thống nhất (GRADUATION-FINAL-01)
 
-Branch `muse/graduation-release-candidate`, PR #3 draft. Ghi HEAD thực tế khi chạy; migration kỳ vọng mới nhất **V5_109**, `V5_74` reserved (không lấp, Flyway out-of-order). Trạng thái phía triển khai: IMPLEMENTED_UNVERIFIED; backend/Angular compile-test-migration **NOT_RUN**, Flutter local từng đạt analyze sạch + 19/19 unit/widget. Không merge/rebase/deploy, không tự `flyway repair`/reset/sửa dữ liệu.
+Branch `muse/graduation-release-candidate`, PR #3 draft. Ghi HEAD thực tế khi chạy; migration kỳ vọng mới nhất **V5_110**, `V5_74` reserved (không lấp, Flyway out-of-order). Trạng thái phía triển khai: IMPLEMENTED_UNVERIFIED; backend/Angular compile-test-migration **NOT_RUN**, Flutter local từng đạt analyze sạch + 19/19 unit/widget. Không merge/rebase/deploy, không tự `flyway repair`/reset/sửa dữ liệu.
 
 ## 0. Preflight (bắt buộc, read-only)
 ```bash
@@ -32,8 +32,8 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docs/graduation-final-01/preflight.sq
 - [ ] Response không hợp lệ không hiển thị rỗng/0 giả.
 
 ## 4. Database integrity
-- [ ] Flyway fresh + upgrade tới V5_109; VALIDATE fail thì ghi constraint + dữ liệu vi phạm, không tự sửa.
-- [ ] Allocation sai scope/loại/vượt tổng bị reject; entry đã phân bổ không sửa merchant/customer/type/amount; ghi credit trực tiếp vượt tổng CHARGE của khách bị V5_109 reject.
+- [ ] Flyway fresh + upgrade tới V5_110; VALIDATE fail thì ghi constraint + dữ liệu vi phạm, không tự sửa.
+- [ ] Allocation sai scope/loại/vượt tổng bị reject; entry đã phân bổ không sửa merchant/customer/type/amount; ghi credit trực tiếp vượt tổng CHARGE của khách bị V5_109 reject; DELETE entry/allocation sổ nợ bị V5_110 reject, chuyển CHARGE sang khách khác để lại credit vượt ở scope cũ bị reject; hai mapping APPROVED chồng hiệu lực bị V5_110 reject; delegable lệch grant_classification bị CHECK V5_110 reject (preflight mục 8–9 phải 0).
 
 ## 5. Tồn đọng đã biết (không phải lỗi UAT)
 Provider refund tự động bank/PayOS (hiện manual có bằng chứng), catalog PLANNED chưa consumer, thu hồi phiên mọi thiết bị.

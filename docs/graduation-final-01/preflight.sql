@@ -161,3 +161,46 @@ BEGIN
     r.merchant_id, r.customer_id, r.total_charge, r.total_credit, r.balance; END LOOP;
   RAISE NOTICE '7) total violations: % (must be 0)', n;
 END $$;
+
+-- 8) Mapping APPROVED chồng lấn hiệu lực (guard V5_110): phải 0 cặp.
+-- Bảng chưa tồn tại (DB fresh/chưa tới V5_90) thì SKIP.
+DO $$
+DECLARE r record; n int := 0;
+BEGIN
+  IF to_regclass('accounting_schema.posting_account_mappings') IS NULL THEN
+    RAISE NOTICE '8) SKIP: posting_account_mappings not present yet'; RETURN;
+  END IF;
+  FOR r IN
+    SELECT a.merchant_id, a.event_type, a.id AS id_a, b.id AS id_b,
+           a.effective_from AS from_a, a.effective_to AS to_a,
+           b.effective_from AS from_b, b.effective_to AS to_b
+      FROM accounting_schema.posting_account_mappings a
+      JOIN accounting_schema.posting_account_mappings b
+        ON b.merchant_id = a.merchant_id AND b.event_type = a.event_type
+       AND b.status = 'APPROVED' AND b.id > a.id
+       AND b.effective_from < COALESCE(a.effective_to, DATE 'infinity')
+       AND a.effective_from < COALESCE(b.effective_to, DATE 'infinity')
+     WHERE a.status = 'APPROVED'
+     ORDER BY a.merchant_id, a.event_type
+  LOOP n := n + 1; RAISE NOTICE '8) VIOLATION merchant=% event=% mapping_a=% [% , %) mapping_b=% [% , %)',
+    r.merchant_id, r.event_type, r.id_a, r.from_a, r.to_a, r.id_b, r.from_b, r.to_b; END LOOP;
+  RAISE NOTICE '8) total violations: % (must be 0)', n;
+END $$;
+
+-- 9) delegable lệch grant_classification (CHECK V5_110): phải 0 dòng.
+DO $$
+DECLARE r record; n int := 0;
+BEGIN
+  IF to_regclass('authorization_schema.permissions') IS NULL THEN
+    RAISE NOTICE '9) SKIP: permissions not present yet'; RETURN;
+  END IF;
+  FOR r IN
+    SELECT code, delegable, grant_classification
+      FROM authorization_schema.permissions
+     WHERE grant_classification IS NOT NULL
+       AND delegable IS DISTINCT FROM (grant_classification = 'REDELEGABLE')
+     ORDER BY code
+  LOOP n := n + 1; RAISE NOTICE '9) VIOLATION code=% delegable=% grant_classification=%',
+    r.code, r.delegable, r.grant_classification; END LOOP;
+  RAISE NOTICE '9) total violations: % (must be 0)', n;
+END $$;

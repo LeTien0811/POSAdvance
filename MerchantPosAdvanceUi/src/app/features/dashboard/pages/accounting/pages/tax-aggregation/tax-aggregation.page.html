@@ -18,7 +18,7 @@
       <p>Kỳ {{ d.period }} ({{ d.periodFrom }} đến trước {{ d.periodToExclusive }}) · Trạng thái: {{ d.status }} ·
          {{ d.totals.orderCount }} đơn đủ điều kiện tổng hợp.</p>
 
-      @if (d.completeness.warnings.length || d.completeness.unclassifiedOrderCount || d.completeness.missingTaxPointCount) {
+      @if (d.completeness.warnings.length || d.completeness.unclassifiedOrderCount || d.completeness.missingTaxPointCount || d.completeness.returnsVatEvidenceMissingCount || d.completeness.debtAwaitingPaymentOrderCount) {
         <section role="alert" class="space-y-2">
           <h2 class="title-h3">Cảnh báo đầy đủ dữ liệu</h2>
           <ul>
@@ -34,6 +34,14 @@
             }
             @if (d.completeness.returnedOrAdjustedOrderCount) {
               <li>{{ d.completeness.returnedOrAdjustedOrderCount }} đơn có trả hàng/điều chỉnh trong kỳ — đối soát riêng trước khi khai.</li>
+            }
+            @if (d.completeness.returnsVatEvidenceMissingCount) {
+              <li>{{ d.completeness.returnsVatEvidenceMissingCount }} case trả hàng thiếu bằng chứng VAT — VAT ròng có thể cao hơn thực tế, chưa kết luận khớp sổ.</li>
+            }
+            @if (d.completeness.debtAwaitingPaymentOrderCount) {
+              <li>{{ d.completeness.debtAwaitingPaymentOrderCount }} đơn bán ghi nợ chưa thu trong kỳ, VAT snapshot
+                {{ (d.completeness.debtAwaitingPaymentVatAmount ?? 0) | currency:'VND':'symbol':'1.0-0':'vi' }}
+                đã ghi nhận ở sổ phải thu nhưng chưa cộng vào tổng thuế kỳ này — đối soát chưa thể kết luận khớp.</li>
             }
           </ul>
         </section>

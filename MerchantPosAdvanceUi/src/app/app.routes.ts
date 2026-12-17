@@ -30,11 +30,10 @@ export const routes: Routes = [
     loadComponent: () => import('./features/workspace-start/workspace-start.page').then(m => m.WorkspaceStartPage),
   },
   {
+    // DEC-QA-UI-09: route legacy chỉ giữ tương thích, không duy trì UI trùng lặp.
     path: 'store-workspaces',
-    loadComponent: () =>
-      import('./features/native-store-workspace/native-store-workspace.page').then(
-        (m) => m.NativeStoreWorkspacePage,
-      ),
+    redirectTo: 'dashboard/workspace',
+    pathMatch: 'full',
   },
   {
     path: 'store-invitation/:id',
@@ -104,6 +103,13 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/dashboard/pages/workspace-home/workspace-home.page').then(
             (m) => m.WorkspaceHomePage,
+          ),
+      },
+      {
+        path: 'group/capabilities',
+        loadComponent: () =>
+          import('./features/dashboard/pages/group-config/group-capability-config.page').then(
+            (m) => m.GroupCapabilityConfigPage,
           ),
       },
       {

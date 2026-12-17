@@ -88,9 +88,17 @@ export const permissionGuard: CanActivateChildFn = (route, state) => {
     return true;
   }
 
-  // Chưa chọn workspace hợp lệ.
+  // DEC-QA-UI-09: Group context hợp lệ vào Dashboard Shell thống nhất;
+  // Sidebar Workspace Selector là cơ chế chuyển Merchant/Store.
+  // Route nghiệp vụ Merchant/Store khi chưa chọn Merchant quay về Workspace Home.
   if (!auth.activeMerchantId()) {
-    return router.createUrlTree([auth.groupWorkspace() ? '/workspace-start' : '/dashboard']);
+    const groupRoutes = ['/dashboard/workspace', '/dashboard/business', '/dashboard/group/capabilities'];
+    if (!(auth.groupWorkspace() || auth.groupInfo())) {
+      return router.createUrlTree(['/workspace-start']);
+    }
+    if (!groupRoutes.includes(path)) {
+      return router.createUrlTree(['/dashboard/workspace']);
+    }
   }
 
   // Load authoritative authorization trước khi kiểm tra route.

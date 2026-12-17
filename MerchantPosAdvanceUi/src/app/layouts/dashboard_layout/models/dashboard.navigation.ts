@@ -107,6 +107,18 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
     keywords: 'business doanh nghiep cua hang workspace danh ba thong ke kpi',
   },
 
+  {
+    id: 'group-capabilities',
+    label: 'Cấu hình phân hệ hệ thống',
+    icon: 'heroCog6ToothMini',
+    route: '/dashboard/group/capabilities',
+    access: {
+      contexts: CONTEXTS.BUSINESS,
+      allOf: [P.GROUP.MANAGEMENT],
+    },
+    keywords: 'group capability phan he cau hinh he thong sales inventory finance accounting',
+  },
+
   // ==========================================
   // SHARED / HIDDEN UTILITY ROUTES
   // ==========================================

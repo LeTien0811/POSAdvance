@@ -137,7 +137,7 @@ export class AuthorizationFacade {
     }
 
     if (!this.hasWorkspaceAccess()) {
-      return this.hasView('GROUP_WORKSPACE') ? '/workspace-start' : '/forbidden';
+      return this.hasView('GROUP_WORKSPACE') ? '/dashboard/workspace' : '/forbidden';
     }
 
     const contextType = this.context.contextType();
@@ -145,7 +145,7 @@ export class AuthorizationFacade {
       return '/dashboard/workspace';
     }
 
-    return this.commands()[0]?.route ?? (this.hasView('GROUP_WORKSPACE') ? '/workspace-start' : '/forbidden');
+    return this.commands()[0]?.route ?? (this.hasView('GROUP_WORKSPACE') ? '/dashboard/workspace' : '/forbidden');
   });
 
   hasView(viewId: string): boolean {

@@ -188,7 +188,7 @@ export class BusinessPage implements OnInit {
       )
       .subscribe((res) => {
         if (res) {
-          this.router.navigate(['/dashboard/overview']);
+          this.router.navigate(['/dashboard/workspace']);
         } else {
           this.error.set('Không thể kích hoạt không gian làm việc của Merchant đã chọn.');
         }

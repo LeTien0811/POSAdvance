@@ -1,16 +1,12 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
-import { finalize } from 'rxjs/operators';
-import { GroupCapabilitySelectionComponent } from './group-capability-selection.component';
 import { AuthService } from '../../core/services/merchants/auth.service';
-import { AuthorizationFacade } from '../../core/authorization/authorization.facade';
 
 @Component({
   selector: 'app-workspace-start',
   standalone: true,
-  imports: [DatePipe, RouterLink, GroupCapabilitySelectionComponent],
+  imports: [DatePipe, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="min-h-screen flex items-center justify-center p-4 sm:p-6 bg-greyScale-25">
@@ -58,47 +54,9 @@ import { AuthorizationFacade } from '../../core/authorization/authorization.faca
           </ul>
           <div class="flex flex-wrap gap-3">
             @if (auth.sessionStatus() === 'WORKSPACE_READY') {
-              <a routerLink="/dashboard" class="btn-md btn-primary no-underline">Về trang làm việc</a>
+              <a routerLink="/dashboard/workspace" class="btn-md btn-primary no-underline">Về trang làm việc</a>
             }
             <button type="button" class="btn-md btn-secondary" (click)="refresh()">Kiểm tra lại</button>
-          </div>
-        } @else if (groupDisplay(); as group) {
-          <div class="space-y-1">
-            <span class="pos-status">Hệ thống kinh doanh</span>
-            <h1 class="title-h2">{{ group.name }}</h1>
-            <p class="text-xs text-greyScale-600 m-0">
-              Chọn đơn vị kinh doanh bên dưới để mở không gian làm việc, hoặc điều chỉnh phân hệ vận hành của hệ thống.
-            </p>
-          </div>
-          <app-group-capability-selection [groupId]="group.id" />
-          <div class="space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
-              <h2 class="text-sm font-semibold text-greyScale-800 m-0">Đơn vị kinh doanh trực thuộc</h2>
-              <span class="text-xs text-greyScale-500">{{ auth.merchantChoices().length }} đơn vị</span>
-            </div>
-            @for (choice of auth.merchantChoices(); track choice.merchantId) {
-              <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-lg border border-greyScale-200 bg-greyScale-0 hover:border-greyScale-300 transition">
-                <div class="min-w-0">
-                  <div class="text-sm font-semibold text-greyScale-900 truncate">{{ choice.displayName }}</div>
-                  <div class="text-xs text-greyScale-500 mt-0.5">
-                    Vai trò: {{ choice.membershipType === 'GROUP_OWNER' ? 'Chủ hệ thống' : 'Quản trị đơn vị' }} · Đang hoạt động
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  class="btn-sm btn-primary shrink-0"
-                  [disabled]="openingMerchantId() !== null"
-                  (click)="openMerchant(choice.merchantId)"
-                >
-                  {{ openingMerchantId() === choice.merchantId ? 'Đang mở...' : 'Vào không gian làm việc' }}
-                </button>
-              </div>
-            } @empty {
-              <p class="body-small">Hệ thống chưa có đơn vị kinh doanh đang hoạt động thuộc phạm vi quản trị của bạn.</p>
-            }
-          </div>
-          <div class="flex flex-wrap gap-3">
-            <button type="button" class="btn-md btn-secondary" [disabled]="loading()" (click)="refresh()">Kiểm tra lại</button>
           </div>
         } @else if (auth.sessionStatus() === 'WORKING_PENDING') {
           <h1 class="title-h2">Công việc chưa được kích hoạt</h1>
@@ -117,7 +75,7 @@ import { AuthorizationFacade } from '../../core/authorization/authorization.faca
         } @else if (auth.sessionStatus() === 'WORKSPACE_READY') {
           <h1 class="title-h2">Không gian làm việc sẵn sàng</h1>
           <div class="flex flex-wrap gap-3">
-            <a routerLink="/dashboard" class="btn-md btn-primary no-underline">Về trang làm việc</a>
+            <a routerLink="/dashboard/workspace" class="btn-md btn-primary no-underline">Về trang làm việc</a>
           </div>
         } @else {
           <h1 class="title-h2">Chưa xác định được phiên làm việc</h1>
@@ -139,17 +97,14 @@ import { AuthorizationFacade } from '../../core/authorization/authorization.faca
 })
 export class WorkspaceStartPage {
   readonly auth = inject(AuthService);
-  private readonly authorization = inject(AuthorizationFacade);
   private readonly router = inject(Router);
-  private readonly destroyRef = inject(DestroyRef);
-  readonly groupDisplay = computed(() => this.auth.groupWorkspace() ?? this.auth.groupInfo());
   readonly loading = signal(false);
-  readonly openingMerchantId = signal<string | null>(null);
   readonly error = signal('');
   readonly unauthenticated = signal(false);
 
   constructor() {
     if (!this.auth.sessionStatus()) this.refresh();
+    else this.redirectValidContext();
   }
 
   login(): void {
@@ -158,31 +113,15 @@ export class WorkspaceStartPage {
     }
   }
 
-  openMerchant(merchantId: string): void {
-    if (this.openingMerchantId()) return;
-    this.error.set('');
-    this.openingMerchantId.set(merchantId);
-    this.authorization
-      .activateWorkspace(merchantId)
-      .pipe(
-        takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.openingMerchantId.set(null)),
-      )
-      .subscribe({
-        next: (snapshot) => {
-          if (!snapshot) {
-            this.error.set('Không thể xác minh quyền truy cập đơn vị kinh doanh này. Vui lòng thử lại.');
-            return;
-          }
-          const targetRoute = this.authorization.landingRoute();
-          void this.router.navigateByUrl(
-            targetRoute && targetRoute !== '/forbidden' ? targetRoute : '/dashboard/overview',
-          );
-        },
-        error: () => {
-          this.error.set('Không thể mở không gian làm việc. Vui lòng thử lại.');
-        },
-      });
+  /** DEC-QA-UI-09: context hợp lệ vào Dashboard Shell; trang này chỉ giữ onboarding/restricted/pending. */
+  private redirectValidContext(): void {
+    const status = this.auth.sessionStatus();
+    if (
+      (status === 'WORKSPACE_READY' || status === 'GROUP_WORKSPACE_READY') &&
+      this.auth.pendingInvitations().length === 0
+    ) {
+      void this.router.navigateByUrl('/dashboard/workspace', { replaceUrl: true });
+    }
   }
 
   refresh(): void {
@@ -191,7 +130,10 @@ export class WorkspaceStartPage {
     this.error.set('');
     this.unauthenticated.set(false);
     this.auth.verifySession().subscribe({
-      next: () => this.loading.set(false),
+      next: () => {
+        this.loading.set(false);
+        this.redirectValidContext();
+      },
       error: (error) => {
         this.loading.set(false);
         if (error?.status === 401) {

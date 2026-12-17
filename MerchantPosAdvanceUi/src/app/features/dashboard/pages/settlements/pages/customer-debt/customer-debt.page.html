@@ -3,12 +3,12 @@
   @if (error()) { <p role="alert">{{ error() }}</p> }
   @if (notice()) { <p>{{ notice() }}</p> }
   <table>
-    <thead><tr><th>Khách hàng</th><th>Số dư nợ</th><th>Số bút toán</th><th></th></tr></thead>
+    <thead><tr><th>Khách hàng</th><th>Số dư nợ</th><th>Số bút toán</th><th>Chưa phân bổ lịch sử</th><th></th></tr></thead>
     <tbody>
       @for (b of balances(); track b.customerId) {
-        <tr><td>{{ b.customerId }}</td><td>{{ b.balance }}</td><td>{{ b.entryCount }}</td>
+        <tr><td>{{ b.customerId }}</td><td>{{ b.balance }}</td><td>{{ b.entryCount }}</td><td>{{ b.legacyUnallocatedAmount ?? 0 }}</td>
         <td><button type="button" (click)="select(b.customerId)">Lịch sử</button></td></tr>
-      } @empty { <tr><td colspan="4">Chưa có khách còn nợ.</td></tr> }
+      } @empty { <tr><td colspan="5">Chưa có khách còn nợ.</td></tr> }
     </tbody>
   </table>
   <form (ngSubmit)="record()">
@@ -48,6 +48,31 @@
     <label>Ghi chú <input [(ngModel)]="note" name="note" /></label>
     <button type="submit">Ghi sổ</button>
   </form>
+
+  @if (legacy().length) {
+    <fieldset>
+      <legend>Đối soát trả nợ lịch sử chưa phân bổ (thủ công, không FIFO)</legend>
+      <p>Thu nợ mới bị chặn cho tới khi đối soát xong từng khoản dưới đây.</p>
+      @for (entry of legacy(); track entry.entryId) {
+        <div>
+          <p>{{ entry.createdAt }} — {{ entry.entryType }} {{ entry.amount }} {{ entry.currency }},
+            đã phân bổ {{ entry.allocatedAmount }}, chưa phân bổ {{ entry.unallocatedAmount }}</p>
+          @for (o of obligations(); track o.chargeEntryId) {
+            <div>
+              <span>Khoản nợ {{ o.createdAt }} — còn lại {{ o.remainingAmount }} {{ o.currency }}
+                @if (o.orderId) { (đơn {{ o.orderId }}) }</span>
+              <label>Phân bổ
+                <input type="number" min="0" [max]="o.remainingAmount"
+                       [(ngModel)]="legacyAmounts[entry.entryId][o.chargeEntryId]"
+                       [name]="'legacy-' + entry.entryId + '-' + o.chargeEntryId" /></label>
+            </div>
+          } @empty { <p>Khách không còn khoản nợ mở để phân bổ.</p> }
+          <p>Tổng phân bổ: {{ legacyTotal(entry) }} / Chưa phân bổ: {{ entry.unallocatedAmount }}</p>
+          <button type="button" (click)="allocateLegacy(entry)">Đối soát khoản này</button>
+        </div>
+      }
+    </fieldset>
+  }
   @if (entries().length) {
     <ul>@for (e of entries(); track e.id) {
       <li>{{ e.createdAt }} — {{ e.entryType === 'CHARGE' ? 'Ghi nợ' : 'Trả nợ' }} {{ e.amount }} {{ e.currency }} {{ e.note }}</li>

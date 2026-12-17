@@ -131,7 +131,7 @@ describe('CategoryService - flat backend contract and legacy helper isolation', 
         service.reparentCategory('cat-1', 'cat-2', 3),
       ];
       for (const call of retired) {
-        await expect(firstValueFrom(call)).rejects.toThrow('BLOCKED_BACKEND_ENDPOINT');
+        await expect(firstValueFrom<unknown>(call)).rejects.toThrow('BLOCKED_BACKEND_ENDPOINT');
       }
       expect(mockApiService.get).not.toHaveBeenCalled();
       expect(mockApiService.post).not.toHaveBeenCalled();

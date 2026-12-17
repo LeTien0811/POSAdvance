@@ -25,7 +25,6 @@ public class OrderReceiptService {
     private final ObjectMapper mapper;
 
     @Transactional(readOnly = true)
-    @com.posadvance.platform.common.security.RequirePermission(action = "ORDER_RECEIPT", resourceType = "ORDER", resourceIdParam = "id")
     public OrderReceiptResponse read(UUID id, String merchantId) {
         var actor = actors.current();
         String user = com.posadvance.platform.common.security.SecurityUtils.getCurrentKeycloakUserId();
@@ -38,14 +37,35 @@ public class OrderReceiptService {
             String tokenMerchant = jwt.getToken().getClaimAsString("merchant_id");
             if (tokenMerchant != null && !tokenMerchant.isBlank() && !merchantId.equals(tokenMerchant)) throw receiptDenied();
         }
-        requireReceiptDecision(authorization.checkPermission(merchantId, user, "ORDER_RECEIPT"), actor);
         var order = repository.findById(id).orElseThrow(() -> new OrderNotFoundException("Không tìm thấy đơn hàng"));
         if (!merchantId.equals(order.getMerchantId()))
             throw new OrderNotFoundException("Không tìm thấy đơn hàng");
-        requireReceiptDecision(authorization.authorize("ORDER_RECEIPT", "ORDER", id.toString(),
-                merchantId, order.getStoreId()), actor);
-        requireReceiptDecision(authorization.checkStoreAccess(user, order.getStoreId()), actor);
+        String store = order.getStoreId();
+        if (store == null || store.isBlank()) throw receiptDenied();
+        requireReceiptDecision(authorization.checkStoreAccess(user, store), actor);
+        boolean merchantWide = !actor.nativeStore()
+                && ("MERCHANT".equals(actor.membershipScope()) || "GROUP".equals(actor.membershipScope()))
+                && allowed(authorization.authorize("ORDER_READ", "MERCHANT", merchantId, merchantId, null), actor);
+        if (!merchantWide) {
+            if (!store.equals(actor.storeId())) throw receiptDenied();
+            boolean broad = allowed(authorization.authorize("ORDER_READ_STORE", "STORE", store, merchantId, store), actor);
+            boolean legacyReceipt = allowed(authorization.authorize("ORDER_RECEIPT", "ORDER", id.toString(), merchantId, store), actor);
+            boolean own = user.equals(order.getCashierKeycloakUserId()) &&
+                    (allowed(authorization.authorize("ORDER_READ_OWN", "ORDER", id.toString(), merchantId, store), actor)
+                    || allowed(authorization.authorize("ORDER_READ", "ORDER", id.toString(), merchantId, store), actor));
+            if (!broad && !legacyReceipt && !own) throw receiptDenied();
+            if (!broad && !legacyReceipt && (order.getStatus() != com.posadvance.platform.order.internal.enums.OrderStatus.PAID
+                    || order.getPaymentMethod() != com.posadvance.platform.order.internal.enums.PaymentMethod.CASH))
+                throw new BusinessException("OWN_RECEIPT_REQUIRES_PAID_CASH_ORDER", HttpStatus.CONFLICT);
+        }
         return renderSnapshot(order, merchantId);
+    }
+
+    private static boolean allowed(
+            com.posadvance.platform.authorization.api.dto.authorization.AuthorizationDecisionDto decision,
+            com.posadvance.platform.common.context.CurrentActorContext actor) {
+        return decision != null && decision.allowed() && actor.merchantId().equals(decision.merchantId())
+                && actor.membershipId().equals(decision.membershipId());
     }
 
     private static void requireReceiptDecision(

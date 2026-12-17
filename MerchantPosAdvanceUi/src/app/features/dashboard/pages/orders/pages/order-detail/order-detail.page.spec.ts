@@ -90,7 +90,7 @@ describe('Order detail permission and Store scope', () => {
     expect(orders.getOrder).toHaveBeenCalledTimes(1);
   });
   it('loads own order detail via /own when Store staff lacks ORDER_DIRECTORY', () => {
-    codes.set([P.ORDER.POS_OPERATION, P.ORDER.PAYMENT_CONFIRM_OWN]);
+    codes.set([P.ORDER.READ_OWN, P.ORDER.PAYMENT_CONFIRM_OWN]);
     fixture.detectChanges();
     expect(orders.getOwnOrder).toHaveBeenCalledWith('order');
     expect(orders.getOrder).not.toHaveBeenCalled();

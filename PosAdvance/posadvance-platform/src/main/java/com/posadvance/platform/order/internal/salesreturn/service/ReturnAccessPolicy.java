@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 public class ReturnAccessPolicy {
     private final CurrentActorContextProvider actors;
     private final AuthorizationApi authorization;
-    private static final String[] READ = {"ORDER_DIRECTORY", "ORDER_RETURN_REQUEST", "ORDER_RETURN_INSPECTION", FinancePermissions.REFUND_APPROVAL, FinancePermissions.REFUND_DISBURSEMENT};
+    private static final String[] READ = {"ORDER_READ_STORE", "ORDER_RETURN_REQUEST", "ORDER_RETURN_INSPECTION", FinancePermissions.REFUND_APPROVAL, FinancePermissions.REFUND_DISBURSEMENT};
 
     public CurrentActorContext actor() {
         try {
@@ -29,7 +29,8 @@ public class ReturnAccessPolicy {
     }
     public CurrentActorContext require(String merchant, String store, String id, String action) {
         var a = actor();
-        if (!a.merchantId().equals(merchant) || blank(store)) throw denied();
+        if (!a.merchantId().equals(merchant) || blank(store)
+                || (("STORE".equals(a.membershipScope()) || a.nativeStore()) && !store.equals(a.storeId()))) throw denied();
         try {
             verify(authorization.checkStoreAccess(a.keycloakUserId(), store), a);
             verify(authorization.authorize(action, FinancePermissions.REFUND_DISBURSEMENT.equals(action) ? "SALES_REFUND" : "SALES_RETURN", id, merchant, store), a);

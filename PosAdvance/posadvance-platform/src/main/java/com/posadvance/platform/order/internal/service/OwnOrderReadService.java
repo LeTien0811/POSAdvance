@@ -114,7 +114,7 @@ public class OwnOrderReadService {
 
     @Transactional(readOnly = true)
     public OrderReceiptResponse receipt(UUID id) {
-        Order order = authorizedOwnCashOrder(id);
+        Order order = authorizedOwnReceiptOrder(id);
         // Conservative candidate scope: only the verified existing CASH completion state.
         if (order.getStatus() != OrderStatus.PAID)
             throw new BusinessException("OWN_RECEIPT_REQUIRES_PAID_CASH_ORDER", HttpStatus.CONFLICT);
@@ -157,6 +157,19 @@ public class OwnOrderReadService {
         } catch (RuntimeException ex) {
             throw denied();
         }
+    }
+
+    private Order authorizedOwnReceiptOrder(UUID id) {
+        CurrentActorContext actor = verifiedActor();
+        if (id == null) throw denied();
+        Order order = orders.findById(id).orElseThrow(OwnOrderReadService::denied);
+        if (!actor.merchantId().equals(order.getMerchantId()) || blank(actor.storeId())
+                || !actor.storeId().equals(order.getStoreId())
+                || !actor.keycloakUserId().equals(order.getCashierKeycloakUserId())) throw denied();
+        authorizeOwnRead(actor, "ORDER", id.toString(), order.getStoreId());
+        if (order.getPaymentMethod() != PaymentMethod.CASH)
+            throw new BusinessException("OWN_RECEIPT_REQUIRES_PAID_CASH_ORDER", HttpStatus.CONFLICT);
+        return order;
     }
 
     private Order authorizedOwnCashOrder(UUID id) {

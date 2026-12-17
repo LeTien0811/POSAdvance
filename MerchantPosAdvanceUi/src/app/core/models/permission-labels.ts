@@ -29,6 +29,7 @@ export const PERMISSION_CODE_LABELS: Record<string, string> = {
   SYSTEM_AUDIT_READ: 'Xem nhật ký hệ thống',
   MEMBERSHIP_INVITATION: 'Mời thành viên', ROLE_ASSIGNMENT: 'Gán vai trò cho thành viên',
   ROLE_DIRECTORY: 'Xem danh sách vai trò', ORDER_CREATE: 'Tạo đơn hàng', ORDER_READ: 'Xem đơn hàng',
+  ORDER_READ_OWN: 'Xem đơn hàng của mình', ORDER_READ_STORE: 'Xem toàn bộ đơn hàng tại cửa hàng',
   ORDER_UPDATE: 'Cập nhật đơn hàng', ORDER_CANCEL: 'Hủy đơn hàng',
   ORDER_PAYMENT_CONFIRM_OWN: 'Xác nhận thanh toán đơn của mình',
   PRODUCT_READ: 'Xem sản phẩm', PRICING_READ: 'Xem giá bán', INVENTORY_READ: 'Xem tồn kho',

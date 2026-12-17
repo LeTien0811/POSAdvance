@@ -53,9 +53,9 @@ export class OrderReceiptComponent {
     if (!this.auth.ready()) return false;
     // 1. Quản lý có quyền xem biên lai toàn chi nhánh (ORDER_RECEIPT):
     if (this.auth.can(this.permissions.ORDER.RECEIPT)) return true;
-    // 2. Thu ngân có capability ORDER_PAYMENT_CONFIRM_OWN và là đơn của mình:
+    // 2. Thu ngân có capability ORDER_READ_OWN và là đơn của mình:
     // Backend OWN receipt hiện chỉ cho phép Order PAID + CASH.
-    const isCashierOwn = this.auth.can(this.permissions.ORDER.PAYMENT_CONFIRM_OWN) && this.isOwnOrder();
+    const isCashierOwn = this.auth.can(this.permissions.ORDER.READ_OWN) && this.isOwnOrder();
     if (!isCashierOwn) return false;
     const st = this.orderStatus();
     const pm = this.paymentMethod();
@@ -74,7 +74,7 @@ export class OrderReceiptComponent {
       this.auth.ready();
       this.auth.context.currentStoreId();
       this.auth.can(PERMISSIONS.ORDER.RECEIPT);
-      this.auth.can(PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN);
+      this.auth.can(PERMISSIONS.ORDER.READ_OWN);
       this.request?.unsubscribe();
       this.receipt.set(null);
       this.loading.set(false);
@@ -94,7 +94,7 @@ export class OrderReceiptComponent {
         return;
       }
       this.error.set(
-        'Từ chối truy cập: Tài khoản không có quyền xem hoặc in phiếu bán hàng (yêu cầu quyền ORDER_RECEIPT hoặc ORDER_PAYMENT_CONFIRM_OWN cho đơn PAID và CASH của chính mình).',
+        'Từ chối truy cập: Tài khoản không có quyền xem hoặc in phiếu bán hàng (yêu cầu quyền ORDER_RECEIPT hoặc ORDER_READ_OWN cho đơn PAID và CASH của chính mình).',
       );
       return;
     }
@@ -108,8 +108,8 @@ export class OrderReceiptComponent {
 
     // Dual-path routing:
     // Nếu có quyền ORDER_RECEIPT: gọi endpoint quản lý /receipt
-    // Nếu không có ORDER_RECEIPT nhưng có ORDER_PAYMENT_CONFIRM_OWN và là đơn của mình: gọi endpoint /own-receipt
-    const useOwn = this.auth.can(this.permissions.ORDER.PAYMENT_CONFIRM_OWN) && this.isOwnOrder()
+    // Nếu không có ORDER_RECEIPT nhưng có ORDER_READ_OWN và là đơn của mình: gọi endpoint /own-receipt
+    const useOwn = this.auth.can(this.permissions.ORDER.READ_OWN) && this.isOwnOrder()
       && this.orderStatus() === 'PAID' && this.paymentMethod() === 'CASH';
     const hasReceiptPermission = !useOwn && this.auth.can(this.permissions.ORDER.RECEIPT);
     const receipt$ = hasReceiptPermission ? this.api.get(id) : this.api.getOwnReceipt(id);

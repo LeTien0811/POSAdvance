@@ -319,7 +319,7 @@ export class AuthorizationFacade {
     if (this.activationState() === 'activating') return of(this.snapshot());
     this.loadedAt = 0;
     this.loadedKey = '';
-    return this.ensureLoaded(snapshot.storeId);
+    return this.ensureLoaded();
   }
   /** View vận hành nghiệp vụ công bố actions được Backend AuthorizationApi kiểm chứng theo phạm vi. */
   private static readonly OPERATIONAL_VIEW_IDS = new Set<string>([

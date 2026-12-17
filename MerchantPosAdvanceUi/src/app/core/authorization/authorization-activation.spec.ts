@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
-import { Subject } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { AuthorizationFacade } from './authorization.facade';
 import { AuthorizationInvalidationService } from './authorization-invalidation.service';
 import { ApiService } from '../services/systems/api.service';
@@ -53,6 +53,21 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
     owner: true, merchantViewAllowed: false, businessViewAllowed: true,
     stores: [], views: [{ id: 'GROUP_WORKSPACE', actions: ['EDIT_CAPABILITY_SELECTION'] }],
   };
+
+  it('refresh delegates to the existing context-aware loader', () => {
+    const { facade } = setup();
+    const load = vi.spyOn(facade, 'ensureLoaded').mockReturnValue(of(null));
+    facade.refresh().subscribe();
+    expect(load).toHaveBeenCalledWith();
+  });
+
+  it('refresh does not start another load during activation', () => {
+    const { facade } = setup();
+    facade.activationState.set('activating');
+    const load = vi.spyOn(facade, 'ensureLoaded');
+    facade.refresh().subscribe();
+    expect(load).not.toHaveBeenCalled();
+  });
 
   it('pure Group: một request, snapshot ready sau response', () => {
     const { facade, api, responses } = setup();

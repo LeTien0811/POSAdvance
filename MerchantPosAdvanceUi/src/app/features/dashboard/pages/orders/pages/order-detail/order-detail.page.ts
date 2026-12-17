@@ -72,7 +72,14 @@ export class OrderDetailPage {
   load(id = this.currentId()) {
     if (!id || this.loading()) return;
     this.loading.set(true); this.error.set(null); this.order.set(null);
-    const source$ = this.authorization.can(this.permissions.ORDER.DIRECTORY)
+    const hasDirectory = this.authorization.can(this.permissions.ORDER.DIRECTORY);
+    const hasOwnRead = !!this.authorization.context.currentStoreId() && (
+      this.authorization.can(this.permissions.ORDER.PAYMENT_CONFIRM_OWN) ||
+      this.authorization.can(this.permissions.ORDER.POS_OPERATION));
+    if (!hasDirectory && !hasOwnRead) {
+      this.loading.set(false); this.error.set("Tài khoản chưa được cấp quyền xem đơn hàng."); return;
+    }
+    const source$ = hasDirectory
       ? this.orders.getOrder(id)
       : this.orders.getOwnOrder(id);
     this.request = source$.pipe(finalize(() => this.loading.set(false)), takeUntilDestroyed(this.destroyRef)).subscribe({

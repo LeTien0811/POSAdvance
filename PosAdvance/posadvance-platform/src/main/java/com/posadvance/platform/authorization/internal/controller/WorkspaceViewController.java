@@ -127,6 +127,12 @@ public class WorkspaceViewController {
                     }
                 }
             }
+            // Baseline candidates are not grants: each still passes the live authorizer.
+            if (selectedStore != null && "STORE".equals(actor.membershipScope())) {
+                for (String action : com.posadvance.platform.authorization.internal.service.StoreStaffBaseline.ACTIONS) {
+                    scopeByCode.putIfAbsent(action, com.posadvance.platform.authorization.api.permission.PermissionScope.STORE);
+                }
+            }
             java.util.Map<String, List<String>> businessActionsByView = new java.util.LinkedHashMap<>();
             for (var permissionView : com.posadvance.platform.authorization.api.workspace.ViewActionCatalogue
                     .merchantBusinessPermissionViews()) {

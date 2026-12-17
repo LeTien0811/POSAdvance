@@ -94,7 +94,7 @@ public class OwnOrderReadService {
         CurrentActorContext actor = verifiedActor();
         Order order = orders.findById(id).orElseThrow(OwnOrderReadService::denied);
         if (!actor.merchantId().equals(order.getMerchantId()) || blank(order.getStoreId())
-                || (!blank(actor.storeId()) && !actor.storeId().equals(order.getStoreId()))
+                || blank(actor.storeId()) || !actor.storeId().equals(order.getStoreId())
                 || !actor.keycloakUserId().equals(order.getCashierKeycloakUserId())) {
             throw denied();
         }
@@ -179,6 +179,7 @@ public class OwnOrderReadService {
         Order order = orders.findById(id).orElseThrow(OwnOrderReadService::denied);
         if (!actor.merchantId().equals(order.getMerchantId()) || blank(order.getStoreId())
                 || !actor.keycloakUserId().equals(order.getCashierKeycloakUserId())
+                || blank(actor.storeId()) || !actor.storeId().equals(order.getStoreId())
                 || order.getPaymentMethod() != PaymentMethod.CASH)
             throw denied();
         try {

@@ -74,7 +74,7 @@ export class OrdersListPage {
         this.orderService.clear();
         return of([]);
       }
-      if (!hasDirectory && !hasOwnRead) {
+      if (!hasDirectory && (!hasOwnRead || !params.storeId)) {
         this.orderService.clear();
         this.errorMessage.set('Tài khoản chưa được cấp quyền xem đơn hàng.');
         return of([]);

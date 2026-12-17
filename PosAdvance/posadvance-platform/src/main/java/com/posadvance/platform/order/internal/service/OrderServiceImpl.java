@@ -1086,6 +1086,9 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private boolean hasMerchantWideReadScope(String merchantId) {
+        // A STORE membership must never become Merchant-wide via selected-store fallback.
+        var actor = actors == null ? null : actors.current();
+        if (actor == null || !("MERCHANT".equals(actor.membershipScope()) || "GROUP".equals(actor.membershipScope()))) return false;
         AuthorizationDecisionDto decision = authorizationApi.authorize(
                 "ORDER_READ", "MERCHANT", merchantId, merchantId, null);
         var currentActor = actors == null ? null : actors.current();

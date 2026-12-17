@@ -131,7 +131,7 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
     hidden: true,
     access: {
       contexts: CONTEXTS.ALL,
-      anyOf: [P.ORDER.DIRECTORY],
+      anyOf: [P.ORDER.DIRECTORY, P.ORDER.PAYMENT_CONFIRM_OWN, P.ORDER.POS_OPERATION],
     },
   },
   {
@@ -250,7 +250,7 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         route: '/dashboard/transactions',
         access: {
           contexts: CONTEXTS.ALL,
-          anyOf: [P.ORDER.DIRECTORY, P.FINANCE.PAYMENT_DIRECTORY],
+          allOf: [P.FINANCE.PAYMENT_DIRECTORY],
         },
         keywords: 'giao dich pos quet ma vietqr thanh toan the',
       },

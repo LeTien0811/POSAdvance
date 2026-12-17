@@ -7,8 +7,8 @@ import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.membership.api.working.WorkingContextView;
 import java.util.Set;
 
-final class StoreStaffBaseline {
-    static final Set<String> ACTIONS = Set.of("POS_OPERATION", "PRICE_CATALOG", "ORDER_PAYMENT_CONFIRM_OWN");
+public final class StoreStaffBaseline {
+    public static final Set<String> ACTIONS = Set.of("ORDER_CREATE", "POS_OPERATION", "PRICE_CATALOG", "ORDER_PAYMENT_CONFIRM_OWN");
 
     private StoreStaffBaseline() {}
 

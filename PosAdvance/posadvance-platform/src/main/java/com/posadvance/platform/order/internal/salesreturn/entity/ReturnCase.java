@@ -82,6 +82,18 @@ public class ReturnCase implements Persistable<UUID> {
     @Builder.Default
     private BigDecimal approvedRefundAmount = BigDecimal.ZERO;
 
+    /** BCR-03 VAT điều chỉnh đã duyệt của case này; lũy kế mọi case cùng đơn
+     *  không vượt VAT snapshot gốc (chặn điều chỉnh trùng khi trả nhiều lần). */
+    @Column(name = "approved_vat_amount", nullable = false, precision = 19, scale = 4)
+    @Builder.Default
+    private BigDecimal approvedVatAmount = BigDecimal.ZERO;
+
+    /** BCR-03 phần hoàn đã quyết toán bằng giảm nợ khách (đơn DEBT); phần còn
+     *  lại mới chi tiền mặt, tránh chi trùng. */
+    @Column(name = "debt_adjusted_amount", nullable = false, precision = 19, scale = 4)
+    @Builder.Default
+    private BigDecimal debtAdjustedAmount = BigDecimal.ZERO;
+
     @Column(name = "actual_refunded_amount", nullable = false, precision = 19, scale = 4)
     @Builder.Default
     private BigDecimal actualRefundedAmount = BigDecimal.ZERO;

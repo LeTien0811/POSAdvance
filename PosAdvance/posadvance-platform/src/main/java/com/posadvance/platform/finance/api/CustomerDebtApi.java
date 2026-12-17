@@ -33,6 +33,18 @@ public interface CustomerDebtApi {
      * đúng số tiền thu; ghi REPAYMENT + từng allocation + biến động tiền vào
      * MoneyAccount nguyên tử, idempotency gắn với payload.
      */
+    /**
+     * BCR-03 trả hàng đơn ghi nợ: giảm đúng khoản CHARGE của đơn gốc
+     * (phân bổ tường minh theo đơn, không FIFO), tối đa phần còn nợ của
+     * đơn đó; phần vượt (đã trả một phần) trả về để chi tiền mặt.
+     * Idempotent RETURN_ADJ:{returnCaseId}, không chạm MoneyAccount.
+     * DebtResult.allocations chứa số đã điều chỉnh thực tế.
+     */
+    default DebtResult adjustForReturn(UUID merchantId, UUID actorMembershipId, UUID customerId,
+                     UUID orderId, UUID returnCaseId, BigDecimal amount) {
+        throw new UnsupportedOperationException("RETURN_DEBT_ADJUSTMENT_NOT_IMPLEMENTED");
+    }
+
     DebtResult repay(UUID merchantId, UUID actorMembershipId, UUID customerId, UUID moneyAccountId,
                      BigDecimal amount, String idempotencyKey, String note,
                      List<Allocation> allocations);

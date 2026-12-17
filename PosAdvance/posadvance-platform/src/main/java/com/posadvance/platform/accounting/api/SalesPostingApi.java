@@ -78,5 +78,18 @@ public interface SalesPostingApi {
         throw new UnsupportedOperationException("RETURN_POSTING_NOT_IMPLEMENTED");
     }
 
+    /** BCR-03 COGS theo sự kiện thực nhận RESTOCK (inspect), không chờ duyệt hoàn tiền:
+     *  Dr tồn kho / Cr giá vốn, idempotent RETURN:{case}:COGS:{item}. */
+    default void postSalesReturnCogsReversal(String merchantId, String storeId, String returnCaseId,
+                      String returnItemId, String orderId, BigDecimal cogsAmount,
+                      String actorId, LocalDate recognitionDate) {
+        throw new UnsupportedOperationException("RETURN_POSTING_NOT_IMPLEMENTED");
+    }
+    /** BCR-03 đơn ghi nợ: quyết toán clearing bằng giảm phải thu, không chi tiền mặt. */
+    default void postSalesReturnDebtSettlement(String merchantId, String storeId, String returnCaseId,
+                      BigDecimal amount, String actorId, LocalDate recognitionDate) {
+        throw new UnsupportedOperationException("RETURN_POSTING_NOT_IMPLEMENTED");
+    }
+
     String retryObligation(String merchantId, java.util.UUID obligationId, String actorId);
 }

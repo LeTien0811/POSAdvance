@@ -1,7 +1,7 @@
 <section class="p-4 md:p-6 space-y-4">
   <h1 class="title-h2">Mapping tài khoản ghi sổ</h1>
   <p>Mỗi phiên bản mapping xác định tài khoản tiền mặt, ngân hàng, doanh thu, VAT đầu ra,
-     giá vốn/tồn kho và phải thu khách hàng. Tạo ở trạng thái nháp, duyệt mới áp dụng;
+     giá vốn/tồn kho, phải thu khách hàng và giảm trừ/clearing trả hàng (BCR-03). Tạo ở trạng thái nháp, duyệt mới áp dụng;
      bản đã duyệt không sửa tại chỗ — muốn đổi hãy tạo phiên bản mới, bản cũ thu hồi khi không còn dùng.</p>
   @if (!allowed()) {
     <p role="alert">Bạn chưa có quyền quản trị sổ kế toán (ACCOUNTING_LEDGER_MANAGEMENT) trong ngữ cảnh hiện tại.</p>
@@ -26,7 +26,7 @@
     <p-table [value]="rows()" [loading]="loading()" [rowHover]="true" [scrollable]="true">
       <ng-template pTemplate="header"><tr>
         <th>Phiên bản</th><th>Trạng thái</th><th>Tiền mặt/Ngân hàng</th><th>Doanh thu/VAT</th>
-        <th>Giá vốn/Tồn kho</th><th>Phải thu</th><th>Hiệu lực</th><th>Người duyệt</th><th></th>
+        <th>Giá vốn/Tồn kho</th><th>Phải thu</th><th>Trả hàng/Clearing</th><th>Hiệu lực</th><th>Người duyệt</th><th></th>
       </tr></ng-template>
       <ng-template pTemplate="body" let-r><tr>
         <td>{{ r.policyVersion }}</td>
@@ -35,6 +35,7 @@
         <td>{{ r.revenueAccountCode }} / {{ r.vatOutputAccountCode }}</td>
         <td>{{ r.cogsAccountCode || '—' }} / {{ r.inventoryAccountCode || '—' }}</td>
         <td>{{ r.receivableAccountCode || '131 (mặc định)' }}</td>
+        <td>{{ r.salesReturnsAccountCode || '—' }} / {{ r.refundClearingAccountCode || '—' }}</td>
         <td>{{ r.effectiveFrom }} → {{ r.effectiveTo || '∞' }}</td>
         <td>{{ r.approvedBy || '—' }}</td>
         <td>

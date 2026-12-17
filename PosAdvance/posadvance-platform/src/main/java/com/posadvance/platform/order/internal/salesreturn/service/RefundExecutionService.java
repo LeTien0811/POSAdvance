@@ -24,6 +24,7 @@ public class RefundExecutionService {
     private final com.posadvance.platform.order.internal.repository.OrderRepository orders;
     private final com.posadvance.platform.order.internal.repository.OrderItemRepository orderItems;
     private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.accounting.api.SalesPostingApi> salesPosting;
+    private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.finance.api.CustomerDebtApi> customerDebt;
 
     private ReturnCase locked(UUID id, String permission) {
         access.actor();
@@ -50,11 +51,45 @@ public class RefundExecutionService {
         if (amount.signum() > 0) {
             var posting = salesPosting.getIfAvailable();
             if (posting == null) throw SalesReturnService.conflict("RETURN_POSTING_UNAVAILABLE");
-            var calc = calculateReturnPosting(saved, amount, orderItems.findByOrderId(saved.getOrderId()));
+            var originals = orderItems.findByOrderId(saved.getOrderId());
+            var calc = calculateReturnPosting(saved, amount, originals);
+            // BCR-03 VAT lũy kế: tổng điều chỉnh mọi case cùng đơn không vượt
+            // VAT snapshot gốc; phần dư do làm tròn bị chặn ở mức còn lại.
+            BigDecimal originalVat = originals.stream()
+                    .map(o -> o.getVatAmount() == null ? BigDecimal.ZERO : o.getVatAmount())
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal priorVat = cases.findByOrderId(saved.getOrderId()).stream()
+                    .filter(o -> !o.getId().equals(saved.getId()))
+                    .map(o -> o.getApprovedVatAmount() == null ? BigDecimal.ZERO : o.getApprovedVatAmount())
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal vat = calc.vatAmount().min(originalVat.subtract(priorVat).max(BigDecimal.ZERO));
+            saved.setApprovedVatAmount(vat);
+            cases.save(saved);
+            // COGS hoàn theo sự kiện thực nhận RESTOCK (inspect), không ghi tại duyệt.
             posting.postSalesReturnRecognition(saved.getMerchantId(), saved.getStoreId(),
                     saved.getId().toString(), saved.getOrderId().toString(), amount,
-                    calc.vatAmount(), calc.cogsReversal(), access.actor().membershipId(),
+                    vat, BigDecimal.ZERO, access.actor().membershipId(),
                     java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
+            // BCR-03 đơn ghi nợ: quyết toán trước bằng giảm phải thu; phần vượt
+            // phần còn nợ (đã trả một phần) mới chi tiền mặt ở bước disburse.
+            var order = orders.findById(saved.getOrderId()).orElseThrow(ReturnAccessPolicy::denied);
+            if (order.getPaymentMethod() != null && "DEBT".equals(order.getPaymentMethod().name())) {
+                var debt = customerDebt.getIfAvailable();
+                if (debt == null || order.getCustomerId() == null)
+                    throw SalesReturnService.conflict("RETURN_DEBT_ADJUSTMENT_UNAVAILABLE");
+                var adj = debt.adjustForReturn(UUID.fromString(saved.getMerchantId()),
+                        UUID.fromString(access.actor().membershipId()),
+                        UUID.fromString(order.getCustomerId()), saved.getOrderId(), saved.getId(), amount);
+                BigDecimal adjusted = adj.allocations().stream()
+                        .map(a -> a.amount()).reduce(BigDecimal.ZERO, BigDecimal::add);
+                if (adjusted.signum() > 0) {
+                    saved.setDebtAdjustedAmount(adjusted);
+                    cases.save(saved);
+                    posting.postSalesReturnDebtSettlement(saved.getMerchantId(), saved.getStoreId(),
+                            saved.getId().toString(), adjusted, access.actor().membershipId(),
+                            java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
+                }
+            }
         }
         return returns.mapToResponse(saved);
     }
@@ -81,8 +116,23 @@ public class RefundExecutionService {
         if (!java.util.Set.of(RefundStatus.APPROVED,RefundStatus.PENDING_DISBURSEMENT,RefundStatus.REFUNDED).contains(c.getRefundStatus())) throw SalesReturnService.conflict("REFUND_REQUIRES_APPROVAL");
         if (request != null && request.getPaymentMethod() != null && !"CASH".equals(request.getPaymentMethod())) throw SalesReturnService.bad("ONLY_CASH_REFUND_SUPPORTED");
         // ReturnCase ID is the stable payout idempotency key; partial installments are not supported.
-        var amount=c.getApprovedRefundAmount();
-        if(amount==null || amount.signum()<=0 || request!=null && request.getAmount()!=null && amount.compareTo(request.getAmount())!=0) throw SalesReturnService.bad("ONE_FULL_APPROVED_REFUND_REQUIRED");
+        var approved=c.getApprovedRefundAmount();
+        if(approved==null || approved.signum()<=0) throw SalesReturnService.bad("ONE_FULL_APPROVED_REFUND_REQUIRED");
+        // Phần đã giảm nợ không chi tiền mặt nữa; chỉ chi phần còn lại.
+        BigDecimal debtAdjusted = c.getDebtAdjustedAmount() == null ? BigDecimal.ZERO : c.getDebtAdjustedAmount();
+        var amount = approved.subtract(debtAdjusted);
+        if (amount.signum() == 0) {
+            if (c.getRefundStatus() != RefundStatus.REFUNDED) {
+                c.setActualRefundedAmount(approved);
+                c.setDisbursedBy(access.actor().membershipId());
+                c.setDisbursedAt(LocalDateTime.now());
+                c.setRefundStatus(RefundStatus.REFUNDED);
+                ReturnWorkflow.refresh(c);
+                return returns.mapToResponse(cases.save(c));
+            }
+            return returns.mapToResponse(c);
+        }
+        if(amount.signum()<0 || request!=null && request.getAmount()!=null && amount.compareTo(request.getAmount())!=0) throw SalesReturnService.bad("ONE_FULL_APPROVED_REFUND_REQUIRED");
         var result=cashRefunds.disburse(new com.posadvance.platform.finance.api.CashRefundApi.Command(id,c.getOrderId().toString(),c.getMerchantId(),c.getStoreId(),amount));
         if(result==null) throw SalesReturnService.conflict("REFUND_FINANCE_EVIDENCE_MISSING");
         if("INSUFFICIENT_FUNDS".equals(result.outcome())) {
@@ -93,10 +143,10 @@ public class RefundExecutionService {
         }
         if(!"DISBURSED".equals(result.outcome()) || result.refundTransactionId()==null || result.shiftId()==null || result.confirmedAt()==null || result.performedByMembershipId()==null || result.amount()==null || result.amount().compareTo(amount)!=0) throw SalesReturnService.conflict("REFUND_FINANCE_EVIDENCE_MISSING");
         if(c.getRefundStatus()==RefundStatus.REFUNDED) {
-            if(!result.refundTransactionId().equals(c.getRefundTransactionId()) || !result.shiftId().equals(c.getRefundShiftId()) || c.getActualRefundedAmount().compareTo(amount)!=0) throw SalesReturnService.conflict("REFUND_REPLAY_CONFLICT");
+            if(!result.refundTransactionId().equals(c.getRefundTransactionId()) || !result.shiftId().equals(c.getRefundShiftId()) || c.getActualRefundedAmount().compareTo(approved)!=0) throw SalesReturnService.conflict("REFUND_REPLAY_CONFLICT");
             return returns.mapToResponse(c);
         }
-        c.setActualRefundedAmount(result.amount());
+        c.setActualRefundedAmount(result.amount().add(debtAdjusted));
         c.setRefundTransactionId(result.refundTransactionId()); c.setRefundShiftId(result.shiftId());
         c.setDisbursedBy(result.performedByMembershipId());
         c.setDisbursedAt(LocalDateTime.ofInstant(result.confirmedAt(),java.time.ZoneOffset.UTC));

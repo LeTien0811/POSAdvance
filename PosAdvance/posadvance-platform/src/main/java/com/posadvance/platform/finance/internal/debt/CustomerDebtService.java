@@ -209,6 +209,52 @@ public class CustomerDebtService implements CustomerDebtApi {
         return new DebtResult(repaymentId, balance(merchantId, customerId), false, closed, allocations);
     }
 
+    /**
+     * BCR-03: trả hàng đơn ghi nợ giảm đúng CHARGE của đơn gốc. Số điều chỉnh
+     * = min(số hoàn duyệt, phần còn nợ của đơn); phần vượt do caller chi tiền
+     * mặt. Ghi RETURN_ADJUSTMENT + allocation nguyên tử, idempotent theo case.
+     */
+    @Override
+    @Transactional
+    public DebtResult adjustForReturn(UUID merchantId, UUID actorMembershipId, UUID customerId,
+                                      UUID orderId, UUID returnCaseId, BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0) throw new IllegalArgumentException("RETURN_ADJUSTMENT_AMOUNT_INVALID");
+        requireCustomerOfMerchant(merchantId, customerId);
+        lockCustomer(merchantId, customerId);
+        String key = "RETURN_ADJ:" + returnCaseId;
+        var existing = findByKey(merchantId, key);
+        if (existing != null) {
+            if (!"RETURN_ADJUSTMENT".equals(existing.entryType()) || !customerId.equals(existing.customerId())
+                    || !orderId.equals(existing.orderId()))
+                throw new IllegalArgumentException("DEBT_IDEMPOTENCY_PAYLOAD_MISMATCH");
+            return new DebtResult(existing.id(), balance(merchantId, customerId), true,
+                    List.of(), allocationsOf(existing.id()));
+        }
+        var charges = jdbc.query(
+                "SELECT c.id, c.order_id, c.amount, c.currency, "
+                        + "COALESCE((SELECT SUM(a.amount) FROM finance_schema.customer_debt_allocations a "
+                        + "WHERE a.charge_entry_id = c.id),0) "
+                        + "FROM finance_schema.customer_debt_entries c "
+                        + "WHERE c.merchant_id=? AND c.customer_id=? AND c.entry_type='CHARGE' AND c.order_id=? "
+                        + "ORDER BY c.id FOR UPDATE OF c",
+                (rs, i) -> new ChargeRow(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                        rs.getBigDecimal(3), rs.getString(4), rs.getBigDecimal(5)),
+                merchantId, customerId, orderId);
+        if (charges.size() != 1) throw new IllegalArgumentException("RETURN_DEBT_CHARGE_NOT_FOUND");
+        var charge = charges.get(0);
+        BigDecimal adjusted = amount.min(charge.remaining().max(BigDecimal.ZERO));
+        if (adjusted.signum() <= 0)
+            return new DebtResult(null, balance(merchantId, customerId), false, List.of(), List.of());
+        UUID entryId = insertEntry(merchantId, actorMembershipId, customerId, orderId,
+                "RETURN_ADJUSTMENT", adjusted, key, "Điều chỉnh nợ do trả hàng " + returnCaseId, null);
+        jdbc.update("INSERT INTO finance_schema.customer_debt_allocations"
+                        + "(id,merchant_id,customer_id,repayment_entry_id,charge_entry_id,amount,currency) "
+                        + "VALUES (?,?,?,?,?,?,?)",
+                UUID.randomUUID(), merchantId, customerId, entryId, charge.id(), adjusted, charge.currency());
+        return new DebtResult(entryId, balance(merchantId, customerId), false, List.of(),
+                List.of(new Allocation(charge.id(), adjusted)));
+    }
+
     public List<OpenObligation> openObligations(UUID merchantId, UUID customerId) {
         requireCustomerOfMerchant(merchantId, customerId);
         return jdbc.query(

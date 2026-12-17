@@ -156,8 +156,10 @@ public class StockLotService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lô hàng: " + request.getLotId()));
         // Phân bổ thủ công chỉ áp dụng cho lô thuộc đúng Merchant của actor,
         // đúng cửa hàng và sản phẩm trong yêu cầu; lệch scope coi như không tồn tại.
-        if (!actor.merchantId().equals(lot.getMerchantId())
-                || !request.getStoreId().equals(lot.getStoreId())
+        // Null-safe fail-closed: thiếu merchant/store/product coi như không tồn tại, không NPE.
+        if (actor.merchantId() == null || !actor.merchantId().equals(lot.getMerchantId())
+                || request.getStoreId() == null || !request.getStoreId().equals(lot.getStoreId())
+                || request.getMerchantProductId() == null
                 || !request.getMerchantProductId().equals(lot.getMerchantProductId())) {
             throw new ResourceNotFoundException("Không tìm thấy lô hàng: " + request.getLotId());
         }

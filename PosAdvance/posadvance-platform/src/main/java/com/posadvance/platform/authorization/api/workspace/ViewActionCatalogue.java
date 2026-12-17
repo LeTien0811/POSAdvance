@@ -53,6 +53,9 @@ public final class ViewActionCatalogue {
     /** View vận hành nghiệp vụ Merchant/Store tách riêng để giữ tương thích GROUP_WORKSPACE/OVERVIEW/AI. */
     private static final Map<String, String[]> MERCHANT_BUSINESS_VIEWS = new LinkedHashMap<>();
 
+    /** Mã canonical -> các (view, action legacy) tương đương ALIAS/CONSOLIDATE. */
+    private static final Map<String, List<String[]>> CANONICAL_VIEWS = new LinkedHashMap<>();
+
     static {
         MERCHANT_VIEWS.put("GROUP_DIRECTORY", new String[] {"GROUP_WORKSPACE", "READ"});
         MERCHANT_VIEWS.put("GROUP_MANAGEMENT", new String[] {"GROUP_WORKSPACE", "EDIT_CAPABILITY_SELECTION"});
@@ -178,10 +181,82 @@ public final class ViewActionCatalogue {
         registerBusinessView("WORK_QUEUE", "WORKSPACE_OPS");
         registerBusinessView("BUSINESS_PERFORMANCE_REPORT", "WORKSPACE_OPS");
         registerBusinessView("OPERATIONAL_ALERTS", "WORKSPACE_OPS");
+
+        // ALIAS/CONSOLIDATE backend sync (DEC-AUTH canonical catalog): actor chỉ có
+        // mã canonical đã seed vẫn sinh cùng View/Action legacy mà FE đang gate.
+        // Đây chỉ là điều hướng; endpoint vẫn enforce mã canonical thật.
+        registerCanonicalView("BUSINESS_REPORT_READ", "WORKSPACE_OPS", "BUSINESS_PERFORMANCE_REPORT");
+        registerCanonicalView("CATEGORY_READ", "CATEGORIES", "CATEGORY_CATALOG");
+        registerCanonicalView("CATEGORY_CREATE", "CATEGORIES", "CATEGORY_MANAGEMENT");
+        registerCanonicalView("CATEGORY_UPDATE", "CATEGORIES", "CATEGORY_MANAGEMENT");
+        registerCanonicalView("CATEGORY_DELETE", "CATEGORIES", "CATEGORY_MANAGEMENT");
+        registerCanonicalView("FINANCE_VIEW", "FINANCE", "FINANCIAL_REPORT");
+        registerCanonicalView("INVENTORY_READ", "INVENTORY", "INVENTORY_OVERVIEW");
+        registerCanonicalView("INVENTORY_READ", "INVENTORY", "INVENTORY_REPORT");
+        registerCanonicalView("BUSINESS_REPORT_READ", "INVENTORY", "INVENTORY_REPORT");
+        registerCanonicalView("STAFF_TRANSFER_REQUEST", "STAFF", "MEMBERSHIP_CHANGE_REQUEST");
+        registerCanonicalView("STAFF_PROMOTION_REQUEST", "STAFF", "MEMBERSHIP_CHANGE_REQUEST");
+        registerCanonicalView("STAFF_READ", "STAFF", "MEMBERSHIP_DIRECTORY");
+        registerCanonicalView("STAFF_MANAGE", "STAFF", "MEMBERSHIP_MANAGEMENT");
+        registerCanonicalView("ORDER_CANCEL", "ORDERS", "ORDER_CANCELLATION");
+        registerCanonicalView("ORDER_READ", "ORDERS", "ORDER_DIRECTORY");
+        registerCanonicalView("ORDER_READ", "ORDERS", "ORDER_RECEIPT");
+        registerCanonicalView("ORDER_PAYMENT_CONFIRM_OWN", "ORDERS", "ORDER_RECEIPT");
+        registerCanonicalView("SALES_RETURN_INSPECT", "SALES_RETURNS", "ORDER_RETURN_INSPECTION");
+        registerCanonicalView("SALES_RETURN_REQUEST_CREATE", "SALES_RETURNS", "ORDER_RETURN_REQUEST");
+        registerCanonicalView("FINANCE_VIEW", "FINANCE", "PAYMENT_DIRECTORY");
+        registerCanonicalView("FINANCE_STORE_VIEW", "FINANCE", "PAYMENT_DIRECTORY");
+        registerCanonicalView("FINANCE_RECONCILE", "FINANCE", "PAYMENT_RECONCILIATION");
+        registerCanonicalView("ORDER_CREATE", "POS", "POS_OPERATION");
+        registerCanonicalView("ORDER_PAYMENT_CONFIRM", "POS", "POS_OPERATION");
+        registerCanonicalView("ORDER_PAYMENT_CONFIRM_OWN", "POS", "POS_OPERATION");
+        registerCanonicalView("PRICING_READ", "PRICING", "PRICE_CATALOG");
+        registerCanonicalView("PRICING_CREATE", "PRICING", "PRICE_MANAGEMENT");
+        registerCanonicalView("PRICING_UPDATE", "PRICING", "PRICE_MANAGEMENT");
+        registerCanonicalView("PRICING_MERCHANT_UPDATE", "PRICING", "PRICE_MANAGEMENT");
+        registerCanonicalView("PRICING_STORE_UPDATE", "PRICING", "PRICE_MANAGEMENT");
+        registerCanonicalView("PRODUCT_READ", "PRODUCTS", "PRODUCT_CATALOG");
+        registerCanonicalView("STORE_PRODUCT_CREATE", "PRODUCTS", "PRODUCT_DISTRIBUTION");
+        registerCanonicalView("STORE_PRODUCT_UPDATE", "PRODUCTS", "PRODUCT_DISTRIBUTION");
+        registerCanonicalView("PRODUCT_CREATE", "PRODUCTS", "PRODUCT_MANAGEMENT");
+        registerCanonicalView("PRODUCT_UPDATE", "PRODUCTS", "PRODUCT_MANAGEMENT");
+        registerCanonicalView("PRODUCT_DELETE", "PRODUCTS", "PRODUCT_MANAGEMENT");
+        registerCanonicalView("STORE_PRODUCT_OVERRIDE", "PRODUCTS", "PRODUCT_STORE_CONFIGURATION");
+        registerCanonicalView("STORE_PRODUCT_UPDATE", "PRODUCTS", "PRODUCT_STORE_CONFIGURATION");
+        registerCanonicalView("PRODUCT_TEMPLATE_CREATE", "PRODUCTS", "PRODUCT_TEMPLATE_MANAGEMENT");
+        registerCanonicalView("PRODUCT_TEMPLATE_UPDATE", "PRODUCTS", "PRODUCT_TEMPLATE_MANAGEMENT");
+        registerCanonicalView("PRODUCT_TEMPLATE_DELETE", "PRODUCTS", "PRODUCT_TEMPLATE_MANAGEMENT");
+        registerCanonicalView("PROMOTION_READ", "PRICING", "PROMOTION_CATALOG");
+        registerCanonicalView("PROMOTION_CREATE", "PRICING", "PROMOTION_MANAGEMENT");
+        registerCanonicalView("PROMOTION_UPDATE", "PRICING", "PROMOTION_MANAGEMENT");
+        registerCanonicalView("PROMOTION_DELETE", "PRICING", "PROMOTION_MANAGEMENT");
+        registerCanonicalView("SALES_RETURN_REFUND_APPROVE", "SALES_RETURNS", "REFUND_APPROVAL");
+        registerCanonicalView("SALES_REFUND_EXECUTE", "SALES_RETURNS", "REFUND_DISBURSEMENT");
+        registerCanonicalView("ORDER_READ", "SALES_RETURNS", "REFUND_HISTORY");
+        registerCanonicalView("FINANCE_VIEW", "SALES_RETURNS", "REFUND_HISTORY");
+        registerCanonicalView("SALES_RETURN_REQUEST_CREATE", "SALES_RETURNS", "REFUND_REQUEST");
+        registerCanonicalView("ORDER_REFUND", "SALES_RETURNS", "REFUND_REQUEST");
+        registerCanonicalView("ROLE_ASSIGN", "ROLES", "ROLE_ASSIGNMENT");
+        registerCanonicalView("ROLE_READ", "ROLES", "ROLE_DIRECTORY");
+        registerCanonicalView("ROLE_CREATE", "ROLES", "ROLE_MANAGEMENT");
+        registerCanonicalView("ROLE_UPDATE", "ROLES", "ROLE_MANAGEMENT");
+        registerCanonicalView("ROLE_STATUS_UPDATE", "ROLES", "ROLE_MANAGEMENT");
+        registerCanonicalView("BUSINESS_REPORT_READ", "ORDERS", "SALES_REPORT");
+        registerCanonicalView("INVENTORY_ADJUST", "STOCK", "STOCK_ADJUSTMENT_MANAGEMENT");
+        registerCanonicalView("STOCK_DISPOSAL_APPROVE", "STOCK", "STOCK_DISPOSAL_MANAGEMENT");
+        registerCanonicalView("INVENTORY_READ", "STOCK", "STOCK_DOCUMENT_HISTORY");
+        registerCanonicalView("INVENTORY_RECEIVE", "STOCK", "STOCK_RECEIPT_MANAGEMENT");
+        registerCanonicalView("INVENTORY_TRANSFER", "STOCK", "STOCK_TRANSFER_MANAGEMENT");
+        registerCanonicalView("STORE_READ", "STORES", "STORE_DIRECTORY");
     }
 
     private static void registerBusinessView(String permission, String viewId) {
         MERCHANT_BUSINESS_VIEWS.put(permission, new String[] {viewId, permission});
+    }
+
+    private static void registerCanonicalView(String canonical, String viewId, String legacyAction) {
+        CANONICAL_VIEWS.computeIfAbsent(canonical, key -> new ArrayList<>())
+                .add(new String[] {viewId, legacyAction});
     }
 
     private ViewActionCatalogue() {
@@ -228,13 +303,17 @@ public final class ViewActionCatalogue {
 
     /** View vận hành nghiệp vụ Merchant/Store; luôn kiểm tra lại qua AuthorizationApi. */
     public static List<PermissionView> merchantBusinessPermissionViews() {
-        return MERCHANT_BUSINESS_VIEWS.entrySet().stream()
+        List<PermissionView> views = new ArrayList<>(MERCHANT_BUSINESS_VIEWS.entrySet().stream()
                 .map(entry -> new PermissionView(entry.getKey(), entry.getValue()[0], entry.getValue()[1]))
-                .toList();
+                .toList());
+        // Kiểm tra authorizer theo mã canonical đã seed, phát action legacy tương đương.
+        CANONICAL_VIEWS.forEach((canonical, viewActions) -> viewActions.forEach(viewAction ->
+                views.add(new PermissionView(canonical, viewAction[0], viewAction[1]))));
+        return List.copyOf(views);
     }
 
     /** Kiểm tra nhanh xem Permission có thuộc catalogue vận hành Merchant/Store hay không. */
     public static boolean isMerchantBusinessPermission(String permission) {
-        return permission != null && MERCHANT_BUSINESS_VIEWS.containsKey(permission);
+        return permission != null && (MERCHANT_BUSINESS_VIEWS.containsKey(permission) || CANONICAL_VIEWS.containsKey(permission));
     }
 }

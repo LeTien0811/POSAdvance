@@ -7,12 +7,13 @@ import { WorkspaceAuthorization } from '../../authorization/authorization.model'
 describe('Authoritative Store context', () => {
   let service: StoreContextService;
   const snapshot = (owner = false): WorkspaceAuthorization => ({
-    userId: 'user', merchantId: 'merchant', membershipId: 'member', membershipType: owner ? 'MERCHANT_OWNER' : 'STAFF',
-    owner, management: owner, merchantViewAllowed: owner, storeId: null, permissions: [], merchantPermissions: [], availablePermissions: [],
-    stores: [{ storeId: 'a', storeName: 'Store A', permissions: [] }, { storeId: 'b', storeName: 'Store B', permissions: [] }],
+    subjectId: 'user', merchantId: 'merchant', membershipId: 'member', membershipType: owner ? 'MERCHANT_OWNER' : 'MERCHANT_STAFF',
+    membershipScope: 'MERCHANT', membershipDomain: 'MERCHANT', owner, merchantViewAllowed: owner,
+    businessViewAllowed: false, storeId: null, permissions: [], roles: [], availablePermissions: [],
+    stores: [{ storeId: 'a', storeName: 'Store A' }, { storeId: 'b', storeName: 'Store B' }],
   });
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [{ provide: AuthService, useValue: { sessionIdentity: signal('user@test') } }] });
+    TestBed.configureTestingModule({ providers: [{ provide: AuthService, useValue: { sessionIdentity: signal('user@test'), workspace: { selectStore: vi.fn(), syncResolvedStore: vi.fn(), invalidateRequests: vi.fn() } } }] });
     service = TestBed.inject(StoreContextService);
   });
   it('starts closed without fake stores or role inference', () => {

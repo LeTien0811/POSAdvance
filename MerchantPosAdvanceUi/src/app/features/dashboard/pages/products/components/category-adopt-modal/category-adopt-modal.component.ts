@@ -225,31 +225,10 @@ export class CategoryAdoptModalComponent {
           this.previewData.set(preview);
           this.currentStep.set(7);
         },
-        error: () => {
-          // Fallback mô phỏng preview nếu backend chưa nối API preview
-          const mockPreview: CategoryAdoptionPreviewDto = {
-            sourceCategoryId: source.id,
-            sourceCategoryName: source.name,
-            sourceScope: source.scope || 'MERCHANT',
-            mode: this.selectedMode(),
-            syncStrategy: this.selectedSyncStrategy(),
-            categoriesToAdopt: [
-              {
-                id: source.id,
-                name: source.name,
-                code: this.customCodePrefix()
-                  ? `${this.customCodePrefix()}-${source.code || source.id}`
-                  : source.code || `CAT-${source.id}`,
-                level: source.level || 0,
-                isPrimary: source.isPrimary,
-                conflictDetected: false,
-              },
-            ],
-            totalCount: 1,
-            conflictCount: 0,
-          };
-          this.previewData.set(mockPreview);
-          this.currentStep.set(7);
+        error: (err: unknown) => {
+          // DEC-CAT: never invent a successful preview when the authoritative endpoint is blocked.
+          this.previewData.set(null);
+          this.errorMessage.set(err instanceof Error ? err.message : 'Không thể xác minh dữ liệu tiếp nhận danh mục.');
         },
       });
   }

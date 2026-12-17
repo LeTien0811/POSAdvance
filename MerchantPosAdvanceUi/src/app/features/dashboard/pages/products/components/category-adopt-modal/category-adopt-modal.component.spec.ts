@@ -19,6 +19,7 @@ describe('CategoryAdoptModalComponent - Contract & Workflow', () => {
   const mockCategory: Category = {
     id: 'source-cat-1',
     name: 'Cà phê đặc sản',
+    description: '',
     code: 'CAT-COFFEE',
     scope: 'MERCHANT_WIDE',
     status: 'ACTIVE',
@@ -44,6 +45,7 @@ describe('CategoryAdoptModalComponent - Contract & Workflow', () => {
   beforeEach(async () => {
     mockCategoryService = {
       getCategoriesPaged: vi.fn().mockReturnValue(of({ items: [mockCategory], totalElements: 1 })),
+      previewAdoption: vi.fn().mockReturnValue(throwError(() => new Error('BLOCKED_BACKEND_ENDPOINT'))),
       adoptCategories: vi.fn().mockReturnValue(
         of({
           adoptedCount: 1,
@@ -137,6 +139,17 @@ describe('CategoryAdoptModalComponent - Contract & Workflow', () => {
     expect(component.currentStep()).toBe(8);
     expect(component.resultSummary()?.binding?.bindingId).toBe('bind-uuid-1234');
     expect(mockNotificationService.success).toHaveBeenCalledWith('Tiếp nhận danh mục vào cửa hàng thành công.');
+  });
+
+  it('không tạo preview giả khi backend từ chối endpoint đã loại bỏ', () => {
+    component.selectedSourceCategory.set(mockCategory);
+    component.selectedTargetStoreId.set('store-uuid-9999');
+    component.currentStep.set(6);
+    component.fetchPreviewAndAdvance();
+    expect(component.previewData()).toBeNull();
+    expect(component.currentStep()).toBe(6);
+    expect(component.errorMessage()).toContain('BLOCKED_BACKEND_ENDPOINT');
+    expect(mockCategoryService.adoptCategories).not.toHaveBeenCalled();
   });
 
   it('xử lý khi Backend trả lỗi và hiển thị thông báo lỗi', () => {

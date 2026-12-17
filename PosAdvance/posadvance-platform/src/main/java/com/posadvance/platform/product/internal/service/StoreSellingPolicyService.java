@@ -19,10 +19,28 @@ public class StoreSellingPolicyService implements com.posadvance.platform.produc
     public record SellingSetting(UUID storeId, UUID merchantProductId, boolean sellingEnabled) {}
     public record UpdateSelling(UUID storeId, UUID merchantProductId, boolean sellingEnabled) {}
 
+    /**
+     * StoreId do client gửi (query/body) nên phải kiểm tra thuộc đúng Merchant
+     * của WorkingContext; nếu không, actor Merchant A có thể đọc/ghi chính
+     * sách bán cho Store của Merchant B (dòng ghi mang merchant_id của A nhưng
+     * store_id của B, làm sai lệch dữ liệu và che lỗi phân quyền Store).
+     * Bảng stores dùng id varchar nên so sánh qua ::text.
+     */
+    private void requireStoreOwnedByMerchant(UUID merchantId, UUID storeId) {
+        Boolean owned = jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM merchants_schema.stores
+                               WHERE stores_id = ?::text AND merchant_id = ?::text)
+                """, Boolean.class, storeId, merchantId);
+        if (!Boolean.TRUE.equals(owned))
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.NOT_FOUND, "Không tìm thấy cửa hàng của Merchant");
+    }
+
     public List<SellingSetting> list(UUID merchantId, UUID storeId) {
         if (merchantId == null || storeId == null)
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_REQUEST, "Thiếu Merchant/Store");
+        requireStoreOwnedByMerchant(merchantId, storeId);
         return jdbc.query("""
                 SELECT store_id, merchant_product_id, selling_enabled
                 FROM catalog_schema.store_product_selling_settings
@@ -36,10 +54,9 @@ public class StoreSellingPolicyService implements com.posadvance.platform.produc
         if (merchantId == null || req == null || req.storeId() == null || req.merchantProductId() == null)
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_REQUEST, "Thiếu Merchant/Store/sản phẩm");
-        // Sản phẩm phải thuộc đúng Merchant (WorkingContext): không tạo chính
-        // sách cho sản phẩm của Merchant khác/không tồn tại. Store thuộc
-        // Merchant do WorkingContext/authorization ở controller bảo đảm phạm vi;
-        // bảng chính sách luôn scope merchant_id nên không rò chéo tenant.
+        // Cả Store lẫn sản phẩm phải thuộc đúng Merchant (WorkingContext):
+        // không tạo chính sách cho Store/sản phẩm của Merchant khác.
+        requireStoreOwnedByMerchant(merchantId, req.storeId());
         Boolean owned = jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM product_schema.merchant_products
                                WHERE id = ? AND merchant_id = ?)

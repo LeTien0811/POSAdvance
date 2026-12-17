@@ -96,6 +96,9 @@ public record TaxAggregationResponse(
             /** Case trả hàng trong kỳ có approved_vat_amount = 0 nhưng đơn gốc có VAT:
              *  có thể là dữ liệu trước BCR-03/V5_101 chưa có bằng chứng VAT điều chỉnh. */
             long returnsVatEvidenceMissingCount,
+            /** Đơn DEBT AWAITING_PAYMENT trong kỳ: đã ghi doanh thu phải thu/VAT ở sổ nhưng chưa vào tổng thuế (chưa PAID) — báo riêng, không tự đổi căn cứ kỳ. */
+            long debtAwaitingPaymentOrderCount,
+            BigDecimal debtAwaitingPaymentVatAmount,
             List<String> warnings) {
     }
 }

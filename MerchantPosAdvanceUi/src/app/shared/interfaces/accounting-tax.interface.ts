@@ -45,7 +45,7 @@ export interface TaxAggregation {
     returnsNetAmount?: number; netVatAmount?: number; netCustomerPayable?: number };
   completeness: { eligibleOrderCount: number; unclassifiedOrderCount: number;
     unclassifiedOrderIds: string[]; missingTaxPointCount: number;
-    returnedOrAdjustedOrderCount: number; returnsVatEvidenceMissingCount?: number;
+    returnedOrAdjustedOrderCount: number; returnsVatEvidenceMissingCount?: number; debtAwaitingPaymentOrderCount?: number; debtAwaitingPaymentVatAmount?: number;
     warnings: string[] };
 }
 

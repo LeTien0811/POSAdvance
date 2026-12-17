@@ -186,6 +186,26 @@ public class TaxAggregationService {
                   AND created_at >= ? AND created_at < ?
                 """, Long.class, merchantId, Timestamp.valueOf(from), Timestamp.valueOf(to));
 
+        // Đơn bán ghi nợ chưa thu đủ: sổ kế toán đã ghi Nợ phải thu/Có doanh thu+VAT
+        // tại checkout, nhưng tổng thuế chỉ gồm đơn PAID/FULFILLED/COMPLETED nên
+        // VAT của chúng chưa vào tổng — đếm riêng để đối soát không lệch im lặng
+        // và chặn kết luận matched ở reconcile(). Không tự đưa vào tổng vì căn
+        // cứ kỳ/tax point chưa được phê duyệt.
+        var debtAwaiting = jdbc.queryForObject("""
+                SELECT COUNT(*) AS order_count,
+                       COALESCE(SUM(total_vat_amount), 0) AS vat_amount
+                FROM order_schema.orders
+                WHERE merchant_id = ?
+                  AND status = 'AWAITING_PAYMENT'
+                  AND payment_method = 'DEBT'
+                  AND tax_calculation_status = 'CALCULATED'
+                  AND created_at >= ? AND created_at < ?
+                """,
+                (rs, rowNum) -> new Object[]{rs.getLong("order_count"), rs.getBigDecimal("vat_amount")},
+                merchantId, Timestamp.valueOf(from), Timestamp.valueOf(to));
+        long debtAwaitingCount = (Long) debtAwaiting[0];
+        BigDecimal debtAwaitingVat = (BigDecimal) debtAwaiting[1];
+
         List<String> warnings = new ArrayList<>();
         warnings.add("SUPPORTING_DATA_ONLY_NOT_OFFICIAL_TAX_DECLARATION");
         warnings.add("PERIOD_FILTERED_BY_ORDER_CREATED_AT_TAX_POINT_NOT_VERIFIED_AS_FILING_BASIS");
@@ -203,6 +223,9 @@ public class TaxAggregationService {
             // Case duyệt trước BCR-03/V5_101 có approved_vat_amount mặc định 0:
             // netVat có thể cao hơn thực tế, cần đối soát chứng từ điều chỉnh.
             warnings.add("RETURNS_VAT_EVIDENCE_MISSING_NET_VAT_MAY_BE_OVERSTATED");
+        }
+        if (debtAwaitingCount > 0) {
+            warnings.add("DEBT_AWAITING_PAYMENT_ORDERS_EXCLUDED_FROM_TOTALS_VAT_RECOGNIZED_IN_LEDGER");
         }
         warnings.add("INPUT_TAX_NOT_INCLUDED_NO_ELIGIBLE_SOURCE_EVIDENCE");
 
@@ -227,6 +250,8 @@ public class TaxAggregationService {
                         missingTaxPoint == null ? 0 : missingTaxPoint,
                         returned == null ? 0 : returned,
                         returnsVatEvidenceMissing,
+                        debtAwaitingCount,
+                        debtAwaitingVat,
                         List.copyOf(warnings)));
     }
 
@@ -294,13 +319,15 @@ public class TaxAggregationService {
         // độ phủ; chỉ thiếu bằng chứng VAT điều chỉnh mới chặn kết luận khớp.
         boolean coverageIncomplete = completeness.unclassifiedOrderCount() > 0
                 || completeness.missingTaxPointCount() > 0
-                || completeness.returnsVatEvidenceMissingCount() > 0;
+                || completeness.returnsVatEvidenceMissingCount() > 0
+                || completeness.debtAwaitingPaymentOrderCount() > 0;
         if (coverageIncomplete) {
             warnings.add("COVERAGE_INCOMPLETE_TOTALS_NOT_RELIABLE_FOR_MATCH");
             completeness.warnings().stream()
                     .filter(w -> w.equals("UNCLASSIFIED_ORDERS_EXCLUDED_FROM_TOTALS")
                             || w.equals("TAX_POINT_MISSING_ON_CALCULATED_ORDERS")
-                            || w.equals("RETURNS_VAT_EVIDENCE_MISSING_NET_VAT_MAY_BE_OVERSTATED"))
+                            || w.equals("RETURNS_VAT_EVIDENCE_MISSING_NET_VAT_MAY_BE_OVERSTATED")
+                            || w.equals("DEBT_AWAITING_PAYMENT_ORDERS_EXCLUDED_FROM_TOTALS_VAT_RECOGNIZED_IN_LEDGER"))
                     .forEach(warnings::add);
         }
         boolean matched = diff.signum() == 0 && !missingJournalSource && !coverageIncomplete;

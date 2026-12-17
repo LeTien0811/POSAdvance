@@ -65,6 +65,7 @@ class MobileApi {
         gen);
     final me = MobileMe.fromJson(_unwrap(raw));
     _contextHeaders = me.contextHeaders;
+    _client.setContextHeaders(me.contextHeaders);
     return me;
   }
 
@@ -74,6 +75,7 @@ class MobileApi {
       {String? merchantId, String? storeId, String? membershipDomain}) async {
     _generation++;
     _contextHeaders = const {};
+    _client.clearContextHeaders();
     final raw = await _client.post('/api/v1/me/working-context', body: {
       'merchantId': merchantId,
       'storeId': storeId,
@@ -81,6 +83,7 @@ class MobileApi {
     });
     final me = MobileMe.fromJson(_unwrap(raw));
     _contextHeaders = me.contextHeaders;
+    _client.setContextHeaders(me.contextHeaders);
     return me;
   }
 

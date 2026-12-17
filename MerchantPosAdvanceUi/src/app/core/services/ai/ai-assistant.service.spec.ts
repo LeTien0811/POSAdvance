@@ -47,12 +47,27 @@ describe('AiAssistantService (Same-origin BFF relative URL contract)', () => {
     expect(service.availability()).toBeNull();
   });
 
-  it('preserves explicit idempotency key for submit retries', () => {
-    service.submitRequest('Hello', undefined, 'stable-key').subscribe();
-    const req = httpMock.expectOne('/api/v1/ai/requests');
-    expect(req.request.headers.get('Idempotency-Key')).toBe('stable-key');
-    expect(req.request.body.requestType).toBe('CHAT');
-    req.flush({data: {requestId: 'r1', status: 'GPU_READY'}});
+  it('preserves explicit string idempotency key for conversation retries', () => {
+    const conversationKey: string = 'stable-conversation-key';
+    for (let attempt = 0; attempt < 2; attempt++) {
+      service.createConversation('Hello', conversationKey).subscribe();
+      const req = httpMock.expectOne('/api/v1/conversations');
+      expect(req.request.headers.get('Idempotency-Key')).toBe(conversationKey);
+      expect(req.request.body.purpose).toBe('CHAT');
+      req.flush({data: {conversationId: 'c1'}});
+    }
+  });
+
+  it('preserves explicit string idempotency key for submit retries', () => {
+    const draft: { key: string } = { key: 'stable-key' };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      service.submitRequest('Hello', 'c1', draft.key).subscribe();
+      const req = httpMock.expectOne('/api/v1/ai/requests');
+      expect(req.request.headers.get('Idempotency-Key')).toBe(draft.key);
+      expect(req.request.body.requestType).toBe('CHAT');
+      expect(req.request.body.conversationId).toBe('c1');
+      req.flush({data: {requestId: 'r1', status: 'GPU_READY'}});
+    }
   });
 
   it('calls relative same-origin /api/v1/runtime/availability when NG_APP_MACHINE_SERVICE_URL=same-origin', () => {

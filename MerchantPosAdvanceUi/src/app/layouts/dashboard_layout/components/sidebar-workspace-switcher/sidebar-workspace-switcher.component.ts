@@ -110,7 +110,9 @@ export class SidebarWorkspaceSwitcherComponent {
   });
 
   readonly currentLocationLabel = computed(() => {
-    if (this.auth.isBusiness()) return 'Tổng quan hệ thống kinh doanh';
+    if (this.authorization.context.contextType() === 'BUSINESS') {
+      return this.auth.groupInfo()?.name || 'Tổng quan hệ thống kinh doanh';
+    }
     if (this.authorization.context.isMerchantScope()) {
       return this.auth.merchantName() || 'Toàn bộ đơn vị kinh doanh';
     }
@@ -118,9 +120,9 @@ export class SidebarWorkspaceSwitcherComponent {
   });
 
   readonly currentScopeLabel = computed(() => {
-    if (this.auth.isBusiness()) return 'Hệ thống kinh doanh';
+    if (this.authorization.context.contextType() === 'BUSINESS') return 'Hệ thống kinh doanh';
     if (this.authorization.context.isMerchantScope()) return 'Toàn bộ đơn vị kinh doanh';
-    return 'Điểm kinh doanh';
+    return this.authorization.context.contextType() === 'STORE' ? 'Điểm kinh doanh' : 'Chưa xác minh phạm vi';
   });
 
   workspaceKey(choice: MerchantWorkspace): string {
@@ -238,9 +240,7 @@ export class SidebarWorkspaceSwitcherComponent {
 
     if (this.isChoiceActive(choice)) {
       if (!this.authorization.context.merchantViewAllowed()) return;
-      this.authorization.context.selectMerchantScope();
-      this.expanded.set(false);
-      this.switched.emit();
+      this.activateTarget({ choice });
       return;
     }
 
@@ -255,9 +255,8 @@ export class SidebarWorkspaceSwitcherComponent {
     }
 
     if (this.isChoiceActive(choice)) {
-      if (this.authorization.context.setCurrentStore(storeId)) {
-        this.expanded.set(false);
-        this.switched.emit();
+      if (this.authorization.context.stores().some(store => store.storeId === storeId)) {
+        this.activateTarget({ choice, storeId });
       }
       return;
     }
@@ -296,6 +295,10 @@ export class SidebarWorkspaceSwitcherComponent {
     const target = this.pending();
     if (!target || this.switching()) return;
     this.pending.set(null);
+    this.activateTarget(target);
+  }
+
+  private activateTarget(target: PendingSwitch): void {
     this.switching.set(true);
     this.error.set(null);
 

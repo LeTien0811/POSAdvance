@@ -72,7 +72,7 @@
           </p>
         }
 
-        <!-- Tầng 1: Hệ thống kinh doanh (Group - không tạo context độc lập, quay về /workspace-start) -->
+        <!-- Tầng 1: Group workspace được xác minh độc lập trong dashboard thống nhất. -->
         @if (auth.groupInfo?.(); as group) {
           <div class="border-b border-greyScale-100 pb-2">
             <div class="px-1.5 pb-1 text-[11px] font-semibold text-greyScale-500">

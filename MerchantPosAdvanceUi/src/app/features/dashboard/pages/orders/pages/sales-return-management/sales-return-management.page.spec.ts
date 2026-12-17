@@ -27,7 +27,7 @@ describe('Live Sales Return management (offline contract)', () => {
     permissions.add(P.FINANCE.REFUND_APPROVAL); permissions.add(P.ORDER.RETURN_INSPECTION);
     api.getReturnCases.mockReturnValue(of({content:[RETURN_CASE],totalElements:31,totalPages:4,number:0,size:10}));
     api.getReturnCaseById.mockReturnValue(of(RETURN_CASE));
-    money.listAccounts.mockReturnValue(of([bank]));
+    money.listAccounts.mockReturnValue(of([bank, {...bank,id:'foreign',merchantId:'foreign-merchant'}, {...bank,id:'foreign-store',storeId:'other-store'}]));
     await TestBed.configureTestingModule({ imports:[SalesReturnManagementPage], providers:[
       {provide:SalesReturnService,useValue:api},
       {provide:MoneyService,useValue:money},
@@ -48,7 +48,7 @@ describe('Live Sales Return management (offline contract)', () => {
     c.onPage({first:20,rows:10}); expect(api.getReturnCases).toHaveBeenLastCalledWith({storeId:'store-1',page:2,size:10,sort:'requestedAt,desc'});
   });
   it('denies cashier approval even via direct handler',()=>{
-    permissions.delete(P.FINANCE.REFUND_APPROVAL); c.selectedCase.set(RETURN_CASE); c.action.set('approve');c.amount.set(16000);c.executeAction();
+    permissions.delete(P.FINANCE.REFUND_APPROVAL); permissions.add('SALES_RETURN_REFUND_APPROVE'); c.selectedCase.set(RETURN_CASE); c.action.set('approve');c.amount.set(16000);c.executeAction();
     expect(api.approveRefund).not.toHaveBeenCalled();
   });
   it.each([{...RETURN_CASE,storeId:'other'},{...RETURN_CASE,merchantId:'foreign'}])('denies foreign scope',target=>{
@@ -122,7 +122,7 @@ describe('Live Sales Return management (offline contract)', () => {
     permissions.add('SALES_REFUND_EXECUTE');
     expect(c.canDisburse(approved)).toBe(false);
     permissions.add(P.FINANCE.REFUND_DISBURSEMENT);
-    c.selectedCase.set(approved);c.openAction('disburse');c.refundMoneyAccountId.set('foreign');
+    c.selectedCase.set(approved);c.openAction('disburse');expect(c.refundAccounts().map(a=>a.id)).toEqual([bank.id]);c.refundMoneyAccountId.set('foreign');
     c.executeAction();expect(api.disburseRefund).not.toHaveBeenCalled();
     c.refundMoneyAccountId.set(bank.id);c.executeAction();expect(api.disburseRefund).not.toHaveBeenCalled();
     expect(c.actionError()).toContain('mã giao dịch ngân hàng');

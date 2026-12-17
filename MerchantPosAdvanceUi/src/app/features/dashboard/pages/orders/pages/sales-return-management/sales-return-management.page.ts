@@ -103,7 +103,7 @@ export class SalesReturnManagementPage {
     this.money.listAccounts().pipe(finalize(() => { if (gen === this.actionGeneration) this.refundAccountsLoading.set(false); }), takeUntilDestroyed(this.destroy))
       .subscribe({ next: accounts => {
         if (gen !== this.actionGeneration || this.selectedCase()?.id !== c.id) return;
-        const eligible = (accounts ?? []).filter(a => a.status === 'ACTIVE' && a.currency === 'VND' &&
+        const eligible = (accounts ?? []).filter(a => a.merchantId === c.merchantId && a.status === 'ACTIVE' && a.currency === 'VND' &&
           (a.accountType === 'BANK' || a.accountType === 'E_WALLET') && (!a.storeId || a.storeId === c.storeId));
         this.refundAccounts.set(eligible);
         if (eligible.length === 1) this.refundMoneyAccountId.set(eligible[0].id);

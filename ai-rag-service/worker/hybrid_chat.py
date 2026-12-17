@@ -118,21 +118,40 @@ class HybridChat:
                 {"role": "user", "content": prompt},
             ],
         }, timeout=100)
+        if not isinstance(result, dict):
+            raise ValueError("Ollama trả response không hợp lệ")
         if result.get("done_reason") == "length":
             raise TruncatedGeneration("Model output reached its limit")
-        answer = result["message"]["content"]
+        message = result.get("message")
+        if not isinstance(message, dict):
+            raise ValueError("Ollama trả message không hợp lệ")
+        answer = message.get("content")
         if not result.get("done") or not isinstance(answer, str) or not answer.strip():
             raise ValueError("Ollama không trả câu trả lời hoàn chỉnh")
         return answer.strip()
 
+    def model_names(self, path):
+        with self.opener.open(self.ollama + path, timeout=5) as response:
+            payload = json.load(response)
+        if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
+            raise ValueError("Ollama trả danh sách model không hợp lệ")
+        names = set()
+        for model in payload["models"]:
+            if not isinstance(model, dict) or not isinstance(model.get("name"), str):
+                raise ValueError("Ollama trả model không hợp lệ")
+            names.add(model["name"])
+        return names
+
     def run_once(self, executor):
-        with self.opener.open(self.ollama + "/api/tags", timeout=5) as response:
-            installed = {model.get("name") for model in json.load(response).get("models", [])}
+        try:
+            installed = self.model_names("/api/tags")
+            loaded = self.model_names("/api/ps") if self.model in installed else set()
+        except (OSError, ValueError, TypeError):
+            self.heartbeat(False, healthy=False)
+            return
         if self.model not in installed:
             self.heartbeat(False, healthy=False)
             return
-        with self.opener.open(self.ollama + "/api/ps", timeout=5) as response:
-            loaded = {model.get("name") for model in json.load(response).get("models", [])}
         if self.model not in loaded:
             self.heartbeat(False, readiness="LOADING")
             try:

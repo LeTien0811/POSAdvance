@@ -1,6 +1,6 @@
 # WP-AI-01 — authenticated business CHAT transport
 
-Source candidate only; tests NOT_RUN. Common baseline 437970c, port 6967ae9. No deployment or merge. Java Core changes owned by Platform; this branch has only the consuming contract.
+Source candidate; isolated worker unit tests executed (see evidence below). Full build, database tests and integration UAT NOT_RUN. Common baseline 437970c, port 6967ae9. No deployment or merge. Java Core changes owned by Platform; this branch has only the consuming contract.
 
 ## Scope
 Plain CHAT (not RAG, public AI, business data or multi-turn context). Core issues a short-lived signed request-bound proof after live user authorization; cloud Machine uses a separate confidential service identity, validates the same actor context and current create permission at claim and publish. No JWT is persisted or forwarded to Ollama. SERVICE_ONLY classifications unchanged.
@@ -39,3 +39,12 @@ Run on isolated test database and test identities only, after reviewing Platform
 - Gateway/Portal: verify conditional CHAT route enablement with existing Worker ingress, same-origin BFF, CSRF, TokenRelay user audience and authorized context headers. No changes to SecurityConfig or Core in this branch.
 - Acceptance matrix: authorized standalone/conversation result; exact result hash; idempotency conflict; repeat cancellation; completion after lease expiry rejected; stale fence rejected; model failure and truncated result; retry same result after lost ACK; proof missing/wrong context; authorization denial vs outage; offline queue expiry; Kafka ACK failure; reconnect without duplicate POST; workspace switch during message/result load; revoked session clears displayed CHAT. Record actual branch/HEAD, trace IDs, state/version transitions and redacted logs; no JWT/proof/prompt/secret dumps.
 - Known limit: full history pagination and multi-tab selection beyond the latest recovered CHAT remain follow-up. Model token budget/quality, RAG, public assistant and multi-turn context are not accepted in this WP.
+
+
+## Isolated worker regression evidence
+- Parent: d6d972a96eadafa7696efe6d048221702b661446. The original two files were reconstructed from GitHub file content and git hash-object verified against their exact blobs before execution.
+- Python 3.13, standard library unittest, isolated environment with mocked Cloud and Ollama boundaries. Original 4 tests PASS (0.044 s).
+- Added seven lifecycle cases. Before patch: 11 tests, 2 errors (malformed model response AttributeError and unavailable local Ollama OSError instead of DEGRADED heartbeat).
+- After patch: 11 tests PASS (0.160 s). Executed command from the isolated source root: python -m unittest -v apps.common.test_hybrid_worker.
+- Tested worker blob: b727dd1fef2f0c0250eb6d07ec540732a62c697e. Tested test-suite blob: 7a29ef60ef920ef411932e8c8e50c47751880c0f.
+- This is WORKER_UNIT_TEST_PASS only, not integrated system TEST_PASS. Full repository clone blocked by DNS in the execution environment; Django, DRF, psycopg and pgvector unavailable there. No real Keycloak, PostgreSQL, Kafka, Gateway or Ollama integration exercised. Platform/mobile/integration branches not modified.

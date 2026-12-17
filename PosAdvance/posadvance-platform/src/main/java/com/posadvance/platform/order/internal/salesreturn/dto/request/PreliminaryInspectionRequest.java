@@ -2,6 +2,8 @@ package com.posadvance.platform.order.internal.salesreturn.dto.request;
 
 import com.posadvance.platform.order.internal.salesreturn.enums.FaultAttribution;
 import com.posadvance.platform.order.internal.salesreturn.enums.ItemCondition;
+import com.posadvance.platform.order.internal.salesreturn.enums.ReturnDisposition;
+
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
 
@@ -19,7 +21,7 @@ public class PreliminaryInspectionRequest {
     private FaultAttribution faultType;
 
     private String notes;
-    private com.posadvance.platform.order.internal.salesreturn.enums.ReturnDisposition suggestedDisposition;
+    private ReturnDisposition suggestedDisposition;
 
     private java.time.LocalDateTime customerReportedAt;
 

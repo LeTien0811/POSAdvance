@@ -19,7 +19,8 @@ import java.util.UUID;
 @Builder
 public class ReturnCaseItem implements Persistable<UUID> {
 
-    @Column(name="configuration_id",updatable=false) private java.util.UUID configurationId;
+    @Column(name = "configuration_id", updatable = false)
+    private java.util.UUID configurationId;
     @Id
     private UUID id;
 

@@ -11,6 +11,7 @@ import com.posadvance.platform.merchant.internal.dto.GroupSetupWizardRequest;
 import com.posadvance.platform.merchant.internal.dto.SetupWizardRequest;
 import com.posadvance.platform.merchant.api.dto.MerchantSummaryDto;
 import com.posadvance.platform.store.api.StoreWriteApi;
+import com.posadvance.platform.store.api.dto.StoreCreateRequest;
 import com.posadvance.platform.store.api.dto.StoreSummaryDto;
 import com.posadvance.platform.merchant.internal.service.activities.BusinessActivitiesService;
 
@@ -190,8 +191,8 @@ public class MerchantOperatorRegistrationService {
      * Tạo StoreCreateRequest đầu tiên từ hồ sơ Doanh nghiệp nếu người dùng bỏ qua
      * bước nhập Store riêng.
      */
-    private com.posadvance.platform.store.api.dto.StoreCreateRequest resolveInitialStoreRequest(
-            com.posadvance.platform.merchant.internal.dto.GroupOrganizationSetupRequest organization,
+    private StoreCreateRequest resolveInitialStoreRequest(
+            GroupOrganizationSetupRequest organization,
             String groupTimeZoneId) {
         if (organization == null) {
             return null;

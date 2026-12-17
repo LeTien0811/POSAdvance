@@ -86,13 +86,15 @@ public class WorkingRenewalService {
     private String ownMember() {
         SecurityUtils.requireVerifiedEmail();
         var jwt = SecurityUtils.requireAuthenticatedJwt();
-        if (jwt.getIssuer() == null || !memberIssuer.equals(jwt.getIssuer().toString())) throw denied();
+        if (jwt.getIssuer() == null || !memberIssuer.equals(jwt.getIssuer().toString()))
+            throw denied();
         return members.findBySubject(jwt.getSubject())
                 .orElseThrow(this::denied).membershipId();
     }
 
     private boolean directManager(CurrentActorContext actor, MemberWorkingContext work) {
-        if (actor == null || work.getMemberId().equals(actor.membershipId()) || !work.getWorkingScope().equals(actor.membershipScope())) {
+        if (actor == null || work.getMemberId().equals(actor.membershipId())
+                || !work.getWorkingScope().equals(actor.membershipScope())) {
             return false;
         }
         return work.getWorkingSpaceId().equals(switch (work.getWorkingScope()) {
@@ -104,7 +106,8 @@ public class WorkingRenewalService {
     }
 
     boolean eligibleReviewer(MemberWorkingRenewal renewal, CurrentActorContext actor) {
-        if (actor == null || renewal.getCreatedBy().equals(actor.membershipId()) || renewal.getMemberId().equals(actor.membershipId())) {
+        if (actor == null || renewal.getCreatedBy().equals(actor.membershipId())
+                || renewal.getMemberId().equals(actor.membershipId())) {
             return false;
         }
         var branch = writer.findBranch(source(renewal), true);
@@ -112,7 +115,7 @@ public class WorkingRenewalService {
             case "STORE" -> ("MERCHANT".equals(actor.membershipScope())
                     && Objects.equals(actor.merchantId(), branch.merchantId()))
                     || ("GROUP".equals(actor.membershipScope()) && actor.groupId() != null
-                    && actor.groupId().equals(branch.groupId()));
+                            && actor.groupId().equals(branch.groupId()));
             case "MERCHANT" -> "GROUP".equals(actor.membershipScope()) && actor.groupId() != null
                     && actor.groupId().equals(branch.groupId());
             default -> false;
@@ -123,16 +126,20 @@ public class WorkingRenewalService {
         var work = source(renewal);
         if (!renewal.getCreatedBy().equals(actor.membershipId()) || !directManager(actor, work)
                 || !permissions.allowed(actor, MANAGE) || !permissions.allowed(actor, APPROVE)
-                || renewal.getStatus() != PENDING_APPROVAL) return false;
+                || renewal.getStatus() != PENDING_APPROVAL)
+            return false;
         requireSigned(renewal, renewal.getContentHash());
         var branch = writer.findBranch(work, true);
-        if ("GROUP".equals(work.getWorkingScope())) return true;
-        if (hasHigherManager("GROUP", branch.groupId())) return false;
+        if ("GROUP".equals(work.getWorkingScope()))
+            return true;
+        if (hasHigherManager("GROUP", branch.groupId()))
+            return false;
         return !"STORE".equals(work.getWorkingScope()) || !hasHigherManager("MERCHANT", branch.merchantId());
     }
 
     boolean hasHigherManager(String scope, String spaceId) {
-        if (spaceId == null) return false;
+        if (spaceId == null)
+            return false;
         var now = Instant.now();
         return workings.findByWorkingScopeAndWorkingSpaceIdAndWorkingStatus(scope, spaceId, "WORKING").stream()
                 .filter(work -> {
@@ -146,16 +153,20 @@ public class WorkingRenewalService {
     }
 
     private void requireManager(CurrentActorContext actor, MemberWorkingContext work) {
-        if (!directManager(actor, work) || !permissions.allowed(actor, MANAGE)) throw denied();
+        if (!directManager(actor, work) || !permissions.allowed(actor, MANAGE))
+            throw denied();
     }
 
     private String hash(MemberWorkingRenewal renewal) {
         try {
-            var contents = java.util.Arrays.asList(renewal.getRenewalId(), renewal.getWorkingId(), renewal.getMemberId(),
-                    renewal.getWorkingScope(), renewal.getWorkingSpaceId(), renewal.getContentRevision(), renewal.getRoleId(),
+            var contents = java.util.Arrays.asList(renewal.getRenewalId(), renewal.getWorkingId(),
+                    renewal.getMemberId(),
+                    renewal.getWorkingScope(), renewal.getWorkingSpaceId(), renewal.getContentRevision(),
+                    renewal.getRoleId(),
                     renewal.getWorkingStart().toString(), renewal.getWorkingEnd().toString(), renewal.getTimeZoneId(),
                     renewal.getDescription());
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(mapper.writeValueAsBytes(contents)));
+            return HexFormat.of()
+                    .formatHex(MessageDigest.getInstance("SHA-256").digest(mapper.writeValueAsBytes(contents)));
         } catch (JsonProcessingException | NoSuchAlgorithmException ex) {
             throw new IllegalStateException("RENEWAL_HASH_FAILED", ex);
         }
@@ -171,27 +182,32 @@ public class WorkingRenewalService {
     @Transactional
     public RenewalResponse draft(String renewalId, RenewalDraftRequest request) {
         var observed = workings.findByWorkingId(request.workingId()).orElseThrow(this::denied);
-        return writer.withTarget(observed.getMemberId(), observed.getWorkingScope(), observed.getWorkingSpaceId(), MANAGE,
+        return writer.withTarget(observed.getMemberId(), observed.getWorkingScope(), observed.getWorkingSpaceId(),
+                MANAGE,
                 (actor, member) -> {
                     var work = writer.lockWorking(observed.getWorkingId(), member.membershipId());
                     requireManager(actor, work);
                     validateTerm(work, request.workingStart(), request.workingEnd());
                     String role = request.roleId() == null ? work.getRoleId() : request.roleId();
                     if (!role.equals(work.getRoleId())) {
-                        roles.lockAssignableRole(role, member.membershipId(), work.getWorkingScope(), work.getWorkingSpaceId());
+                        roles.lockAssignableRole(role, member.membershipId(), work.getWorkingScope(),
+                                work.getWorkingSpaceId());
                     } else {
                         var branch = writer.findBranch(work, true);
-                        roles.lockRoleForScheduledActivation(role, work.getWorkingScope(), branch.merchantId(), branch.groupId());
+                        roles.lockRoleForScheduledActivation(role, work.getWorkingScope(), branch.merchantId(),
+                                branch.groupId());
                     }
                     MemberWorkingRenewal renewal;
                     if (renewalId == null) {
                         if (renewals.existsByWorkingIdAndStatusIn(work.getWorkingId(),
-                                List.of(DRAFT, PENDING_SIGNATURE, PENDING_APPROVAL, APPROVED, APPLIED))) throw conflict();
+                                List.of(DRAFT, PENDING_SIGNATURE, PENDING_APPROVAL, APPROVED, APPLIED)))
+                            throw conflict();
                         renewal = new MemberWorkingRenewal(work, actor.membershipId());
                     } else {
                         renewal = lock(renewalId);
                         requireCreator(renewal, work, actor);
-                        if (renewal.getStatus() != DRAFT || !Objects.equals(request.version(), renewal.getVersion())) throw conflict();
+                        if (renewal.getStatus() != DRAFT || !Objects.equals(request.version(), renewal.getVersion()))
+                            throw conflict();
                     }
                     renewal.revise(request.workingStart(), request.workingEnd(), role, request.description());
                     return view(renewals.saveAndFlush(renewal));
@@ -200,22 +216,26 @@ public class WorkingRenewalService {
 
     private void requireCreator(MemberWorkingRenewal renewal, MemberWorkingContext work, CurrentActorContext actor) {
         if (!work.getWorkingId().equals(renewal.getWorkingId())
-                || !actor.membershipId().equals(renewal.getCreatedBy())) throw denied();
+                || !actor.membershipId().equals(renewal.getCreatedBy()))
+            throw denied();
     }
 
     @Transactional
     public RenewalResponse submitOrCancel(String id, RenewalDecisionRequest request, boolean cancel) {
         var observed = source(find(id));
-        return writer.withTarget(observed.getMemberId(), observed.getWorkingScope(), observed.getWorkingSpaceId(), MANAGE,
+        return writer.withTarget(observed.getMemberId(), observed.getWorkingScope(), observed.getWorkingSpaceId(),
+                MANAGE,
                 (actor, member) -> {
                     var work = writer.lockWorking(observed.getWorkingId(), member.membershipId());
                     requireManager(actor, work);
                     var renewal = lock(id);
                     requireCreator(renewal, work, actor);
-                    if (!Objects.equals(request.version(), renewal.getVersion())) throw conflict();
+                    if (!Objects.equals(request.version(), renewal.getVersion()))
+                        throw conflict();
                     if (cancel) {
                         if (!List.of(DRAFT, PENDING_SIGNATURE, PENDING_APPROVAL, APPROVED).contains(renewal.getStatus())
-                                || request.reason() == null || request.reason().isBlank()) throw conflict();
+                                || request.reason() == null || request.reason().isBlank())
+                            throw conflict();
                         // DEC-01: khóa working + renewal (cùng thứ tự với APPLY) nên cancel/APPLY
                         // không cùng thắng; APPLIED bị chặn bởi kiểm tra trạng thái ở trên.
                         renewal.cancel(actor.membershipId(), request.reason().trim(), Instant.now());
@@ -238,7 +258,8 @@ public class WorkingRenewalService {
                             }
                         }
                     } else {
-                        if (renewal.getStatus() != DRAFT) throw conflict();
+                        if (renewal.getStatus() != DRAFT)
+                            throw conflict();
                         validateTerm(work, renewal.getWorkingStart(), renewal.getWorkingEnd());
                         renewal.submit(hash(renewal), Instant.now());
                     }
@@ -249,14 +270,17 @@ public class WorkingRenewalService {
     @Transactional
     public RenewalResponse returnUnsignedToDraft(String id, RenewalDecisionRequest request) {
         var observed = source(find(id));
-        return writer.withTarget(observed.getMemberId(), observed.getWorkingScope(), observed.getWorkingSpaceId(), MANAGE,
+        return writer.withTarget(observed.getMemberId(), observed.getWorkingScope(), observed.getWorkingSpaceId(),
+                MANAGE,
                 (actor, member) -> {
                     var work = writer.lockWorking(observed.getWorkingId(), member.membershipId());
                     requireManager(actor, work);
                     var renewal = lock(id);
                     requireCreator(renewal, work, actor);
-                    if (renewal.getStatus() != PENDING_SIGNATURE || !Objects.equals(request.version(), renewal.getVersion())
-                            || request.reason() == null || request.reason().isBlank()) throw conflict();
+                    if (renewal.getStatus() != PENDING_SIGNATURE
+                            || !Objects.equals(request.version(), renewal.getVersion())
+                            || request.reason() == null || request.reason().isBlank())
+                        throw conflict();
                     renewal.returnUnsignedToDraft(actor.membershipId(), request.reason(), Instant.now());
                     return view(renewals.saveAndFlush(renewal));
                 });
@@ -266,27 +290,34 @@ public class WorkingRenewalService {
     public RenewalResponse respond(String id, RenewalDecisionRequest request, boolean reject) {
         String memberId = ownMember();
         var observed = find(id);
-        if (!memberId.equals(observed.getMemberId())) throw denied();
+        if (!memberId.equals(observed.getMemberId()))
+            throw denied();
         String subject = SecurityUtils.requireAuthenticatedJwt().getSubject();
         return identities.withinUsers(List.of(subject), () -> {
             var work = source(observed);
             var branch = writer.findBranch(work, true);
             writer.lockBranch(branch);
-            if (!branch.equals(writer.findBranch(work, true))) throw denied();
+            if (!branch.equals(writer.findBranch(work, true)))
+                throw denied();
             var member = members.lockMember(memberId, subject).orElseThrow(this::denied);
             entityManager.refresh(member, LockModeType.PESSIMISTIC_WRITE);
             if (!"ACTIVE".equals(member.status()) && !("INACTIVE".equals(member.status())
-                    && "WORK_ENDED".equals(member.statusReason()))) throw denied();
+                    && "WORK_ENDED".equals(member.statusReason())))
+                throw denied();
             writer.lockWorking(observed.getWorkingId(), memberId);
             var renewal = lock(id);
             if (!memberId.equals(renewal.getMemberId()) || renewal.getStatus() != PENDING_SIGNATURE
-                    || !Objects.equals(request.version(), renewal.getVersion())) throw conflict();
+                    || !Objects.equals(request.version(), renewal.getVersion()))
+                throw conflict();
             if (reject) {
-                if (request.reason() == null || request.reason().isBlank()) throw conflict();
+                if (request.reason() == null || request.reason().isBlank())
+                    throw conflict();
                 renewal.decide(REJECTED, memberId, request.reason(), Instant.now());
             } else {
-                if (!Boolean.TRUE.equals(request.confirmed()) || !Objects.equals(request.contentHash(), renewal.getContentHash())
-                        || !hash(renewal).equals(renewal.getContentHash())) throw conflict();
+                if (!Boolean.TRUE.equals(request.confirmed())
+                        || !Objects.equals(request.contentHash(), renewal.getContentHash())
+                        || !hash(renewal).equals(renewal.getContentHash()))
+                    throw conflict();
                 renewal.sign(Instant.now());
             }
             return view(renewals.saveAndFlush(renewal));
@@ -299,13 +330,15 @@ public class WorkingRenewalService {
         requireCreator(renewal, work, requester);
         validateTerm(work, renewal.getWorkingStart(), renewal.getWorkingEnd());
         requireSigned(renewal, contentHash);
-        if (renewal.getStatus() != PENDING_APPROVAL) throw conflict();
+        if (renewal.getStatus() != PENDING_APPROVAL)
+            throw conflict();
     }
 
     private void requireSigned(MemberWorkingRenewal renewal, String contentHash) {
         if (renewal.getSignedAt() == null || !Objects.equals(renewal.getSignedRevision(), renewal.getContentRevision())
                 || !hash(renewal).equals(renewal.getContentHash())
-                || !Objects.equals(contentHash, renewal.getContentHash())) throw conflict();
+                || !Objects.equals(contentHash, renewal.getContentHash()))
+            throw conflict();
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -313,7 +346,9 @@ public class WorkingRenewalService {
             CurrentActorContext reviewer, String reason) {
         var renewal = lock(id);
         validateForApproval(renewal, requester, signedHash);
-        if ((!eligibleReviewer(renewal, reviewer) && !allowsCreatorReview(renewal, reviewer)) || !permissions.allowed(reviewer, APPROVE)) throw denied();
+        if ((!eligibleReviewer(renewal, reviewer) && !allowsCreatorReview(renewal, reviewer))
+                || !permissions.allowed(reviewer, APPROVE))
+            throw denied();
         renewal.decide(APPROVED, reviewer.membershipId(), reason, Instant.now());
         return view(renewals.saveAndFlush(renewal));
     }
@@ -321,7 +356,8 @@ public class WorkingRenewalService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void rejectFromWorkflow(String id, String signedHash, String reviewerId, String reason) {
         var renewal = lock(id);
-        if (renewal.getStatus() != PENDING_APPROVAL) return;
+        if (renewal.getStatus() != PENDING_APPROVAL)
+            return;
         requireSigned(renewal, signedHash);
         renewal.decide(REJECTED, reviewerId, reason, Instant.now());
     }
@@ -329,12 +365,14 @@ public class WorkingRenewalService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void returnFromWorkflow(String id, String signedHash, String reviewerId, String reason) {
         var previous = lock(id);
-        if (previous.getStatus() != PENDING_APPROVAL) return;
+        if (previous.getStatus() != PENDING_APPROVAL)
+            return;
         requireSigned(previous, signedHash);
         previous.decide(REJECTED, reviewerId, reason, Instant.now());
         renewals.saveAndFlush(previous);
         var revision = new MemberWorkingRenewal(source(previous), previous.getCreatedBy());
-        revision.revise(previous.getWorkingStart(), previous.getWorkingEnd(), previous.getRoleId(), previous.getDescription());
+        revision.revise(previous.getWorkingStart(), previous.getWorkingEnd(), previous.getRoleId(),
+                previous.getDescription());
         revision.referencePrevious(id);
         renewals.saveAndFlush(revision);
     }
@@ -342,29 +380,38 @@ public class WorkingRenewalService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void applyScheduledRenewal(String id, Instant asOf) {
         var observed = find(id);
-        if (observed.getStatus() != APPROVED) return;
+        if (observed.getStatus() != APPROVED)
+            return;
         var source = source(observed);
         var subject = members.findById(source.getMemberId()).orElseThrow(this::denied).subject();
         identities.withinUsers(List.of(subject), () -> {
             var branch = writer.findBranch(source, true);
             writer.lockBranch(branch);
-            if (!branch.equals(writer.findBranch(source, true))) throw denied();
+            if (!branch.equals(writer.findBranch(source, true)))
+                throw denied();
             var member = members.lockMember(source.getMemberId(), subject).orElseThrow(this::denied);
             entityManager.refresh(member, LockModeType.PESSIMISTIC_WRITE);
             var oldWork = writer.lockWorking(source.getWorkingId(), member.membershipId());
             var renewal = lock(id);
-            if (renewal.getStatus() != APPROVED) return null;
+            if (renewal.getStatus() != APPROVED)
+                return null;
             requireSigned(renewal, renewal.getContentHash());
             validateTerm(oldWork, renewal.getWorkingStart(), renewal.getWorkingEnd());
-            if (!Objects.equals(oldWork.getTimeZoneId(), renewal.getTimeZoneId())) throw conflict();
+            if (!Objects.equals(oldWork.getTimeZoneId(), renewal.getTimeZoneId()))
+                throw conflict();
             LocalDate today = asOf.atZone(ZoneId.of(renewal.getTimeZoneId())).toLocalDate();
-            if (today.isBefore(renewal.getWorkingStart()) || !today.isBefore(renewal.getWorkingEnd())) return null;
-            if (workings.existsByMemberIdAndCreatedAtAfter(member.membershipId(), oldWork.getCreatedAt())) throw conflict();
+            if (today.isBefore(renewal.getWorkingStart()) || !today.isBefore(renewal.getWorkingEnd()))
+                return null;
+            if (workings.existsByMemberIdAndCreatedAtAfter(member.membershipId(), oldWork.getCreatedAt()))
+                throw conflict();
             if (workings.findByMemberIdAndWorkingStatusIn(member.membershipId(), List.of("PENDING", "WORKING"))
-                    .stream().anyMatch(work -> !oldWork.getWorkingId().equals(work.getWorkingId()))) throw conflict();
+                    .stream().anyMatch(work -> !oldWork.getWorkingId().equals(work.getWorkingId())))
+                throw conflict();
             if (!"ACTIVE".equals(member.status()) && !("INACTIVE".equals(member.status())
-                    && "WORK_ENDED".equals(member.statusReason()))) throw conflict();
-            roles.lockRoleForScheduledActivation(renewal.getRoleId(), renewal.getWorkingScope(), branch.merchantId(), branch.groupId());
+                    && "WORK_ENDED".equals(member.statusReason())))
+                throw conflict();
+            roles.lockRoleForScheduledActivation(renewal.getRoleId(), renewal.getWorkingScope(), branch.merchantId(),
+                    branch.groupId());
             String system = "SYSTEM_WORKING_SCHEDULER";
             if (!"INACTIVE".equals(oldWork.getWorkingStatus())) {
                 String before = writer.snapshot(oldWork, member);
@@ -396,14 +443,16 @@ public class WorkingRenewalService {
     @Transactional(readOnly = true)
     public Page<RenewalResponse> managed(Pageable pageable) {
         var actor = actors.current();
-        if (!permissions.allowed(actor, MANAGE) || actor.membershipScope() == null) throw denied();
+        if (!permissions.allowed(actor, MANAGE) || actor.membershipScope() == null)
+            throw denied();
         String space = switch (actor.membershipScope()) {
             case "STORE" -> actor.storeId();
             case "MERCHANT" -> actor.merchantId();
             case "GROUP" -> actor.groupId();
             default -> null;
         };
-        if (space == null) throw denied();
+        if (space == null)
+            throw denied();
         return renewals.findByWorkingScopeAndWorkingSpaceIdAndMemberIdNotOrderByCreatedAtDescRenewalIdDesc(
                 actor.membershipScope(), space, actor.membershipId(), pageable).map(this::view);
     }
@@ -419,7 +468,8 @@ public class WorkingRenewalService {
         } else {
             var actor = actors.current();
             if (!(directManager(actor, source(renewal)) && permissions.allowed(actor, MANAGE))
-                    && !(eligibleReviewer(renewal, actor) && permissions.allowed(actor, APPROVE))) throw denied();
+                    && !(eligibleReviewer(renewal, actor) && permissions.allowed(actor, APPROVE)))
+                throw denied();
         }
         return view(renewal);
     }
@@ -427,17 +477,23 @@ public class WorkingRenewalService {
     private void requireOwnReadAccess(String memberId) {
         var member = members.findById(memberId).orElseThrow(this::denied);
         if (!"ACTIVE".equals(member.status()) && !("INACTIVE".equals(member.status())
-                && "WORK_ENDED".equals(member.statusReason()))) throw denied();
+                && "WORK_ENDED".equals(member.statusReason())))
+            throw denied();
         var current = workings.findByMemberIdAndWorkingStatusIn(memberId, List.of("PENDING", "WORKING"));
-        if (current.size() > 1) throw denied();
-        if (!current.isEmpty()) writer.findBranch(current.getFirst(), true);
+        if (current.size() > 1)
+            throw denied();
+        if (!current.isEmpty())
+            writer.findBranch(current.getFirst(), true);
     }
 
     private RenewalResponse view(MemberWorkingRenewal row) {
         return new RenewalResponse(row.getRenewalId(), row.getWorkingId(), row.getMemberId(), row.getWorkingScope(),
-                row.getWorkingSpaceId(), row.getRoleId(), row.getWorkingStart(), row.getWorkingEnd(), row.getTimeZoneId(),
-                row.getDescription(), row.getStatus(), row.getContentRevision(), row.getContentHash(), row.getSignedAt(),
-                row.getDecidedAt(), row.getDecidedBy(), row.getDecisionReason(), row.getNewWorkingId(), row.getPreviousRenewalId(), row.getVersion(),
+                row.getWorkingSpaceId(), row.getRoleId(), row.getWorkingStart(), row.getWorkingEnd(),
+                row.getTimeZoneId(),
+                row.getDescription(), row.getStatus(), row.getContentRevision(), row.getContentHash(),
+                row.getSignedAt(),
+                row.getDecidedAt(), row.getDecidedBy(), row.getDecisionReason(), row.getNewWorkingId(),
+                row.getPreviousRenewalId(), row.getVersion(),
                 row.getCancelledBy(), row.getCancellationReason(), row.getCancelledAt());
     }
 }

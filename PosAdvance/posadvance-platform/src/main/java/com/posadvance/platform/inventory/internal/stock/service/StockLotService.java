@@ -13,6 +13,8 @@ import com.posadvance.platform.inventory.internal.stock.entity.StoreLotPriority;
 import com.posadvance.platform.inventory.internal.stock.repository.LotBalanceRepository;
 import com.posadvance.platform.inventory.internal.stock.repository.StockLotRepository;
 import com.posadvance.platform.inventory.internal.stock.repository.StoreLotPriorityRepository;
+import com.posadvance.platform.product.api.enums.InventoryTrackingMode;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -44,17 +46,21 @@ public class StockLotService {
         Optional<StockLot> existing = lotRepository.findByStoreIdAndMerchantProductIdAndLotCode(
                 request.getStoreId(), request.getMerchantProductId(), request.getLotCode());
         if (existing.isPresent()) {
-            throw new BusinessException("Mã lô '" + request.getLotCode() + "' đã tồn tại cho sản phẩm này", HttpStatus.CONFLICT);
+            throw new BusinessException("Mã lô '" + request.getLotCode() + "' đã tồn tại cho sản phẩm này",
+                    HttpStatus.CONFLICT);
         }
 
-        java.util.UUID configurationId=null;
+        java.util.UUID configurationId = null;
         BigDecimal initialOnHand = BigDecimal.ZERO;
         if (request.getReceiptId() != null && !request.getReceiptId().isBlank()) {
             com.posadvance.platform.inventory.internal.stock.entity.StockReceipt receipt = receiptRepository
                     .findByIdAndMerchantIdWithLock(request.getReceiptId(), merchantId)
-                    .orElseThrow(() -> new BusinessException("Chứng từ nhập kho không tồn tại: " + request.getReceiptId(), HttpStatus.BAD_REQUEST));
-            if (!receipt.getStoreId().equals(request.getStoreId()) || receipt.getStatus() != com.posadvance.platform.inventory.internal.stock.enums.StockDocumentStatus.POSTED) {
-                throw new BusinessException("Chứng từ nhập kho không hợp lệ hoặc chưa được ghi sổ (POSTED)", HttpStatus.BAD_REQUEST);
+                    .orElseThrow(() -> new BusinessException(
+                            "Chứng từ nhập kho không tồn tại: " + request.getReceiptId(), HttpStatus.BAD_REQUEST));
+            if (!receipt.getStoreId().equals(request.getStoreId()) || receipt
+                    .getStatus() != com.posadvance.platform.inventory.internal.stock.enums.StockDocumentStatus.POSTED) {
+                throw new BusinessException("Chứng từ nhập kho không hợp lệ hoặc chưa được ghi sổ (POSTED)",
+                        HttpStatus.BAD_REQUEST);
             }
 
             BigDecimal itemTotalReceived = receipt.getItems().stream()
@@ -64,12 +70,15 @@ public class StockLotService {
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
 
             if (itemTotalReceived.compareTo(BigDecimal.ZERO) <= 0) {
-                throw new BusinessException("Chứng từ nhập kho không chứa sản phẩm: " + request.getMerchantProductId(), HttpStatus.BAD_REQUEST);
+                throw new BusinessException("Chứng từ nhập kho không chứa sản phẩm: " + request.getMerchantProductId(),
+                        HttpStatus.BAD_REQUEST);
             }
 
             BigDecimal requestedQty = request.getInitialQty() != null ? request.getInitialQty() : BigDecimal.ZERO;
             if (requestedQty.compareTo(BigDecimal.ZERO) <= 0) {
-                throw new BusinessException("Số lượng khởi tạo cho lô hàng phải lớn hơn 0 khi gắn với chứng từ nhập kho", HttpStatus.BAD_REQUEST);
+                throw new BusinessException(
+                        "Số lượng khởi tạo cho lô hàng phải lớn hơn 0 khi gắn với chứng từ nhập kho",
+                        HttpStatus.BAD_REQUEST);
             }
 
             BigDecimal existingAllocatedQty = lotRepository.sumInitialQtyByReceiptIdAndMerchantProductId(
@@ -77,12 +86,16 @@ public class StockLotService {
 
             if (existingAllocatedQty.add(requestedQty).compareTo(itemTotalReceived) > 0) {
                 throw new BusinessException(
-                        "Tổng số lượng các lô (" + existingAllocatedQty.add(requestedQty) + ") vượt quá số lượng trên phiếu nhập (" + itemTotalReceived + ")",
-                        HttpStatus.BAD_REQUEST
-                );
+                        "Tổng số lượng các lô (" + existingAllocatedQty.add(requestedQty)
+                                + ") vượt quá số lượng trên phiếu nhập (" + itemTotalReceived + ")",
+                        HttpStatus.BAD_REQUEST);
             }
-            var versions=receipt.getItems().stream().filter(it->it.getMerchantProductId().equals(request.getMerchantProductId())).map(com.posadvance.platform.inventory.internal.stock.entity.StockReceiptItem::getConfigurationId).distinct().toList();
-            if(versions.size()==1)configurationId=versions.getFirst(); // Unknown historical evidence remains null.
+            var versions = receipt.getItems().stream()
+                    .filter(it -> it.getMerchantProductId().equals(request.getMerchantProductId()))
+                    .map(com.posadvance.platform.inventory.internal.stock.entity.StockReceiptItem::getConfigurationId)
+                    .distinct().toList();
+            if (versions.size() == 1)
+                configurationId = versions.getFirst(); // Unknown historical evidence remains null.
             initialOnHand = requestedQty;
         }
 
@@ -156,7 +169,8 @@ public class StockLotService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lô hàng: " + request.getLotId()));
         // Phân bổ thủ công chỉ áp dụng cho lô thuộc đúng Merchant của actor,
         // đúng cửa hàng và sản phẩm trong yêu cầu; lệch scope coi như không tồn tại.
-        // Null-safe fail-closed: thiếu merchant/store/product coi như không tồn tại, không NPE.
+        // Null-safe fail-closed: thiếu merchant/store/product coi như không tồn tại,
+        // không NPE.
         if (actor.merchantId() == null || !actor.merchantId().equals(lot.getMerchantId())
                 || request.getStoreId() == null || !request.getStoreId().equals(lot.getStoreId())
                 || request.getMerchantProductId() == null
@@ -191,14 +205,16 @@ public class StockLotService {
         }
 
         StoreLotPriority saved = priorityRepository.save(priority);
-        log.info("Cấu hình ưu tiên lô hàng thành công: lotId={}, rank={}", request.getLotId(), request.getPriorityRank());
+        log.info("Cấu hình ưu tiên lô hàng thành công: lotId={}, rank={}", request.getLotId(),
+                request.getPriorityRank());
         return mapToPriorityResponse(saved);
     }
 
     @Transactional(readOnly = true)
     public List<StoreLotPriorityResponse> listPriorities(String storeId, String merchantProductId) {
         String merchantId = actorContextProvider.current().merchantId();
-        return priorityRepository.findByStoreIdAndMerchantProductIdAndIsActiveTrueOrderByPriorityRankAsc(storeId, merchantProductId)
+        return priorityRepository
+                .findByStoreIdAndMerchantProductIdAndIsActiveTrueOrderByPriorityRankAsc(storeId, merchantProductId)
                 .stream().filter(pr -> merchantId != null && merchantId.equals(pr.getMerchantId()))
                 .map(this::mapToPriorityResponse)
                 .toList();
@@ -226,7 +242,8 @@ public class StockLotService {
         String merchantId = actor.merchantId();
         List<LotBalance> allStoreLotBalances = balanceRepository.findAll().stream()
                 .filter(b -> storeId.equals(b.getStoreId()) && merchantId.equals(b.getMerchantId()))
-                .filter(b -> targetProductId == null || targetProductId.isBlank() || targetProductId.equals(b.getMerchantProductId()))
+                .filter(b -> targetProductId == null || targetProductId.isBlank()
+                        || targetProductId.equals(b.getMerchantProductId()))
                 .toList();
 
         Map<String, BigDecimal> lotTotals = new HashMap<>();
@@ -238,7 +255,8 @@ public class StockLotService {
 
         var invBalances = inventoryBalanceRepository.findByMerchantIdAndStoreId(
                 merchantId, storeId, org.springframework.data.domain.Pageable.unpaged()).getContent().stream()
-                .filter(inv -> targetProductId == null || targetProductId.isBlank() || targetProductId.equals(inv.getMerchantProductId()))
+                .filter(inv -> targetProductId == null || targetProductId.isBlank()
+                        || targetProductId.equals(inv.getMerchantProductId()))
                 .toList();
 
         List<Map<String, Object>> checks = new ArrayList<>();
@@ -253,10 +271,11 @@ public class StockLotService {
 
             boolean matched;
             String status;
-            if (trackingMode == com.posadvance.platform.catalog.api.enums.InventoryTrackingMode.LOT_TRACKED) {
+            if (trackingMode == InventoryTrackingMode.LOT_TRACKED) {
                 matched = (difference.compareTo(BigDecimal.ZERO) == 0);
                 status = matched ? "MATCHED" : "MISMATCHED";
-                if (!matched) allMatched = false;
+                if (!matched)
+                    allMatched = false;
             } else {
                 if (lotTotal.compareTo(BigDecimal.ZERO) > 0) {
                     matched = false;

@@ -15,28 +15,52 @@ import com.posadvance.platform.common.context.CurrentActorContext;
 public interface BusinessRoleQueryApi {
     /** Chỉ dùng để gắn Role Owner hệ thống trong transaction Setup Wizard. */
     String lockSystemMerchantOwnerRole();
+
     /** Chỉ dùng trong transaction nâng cấp Group Owner. */
     String lockSystemGroupOwnerRole();
 
     String lockSystemGroupOwnerRoleForSetup();
 
-    /** Kiểm tra Role Store và Permission còn hiệu lực cho đồng bộ identity nội bộ. */
+    /**
+     * Kiểm tra Role Store và Permission còn hiệu lực cho đồng bộ identity nội bộ.
+     */
     boolean isUsableForNativeStore(String roleId, String merchantId);
-    /** Kiểm tra Role tại giờ kích hoạt. Chỉ đọc và khóa Role/Permission trong transaction. */
+
+    /**
+     * Kiểm tra Role tại giờ kích hoạt. Chỉ đọc và khóa Role/Permission trong
+     * transaction.
+     */
     void lockRoleForScheduledActivation(String roleId, String scope, String merchantId, String groupId);
+
     /** Nội bộ Workflow: caller xác minh actor và permission trước khi gọi. */
     InvitationRoleSnapshot inspectInvitationRole(CurrentActorContext actor, String roleId, String targetScope);
-    record InvitationCandidate(String roleId, String name, String roleScope, long version) {}
+
+    record InvitationCandidate(
+            String roleId,
+            String name,
+            String roleScope,
+            long version) {
+    }
 
     /** Caller kiểm tra quyền mời và nhánh đích trước khi truy vấn. */
     List<InvitationCandidate> invitationCandidates(CurrentActorContext actor, String targetScope);
 
     /** Chỉ gọi trong transaction ghi sau khi đã khóa actor và phân công đích. */
-    RoleSummaryDto lockAssignableRole(String roleId, String targetMembershipId, String targetScope, String targetSpaceId);
-    /** Chỉ dùng trong transaction chuyển Member từ Role mẫu sang bản sao thuộc Merchant. */
+    RoleSummaryDto lockAssignableRole(String roleId, String targetMembershipId, String targetScope,
+            String targetSpaceId);
+
+    /**
+     * Chỉ dùng trong transaction chuyển Member từ Role mẫu sang bản sao thuộc
+     * Merchant.
+     */
     void lockTemplateReplacement(String templateRoleId, String newRoleId, String merchantId);
-    /** Kiểm tra dữ liệu Role trong workspace hiện tại; không thay thế kiểm tra quyền. */
+
+    /**
+     * Kiểm tra dữ liệu Role trong workspace hiện tại; không thay thế kiểm tra
+     * quyền.
+     */
     boolean isActiveInCurrentWorkspace(String roleId);
+
     /** Kiểm tra Role hiệu lực của actor đã được Member xác thực. */
     boolean hasActiveRole(CurrentActorContext actor);
 
@@ -46,9 +70,11 @@ public interface BusinessRoleQueryApi {
     /** Lấy Role đang gắn với actor hiện tại; không cấp quyền quản lý Role. */
     Optional<BusinessRolesResponse> findOwnActiveRole();
 
-    /** Lấy thông tin nhận diện hiện tại của Role trong lịch sử của chính identity đã xác thực. */
+    /**
+     * Lấy thông tin nhận diện hiện tại của Role trong lịch sử của chính identity đã
+     * xác thực.
+     */
     List<HistoricalRoleSummary> ownHistoricalRoles(String domain, String assignmentId);
-
 
     Page<BusinessRolesResponse> search(Pageable page, String merchantId, String keyword);
 

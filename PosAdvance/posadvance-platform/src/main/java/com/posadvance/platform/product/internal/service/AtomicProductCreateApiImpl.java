@@ -60,7 +60,10 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
         return actor;
     }
 
-    /** SKU/barcode duy nhất theo Merchant qua quan hệ ownership, không toàn hệ thống. */
+    /**
+     * SKU/barcode duy nhất theo Merchant qua quan hệ ownership, không toàn hệ
+     * thống.
+     */
     private void requireSkuBarcodeUnique(String merchantId, String sku, String barcode) {
         List<String> ownedIds = assignmentRepository.findByMerchantId(merchantId).stream()
                 .map(MerchantProductAssignment::getProductId).toList();
@@ -151,14 +154,17 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
                 .unitCode(canonicalUnitCode)
                 .status("ACTIVE")
                 .vatClassification(command.vatClassification().name())
+                .productKind(productKind.name())
                 .build());
         // ProductType/ProductKind ghi bang JDBC de khong phu thuoc entity cu;
         // merchant_products la bang mirror legacy, chi UPDATE neu co dong.
-        jdbcTemplate.update("UPDATE product_schema.products SET product_type = ?, product_kind = ? WHERE product_id = ?",
+        jdbcTemplate.update(
+                "UPDATE product_schema.products SET product_type = ?, product_kind = ? WHERE product_id = ?",
                 command.productType() == null ? null : command.productType().name(),
                 productKind.name(),
                 saved.getProductId());
-        jdbcTemplate.update("UPDATE product_schema.merchant_products SET product_type = ? WHERE product_id = ? AND merchant_id = ?",
+        jdbcTemplate.update(
+                "UPDATE product_schema.merchant_products SET product_type = ? WHERE product_id = ? AND merchant_id = ?",
                 command.productType() == null ? null : command.productType().name(),
                 saved.getProductId(), actor.merchantId());
         assignmentRepository.save(MerchantProductAssignment.builder()
@@ -176,7 +182,8 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
                         saved.getProductId(), null, command.initialPrice(),
                         isNullOrBlank(command.currencyCode()) ? "VND" : command.currencyCode().trim(),
                         (command.priceTaxBasis() == null
-                                ? PriceTaxBasis.INCLUSIVE_TAX : command.priceTaxBasis()).name(),
+                                ? PriceTaxBasis.INCLUSIVE_TAX
+                                : command.priceTaxBasis()).name(),
                         actor.membershipId()));
         return new Result(saved.getProductId(), command.categoryId().trim(), saved.getStatus());
     }
@@ -184,7 +191,7 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
     @Override
     @Transactional
     public Result copyOnCustomize(String sourceProductId, BigDecimal initialPrice,
-                                  PriceTaxBasis priceTaxBasis, String currencyCode) {
+            PriceTaxBasis priceTaxBasis, String currencyCode) {
         CurrentActorContext actor = requireMerchantActor();
         Product source = productRepository.findByProductId(sourceProductId)
                 .orElseThrow(() -> new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
@@ -196,7 +203,8 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
             throw new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND);
         }
         VatClassification vat = isNullOrBlank(source.getVatClassification())
-                ? null : VatClassification.valueOf(source.getVatClassification());
+                ? null
+                : VatClassification.valueOf(source.getVatClassification());
         if (vat == null) {
             throw new BusinessException("PRODUCT_VAT_NOT_CONFIGURED", HttpStatus.CONFLICT);
         }

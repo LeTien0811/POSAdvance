@@ -89,7 +89,8 @@ export class ProductService {
       map((res) => {
         const data = (res as { data?: unknown })?.data ?? res;
         const pageData = (typeof data === 'object' && data !== null ? data : {}) as {
-          content?: PricingRowDto[]; totalElements?: number };
+          content?: PricingRowDto[]; totalElements?: number
+        };
         if (generation === this.generation) {
           this._totalProducts.set(pageData.totalElements ?? 0);
         }
@@ -135,15 +136,15 @@ export class ProductService {
     const unitCode = (product.unitCode || product.baseUnit || '').trim();
     const invalid = !product.name?.trim() ? 'Thiếu tên sản phẩm.'
       : !String(product.categoryId ?? '').trim() ? 'Thiếu danh mục sản phẩm.'
-      : !unitCode ? 'Thiếu đơn vị tính gốc.'
-      : !vatClassification ? 'Chưa chọn phân loại thuế GTGT (mã hồ sơ thuế) cho sản phẩm.'
-      : !(typeof initialPrice === 'number' && Number.isFinite(initialPrice) && initialPrice > 0)
-        ? 'Giá khởi tạo phải lớn hơn 0.'
-      : product.status && product.status.toUpperCase() !== 'ACTIVE'
-        ? 'Sản phẩm tạo mới luôn ở trạng thái ACTIVE.'
-      : product.imageUrl || product.sourceTemplateId
-        ? 'Backend chưa hỗ trợ ảnh/mẫu nguồn khi tạo sản phẩm.'
-      : null;
+        : !unitCode ? 'Thiếu đơn vị tính gốc.'
+          : !vatClassification ? 'Chưa chọn phân loại thuế GTGT (mã hồ sơ thuế) cho sản phẩm.'
+            : !(typeof initialPrice === 'number' && Number.isFinite(initialPrice) && initialPrice > 0)
+              ? 'Giá khởi tạo phải lớn hơn 0.'
+              : product.status && product.status.toUpperCase() !== 'ACTIVE'
+                ? 'Sản phẩm tạo mới luôn ở trạng thái ACTIVE.'
+                : product.imageUrl || product.sourceTemplateId
+                  ? 'Backend chưa hỗ trợ ảnh/mẫu nguồn khi tạo sản phẩm.'
+                  : null;
     if (invalid) return this.rejectMutation(invalid);
     // storeId cố ý không gửi: Product thuộc Merchant trong WorkingContext.
     const body = {

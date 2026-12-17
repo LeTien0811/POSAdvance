@@ -50,7 +50,7 @@ import {
 @Component({
   selector: 'app-product-list',
   standalone: true,
-  imports: [HasPermissionDirective, 
+  imports: [HasPermissionDirective,
     CommonModule,
     FormsModule,
     TableModule,
@@ -123,6 +123,18 @@ export class ProductListPage implements OnInit {
   readonly storeProducts = computed(() => this.queryService.storeProducts());
   readonly matrixProducts = computed(() => this.queryService.matrixProducts());
   readonly isLoading = computed(() => this.queryService.isLoading());
+
+  readonly selectedKindFilter = signal<
+    'ALL' | 'GOODS' | 'SERVICE' | 'UNCLASSIFIED'
+  >('ALL');
+
+  onKindFilterChange(
+    kind: 'ALL' | 'GOODS' | 'SERVICE' | 'UNCLASSIFIED'
+  ): void {
+    this.selectedKindFilter.set(kind);
+    this.page.set(0);
+    this.loadData();
+  }
 
   private listRequest?: Subscription;
   constructor() {
@@ -409,12 +421,12 @@ export class ProductListPage implements OnInit {
 
   // --- Thư viện mẫu & Onboarding ---
   openTemplateLibrary(): void {
-    if (!this.authorization.canAccess({allOf: [this.permissions.PRODUCT.MANAGEMENT, this.permissions.PRODUCT.CATALOG]})) return;
+    if (!this.authorization.canAccess({ allOf: [this.permissions.PRODUCT.MANAGEMENT, this.permissions.PRODUCT.CATALOG] })) return;
     this.isTemplateLibraryModalOpen.set(true);
   }
 
   onUseTemplateFromOnboarding(): void {
-    if (!this.authorization.canAccess({allOf: [this.permissions.PRODUCT.MANAGEMENT, this.permissions.PRODUCT.CATALOG]})) return;
+    if (!this.authorization.canAccess({ allOf: [this.permissions.PRODUCT.MANAGEMENT, this.permissions.PRODUCT.CATALOG] })) return;
     this.isOnboardingModalOpen.set(false);
     this.isTemplateLibraryModalOpen.set(true);
   }
@@ -488,7 +500,7 @@ export class ProductListPage implements OnInit {
           this.isOnboardingModalOpen.set(true);
         }
       },
-      error: () => {},
+      error: () => { },
     });
   }
 }

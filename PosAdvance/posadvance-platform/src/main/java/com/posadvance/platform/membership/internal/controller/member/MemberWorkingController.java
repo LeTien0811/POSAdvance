@@ -27,10 +27,17 @@ public class MemberWorkingController {
     private final MemberWorkingQueryApi queries;
     private final MemberWorkingWriteApi writes;
 
-    public record RoleChange(String roleId, String reason) {}
-    public record BulkRoleChange(List<String> workingIds, String roleId, String reason) {}
-    public record DateChange(LocalDate start, LocalDate end, String timeZoneId, String reason) {}
-    public record ChangeReason(String reason) {}
+    public record RoleChange(String roleId, String reason) {
+    }
+
+    public record BulkRoleChange(List<String> workingIds, String roleId, String reason) {
+    }
+
+    public record DateChange(LocalDate start, LocalDate end, String timeZoneId, String reason) {
+    }
+
+    public record ChangeReason(String reason) {
+    }
 
     @GetMapping("/me")
     public Optional<WorkingContextView> ownCurrent() {
@@ -65,7 +72,8 @@ public class MemberWorkingController {
     @PutMapping("/{workingId}/term")
     @RequirePermission(action = "MEMBERSHIP_MANAGEMENT", resourceType = "MEMBERSHIP")
     public WorkingContextView term(@PathVariable String workingId, @RequestBody DateChange request) {
-        return writes.updateTimeWorking(workingId, request.start(), request.end(), request.timeZoneId(), request.reason());
+        return writes.updateTimeWorking(workingId, request.start(), request.end(), request.timeZoneId(),
+                request.reason());
     }
 
     @PostMapping("/{workingId}/activate")
@@ -92,7 +100,9 @@ public class MemberWorkingController {
         return writes.activateMember(workingId, request.reason());
     }
 
-    public record BulkMemberStatus(List<String> workingIds, @jakarta.validation.constraints.NotNull Boolean suspended, String reason) {}
+    public record BulkMemberStatus(List<String> workingIds, @jakarta.validation.constraints.NotNull Boolean suspended,
+            String reason) {
+    }
 
     @PostMapping("/members/status")
     @RequirePermission(action = "MEMBERSHIP_MANAGEMENT", resourceType = "MEMBERSHIP")
@@ -106,7 +116,8 @@ public class MemberWorkingController {
             @RequestParam String spaceId, @RequestParam(required = false) String memberId,
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return queries.directory(scope, spaceId, memberId, keyword, PageRequest.of(Math.max(0, page), Math.clamp(size, 1, 100)));
+        return queries.directory(scope, spaceId, memberId, keyword,
+                PageRequest.of(Math.max(0, page), Math.clamp(size, 1, 100)));
     }
 
     @GetMapping("/{workingId}")

@@ -11,6 +11,7 @@ import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.exception.BusinessException;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import com.posadvance.platform.product.api.MerchantProductCategoryApi;
 
 import java.util.List;
 import java.util.Optional;
@@ -28,13 +29,17 @@ class CategoryScopeSecurityTest {
 
     private final CategoryRepository categories = mock(CategoryRepository.class);
     private final MerchantCategoryRepository assignments = mock(MerchantCategoryRepository.class);
-    private final ProductCategoryAssignmentQueryApi productAssignments =
-            mock(ProductCategoryAssignmentQueryApi.class);
+    private final ProductCategoryAssignmentQueryApi productAssignments = mock(ProductCategoryAssignmentQueryApi.class);
     private final CurrentActorContextProvider actors = mock(CurrentActorContextProvider.class);
-    private final CategoryQueryApiImpl query =
-            new CategoryQueryApiImpl(categories, assignments, productAssignments, actors);
-    private final CategoryWriteApiWriteImpl write =
-            new CategoryWriteApiWriteImpl(categories, assignments, actors);
+    private final CategoryQueryApiImpl query = new CategoryQueryApiImpl(categories, assignments, productAssignments,
+            actors);
+    private final MerchantProductCategoryApi productCategoryApi = mock(MerchantProductCategoryApi.class);
+
+    private final CategoryWriteApiWriteImpl write = new CategoryWriteApiWriteImpl(
+            categories,
+            assignments,
+            actors,
+            productCategoryApi);
 
     private CurrentActorContext actor(String merchantId) {
         return new CurrentActorContext("MERCHANT", "subject-1", "member-1", merchantId,

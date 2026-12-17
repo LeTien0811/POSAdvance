@@ -25,7 +25,9 @@ public record CurrentActorContext(
         String workingId,
         String roleId) {
 
-    /** Compatibility constructor: selectors cũ không tự chứng minh Group hoặc Role. */
+    /**
+     * Compatibility constructor: selectors cũ không tự chứng minh Group hoặc Role.
+     */
     public CurrentActorContext(String membershipScope, String subject, String membershipId, String merchantId,
             String membershipType, MembershipDomain membershipDomain, String storeId, String storeAssignmentId,
             Long storeAssignmentVersion, Long membershipVersion, String merchantAssignmentId,
@@ -94,9 +96,13 @@ public record CurrentActorContext(
                 groupId, workingId, roleId);
     }
 
-    /** Role của nhân viên scope Store gắn với phân công Store, kể cả khi thuộc Merchant. */
+    /**
+     * Role của nhân viên scope Store gắn với phân công Store, kể cả khi thuộc
+     * Merchant.
+     */
     public String workAssignmentId() {
-        if (workingId != null) return workingId;
+        if (workingId != null)
+            return workingId;
         if ("STORE".equals(membershipScope)) {
             return storeAssignmentId;
         }
@@ -107,7 +113,8 @@ public record CurrentActorContext(
     }
 
     public MembershipDomain workAssignmentDomain() {
-        if ("GROUP".equals(membershipScope)) return MembershipDomain.GROUP;
+        if ("GROUP".equals(membershipScope))
+            return MembershipDomain.GROUP;
         if ("STORE".equals(membershipScope)) {
             return MembershipDomain.STORE;
         }
@@ -118,7 +125,8 @@ public record CurrentActorContext(
     }
 
     public boolean assignmentOwner() {
-        if ("GROUP".equals(membershipScope)) return workingId != null && "GROUP_OWNER".equals(membershipType);
+        if ("GROUP".equals(membershipScope))
+            return workingId != null && "GROUP_OWNER".equals(membershipType);
         return (workingId != null || merchantAssignmentId != null) && !nativeStore()
                 && (("MERCHANT_OWNER".equals(membershipType) && "MERCHANT".equals(membershipScope))
                         || ("BUSINESS_OWNER".equals(membershipType) && "BUSINESS".equals(membershipScope)));

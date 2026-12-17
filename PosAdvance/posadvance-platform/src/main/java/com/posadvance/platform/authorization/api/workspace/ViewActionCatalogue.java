@@ -9,7 +9,8 @@ import java.util.Set;
 /**
  * Catalogue View/Action do Backend công bố cho hai Portal (AUTH-11, DEC-02/21).
  *
- * <p>View/Action chỉ phục vụ điều hướng giao diện, không phải bằng chứng cấp
+ * <p>
+ * View/Action chỉ phục vụ điều hướng giao diện, không phải bằng chứng cấp
  * quyền: mọi command vẫn phải qua Authorization và revalidate trong
  * transaction của module sở hữu. Catalogue ánh xạ permission code đã được cấp
  * thật cho actor sang View/Action tương ứng; permission chưa được cấp không
@@ -20,7 +21,9 @@ public final class ViewActionCatalogue {
     public record View(String id, List<String> actions) {
     }
 
-    /** Một permission cần kiểm tra qua authorizer chính thức để sinh View/Action. */
+    /**
+     * Một permission cần kiểm tra qua authorizer chính thức để sinh View/Action.
+     */
     public record PermissionView(String permission, String viewId, String action) {
     }
 
@@ -28,41 +31,44 @@ public final class ViewActionCatalogue {
     private static final Map<String, String[]> SYSTEM_VIEWS = new LinkedHashMap<>();
 
     static {
-        SYSTEM_VIEWS.put("SYSTEM_MEMBER_MANAGEMENT", new String[] {"SYSTEM_MEMBERS", "MANAGE"});
-        SYSTEM_VIEWS.put("SYSTEM_ROLE_MANAGEMENT", new String[] {"SYSTEM_ROLES", "MANAGE"});
-        SYSTEM_VIEWS.put("ROLE_MANAGEMENT", new String[] {"SYSTEM_ROLES", "MANAGE"});
-        SYSTEM_VIEWS.put("SYSTEM_CATEGORY_MANAGEMENT", new String[] {"SYSTEM_CATALOG", "MANAGE"});
-        SYSTEM_VIEWS.put("SYSTEM_AUDIT_READ", new String[] {"SYSTEM_AUDIT", "READ"});
-        SYSTEM_VIEWS.put("SYSTEM_GROUP_MANAGEMENT", new String[] {"SYSTEM_GROUPS", "MANAGE"});
-        SYSTEM_VIEWS.put("SYSTEM_MERCHANT_MANAGEMENT", new String[] {"SYSTEM_MERCHANTS", "MANAGE"});
-        SYSTEM_VIEWS.put("machine.rule.manage", new String[] {"AI_RULE_GOVERNANCE", "MANAGE"});
-        SYSTEM_VIEWS.put("machine.knowledge.review", new String[] {"AI_KNOWLEDGE_REVIEW", "REVIEW"});
-        SYSTEM_VIEWS.put("machine.knowledge.publish", new String[] {"AI_KNOWLEDGE_REVIEW", "PUBLISH"});
-        SYSTEM_VIEWS.put("machine.model.manage", new String[] {"AI_MODELS", "MANAGE"});
-        SYSTEM_VIEWS.put("machine.model.evaluate", new String[] {"AI_MODELS", "EVALUATE"});
-        SYSTEM_VIEWS.put("machine.runtime.read", new String[] {"AI_RUNTIME", "READ"});
-        SYSTEM_VIEWS.put("machine.job.monitor", new String[] {"AI_JOBS", "MONITOR"});
-        SYSTEM_VIEWS.put("machine.job.manage", new String[] {"AI_JOBS", "MANAGE"});
-        SYSTEM_VIEWS.put("machine.data_policy.manage", new String[] {"AI_DATA_GOVERNANCE", "MANAGE"});
-        SYSTEM_VIEWS.put("machine.membership.reconcile", new String[] {"AI_MEMBERSHIP_RECONCILIATION", "RECONCILE"});
+        SYSTEM_VIEWS.put("SYSTEM_MEMBER_MANAGEMENT", new String[] { "SYSTEM_MEMBERS", "MANAGE" });
+        SYSTEM_VIEWS.put("SYSTEM_ROLE_MANAGEMENT", new String[] { "SYSTEM_ROLES", "MANAGE" });
+        SYSTEM_VIEWS.put("ROLE_MANAGEMENT", new String[] { "SYSTEM_ROLES", "MANAGE" });
+        SYSTEM_VIEWS.put("SYSTEM_CATEGORY_MANAGEMENT", new String[] { "SYSTEM_CATALOG", "MANAGE" });
+        SYSTEM_VIEWS.put("SYSTEM_AUDIT_READ", new String[] { "SYSTEM_AUDIT", "READ" });
+        SYSTEM_VIEWS.put("SYSTEM_GROUP_MANAGEMENT", new String[] { "SYSTEM_GROUPS", "MANAGE" });
+        SYSTEM_VIEWS.put("SYSTEM_MERCHANT_MANAGEMENT", new String[] { "SYSTEM_MERCHANTS", "MANAGE" });
+        SYSTEM_VIEWS.put("machine.rule.manage", new String[] { "AI_RULE_GOVERNANCE", "MANAGE" });
+        SYSTEM_VIEWS.put("machine.knowledge.review", new String[] { "AI_KNOWLEDGE_REVIEW", "REVIEW" });
+        SYSTEM_VIEWS.put("machine.knowledge.publish", new String[] { "AI_KNOWLEDGE_REVIEW", "PUBLISH" });
+        SYSTEM_VIEWS.put("machine.model.manage", new String[] { "AI_MODELS", "MANAGE" });
+        SYSTEM_VIEWS.put("machine.model.evaluate", new String[] { "AI_MODELS", "EVALUATE" });
+        SYSTEM_VIEWS.put("machine.runtime.read", new String[] { "AI_RUNTIME", "READ" });
+        SYSTEM_VIEWS.put("machine.job.monitor", new String[] { "AI_JOBS", "MONITOR" });
+        SYSTEM_VIEWS.put("machine.job.manage", new String[] { "AI_JOBS", "MANAGE" });
+        SYSTEM_VIEWS.put("machine.data_policy.manage", new String[] { "AI_DATA_GOVERNANCE", "MANAGE" });
+        SYSTEM_VIEWS.put("machine.membership.reconcile", new String[] { "AI_MEMBERSHIP_RECONCILIATION", "RECONCILE" });
     }
 
     /** View nghiệp vụ Merchant Portal theo permission code đã cấp. */
     private static final Map<String, String[]> MERCHANT_VIEWS = new LinkedHashMap<>();
 
-    /** View vận hành nghiệp vụ Merchant/Store tách riêng để giữ tương thích GROUP_WORKSPACE/OVERVIEW/AI. */
+    /**
+     * View vận hành nghiệp vụ Merchant/Store tách riêng để giữ tương thích
+     * GROUP_WORKSPACE/OVERVIEW/AI.
+     */
     private static final Map<String, String[]> MERCHANT_BUSINESS_VIEWS = new LinkedHashMap<>();
 
     /** Mã canonical -> các (view, action legacy) tương đương ALIAS/CONSOLIDATE. */
     private static final Map<String, List<String[]>> CANONICAL_VIEWS = new LinkedHashMap<>();
 
     static {
-        MERCHANT_VIEWS.put("GROUP_DIRECTORY", new String[] {"GROUP_WORKSPACE", "READ"});
-        MERCHANT_VIEWS.put("GROUP_MANAGEMENT", new String[] {"GROUP_WORKSPACE", "EDIT_CAPABILITY_SELECTION"});
-        MERCHANT_VIEWS.put("MERCHANT_OVERVIEW", new String[] {"MERCHANT_OVERVIEW", "READ"});
-        MERCHANT_VIEWS.put("STORE_OVERVIEW", new String[] {"STORE_OVERVIEW", "READ"});
-        MERCHANT_VIEWS.put("machine.conversation.use", new String[] {"AI_ASSISTANT", "USE"});
-        MERCHANT_VIEWS.put("machine.document.use", new String[] {"AI_DOCUMENTS", "USE"});
+        MERCHANT_VIEWS.put("GROUP_DIRECTORY", new String[] { "GROUP_WORKSPACE", "READ" });
+        MERCHANT_VIEWS.put("GROUP_MANAGEMENT", new String[] { "GROUP_WORKSPACE", "EDIT_CAPABILITY_SELECTION" });
+        MERCHANT_VIEWS.put("MERCHANT_OVERVIEW", new String[] { "MERCHANT_OVERVIEW", "READ" });
+        MERCHANT_VIEWS.put("STORE_OVERVIEW", new String[] { "STORE_OVERVIEW", "READ" });
+        MERCHANT_VIEWS.put("machine.conversation.use", new String[] { "AI_ASSISTANT", "USE" });
+        MERCHANT_VIEWS.put("machine.document.use", new String[] { "AI_DOCUMENTS", "USE" });
 
         // Catalog & Sản phẩm & Giá
         registerBusinessView("CATEGORY_CATALOG", "CATEGORIES");
@@ -248,15 +254,22 @@ public final class ViewActionCatalogue {
         registerCanonicalView("INVENTORY_RECEIVE", "STOCK", "STOCK_RECEIPT_MANAGEMENT");
         registerCanonicalView("INVENTORY_TRANSFER", "STOCK", "STOCK_TRANSFER_MANAGEMENT");
         registerCanonicalView("STORE_READ", "STORES", "STORE_DIRECTORY");
+        registerCanonicalView("ORDER_CREATE", "POS", "POS_OPERATION");
+
+        registerCanonicalView(
+                "ORDER_PAYMENT_CONFIRM", "POS", "POS_OPERATION");
+
+        registerCanonicalView(
+                "ORDER_PAYMENT_CONFIRM_OWN", "POS", "POS_OPERATION");
     }
 
     private static void registerBusinessView(String permission, String viewId) {
-        MERCHANT_BUSINESS_VIEWS.put(permission, new String[] {viewId, permission});
+        MERCHANT_BUSINESS_VIEWS.put(permission, new String[] { viewId, permission });
     }
 
     private static void registerCanonicalView(String canonical, String viewId, String legacyAction) {
         CANONICAL_VIEWS.computeIfAbsent(canonical, key -> new ArrayList<>())
-                .add(new String[] {viewId, legacyAction});
+                .add(new String[] { viewId, legacyAction });
     }
 
     private ViewActionCatalogue() {
@@ -301,19 +314,27 @@ public final class ViewActionCatalogue {
                 .toList();
     }
 
-    /** View vận hành nghiệp vụ Merchant/Store; luôn kiểm tra lại qua AuthorizationApi. */
+    /**
+     * View vận hành nghiệp vụ Merchant/Store; luôn kiểm tra lại qua
+     * AuthorizationApi.
+     */
     public static List<PermissionView> merchantBusinessPermissionViews() {
         List<PermissionView> views = new ArrayList<>(MERCHANT_BUSINESS_VIEWS.entrySet().stream()
                 .map(entry -> new PermissionView(entry.getKey(), entry.getValue()[0], entry.getValue()[1]))
                 .toList());
-        // Kiểm tra authorizer theo mã canonical đã seed, phát action legacy tương đương.
-        CANONICAL_VIEWS.forEach((canonical, viewActions) -> viewActions.forEach(viewAction ->
-                views.add(new PermissionView(canonical, viewAction[0], viewAction[1]))));
+        // Kiểm tra authorizer theo mã canonical đã seed, phát action legacy tương
+        // đương.
+        CANONICAL_VIEWS.forEach((canonical, viewActions) -> viewActions
+                .forEach(viewAction -> views.add(new PermissionView(canonical, viewAction[0], viewAction[1]))));
         return List.copyOf(views);
     }
 
-    /** Kiểm tra nhanh xem Permission có thuộc catalogue vận hành Merchant/Store hay không. */
+    /**
+     * Kiểm tra nhanh xem Permission có thuộc catalogue vận hành Merchant/Store hay
+     * không.
+     */
     public static boolean isMerchantBusinessPermission(String permission) {
-        return permission != null && (MERCHANT_BUSINESS_VIEWS.containsKey(permission) || CANONICAL_VIEWS.containsKey(permission));
+        return permission != null
+                && (MERCHANT_BUSINESS_VIEWS.containsKey(permission) || CANONICAL_VIEWS.containsKey(permission));
     }
 }

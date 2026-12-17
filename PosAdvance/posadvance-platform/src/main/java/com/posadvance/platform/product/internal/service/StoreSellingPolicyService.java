@@ -19,8 +19,11 @@ public class StoreSellingPolicyService implements com.posadvance.platform.produc
     // không truy vấn trực tiếp schema của module khác từ Product.
     private final com.posadvance.platform.merchant.api.merchant.MerchantStoreAssignmentApi merchantStores;
 
-    public record SellingSetting(UUID storeId, UUID merchantProductId, boolean sellingEnabled) {}
-    public record UpdateSelling(UUID storeId, UUID merchantProductId, boolean sellingEnabled) {}
+    public record SellingSetting(UUID storeId, UUID merchantProductId, boolean sellingEnabled) {
+    }
+
+    public record UpdateSelling(UUID storeId, UUID merchantProductId, boolean sellingEnabled) {
+    }
 
     /**
      * StoreId do client gửi (query/body) nên phải kiểm tra thuộc đúng Merchant
@@ -47,7 +50,7 @@ public class StoreSellingPolicyService implements com.posadvance.platform.produc
                 FROM catalog_schema.store_product_selling_settings
                 WHERE merchant_id = ? AND store_id = ? ORDER BY merchant_product_id
                 """, (rs, i) -> new SellingSetting(rs.getObject(1, UUID.class),
-                        rs.getObject(2, UUID.class), rs.getBoolean(3)), merchantId, storeId);
+                rs.getObject(2, UUID.class), rs.getBoolean(3)), merchantId, storeId);
     }
 
     @Transactional
@@ -78,8 +81,10 @@ public class StoreSellingPolicyService implements com.posadvance.platform.produc
     }
 
     /** POS/checkout gọi trước khi bán: chỉ chặn khi có dòng tắt tường minh. */
-    @Override public boolean isSellingEnabled(UUID merchantId, UUID storeId, UUID merchantProductId) {
-        if (merchantId==null||storeId==null||merchantProductId==null) return false;
+    @Override
+    public boolean isSellingEnabled(UUID merchantId, UUID storeId, UUID merchantProductId) {
+        if (merchantId == null || storeId == null || merchantProductId == null)
+            return false;
         List<Boolean> rows = jdbc.queryForList("""
                 SELECT selling_enabled FROM catalog_schema.store_product_selling_settings
                 WHERE merchant_id = ? AND store_id = ? AND merchant_product_id = ?

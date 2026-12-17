@@ -13,8 +13,10 @@ INSERT INTO authorization_schema.permissions
 VALUES
  ('contract-accounting_reconciliation', 'ACCOUNTING_RECONCILIATION', 'ACCOUNTING', 'RECONCILIATION',
   'Đối soát kế toán', 'POSADVANCE', 'ACTIVE', NOW(), NOW())
-ON CONFLICT (permission_id) DO NOTHING;
+ON CONFLICT (code) DO NOTHING;
 
 UPDATE authorization_schema.permissions
-SET permission_scope = 'MERCHANT', delegable = true, grant_classification = 'REDELEGABLE'
+SET permission_scope = 'MERCHANT',
+    delegable = true,
+    grant_classification = 'REDELEGABLE'
 WHERE code = 'ACCOUNTING_RECONCILIATION';

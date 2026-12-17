@@ -60,7 +60,8 @@ public class SecurityConfig {
         this.mobileOrigin = parseAllowedOrigin(mobileUrl, "app.mobile-url");
     }
 
-    // Constructor tương thích cho test/bean cũ: mobile auth tắt (mobileCodes null, handler tự bỏ qua).
+    // Constructor tương thích cho test/bean cũ: mobile auth tắt (mobileCodes null,
+    // handler tự bỏ qua).
     public SecurityConfig(
             ReactiveClientRegistrationRepository clientRegistrationRepository,
             String webUrl,
@@ -68,7 +69,8 @@ public class SecurityConfig {
         this(clientRegistrationRepository, webUrl, mobileUrl, null, "posadvance://auth/callback");
     }
 
-    // CSRF chỉ miễn đúng POST exchange (code một lần + state); mọi mutation khác vẫn cần token.
+    // CSRF chỉ miễn đúng POST exchange (code một lần + state); mọi mutation khác
+    // vẫn cần token.
     static boolean requiresCsrfProtection(HttpMethod method, String path) {
         boolean safeMethod = method == HttpMethod.GET || method == HttpMethod.HEAD
                 || method == HttpMethod.OPTIONS || method == HttpMethod.TRACE;
@@ -84,8 +86,8 @@ public class SecurityConfig {
         return exchange -> requiresCsrfProtection(
                 exchange.getRequest().getMethod(),
                 exchange.getRequest().getPath().value())
-                ? ServerWebExchangeMatcher.MatchResult.match()
-                : ServerWebExchangeMatcher.MatchResult.notMatch();
+                        ? ServerWebExchangeMatcher.MatchResult.match()
+                        : ServerWebExchangeMatcher.MatchResult.notMatch();
     }
 
     private static URI parseAllowedOrigin(String rawUrl, String propertyName) {
@@ -108,7 +110,8 @@ public class SecurityConfig {
         return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
     }
 
-    // So khớp chính xác (scheme, host, port) và từ chối userInfo để tránh bypass dạng prefix như localhost:4200.evil.com.
+    // So khớp chính xác (scheme, host, port) và từ chối userInfo để tránh bypass
+    // dạng prefix như localhost:4200.evil.com.
     static boolean isSameOrigin(URI candidate, URI allowedOrigin) {
         if (candidate == null || allowedOrigin == null || !candidate.isAbsolute()) {
             return false;
@@ -148,7 +151,8 @@ public class SecurityConfig {
         }
     }
 
-    // Xác định URL đích an toàn sau login cho đúng Portal phát sinh yêu cầu (Merchant Portal hoặc System Portal).
+    // Xác định URL đích an toàn sau login cho đúng Portal phát sinh yêu cầu
+    // (Merchant Portal hoặc System Portal).
     String resolveSafePortalRedirect(ServerWebExchange exchange) {
         String referer = exchange.getRequest().getHeaders().getFirst("Referer");
         URI matchedFromReferer = matchAllowedPortalOrigin(referer);
@@ -184,12 +188,12 @@ public class SecurityConfig {
     }
 
     private ServerLogoutSuccessHandler oidcLogoutSuccessHandler() {
-        OidcClientInitiatedServerLogoutSuccessHandler webLogout =
-                new OidcClientInitiatedServerLogoutSuccessHandler(this.clientRegistrationRepository);
+        OidcClientInitiatedServerLogoutSuccessHandler webLogout = new OidcClientInitiatedServerLogoutSuccessHandler(
+                this.clientRegistrationRepository);
         webLogout.setPostLogoutRedirectUri(toOriginString(webOrigin));
 
-        OidcClientInitiatedServerLogoutSuccessHandler mobileLogout =
-                new OidcClientInitiatedServerLogoutSuccessHandler(this.clientRegistrationRepository);
+        OidcClientInitiatedServerLogoutSuccessHandler mobileLogout = new OidcClientInitiatedServerLogoutSuccessHandler(
+                this.clientRegistrationRepository);
         mobileLogout.setPostLogoutRedirectUri(toOriginString(mobileOrigin));
 
         String mobileBase = toOriginString(mobileOrigin);
@@ -216,9 +220,11 @@ public class SecurityConfig {
         http.csrf(csrf -> csrf
                 .csrfTokenRepository(csrfRepository)
                 .csrfTokenRequestHandler(requestHandler)
-                // A1: app native chưa có cookie/CSRF khi đổi one-time code; code dùng một lần + state là bằng chứng.
-                .requireCsrfProtectionMatcher(csrfProtectionMatcher())
-                .cors(Customizer.withDefaults())
+                // A1: app native chưa có cookie/CSRF khi đổi one-time code; code dùng một lần +
+                // state là bằng chứng.
+                .requireCsrfProtectionMatcher(csrfProtectionMatcher()));
+
+        http.cors(Customizer.withDefaults()).cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers(HttpMethod.OPTIONS).permitAll()
                         // Chặn tuyệt đối các endpoint nội bộ của Core và Machine tại BFF edge.
@@ -229,13 +235,16 @@ public class SecurityConfig {
                         .pathMatchers("/api/v1/auth/mobile/start", "/api/v1/auth/mobile/exchange").permitAll()
                         .anyExchange().authenticated())
                 .requestCache(cache -> cache.requestCache(NoOpServerRequestCache.getInstance()))
-                // Lưu Portal đích vào session nếu người dùng đi thẳng tới /oauth2/authorization/* từ Portal mà chưa qua /api/* 401.
+                // Lưu Portal đích vào session nếu người dùng đi thẳng tới
+                // /oauth2/authorization/* từ Portal mà chưa qua /api/* 401.
                 .addFilterBefore((exchange, chain) -> {
                     String path = exchange.getRequest().getPath().value();
                     if (path.startsWith(OAUTH2_AUTHORIZATION_PREFIX)) {
-                        URI fromHeader = matchAllowedPortalOrigin(exchange.getRequest().getHeaders().getFirst("Referer"));
+                        URI fromHeader = matchAllowedPortalOrigin(
+                                exchange.getRequest().getHeaders().getFirst("Referer"));
                         if (fromHeader == null) {
-                            fromHeader = matchAllowedPortalOrigin(exchange.getRequest().getHeaders().getFirst("Origin"));
+                            fromHeader = matchAllowedPortalOrigin(
+                                    exchange.getRequest().getHeaders().getFirst("Origin"));
                         }
                         if (fromHeader != null) {
                             String candidate = resolveSafePortalRedirect(exchange);
@@ -264,7 +273,8 @@ public class SecurityConfig {
                             ServerWebExchange exchange = webFilterExchange.getExchange();
                             return exchange.getSession().flatMap(session -> {
                                 String mobileState = session.getAttribute(MobileOneTimeCodeService.STATE_SESSION_KEY);
-                                String mobileChallenge = session.getAttribute(MobileOneTimeCodeService.CHALLENGE_SESSION_KEY);
+                                String mobileChallenge = session
+                                        .getAttribute(MobileOneTimeCodeService.CHALLENGE_SESSION_KEY);
                                 if (mobileState != null && mobileCodes != null) {
                                     session.getAttributes().remove(MobileOneTimeCodeService.STATE_SESSION_KEY);
                                     session.getAttributes().remove(MobileOneTimeCodeService.CHALLENGE_SESSION_KEY);
@@ -341,7 +351,8 @@ public class SecurityConfig {
         corsConfig.setMaxAge(3600L);
         corsConfig.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
         corsConfig.setAllowedHeaders(
-                Arrays.asList("Origin", "Content-Type", "Accept", "Authorization", "X-XSRF-TOKEN", "X-Requested-With", "X-Merchant-Id", "X-Store-Id", "X-Membership-Id", "X-Membership-Domain"));
+                Arrays.asList("Origin", "Content-Type", "Accept", "Authorization", "X-XSRF-TOKEN", "X-Requested-With",
+                        "X-Merchant-Id", "X-Store-Id", "X-Membership-Id", "X-Membership-Domain"));
         corsConfig.setAllowCredentials(true);
         corsConfig.setExposedHeaders(Arrays.asList("X-Auth-Login-Url"));
 

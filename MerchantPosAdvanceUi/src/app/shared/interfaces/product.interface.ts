@@ -27,8 +27,9 @@ export interface Product {
   updatedAt?: string;
   version?: number;
   variants?: ProductVariant[];
+  productKind?: ProductKind | null;
 }
-
+export type ProductKind = 'GOODS' | 'SERVICE';
 export interface ProductRequest {
   initialPricing?: { baseSalePrice: number };
   name: string;
@@ -45,6 +46,8 @@ export interface ProductRequest {
   trackInventory?: boolean;
   status?: string;
   productType?: ProductTypeCode;
+  productKind?: ProductKind;
+
 }
 
 export interface ProductVariant {

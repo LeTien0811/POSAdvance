@@ -1,5 +1,6 @@
 package com.posadvance.platform.authorization.internal.service;
 
+import com.posadvance.platform.authorization.api.AuthorizationApi;
 import com.posadvance.platform.authorization.api.dto.audit.RoleAuditResponse;
 import com.posadvance.platform.authorization.api.dto.permission.PermissionsResponse;
 import com.posadvance.platform.authorization.api.dto.role.BusinessRolesResponse;
@@ -8,7 +9,6 @@ import com.posadvance.platform.authorization.api.dto.role.InvitationRoleSnapshot
 import com.posadvance.platform.authorization.api.dto.role.HistoricalRoleSummary;
 import com.posadvance.platform.authorization.api.permission.PermissionScope;
 import com.posadvance.platform.authorization.api.role.BusinessRoleQueryApi;
-import com.posadvance.platform.authorization.api.Authorization.AuthorizationApi;
 import com.posadvance.platform.authorization.internal.entity.BusinessRoles;
 import com.posadvance.platform.authorization.internal.entity.Permissions;
 import com.posadvance.platform.authorization.internal.entity.RoleChangeAudit;
@@ -72,7 +72,8 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
     private String groupOwnerRoleCode;
 
     private List<String> roleScopes(CurrentActorContext actor) {
-        if ("GROUP".equals(actor.membershipScope())) return List.of("GROUP", "MERCHANT", "STORE");
+        if ("GROUP".equals(actor.membershipScope()))
+            return List.of("GROUP", "MERCHANT", "STORE");
         if ("BUSINESS".equals(actor.membershipScope())) {
             return List.of("BUSINESS", "MERCHANT", "STORE");
         }
@@ -86,7 +87,8 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
     }
 
     private List<PermissionScope> permissionScopes(CurrentActorContext actor) {
-        if ("GROUP".equals(actor.membershipScope())) return List.of(PermissionScope.GROUP, PermissionScope.MERCHANT, PermissionScope.STORE);
+        if ("GROUP".equals(actor.membershipScope()))
+            return List.of(PermissionScope.GROUP, PermissionScope.MERCHANT, PermissionScope.STORE);
         if ("BUSINESS".equals(actor.membershipScope())) {
             return List.of(PermissionScope.BUSINESS, PermissionScope.MERCHANT, PermissionScope.STORE);
         }
@@ -107,7 +109,7 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         CurrentActorContext actor = actors.current();
         if (actor == null || actor.membershipId() == null
                 || ((actor.merchantId() == null || actor.merchantId().isBlank())
-                    && (actor.groupId() == null || actor.groupId().isBlank()))) {
+                        && (actor.groupId() == null || actor.groupId().isBlank()))) {
             throw denied();
         }
         return actor;
@@ -118,7 +120,8 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
             return true;
         }
         if (groupOwnerRoleCode != null && !groupOwnerRoleCode.isBlank()
-                && code.trim().equalsIgnoreCase(groupOwnerRoleCode.trim())) return true;
+                && code.trim().equalsIgnoreCase(groupOwnerRoleCode.trim()))
+            return true;
         String normalized = code.trim().toUpperCase(Locale.ROOT);
         while (normalized.startsWith("ROLE_") || normalized.startsWith("V2_")) {
             if (normalized.startsWith("ROLE_")) {
@@ -136,13 +139,16 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
 
     @Override
     public boolean isUsableForNativeStore(String roleId, String merchantId) {
-        if (roleId == null || merchantId == null) return false;
+        if (roleId == null || merchantId == null)
+            return false;
         BusinessRoles role = roles.findActiveForMerchant(roleId, merchantId, groupForMerchant(merchantId)).orElse(null);
-        if (role == null || !"STORE".equals(role.getRoleScope()) || isProtectedRoleCode(role.getCode())) return false;
+        if (role == null || !"STORE".equals(role.getRoleScope()) || isProtectedRoleCode(role.getCode()))
+            return false;
         for (RolePermissionsAssignment link : permissions.findLinksForRole(roleId)) {
             Permissions permission = link.getPermission();
             if (link.isActive() && permission != null && permission.getStatus() == RoleStatus.ACTIVE
-                    && permission.getPermissionScope() == PermissionScope.STORE) return true;
+                    && permission.getPermissionScope() == PermissionScope.STORE)
+                return true;
         }
         return false;
     }
@@ -153,12 +159,14 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         BusinessRoles role = roles.lockById(roleId).orElseThrow(this::denied);
         entityManager.refresh(role, LockModeType.PESSIMISTIC_WRITE);
         if (!"ACTIVE".equals(role.getStatus()) || isProtectedRoleCode(role.getCode())
-                || !policy.validRoleOwner(role.isInitialRole(), role.getOwnerScope(), role.getOwnerId(), merchantId, groupId)) {
+                || !policy.validRoleOwner(role.isInitialRole(), role.getOwnerScope(), role.getOwnerId(), merchantId,
+                        groupId)) {
             throw denied();
         }
         MembershipScope membershipScope = MembershipScope.valueOf(scope);
         RoleScope roleScope = RoleScope.valueOf(role.getRoleScope());
-        if (!scopeContains(membershipScope, roleScope)) throw denied();
+        if (!scopeContains(membershipScope, roleScope))
+            throw denied();
         List<String> permissionIds = permissions.findLinksForRole(roleId).stream()
                 .map(RolePermissionsAssignment::getPermissionId).distinct().sorted().toList();
         List<RolePermissionsAssignment> links = new ArrayList<>();
@@ -176,14 +184,15 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
                 usable = true;
             }
         }
-        if (!usable) throw denied();
+        if (!usable)
+            throw denied();
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public String lockSystemMerchantOwnerRole() {
-        BusinessRoles role = roles.lockSystemMerchantOwnerRole().orElseThrow(() ->
-                new BusinessException("MERCHANT_OWNER_ROLE_NOT_CONFIGURED", HttpStatus.CONFLICT));
+        BusinessRoles role = roles.lockSystemMerchantOwnerRole()
+                .orElseThrow(() -> new BusinessException("MERCHANT_OWNER_ROLE_NOT_CONFIGURED", HttpStatus.CONFLICT));
         entityManager.refresh(role, LockModeType.PESSIMISTIC_WRITE);
         if (!"V2_MERCHANT_OWNER".equals(role.getCode()) || !"ACTIVE".equals(role.getStatus())
                 || !role.isInitialRole() || !"MERCHANT".equals(role.getRoleScope())
@@ -192,7 +201,8 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         }
         List<RolePermissionsAssignment> lockedLinks = new ArrayList<>();
         for (RolePermissionsAssignment link : permissions.findLinksForRole(role.getRoleId())) {
-            var lockedLink = permissions.lockRolePermission(role.getRoleId(), link.getPermissionId()).orElseThrow(this::denied);
+            var lockedLink = permissions.lockRolePermission(role.getRoleId(), link.getPermissionId())
+                    .orElseThrow(this::denied);
             entityManager.refresh(lockedLink, LockModeType.PESSIMISTIC_WRITE);
             lockedLinks.add(lockedLink);
         }
@@ -237,7 +247,8 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         }
         var groupPermissions = new java.util.HashSet<String>();
         for (RolePermissionsAssignment observed : permissions.findLinksForRole(role.getRoleId())) {
-            var link = permissions.lockRolePermission(role.getRoleId(), observed.getPermissionId()).orElseThrow(this::denied);
+            var link = permissions.lockRolePermission(role.getRoleId(), observed.getPermissionId())
+                    .orElseThrow(this::denied);
             entityManager.refresh(link, LockModeType.PESSIMISTIC_WRITE);
             var permission = permissions.lockById(link.getPermissionId()).orElseThrow(this::denied);
             entityManager.refresh(permission, LockModeType.PESSIMISTIC_WRITE);
@@ -254,14 +265,18 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
 
     @Override
     public InvitationRoleSnapshot inspectInvitationRole(CurrentActorContext actor, String roleId, String targetScope) {
-        if (actor == null || roleId == null || targetScope == null) throw denied();
+        if (actor == null || roleId == null || targetScope == null)
+            throw denied();
         boolean groupInvitation = "GROUP".equals(targetScope);
         if (groupInvitation ? !"GROUP".equals(actor.membershipScope()) || actor.groupId() == null
-                : actor.merchantId() == null) throw denied();
+                : actor.merchantId() == null)
+            throw denied();
         BusinessRoles role = roles.findActiveForMerchant(roleId, groupInvitation ? null : actor.merchantId(),
                 groupInvitation ? actor.groupId() : groupForMerchant(actor.merchantId())).orElseThrow(this::denied);
-        if (groupInvitation && !"GROUP".equals(role.getRoleScope())) throw denied();
-        if (isProtectedRoleCode(role.getCode()) || role.getVersion() == null) throw denied();
+        if (groupInvitation && !"GROUP".equals(role.getRoleScope()))
+            throw denied();
+        if (isProtectedRoleCode(role.getCode()) || role.getVersion() == null)
+            throw denied();
         MembershipScope actorScope;
         MembershipScope memberScope;
         RoleScope roleScope;
@@ -272,12 +287,14 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         } catch (IllegalArgumentException | NullPointerException ex) {
             throw denied();
         }
-        if (!scopeContains(actorScope, memberScope) || !scopeContains(memberScope, roleScope)) throw denied();
+        if (!scopeContains(actorScope, memberScope) || !scopeContains(memberScope, roleScope))
+            throw denied();
         List<String> data = new ArrayList<>();
         boolean workable = false;
         for (RolePermissionsAssignment link : permissions.findLinksForRole(roleId)) {
             Permissions permission = link.getPermission();
-            if (permission == null) throw denied();
+            if (permission == null)
+                throw denied();
             if (link.isActive() && permission.getStatus() == RoleStatus.ACTIVE
                     && policy.isPermissionScopeAllowed(memberScope, roleScope, permission.getPermissionScope())) {
                 workable = true;
@@ -285,7 +302,8 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
             data.add(permission.getPermissionId() + ":" + permission.getCode() + ":" + permission.getStatus()
                     + ":" + permission.getPermissionScope() + ":" + link.isActive());
         }
-        if (!workable) throw denied();
+        if (!workable)
+            throw denied();
         java.util.Collections.sort(data);
         try {
             byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -301,22 +319,114 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
                 || (actor == MembershipScope.MERCHANT && target == MembershipScope.STORE);
     }
 
+    @Override
+    public List<InvitationCandidate> invitationCandidates(
+            CurrentActorContext actor,
+            String targetScope) {
+
+        if (actor == null || targetScope == null
+                || actor.membershipId() == null) {
+            throw denied();
+        }
+
+        MembershipScope actorScope;
+        MembershipScope targetMembershipScope;
+
+        try {
+            actorScope = MembershipScope.valueOf(
+                    actor.membershipScope());
+
+            targetMembershipScope = MembershipScope.valueOf(
+                    targetScope);
+
+        } catch (IllegalArgumentException | NullPointerException ex) {
+            throw denied();
+        }
+
+        if (!scopeContains(actorScope, targetMembershipScope)) {
+            throw denied();
+        }
+
+        String merchantId;
+        String groupId;
+        List<String> scopes;
+
+        switch (targetMembershipScope) {
+            case GROUP -> {
+                if (actorScope != MembershipScope.GROUP
+                        || actor.groupId() == null) {
+                    throw denied();
+                }
+
+                merchantId = null;
+                groupId = actor.groupId();
+                scopes = List.of("GROUP");
+            }
+
+            case MERCHANT, STORE -> {
+                if (actor.merchantId() == null) {
+                    throw denied();
+                }
+
+                merchantId = actor.merchantId();
+                groupId = groupForMerchant(merchantId);
+
+                scopes = targetMembershipScope == MembershipScope.STORE
+                        ? List.of("STORE")
+                        : List.of("MERCHANT", "STORE");
+            }
+
+            default -> throw denied();
+        }
+
+        List<InvitationCandidate> result = new ArrayList<>();
+
+        for (BusinessRoles role : roles.findInvitationCandidates(
+                merchantId, groupId, scopes)) {
+
+            try {
+                InvitationRoleSnapshot snapshot = inspectInvitationRole(
+                        actor,
+                        role.getRoleId(),
+                        targetScope);
+
+                result.add(new InvitationCandidate(
+                        role.getRoleId(),
+                        role.getName(),
+                        role.getRoleScope(),
+                        snapshot.version()));
+
+            } catch (BusinessException ex) {
+                if (!HttpStatus.FORBIDDEN.equals(ex.getStatus())) {
+                    throw ex;
+                }
+            }
+        }
+
+        return List.copyOf(result);
+    }
+
     private boolean scopeContains(MembershipScope member, RoleScope role) {
-        if (member == MembershipScope.GROUP) return role == RoleScope.GROUP || role == RoleScope.MERCHANT || role == RoleScope.STORE;
-        if (member == MembershipScope.BUSINESS) return true;
-        if (member == MembershipScope.MERCHANT) return role == RoleScope.MERCHANT || role == RoleScope.STORE;
+        if (member == MembershipScope.GROUP)
+            return role == RoleScope.GROUP || role == RoleScope.MERCHANT || role == RoleScope.STORE;
+        if (member == MembershipScope.BUSINESS)
+            return true;
+        if (member == MembershipScope.MERCHANT)
+            return role == RoleScope.MERCHANT || role == RoleScope.STORE;
         return member == MembershipScope.STORE && role == RoleScope.STORE;
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public RoleSummaryDto lockAssignableRole(String roleId, String targetMembershipId, String targetScope, String targetSpaceId) {
+    public RoleSummaryDto lockAssignableRole(String roleId, String targetMembershipId, String targetScope,
+            String targetSpaceId) {
         CurrentActorContext actor = currentActor();
 
         var decision = authorization.author("ROLE_ASSIGNMENT", "ROLE", roleId, actor.storeId(), actor.subject());
 
         if (decision == null || !decision.isAllowed() || !actor.membershipId().equals(decision.membershipId())
-                || !java.util.Objects.equals(actor.merchantId(), decision.merchantId()) || roleId == null || roleId.isBlank()) {
+                || !java.util.Objects.equals(actor.merchantId(), decision.merchantId()) || roleId == null
+                || roleId.isBlank()) {
             throw denied();
         }
 
@@ -359,9 +469,11 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
             default -> false;
         };
         if (!inBranch || !policy.validRoleOwner(role.isInitialRole(), role.getOwnerScope(), role.getOwnerId(),
-                target.merchantId(), target.groupId())) throw denied();
+                target.merchantId(), target.groupId()))
+            throw denied();
 
-        // Khóa các quyền trong cùng transaction để Role được gán thực sự có thể làm việc.
+        // Khóa các quyền trong cùng transaction để Role được gán thực sự có thể làm
+        // việc.
         boolean hasUsablePermission = false;
         for (RolePermissionsAssignment observed : permissions.findLinksForRole(roleId)) {
             RolePermissionsAssignment link = permissions.lockRolePermission(roleId, observed.getPermissionId())
@@ -381,8 +493,10 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
                 boolean verifiedOwner = "MERCHANT_OWNER".equals(actor.membershipType())
                         || "GROUP_OWNER".equals(actor.membershipType())
                         || "BUSINESS_OWNER".equals(actor.membershipType());
-                if ("PROTECTED".equals(classification) && !verifiedOwner) throw denied();
-                if (!"REDELEGABLE".equals(classification) && !"PROTECTED".equals(classification)) throw denied();
+                if ("PROTECTED".equals(classification) && !verifiedOwner)
+                    throw denied();
+                if (!"REDELEGABLE".equals(classification) && !"PROTECTED".equals(classification))
+                    throw denied();
             }
         }
         if (!hasUsablePermission) {
@@ -403,16 +517,19 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
 
     @Override
     public boolean hasActiveRole(CurrentActorContext actor) {
-        if (actor == null || (actor.merchantId() == null && actor.groupId() == null)) return false;
+        if (actor == null || (actor.merchantId() == null && actor.groupId() == null))
+            return false;
         var roleId = memberContext.findOwnActiveRoleId(actor);
-        if (roleId.isEmpty()) return false;
+        if (roleId.isEmpty())
+            return false;
         var role = roles.findActiveForMerchant(roleId.get(), actor.merchantId(), groupForActor(actor)).orElse(null);
         return role != null && role.getRoleScope() != null && roleScopes(actor).contains(role.getRoleScope());
     }
 
     @Override
     public boolean hasManagementResponsibility(String roleId, String managementCode, String approvalCode) {
-        if (roleId == null) return false;
+        if (roleId == null)
+            return false;
         return permissions.findLinksForRole(roleId).stream()
                 .filter(RolePermissionsAssignment::isActive)
                 .map(link -> permissions.findById(link.getPermissionId()))
@@ -440,11 +557,13 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
     public void lockTemplateReplacement(String templateRoleId, String newRoleId, String merchantId) {
         CurrentActorContext actor = currentActor();
         if (!java.util.Objects.equals(actor.merchantId(), merchantId)
-                || templateRoleId == null || newRoleId == null || templateRoleId.equals(newRoleId)) throw denied();
+                || templateRoleId == null || newRoleId == null || templateRoleId.equals(newRoleId))
+            throw denied();
         var decision = authorization.lockAndAuthorize("ROLE_MANAGEMENT", actor.storeId(), actor.subject());
         if (decision == null || !decision.isAllowed()
                 || !actor.membershipId().equals(decision.membershipId())
-                || !merchantId.equals(decision.merchantId())) throw denied();
+                || !merchantId.equals(decision.merchantId()))
+            throw denied();
         BusinessRoles template = roles.lockById(templateRoleId).orElseThrow(this::denied);
         BusinessRoles copy = roles.lockById(newRoleId).orElseThrow(this::denied);
         entityManager.refresh(template, LockModeType.PESSIMISTIC_WRITE);
@@ -454,10 +573,12 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
                 || isProtectedRoleCode(template.getCode()) || isProtectedRoleCode(copy.getCode())
                 || !templateRoleId.equals(copy.getSourceRoleId())
                 || !java.util.Objects.equals(template.getRoleScope(), copy.getRoleScope())
-                || !roleScopes(actor).contains(copy.getRoleScope())) throw denied();
+                || !roleScopes(actor).contains(copy.getRoleScope()))
+            throw denied();
         var owner = merchantRoles.lockAssignment(merchantId, newRoleId).orElseThrow(this::denied);
         entityManager.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
-        if (!"ACTIVE".equals(owner.getStatus())) throw denied();
+        if (!"ACTIVE".equals(owner.getStatus()))
+            throw denied();
         boolean usable = false;
         for (RolePermissionsAssignment observed : permissions.findLinksForRole(newRoleId)) {
             var link = permissions.lockRolePermission(newRoleId, observed.getPermissionId()).orElseThrow(this::denied);
@@ -465,11 +586,13 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
             var permission = permissions.lockById(link.getPermissionId()).orElseThrow(this::denied);
             entityManager.refresh(permission, LockModeType.PESSIMISTIC_WRITE);
             if (link.isActive() && permission.getStatus() == RoleStatus.ACTIVE) {
-                if (!permissionMatchesRoleScope(copy.getRoleScope(), permission.getPermissionScope())) throw denied();
+                if (!permissionMatchesRoleScope(copy.getRoleScope(), permission.getPermissionScope()))
+                    throw denied();
                 usable = true;
             }
         }
-        if (!usable) throw denied();
+        if (!usable)
+            throw denied();
     }
 
     private Map<String, List<PermissionsResponse>> permissionsForRoles(List<BusinessRoles> roleList,
@@ -529,7 +652,8 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         if (roleId.isEmpty()) {
             return Optional.empty();
         }
-        BusinessRoles role = roles.findActiveForMerchant(roleId.get(), actor.merchantId(), groupForActor(actor)).orElse(null);
+        BusinessRoles role = roles.findActiveForMerchant(roleId.get(), actor.merchantId(), groupForActor(actor))
+                .orElse(null);
         if (role == null || role.getRoleScope() == null || !roleScopes(actor).contains(role.getRoleScope())) {
             return Optional.empty();
         }
@@ -541,11 +665,14 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         var links = members.ownWorkRoles(domain, assignmentId);
         java.util.Set<String> ids = new java.util.LinkedHashSet<>();
         for (var link : links) {
-            if (link.roleId() != null) ids.add(link.roleId());
+            if (link.roleId() != null)
+                ids.add(link.roleId());
         }
-        if (ids.isEmpty()) return List.of();
+        if (ids.isEmpty())
+            return List.of();
         Map<String, BusinessRoles> found = new HashMap<>();
-        for (BusinessRoles role : roles.findAllById(ids)) found.put(role.getRoleId(), role);
+        for (BusinessRoles role : roles.findAllById(ids))
+            found.put(role.getRoleId(), role);
         List<HistoricalRoleSummary> result = new ArrayList<>();
         for (String id : ids) {
             BusinessRoles role = found.get(id);
@@ -568,15 +695,17 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         String pattern = null;
         if (keyword != null && !keyword.isBlank()) {
             pattern = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
-    }
-        Page<BusinessRoles> found = roles.searchManageable(actor.merchantId(), groupForActor(actor), roleScopes(actor), pattern, page);
+        }
+        Page<BusinessRoles> found = roles.searchManageable(actor.merchantId(), groupForActor(actor), roleScopes(actor),
+                pattern, page);
         Map<String, List<PermissionsResponse>> rolePermissions = permissionsForRoles(found.getContent(), actor);
         String ownRoleId = memberContext.findOwnActiveRoleId(actor).orElse(null);
         return found.map(role -> toResponse(role, actor, rolePermissions, ownRoleId));
     }
 
     private BusinessRoles findVisibleRole(CurrentActorContext actor, String roleId) {
-        return roles.findManageable(actor.merchantId(), groupForActor(actor), roleId, roleScopes(actor)).orElseThrow(this::denied);
+        return roles.findManageable(actor.merchantId(), groupForActor(actor), roleId, roleScopes(actor))
+                .orElseThrow(this::denied);
     }
 
     @Override

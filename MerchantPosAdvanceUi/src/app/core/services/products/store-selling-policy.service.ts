@@ -1,7 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import { timeout } from 'rxjs';
 import { ApiService } from '../systems/api.service';
-import { StoreSellingSetting } from '../../shared/interfaces/product-type.interface';
+import { StoreSellingSetting } from '../../../shared/interfaces/product-type.interface';
 /** Client Store Selling Policy; merchant từ WorkingContext phía server. */
 @Injectable({ providedIn: 'root' })
 export class StoreSellingPolicyService {

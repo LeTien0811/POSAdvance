@@ -38,131 +38,154 @@ import static org.mockito.Mockito.when;
  */
 class SalesPostingObligationSnapshotRegressionTest {
 
-    private PostingService postingService;
-    private JdbcTemplate jdbc;
-    private GroupCapabilityApi capabilityApi;
-    private OrganizationBranchApi branchApi;
-    private SalesPostingServiceImpl service;
+        private PostingService postingService;
+        private JdbcTemplate jdbc;
+        private GroupCapabilityApi capabilityApi;
+        private OrganizationBranchApi branchApi;
+        private SalesPostingServiceImpl service;
 
-    @BeforeEach
-    void setUp() {
-        postingService = mock(PostingService.class);
-        jdbc = mock(JdbcTemplate.class);
-        capabilityApi = mock(GroupCapabilityApi.class);
-        branchApi = mock(OrganizationBranchApi.class);
-        PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
-        when(txManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
-        service = new SalesPostingServiceImpl(postingService, jdbc, capabilityApi, branchApi, txManager);
-        when(branchApi.findActiveMerchantBranch("m1"))
-                .thenReturn(Optional.of(new OrganizationBranchApi.Branch("g1", "m1", "s1")));
-    }
+        @BeforeEach
+        void setUp() {
+                postingService = mock(PostingService.class);
+                jdbc = mock(JdbcTemplate.class);
+                capabilityApi = mock(GroupCapabilityApi.class);
+                branchApi = mock(OrganizationBranchApi.class);
+                PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+                when(txManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
+                var mappingResolver = mock(SalesPostingAccountMappingResolver.class);
 
-    private void accountingEffective(boolean effective) {
-        when(capabilityApi.state("g1", "m1", "s1", GroupCapabilityApi.Capability.ACCOUNTING))
-                .thenReturn(new GroupCapabilityApi.CapabilityState(
-                        GroupCapabilityApi.Capability.ACCOUNTING, true, true, effective, effective));
-    }
+                when(mappingResolver.resolve(anyString(), any(LocalDate.class)))
+                                .thenReturn(SalesPostingAccountMappingResolver.DEFAULT_MAPPING);
 
-    /** Stub dòng snapshot đọc từ posting_obligations qua RowMapper thật. */
-    private void stubSnapshot(String status, LocalDate recognition, String total,
-                              String vat, Boolean cash) throws Exception {
-        ResultSet rs = mock(ResultSet.class);
-        when(rs.getString("status")).thenReturn(status);
-        when(rs.getObject("recognition_date", LocalDate.class)).thenReturn(recognition);
-        when(rs.getBigDecimal("total_amount"))
-                .thenReturn(total == null ? null : new BigDecimal(total));
-        when(rs.getBigDecimal("vat_amount"))
-                .thenReturn(vat == null ? null : new BigDecimal(vat));
-        when(rs.getObject("cash_payment")).thenReturn(cash);
-        when(rs.getString("actor_id")).thenReturn("actor-1");
-        when(jdbc.query(contains("recognition_date, total_amount"), any(RowMapper.class), any(Object[].class)))
-                .thenAnswer(inv -> List.of(((RowMapper<?>) inv.getArgument(1)).mapRow(rs, 0)));
-    }
+                when(mappingResolver.resolveVersion(
+                                anyString(), org.mockito.ArgumentMatchers.nullable(String.class),
+                                any(LocalDate.class)))
+                                .thenReturn(SalesPostingAccountMappingResolver.DEFAULT_MAPPING);
 
-    @Test
-    void postsFromPersistedSnapshotNotConflictingRequest() throws Exception {
-        accountingEffective(true);
-        // Snapshot gốc 110.000 (VAT 10.000, tiền mặt); request sau đó bị
-        // điều chỉnh thành 55.000 — ghi sổ phải theo snapshot đầu tiên.
-        stubSnapshot("PENDING", LocalDate.of(2026, 12, 1), "110000", "10000", true);
-        UUID journalId = UUID.randomUUID();
-        when(postingService.postJournal(any())).thenReturn(
-                JournalEntryDto.builder().id(journalId).build());
+                service = new SalesPostingServiceImpl(
+                                postingService,
+                                jdbc,
+                                capabilityApi,
+                                branchApi,
+                                txManager,
+                                mappingResolver);
+                when(branchApi.findActiveMerchantBranch("m1"))
+                                .thenReturn(Optional.of(new OrganizationBranchApi.Branch("g1", "m1", "s1")));
+        }
 
-        service.postPaidSale("m1", "s1", "o1", new BigDecimal("55000"),
-                new BigDecimal("50000"), new BigDecimal("5000"), false, "actor-2",
-                LocalDate.of(2026, 12, 16));
+        private void accountingEffective(boolean effective) {
+                when(capabilityApi.state("g1", "m1", "s1", GroupCapabilityApi.Capability.ACCOUNTING))
+                                .thenReturn(new GroupCapabilityApi.CapabilityState(
+                                                GroupCapabilityApi.Capability.ACCOUNTING, true, true, effective,
+                                                effective));
+        }
 
-        ArgumentCaptor<CreateJournalEntryCommand> captor =
-                ArgumentCaptor.forClass(CreateJournalEntryCommand.class);
-        verify(postingService).postJournal(captor.capture());
-        CreateJournalEntryCommand cmd = captor.getValue();
-        assertEquals(LocalDate.of(2026, 12, 1), cmd.getPostingDate());
-        assertEquals("SALE:o1:PRIMARY", cmd.getBusinessPostingKey());
-        // Nợ 1111 (tiền mặt theo snapshot) = 110.000; Có 5111 = 100.000; Có 33311 = 10.000.
-        assertEquals(3, cmd.getLines().size());
-        assertEquals("1111", cmd.getLines().get(0).getAccountCode());
-        assertEquals(0, new BigDecimal("110000").compareTo(cmd.getLines().get(0).getDebitAmount()));
-        assertEquals(0, new BigDecimal("100000").compareTo(cmd.getLines().get(1).getCreditAmount()));
-        assertEquals(0, new BigDecimal("10000").compareTo(cmd.getLines().get(2).getCreditAmount()));
-    }
+        /** Stub dòng snapshot đọc từ posting_obligations qua RowMapper thật. */
+        private void stubSnapshot(String status, LocalDate recognition, String total,
+                        String vat, Boolean cash) throws Exception {
+                ResultSet rs = mock(ResultSet.class);
+                when(rs.getString("status")).thenReturn(status);
+                when(rs.getObject("recognition_date", LocalDate.class)).thenReturn(recognition);
+                when(rs.getBigDecimal("total_amount"))
+                                .thenReturn(total == null ? null : new BigDecimal(total));
+                when(rs.getBigDecimal("vat_amount"))
+                                .thenReturn(vat == null ? null : new BigDecimal(vat));
+                when(rs.getObject("cash_payment")).thenReturn(cash);
+                when(rs.getString("actor_id")).thenReturn("actor-1");
+                when(jdbc.query(contains("recognition_date, total_amount"), any(RowMapper.class), any(Object[].class)))
+                                .thenAnswer(inv -> List.of(((RowMapper<?>) inv.getArgument(1)).mapRow(rs, 0)));
+        }
 
-    @Test
-    void missingSnapshotFailsWithoutPosting() throws Exception {
-        accountingEffective(true);
-        stubSnapshot("PENDING", null, null, null, null);
+        @Test
+        void postsFromPersistedSnapshotNotConflictingRequest() throws Exception {
+                accountingEffective(true);
+                // Snapshot gốc 110.000 (VAT 10.000, tiền mặt); request sau đó bị
+                // điều chỉnh thành 55.000 — ghi sổ phải theo snapshot đầu tiên.
+                stubSnapshot("PENDING", LocalDate.of(2026, 12, 1), "110000", "10000", true);
+                UUID journalId = UUID.randomUUID();
+                when(postingService.postJournal(any())).thenReturn(
+                                JournalEntryDto.builder().id(journalId).build());
 
-        service.postPaidSale("m1", "s1", "o2", new BigDecimal("110000"),
-                new BigDecimal("100000"), new BigDecimal("10000"), true, "actor-1",
-                LocalDate.of(2026, 12, 16));
+                service.postPaidSale("m1", "s1", "o1", new BigDecimal("55000"),
+                                new BigDecimal("50000"), new BigDecimal("5000"), false, "actor-2",
+                                LocalDate.of(2026, 12, 16));
 
-        // Không dựng lại từ payload/Order: không ghi sổ, đánh FAILED đối soát.
-        verify(postingService, never()).postJournal(any());
-        verify(jdbc).update(contains("SET status = 'FAILED'"), any(Object[].class));
-    }
+                ArgumentCaptor<CreateJournalEntryCommand> captor = ArgumentCaptor
+                                .forClass(CreateJournalEntryCommand.class);
+                verify(postingService).postJournal(captor.capture());
+                CreateJournalEntryCommand cmd = captor.getValue();
+                assertEquals(LocalDate.of(2026, 12, 1), cmd.getPostingDate());
+                assertEquals("SALE:o1:PRIMARY", cmd.getBusinessPostingKey());
+                // Nợ 1111 (tiền mặt theo snapshot) = 110.000; Có 5111 = 100.000; Có 33311 =
+                // 10.000.
+                assertEquals(3, cmd.getLines().size());
+                assertEquals("1111", cmd.getLines().get(0).getAccountCode());
+                assertEquals(0, new BigDecimal("110000").compareTo(cmd.getLines().get(0).getDebitAmount()));
+                assertEquals(0, new BigDecimal("100000").compareTo(cmd.getLines().get(1).getCreditAmount()));
+                assertEquals(0, new BigDecimal("10000").compareTo(cmd.getLines().get(2).getCreditAmount()));
+        }
 
-    @Test
-    void alreadyPostedIsIdempotent() throws Exception {
-        accountingEffective(true);
-        stubSnapshot("POSTED", LocalDate.of(2026, 12, 1), "110000", "10000", true);
+        @Test
+        void missingSnapshotFailsWithoutPosting() throws Exception {
+                accountingEffective(true);
+                stubSnapshot("PENDING", null, null, null, null);
 
-        service.postPaidSale("m1", "s1", "o3", new BigDecimal("110000"),
-                new BigDecimal("100000"), new BigDecimal("10000"), true, "actor-1",
-                LocalDate.of(2026, 12, 1));
+                service.postPaidSale("m1", "s1", "o2", new BigDecimal("110000"),
+                                new BigDecimal("100000"), new BigDecimal("10000"), true, "actor-1",
+                                LocalDate.of(2026, 12, 16));
 
-        verify(postingService, never()).postJournal(any());
-    }
+                // Không dựng lại từ payload/Order: không ghi sổ, đánh FAILED đối soát.
+                verify(postingService, never()).postJournal(any());
+                verify(jdbc).update(contains("SET status = 'FAILED'"), any(Object[].class));
+        }
 
-    @Test
-    void accountingInactiveCreatesNoObligation() {
-        accountingEffective(false);
+        @Test
+        void alreadyPostedIsIdempotent() throws Exception {
+                accountingEffective(true);
+                stubSnapshot("POSTED", LocalDate.of(2026, 12, 1), "110000", "10000", true);
 
-        service.postPaidSale("m1", "s1", "o4", new BigDecimal("110000"),
-                new BigDecimal("100000"), new BigDecimal("10000"), true, "actor-1",
-                LocalDate.of(2026, 12, 16));
+                service.postPaidSale("m1", "s1", "o3", new BigDecimal("110000"),
+                                new BigDecimal("100000"), new BigDecimal("10000"), true, "actor-1",
+                                LocalDate.of(2026, 12, 1));
 
-        verify(jdbc, never()).update(anyString(), any(Object[].class));
-        verify(postingService, never()).postJournal(any());
-    }
+                verify(postingService, never()).postJournal(any());
+        }
 
-    @Test
-    void retryPostedReturnsPostedWithoutIncrement() {
-        UUID id = UUID.randomUUID();
-        when(jdbc.query(contains("SELECT event_key"), any(RowMapper.class), any(Object[].class)))
-                .thenReturn(List.of(new String[]{"SALE:o5:PRIMARY", "s1", "o5", "POSTED"}));
+        @Test
+        void accountingInactiveCreatesNoObligation() {
+                accountingEffective(false);
 
-        assertEquals("POSTED", service.retryObligation("m1", id, "actor-9"));
-        verify(jdbc, never()).update(contains("retry_count"), any(Object[].class));
-        verify(postingService, never()).postJournal(any());
-    }
+                service.postPaidSale("m1", "s1", "o4", new BigDecimal("110000"),
+                                new BigDecimal("100000"), new BigDecimal("10000"), true, "actor-1",
+                                LocalDate.of(2026, 12, 16));
 
-    @Test
-    void retryOtherMerchantObligationNotFound() {
-        when(jdbc.query(contains("SELECT event_key"), any(RowMapper.class), any(Object[].class)))
-                .thenReturn(List.of());
+                verify(jdbc, never()).update(anyString(), any(Object[].class));
+                verify(postingService, never()).postJournal(any());
+        }
 
-        // Nghĩa vụ Merchant khác coi như không tồn tại (cô lập tenant).
-        assertEquals(null, service.retryObligation("m-other", UUID.randomUUID(), "actor-9"));
-        verify(postingService, never()).postJournal(any());
-    }
+        @Test
+        void retryPostedReturnsPostedWithoutIncrement() {
+                UUID id = UUID.randomUUID();
+                when(jdbc.query(contains("SELECT event_key"), any(RowMapper.class), any(Object[].class)))
+                                .thenReturn(List.<String[]>of(new String[] {
+                                                "SALE:o5:PRIMARY",
+                                                "s1",
+                                                "o5",
+                                                "POSTED"
+                                }));
+
+                assertEquals("POSTED", service.retryObligation("m1", id, "actor-9"));
+                verify(jdbc, never()).update(contains("retry_count"), any(Object[].class));
+                verify(postingService, never()).postJournal(any());
+        }
+
+        @Test
+        void retryOtherMerchantObligationNotFound() {
+                when(jdbc.query(contains("SELECT event_key"), any(RowMapper.class), any(Object[].class)))
+                                .thenReturn(List.of());
+
+                // Nghĩa vụ Merchant khác coi như không tồn tại (cô lập tenant).
+                assertEquals(null, service.retryObligation("m-other", UUID.randomUUID(), "actor-9"));
+                verify(postingService, never()).postJournal(any());
+        }
 }

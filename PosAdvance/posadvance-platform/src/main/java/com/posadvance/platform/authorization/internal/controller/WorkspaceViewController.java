@@ -28,14 +28,21 @@ public class WorkspaceViewController {
     private final com.posadvance.platform.store.api.StoreQueryApi stores;
     private final com.posadvance.platform.authorization.api.permission.PermissionQueryApi permissionQuery;
 
-    public record View(String id, List<String> actions) {}
-    public record StoreChoice(String storeId, String storeName) {}
+    public record View(String id, List<String> actions) {
+    }
+
+    public record StoreChoice(String storeId, String storeName) {
+    }
+
     public record WorkspaceViews(String merchantId, String storeId, String groupId, String membershipId,
             String membershipType, String membershipScope, boolean merchantViewAllowed, boolean businessViewAllowed,
             boolean owner, List<StoreChoice> stores, List<View> views, MembershipDomain membershipDomain,
             String subjectId) {
 
-        /** Giữ tương thích cho các caller/test cũ chưa truyền membershipDomain hoặc subjectId. */
+        /**
+         * Giữ tương thích cho các caller/test cũ chưa truyền membershipDomain hoặc
+         * subjectId.
+         */
         public WorkspaceViews(String merchantId, String storeId, String groupId, String membershipId,
                 String membershipType, String membershipScope, boolean merchantViewAllowed, boolean businessViewAllowed,
                 boolean owner, List<StoreChoice> stores, List<View> views) {
@@ -43,7 +50,10 @@ public class WorkspaceViewController {
                     merchantViewAllowed, businessViewAllowed, owner, stores, views, null, null);
         }
 
-        /** Giữ tương thích cho các caller/test đã truyền membershipDomain nhưng chưa truyền subjectId. */
+        /**
+         * Giữ tương thích cho các caller/test đã truyền membershipDomain nhưng chưa
+         * truyền subjectId.
+         */
         public WorkspaceViews(String merchantId, String storeId, String groupId, String membershipId,
                 String membershipType, String membershipScope, boolean merchantViewAllowed, boolean businessViewAllowed,
                 boolean owner, List<StoreChoice> stores, List<View> views, MembershipDomain membershipDomain) {
@@ -56,7 +66,8 @@ public class WorkspaceViewController {
     @Transactional(readOnly = true)
     public WorkspaceViews resolve(@RequestParam(required = false) String storeId) {
         var actor = actors.current();
-        if (actor == null || actor.membershipId() == null) throw denied();
+        if (actor == null || actor.membershipId() == null)
+            throw denied();
         if ("SYSTEM".equals(actor.membershipScope())) {
             // View/Action hệ thống + AI từ permission đã cấp thật; không kèm
             // Merchant/Store giả và không hợp nhất quyền nghiệp vụ.
@@ -73,15 +84,19 @@ public class WorkspaceViewController {
         }
         String selectedStore = storeId == null ? actor.storeId() : storeId;
         if (selectedStore != null) {
-            if (actor.storeId() != null && !actor.storeId().equals(selectedStore)) throw denied();
+            if (actor.storeId() != null && !actor.storeId().equals(selectedStore))
+                throw denied();
             if (branches.findActiveStoreBranch(selectedStore)
-                    .filter(branch -> Objects.equals(actor.merchantId(), branch.merchantId())).isEmpty()) throw denied();
+                    .filter(branch -> Objects.equals(actor.merchantId(), branch.merchantId())).isEmpty())
+                throw denied();
         }
         var views = new ArrayList<View>();
         if ("GROUP".equals(actor.membershipScope()) && actor.groupId() != null
                 && allows(actor, "GROUP_DIRECTORY", "GROUP", actor.groupId(), selectedStore)) {
-            views.add(new View("GROUP_WORKSPACE", allows(actor, "GROUP_MANAGEMENT", "GROUP", actor.groupId(), selectedStore)
-                    ? List.of("EDIT_CAPABILITY_SELECTION") : List.of()));
+            views.add(new View("GROUP_WORKSPACE",
+                    allows(actor, "GROUP_MANAGEMENT", "GROUP", actor.groupId(), selectedStore)
+                            ? List.of("EDIT_CAPABILITY_SELECTION")
+                            : List.of()));
         }
         if (actor.merchantId() != null && selectedStore == null && !"STORE".equals(actor.membershipScope())
                 && allows(actor, "MERCHANT_OVERVIEW", "MERCHANT", actor.merchantId(), null)) {
@@ -91,11 +106,12 @@ public class WorkspaceViewController {
             views.add(new View("STORE_OVERVIEW", List.of()));
         }
         if (actor.merchantId() != null) {
-            // Công bố thêm View/Action vận hành Merchant/Store dựa trên permission thực sự được cấp
-            // và đã tái xác thực qua AuthorizationApi cho đúng nhánh Merchant/Store đang làm việc.
+            // Công bố thêm View/Action vận hành Merchant/Store dựa trên permission thực sự
+            // được cấp
+            // và đã tái xác thực qua AuthorizationApi cho đúng nhánh Merchant/Store đang
+            // làm việc.
             var ownPermissions = permissionQuery.findOwnActivePermissions(actor);
-            java.util.Map<String, com.posadvance.platform.authorization.api.permission.PermissionScope> scopeByCode =
-                    new java.util.LinkedHashMap<>();
+            java.util.Map<String, com.posadvance.platform.authorization.api.permission.PermissionScope> scopeByCode = new java.util.LinkedHashMap<>();
             if (ownPermissions != null) {
                 for (var permission : ownPermissions) {
                     if (permission != null && permission.getCode() != null && !permission.getCode().isBlank()) {
@@ -137,7 +153,9 @@ public class WorkspaceViewController {
                             .add(permissionView.action());
                 }
             }
-            businessActionsByView.forEach((viewId, actions) -> views.add(new View(viewId, List.copyOf(actions))));
+            businessActionsByView.forEach((viewId, actions) -> views.add(new View(
+                    viewId,
+                    actions.stream().distinct().toList())));
         }
         // AI Assistant readiness: công bố AI_ASSISTANT/AI_DOCUMENTS chỉ khi
         // authorizer chính thức cho phép permission machine.* tương ứng trong
@@ -170,13 +188,16 @@ public class WorkspaceViewController {
             var details = stores.findStoresByIds(visibleStores);
             for (String id : visibleStores) {
                 var detail = details.get(id);
-                if (detail != null) choices.add(new StoreChoice(id, detail.storeName()));
+                if (detail != null)
+                    choices.add(new StoreChoice(id, detail.storeName()));
             }
         }
 
-        // The selected Group child is a Merchant UI context. The actor's actual authorization scope stays GROUP.
+        // The selected Group child is a Merchant UI context. The actor's actual
+        // authorization scope stays GROUP.
         String presentationScope = "GROUP".equals(actor.membershipScope()) && actor.merchantId() != null
-                ? "MERCHANT" : actor.membershipScope();
+                ? "MERCHANT"
+                : actor.membershipScope();
         return new WorkspaceViews(actor.merchantId(), selectedStore, actor.groupId(), actor.membershipId(),
                 actor.membershipType(), presentationScope, "MERCHANT".equals(presentationScope),
                 "BUSINESS".equals(presentationScope), actor.assignmentOwner(), List.copyOf(choices), List.copyOf(views),
@@ -185,8 +206,10 @@ public class WorkspaceViewController {
 
     private boolean allows(CurrentActorContext actor, String permission, String type, String id, String storeId) {
         var decision = authorization.author(permission, type, id, storeId, actor.subject());
-        // Workspace chỉ công bố capability đã qua kiểm tra quyền; endpoint nghiệp vụ vẫn kiểm tra ca.
-        if (decision != null && "OPERATIONAL_SHIFT_REQUIRED".equals(decision.reason())) return true;
+        // Workspace chỉ công bố capability đã qua kiểm tra quyền; endpoint nghiệp vụ
+        // vẫn kiểm tra ca.
+        if (decision != null && "OPERATIONAL_SHIFT_REQUIRED".equals(decision.reason()))
+            return true;
         return decision != null && decision.isAllowed() && actor.membershipId().equals(decision.membershipId())
                 && Objects.equals(actor.merchantId(), decision.merchantId());
     }

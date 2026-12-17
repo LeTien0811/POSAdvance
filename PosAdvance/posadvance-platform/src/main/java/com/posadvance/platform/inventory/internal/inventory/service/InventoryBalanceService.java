@@ -36,21 +36,24 @@ public class InventoryBalanceService {
     /**
      * Lấy bean CatalogApi thật do module sở hữu cung cấp.
      *
-     * <p>BLOCKED_DECISION: contract này chưa có implementation đã chốt nguồn
+     * <p>
+     * BLOCKED_DECISION: contract này chưa có implementation đã chốt nguồn
      * dữ liệu/tenant scope, nên consumer chỉ giữ ObjectProvider để Spring
      * context khởi động được. Thiếu bean (hoặc có nhiều bean) thì dừng ngay
-     * tại điểm dùng với lỗi 503 CATALOG_PROVIDER_UNAVAILABLE: không trả dữ liệu giả, không bỏ qua
+     * tại điểm dùng với lỗi 503 CATALOG_PROVIDER_UNAVAILABLE: không trả dữ liệu
+     * giả, không bỏ qua
      * kiểm tra tenant/permission và không để NullPointerException che lỗi.
-     * Khi module sở hữu có implementation thật, helper này tự nhận bean đó.</p>
+     * Khi module sở hữu có implementation thật, helper này tự nhận bean đó.
+     * </p>
      */
     private com.posadvance.platform.catalog.api.CatalogApi catalogApi() {
-        com.posadvance.platform.catalog.api.CatalogApi provider = catalogApiProvider == null ? null : catalogApiProvider.getIfUnique();
+        com.posadvance.platform.catalog.api.CatalogApi provider = catalogApiProvider == null ? null
+                : catalogApiProvider.getIfUnique();
         if (provider == null) {
             throw new BusinessException("CATALOG_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
         }
         return provider;
     }
-
 
     @Transactional(readOnly = true)
     public Page<InventoryBalanceResponse> getBalances(String storeId, Pageable pageable) {
@@ -78,7 +81,8 @@ public class InventoryBalanceService {
         List<InventoryBalanceResponse> responses = page.getContent().stream()
                 .map(balance -> {
                     ProductSummaryDto product = productMap.get(balance.getMerchantProductId());
-                    InventoryTrackingMode mode = resolveTrackingMode(balance.getMerchantId(), balance.getStoreId(), balance.getMerchantProductId());
+                    InventoryTrackingMode mode = resolveTrackingMode(balance.getMerchantId(), balance.getStoreId(),
+                            balance.getMerchantProductId());
                     return mapToResponse(balance, product, mode);
                 })
                 .collect(Collectors.toList());
@@ -89,8 +93,10 @@ public class InventoryBalanceService {
     @Transactional(readOnly = true)
     public InventoryBalanceResponse getBalance(String storeId, String productId) {
         String merchantId = requireMerchantId();
-        InventoryBalance balance = balanceRepository.findByMerchantIdAndStoreIdAndMerchantProductId(merchantId, storeId, productId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy số dư tồn kho cho sản phẩm " + productId + " tại chi nhánh " + storeId));
+        InventoryBalance balance = balanceRepository
+                .findByMerchantIdAndStoreIdAndMerchantProductId(merchantId, storeId, productId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Không tìm thấy số dư tồn kho cho sản phẩm " + productId + " tại chi nhánh " + storeId));
 
         ProductSummaryDto product = catalogApi().getProductSummaryById(productId).orElse(null);
         InventoryTrackingMode mode = resolveTrackingMode(merchantId, storeId, productId);
@@ -120,7 +126,8 @@ public class InventoryBalanceService {
     @Transactional(readOnly = true)
     public boolean hasActiveStock(String productId) {
         String merchantId = requireMerchantId();
-        return balanceRepository.existsByMerchantIdAndMerchantProductIdAndOnHandQtyGreaterThan(merchantId, productId, BigDecimal.ZERO);
+        return balanceRepository.existsByMerchantIdAndMerchantProductIdAndOnHandQtyGreaterThan(merchantId, productId,
+                BigDecimal.ZERO);
     }
 
     public InventoryTrackingMode resolveTrackingMode(String merchantId, String storeId, String productId) {
@@ -141,7 +148,8 @@ public class InventoryBalanceService {
         }
     }
 
-    private InventoryBalanceResponse mapToResponse(InventoryBalance balance, ProductSummaryDto product, InventoryTrackingMode mode) {
+    private InventoryBalanceResponse mapToResponse(InventoryBalance balance, ProductSummaryDto product,
+            InventoryTrackingMode mode) {
         return InventoryBalanceResponse.builder()
                 .id(balance.getId())
                 .merchantId(balance.getMerchantId())

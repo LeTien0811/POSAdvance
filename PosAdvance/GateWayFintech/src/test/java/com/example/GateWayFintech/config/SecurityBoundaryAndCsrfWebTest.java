@@ -21,15 +21,19 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.reactive.config.EnableWebFlux;
+import com.example.GateWayFintech.security.MobileOneTimeCodeService;
 import reactor.core.publisher.Mono;
 
 /**
- * Kiểm thử bảo mật biên BFF của GateWayFintech trên SecurityWebFilterChain thật (Task 4):
- * - Phiên Merchant và System đã xác thực (JWT hợp lệ) đều bị chặn 403 trên /api/internal/**,
- *   /api/v1/internal/** và /actuator/** (ngoài health/info).
- * - CSRF bắt buộc X-XSRF-TOKEN khớp cookie XSRF-TOKEN: thiếu hoặc sai trả 403, đúng vượt qua CSRF.
+ * Kiểm thử bảo mật biên BFF của GateWayFintech trên SecurityWebFilterChain thật
+ * (Task 4):
+ * - Phiên Merchant và System đã xác thực (JWT hợp lệ) đều bị chặn 403 trên
+ * /api/internal/**,
+ * /api/v1/internal/** và /actuator/** (ngoài health/info).
+ * - CSRF bắt buộc X-XSRF-TOKEN khớp cookie XSRF-TOKEN: thiếu hoặc sai trả 403,
+ * đúng vượt qua CSRF.
  */
-@SpringJUnitConfig(classes = {SecurityConfig.class, SecurityBoundaryAndCsrfWebTest.TestAppConfig.class})
+@SpringJUnitConfig(classes = { SecurityConfig.class, SecurityBoundaryAndCsrfWebTest.TestAppConfig.class })
 class SecurityBoundaryAndCsrfWebTest {
 
     private static final String MERCHANT_TOKEN = "merchant-valid-jwt";
@@ -38,6 +42,11 @@ class SecurityBoundaryAndCsrfWebTest {
     @Configuration
     @EnableWebFlux
     static class TestAppConfig {
+        @Bean
+        MobileOneTimeCodeService mobileOneTimeCodeService() {
+            return mock(MobileOneTimeCodeService.class);
+        }
+
         @Bean
         static org.springframework.context.support.PropertySourcesPlaceholderConfigurer propertyConfigurer() {
             var p = new org.springframework.context.support.PropertySourcesPlaceholderConfigurer();
@@ -59,7 +68,8 @@ class SecurityBoundaryAndCsrfWebTest {
                 if (MERCHANT_TOKEN.equals(token)) {
                     return Mono.just(new Jwt(token, Instant.now().minusSeconds(60), Instant.now().plusSeconds(300),
                             Map.of("alg", "RS256"),
-                            Map.of("sub", "merchant-user-1", "realm_access", Map.of("roles", List.of("MERCHANT_OWNER")))));
+                            Map.of("sub", "merchant-user-1", "realm_access",
+                                    Map.of("roles", List.of("MERCHANT_OWNER")))));
                 }
                 if (SYSTEM_TOKEN.equals(token)) {
                     return Mono.just(new Jwt(token, Instant.now().minusSeconds(60), Instant.now().plusSeconds(300),
@@ -170,7 +180,8 @@ class SecurityBoundaryAndCsrfWebTest {
 
     @Test
     void csrfRejectsMissingAndInvalidTokenAndAcceptsValidTokenForBrowserCookieRequests() {
-        // Phiên BFF cookie trình duyệt không gửi Authorization: Bearer -> bắt buộc kiểm tra CSRF.
+        // Phiên BFF cookie trình duyệt không gửi Authorization: Bearer -> bắt buộc kiểm
+        // tra CSRF.
         // 1. Missing CSRF token -> 403 Forbidden
         client.post().uri("/api/v1/orders")
                 .exchange().expectStatus().isForbidden();
@@ -181,7 +192,8 @@ class SecurityBoundaryAndCsrfWebTest {
                 .header("X-XSRF-TOKEN", "wrong-token-999")
                 .exchange().expectStatus().isForbidden();
 
-        // 3. Valid matching CSRF cookie + header -> vượt qua bộ lọc CSRF, đi tiếp tới xác thực (401 chứ không 403 CSRF)
+        // 3. Valid matching CSRF cookie + header -> vượt qua bộ lọc CSRF, đi tiếp tới
+        // xác thực (401 chứ không 403 CSRF)
         client.post().uri("/api/v1/orders")
                 .cookie("XSRF-TOKEN", "expected-token-123")
                 .header("X-XSRF-TOKEN", "expected-token-123")

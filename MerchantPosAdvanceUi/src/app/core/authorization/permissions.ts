@@ -1,6 +1,7 @@
 import { AuthorizationPolicy } from './authorization.model';
 
 /** SQL SSOT: posadvance_permission_seed_v2.sql (120 codes). No role grants or CRUD aliases. */
+
 export const PERMISSIONS = {
   WORKSPACE: {
     BUSINESS_OVERVIEW: 'BUSINESS_OVERVIEW',
@@ -207,6 +208,13 @@ export const STAFF_ASSIGN_POLICY = {
     PERMISSIONS.AUTHORIZATION.ROLE_DIRECTORY,
     PERMISSIONS.AUTHORIZATION.ROLE_ASSIGNMENT,
     LEGACY_PERMISSION_CONSTRAINTS.DELEGATE,
+  ],
+} as const satisfies AuthorizationPolicy;
+
+export const STAFF_INVITE_REVOKE_POLICY = {
+  contexts: ['MERCHANT', 'STORE'],
+  allOf: [
+    PERMISSIONS.MEMBERSHIP.INVITATION,
   ],
 } as const satisfies AuthorizationPolicy;
 

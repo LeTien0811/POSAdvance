@@ -22,8 +22,9 @@ class ProductTemplateServiceValidationTest {
     void serviceWithExplicitInventoryTrackingIsRejected() {
         var request = new AdoptProductTemplateRequest(
                 null, null, null, "LAN", Boolean.TRUE,
-                VatClassification.RATE_8, BigDecimal.valueOf(100_000),
-                null, null, ProductKind.SERVICE);
+                VatClassification.RATE_8,
+                BigDecimal.valueOf(100_000),
+                null, null, ProductKind.SERVICE, null);
         assertThrows(BusinessException.class, () -> service.adopt("tpl-1", request));
     }
 }

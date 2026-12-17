@@ -16,9 +16,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * A2/A3/A4 cho Mobile, tái dùng nguyên WorkspaceViewController (actor, tenant,
- * permission và View/Action đã xác thực phía Backend) — không tạo logic song song.
+ * permission và View/Action đã xác thực phía Backend) — không tạo logic song
+ * song.
  *
- * <p>WorkingContext vẫn truyền bằng header X-Merchant-Id / X-Store-Id /
+ * <p>
+ * WorkingContext vẫn truyền bằng header X-Merchant-Id / X-Store-Id /
  * X-Membership-Domain / X-Membership-Id và được CurrentActorContextProvider
  * xác minh lại ở mọi request; client không tự khai tenant để lấy dữ liệu.
  * Đổi context: app gửi header mới kèm POST /working-context để Backend xác
@@ -26,7 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/api/v1/me")
+@RequestMapping("/api/v1/mobile/me")
 public class MobileSessionController {
     private final WorkspaceViewController workspaceViews;
 
@@ -49,7 +51,10 @@ public class MobileSessionController {
             Map<String, String> contextHeaders) {
     }
 
-    /** A2 + A4: phiên hiện tại, lựa chọn Store, View/Action và feature id cho navigation mobile. */
+    /**
+     * A2 + A4: phiên hiện tại, lựa chọn Store, View/Action và feature id cho
+     * navigation mobile.
+     */
     @GetMapping
     @Transactional(readOnly = true)
     public MobileMe me(@RequestParam(required = false) String storeId) {
@@ -85,7 +90,10 @@ public class MobileSessionController {
         return toMobileMe(resolved);
     }
 
-    /** A5: kiểm tra phiên còn sống; 401 do Gateway, 403 do Backend khi thiếu quyền/context. */
+    /**
+     * A5: kiểm tra phiên còn sống; 401 do Gateway, 403 do Backend khi thiếu
+     * quyền/context.
+     */
     @GetMapping("/session")
     @Transactional(readOnly = true)
     public Map<String, Object> session() {
@@ -149,11 +157,15 @@ public class MobileSessionController {
         var out = new java.util.LinkedHashSet<String>();
         for (var v : views) {
             var f = map.get(v.id());
-            if (f != null) out.add(f);
-            if (v.actions() != null && v.actions().contains("PAYMENT_DIRECTORY")) out.add("customer-debt");
-            if (v.actions() != null && v.actions().contains("ACCOUNTING_RECONCILIATION")) out.add("work-queue");
+            if (f != null)
+                out.add(f);
+            if (v.actions() != null && v.actions().contains("PAYMENT_DIRECTORY"))
+                out.add("customer-debt");
+            if (v.actions() != null && v.actions().contains("ACCOUNTING_RECONCILIATION"))
+                out.add("work-queue");
         }
-        if (!out.isEmpty()) out.add("dashboard");
+        if (!out.isEmpty())
+            out.add("dashboard");
         return List.copyOf(out);
     }
 

@@ -176,6 +176,12 @@ describe('CategoryListPage', () => {
   it('read-only users see categories without create/edit/delete controls or write calls', () => {
     fixture.destroy();
     const denied = vi.spyOn(presentationAuthorization, 'can').mockImplementation(code => code === PERMISSIONS.CATEGORY.CATALOG);
+    const policy = vi.spyOn(presentationAuthorization, 'canAccess').mockImplementation(p => {
+      if (!p || p.unsupported || p.ownerOnly || p.managementOnly) return false;
+      const can = (code: string) => presentationAuthorization.can(code);
+      return (!p.anyOf?.length || p.anyOf.some(can))
+        && (!p.allOf?.length || p.allOf.every(can));
+    });
     try {
       fixture = TestBed.createComponent(CategoryListPage); component = fixture.componentInstance; fixture.detectChanges();
       expect(fixture.nativeElement.querySelector('[aria-label="Thêm mới danh mục"]')).toBeNull();
@@ -183,7 +189,13 @@ describe('CategoryListPage', () => {
       expect(component.showCreateEditModal()).toBe(false); expect(component.isDeleteModalOpen()).toBe(false);
       component.selectedCategory.set(mockCategories[0]); component.onConfirmDelete();
       expect(mockCategoryService.deleteCategory).not.toHaveBeenCalled();
-    } finally { denied.mockRestore(); }
+      component.selectedCategoryForEdit.set(null);
+      component.onSaveCategory({ name: 'Denied', scope: 'MERCHANT' });
+      expect(mockCategoryService.createCategory).not.toHaveBeenCalled();
+      component.selectedCategoryForEdit.set(mockCategories[0]);
+      component.onSaveCategory({ name: 'Denied edit', scope: 'MERCHANT' });
+      expect(mockCategoryService.updateCategory).not.toHaveBeenCalled();
+    } finally { policy.mockRestore(); denied.mockRestore(); }
   });
 
 });

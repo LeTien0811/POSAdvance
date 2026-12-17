@@ -25,7 +25,6 @@ import { finalize, switchMap, tap } from 'rxjs/operators';
 import { SearchBarComponent } from '../../../../../../shared/components/search-bar/search-bar.component';
 import { ProductDeleteModalComponent } from '../../components/product-delete-modal/product-delete-modal.component';
 import { CategoryCreateEditModalComponent } from '../../components/category-create-edit-modal/category-create-edit-modal.component';
-import { CategoryAdoptModalComponent } from '../../components/category-adopt-modal/category-adopt-modal.component';
 import { CategoryService } from '../../../../../../core/services/products/category.service';
 import {
   Category,
@@ -54,7 +53,6 @@ import { StoreContextService } from '../../../../../../core/services/merchants/s
     SearchBarComponent,
     ProductDeleteModalComponent,
     CategoryCreateEditModalComponent,
-    CategoryAdoptModalComponent,
   ],
   templateUrl: './category-list.page.html',
   styleUrls: ['./category-list.page.scss'],

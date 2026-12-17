@@ -62,7 +62,7 @@ describe('CategoryCreateEditModalComponent', () => {
     expect(component).toBeTruthy();
   });
 
-  it('mặc định chọn STORE khi storeContextService đang chọn cửa hàng cụ thể', () => {
+  it('vẫn chọn MERCHANT khi workspace đang ở cửa hàng cụ thể', () => {
     mockStoreContextService.isMerchantScope.set(false);
     mockStoreContextService.currentStoreId.set('store-01');
 
@@ -70,9 +70,9 @@ describe('CategoryCreateEditModalComponent', () => {
     fixture.componentRef.setInput('isOpen', true);
     fixture.detectChanges();
 
-    expect(component.form.get('scopeType')?.value).toBe('STORE');
-    expect(component.form.get('storeId')?.value).toBe('store-01');
-    expect(component.form.get('storeId')?.hasValidator).toBeDefined();
+    expect(component.form.get('scopeType')?.value).toBe('MERCHANT');
+    expect(component.form.get('storeId')?.value).toBe('');
+    expect(component.form.get('parentCategoryId')?.value).toBe('');
   });
 
   it('mặc định chọn MERCHANT khi storeContextService đang ở phạm vi toàn bộ Merchant', () => {
@@ -87,28 +87,19 @@ describe('CategoryCreateEditModalComponent', () => {
     expect(component.form.get('storeId')?.value).toBe('');
   });
 
-  it('thay đổi scopeType sang STORE yêu cầu chọn storeId bắt buộc', () => {
-    mockStoreContextService.isMerchantScope.set(true);
-    mockStoreContextService.currentStoreId.set(null);
-
+  it('không hiển thị lựa chọn Store hoặc danh mục cha trong modal phẳng', () => {
     createComponent();
     fixture.componentRef.setInput('isOpen', true);
     fixture.detectChanges();
 
-    // Chuyển sang STORE
-    component.form.get('scopeType')?.setValue('STORE');
-    fixture.detectChanges();
-
-    expect(component.form.get('scopeType')?.value).toBe('STORE');
-    // Phải có storeId mặc định từ danh sách stores
-    expect(component.form.get('storeId')?.value).toBe('store-01');
-
-    // Nếu xóa storeId thì form phải invalid
-    component.form.get('storeId')?.setValue('');
-    expect(component.form.get('storeId')?.valid).toBe(false);
+    const host: HTMLElement = fixture.nativeElement;
+    expect(host.querySelector('[formcontrolname="name"]')).not.toBeNull();
+    expect(host.querySelector('[formcontrolname="scopeType"]')).toBeNull();
+    expect(host.querySelector('[formcontrolname="storeId"]')).toBeNull();
+    expect(host.querySelector('[formcontrolname="parentCategoryId"]')).toBeNull();
   });
 
-  it('phát sự kiện confirm với payload hợp lệ cho STORE', () => {
+  it('chuẩn hóa payload cũ chứa STORE về MERCHANT, không gửi storeId', () => {
     mockStoreContextService.isMerchantScope.set(false);
     mockStoreContextService.currentStoreId.set('store-02');
 
@@ -132,8 +123,9 @@ describe('CategoryCreateEditModalComponent', () => {
 
     expect(emittedPayload).toBeDefined();
     expect(emittedPayload?.name).toBe('Trà Sữa Đặc Biệt');
-    expect(emittedPayload?.scope).toBe('STORE');
-    expect(emittedPayload?.storeId).toBe('store-02');
+    expect(emittedPayload?.scope).toBe('MERCHANT');
+    expect(emittedPayload?.storeId).toBeUndefined();
+    expect(emittedPayload?.parentCategoryId).toBeNull();
   });
 
   it('phát sự kiện confirm với payload hợp lệ cho MERCHANT', () => {
@@ -162,6 +154,7 @@ describe('CategoryCreateEditModalComponent', () => {
     expect(emittedPayload?.name).toBe('Thực Phẩm & Bánh Ngọt');
     expect(emittedPayload?.scope).toBe('MERCHANT');
     expect(emittedPayload?.storeId).toBeUndefined();
+    expect(emittedPayload?.parentCategoryId).toBeNull();
   });
 });
 

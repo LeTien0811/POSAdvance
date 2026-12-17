@@ -82,7 +82,8 @@ export class CategoryListPage implements OnInit {
   readonly errorMessage = signal<string | null>(null);
 
   // View mode: Flat Table vs Hierarchical Tree
-  readonly viewMode = signal<'TABLE' | 'TREE'>('TREE');
+  // DEC-CAT: the supported backend contract is flat; never start on a blocked tree endpoint.
+  readonly viewMode = signal<'TABLE' | 'TREE'>('TABLE');
   private readonly tree = signal<CategoryTreeItem[]>([]);
   private treeRequest?: Subscription;
   readonly treeLoading = signal(false);

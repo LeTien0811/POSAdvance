@@ -117,7 +117,7 @@ describe('CategoryAdoptModalComponent - Contract & Workflow', () => {
     expect(component.selectedSyncStrategy()).toBe('COPY_ONLY');
   });
 
-  it('executeAdoption gọi CategoryService.adoptCategories với payload chuẩn Backend SSOT', () => {
+  it('legacy adapter forwards the payload and only displays success after an explicit service response', () => {
     component.selectedSourceCategory.set(mockCategory);
     component.selectedTargetStoreId.set('store-uuid-9999');
     component.selectedMode.set('SUBTREE');
@@ -164,5 +164,7 @@ describe('CategoryAdoptModalComponent - Contract & Workflow', () => {
 
     expect(component.errorMessage()).toBe('Binding đã tồn tại hoặc danh mục cha chưa được liên kết');
     expect(component.currentStep()).toBe(1); // Giữ nguyên bước hiện tại khi lỗi
+    expect(component.resultSummary()).toBeNull();
+    expect(mockNotificationService.success).not.toHaveBeenCalled();
   });
 });

@@ -38,8 +38,7 @@ describe('CategoryListPage', () => {
       code: 'CAT-2',
       name: 'Bánh Mì',
       description: '',
-      scope: 'STORE',
-      storeId: 'store-01',
+      scope: 'MERCHANT',
       status: 'ACTIVE',
       productCount: 5,
     },
@@ -113,8 +112,12 @@ describe('CategoryListPage', () => {
     fixture.detectChanges();
   });
 
-  it('khởi tạo thành công', () => {
+  it('khởi tạo bảng phẳng theo DEC-CAT, không gọi endpoint cây đã loại bỏ', () => {
     expect(component).toBeTruthy();
+    expect(component.viewMode()).toBe('TABLE');
+    expect(component.categories()).toEqual(mockCategories);
+    expect(mockCategoryService.getCategoryTreeFromBackend).not.toHaveBeenCalled();
+    expect(mockCategoryService.getStoreCategoryTree).not.toHaveBeenCalled();
   });
 
   it('openCreateModal nên mở modal thêm mới và đặt selectedCategoryForEdit là null', () => {

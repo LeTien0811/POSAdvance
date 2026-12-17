@@ -20,7 +20,7 @@ describe('Staff permission matrix and real API contracts', () => {
   beforeEach(() => {api = {get:vi.fn(),post:vi.fn().mockReturnValue(of({})),put:vi.fn().mockReturnValue(of({}))}; TestBed.configureTestingModule({providers:[{provide:ApiService,useValue:api}]});});
   it('unions any number of selected roles, deduplicates overlap and ignores unselected roles', () => {
     const roles = [role('cash',[P.PRODUCT.CATALOG, P.ORDER.POS_OPERATION]),role('stock',[P.PRODUCT.CATALOG, P.INVENTORY.OVERVIEW]),role('report',[P.ORDER.SALES_REPORT]),role('other',[P.FINANCE.PAYMENT_DIRECTORY])];
-    expect(permissionPreview(roles,['cash','stock','report','stock'])).toEqual([P.FINANCE.PAYMENT_DIRECTORY, P.INVENTORY.OVERVIEW, P.ORDER.POS_OPERATION, P.ORDER.SALES_REPORT, P.PRODUCT.CATALOG].sort());
+    expect(permissionPreview(roles,['cash','stock','report','stock'])).toEqual([P.INVENTORY.OVERVIEW, P.ORDER.POS_OPERATION, P.ORDER.SALES_REPORT, P.PRODUCT.CATALOG].sort());
     expect(permissionPreview(roles,[])).toEqual([]);
   });
   it('groups source definitions by resource without changing their status or delegability', () => {
@@ -43,7 +43,7 @@ describe('Staff permission matrix and real API contracts', () => {
   });
 });
 
-describe('Role editor and multi-role invitation policies', () => {
+describe('Role editor and canonical single-role invitation policies', () => {
   let service: any; let invites: any; let authorization: any; let allowed: Set<string>;
   beforeEach(() => {
     allowed = new Set(Object.values(P.AUTHORIZATION));
@@ -67,6 +67,9 @@ describe('Role editor and multi-role invitation policies', () => {
   it('rejects inactive or ungrantable definitions in the editor command', () => {
     const page=editor();page.open();page.code.set('TEST_ROLE');page.name.set('Test');page.description.set('Test');page.selectedIds.set([P.PRODUCT.CATALOG]);page.catalog.set([{...permission(P.PRODUCT.CATALOG),grantable:false}]);expect(page.canSave()).toBe(false);
     page.catalog.set([{...permission(P.PRODUCT.CATALOG),status:'INACTIVE'}]);expect(page.canSave()).toBe(false);
+    page.catalog.set([{...permission(P.PRODUCT.CATALOG),grantable:undefined}]);expect(page.canSave()).toBe(false);
+    page.catalog.set([{...permission(P.PRODUCT.CATALOG),permissionScope:'SYSTEM'}]);expect(page.canSave()).toBe(false);
+    page.catalog.set([{...permission(P.PRODUCT.CATALOG),delegable:false,grantable:true}]);expect(page.canSave()).toBe(true);
   });
   function fill(page: StaffInvitationsPage) {
     page.firstName.set('A'); page.lastName.set('B'); page.email.set('a@example.test');

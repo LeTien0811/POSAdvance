@@ -70,7 +70,7 @@ describe('StockTransferCreateModalComponent (Validation & Fine-Grained Permissio
       isOwner: isOwnerSignal,
       isManagement: signal(false),
       can: vi.fn().mockReturnValue(true),
-      canAtStore: vi.fn().mockReturnValue(true),
+      canAtStore: vi.fn((code: string, storeId: string) => code === PERMISSIONS.STOCK.TRANSFER_MANAGEMENT && storeId === 'store-a'),
       hasStoreAccess: vi.fn().mockReturnValue(true),
     };
 
@@ -145,14 +145,14 @@ describe('StockTransferCreateModalComponent (Validation & Fine-Grained Permissio
     const sources = component.sourceStores();
     expect(sources.length).toBe(0);
 
-    // Khi backend cấp quyền STOCK_TRANSFER_MANAGEMENT tại store-a và store-b
+    // A Store choice is not an action grant; only the selected authoritative Store may be used.
     mockAuthorization.canAtStore.mockImplementation((perm, storeId) => {
-      return perm === PERMISSIONS.STOCK.TRANSFER_MANAGEMENT && (storeId === 'store-a' || storeId === 'store-b');
+      return perm === PERMISSIONS.STOCK.TRANSFER_MANAGEMENT && storeId === 'store-a';
     });
     storesSignal.set([...storesSignal()]);
 
     const permittedSources = component.sourceStores();
-    expect(permittedSources.map((s) => s.storeId)).toEqual(['store-a', 'store-b']);
+    expect(permittedSources.map((s) => s.storeId)).toEqual(['store-a']);
   });
 
   it('chặn submit và hiển thị lỗi nếu nhân viên không có quyền tại kho xuất đã chọn', () => {

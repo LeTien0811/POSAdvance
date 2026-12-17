@@ -80,6 +80,7 @@ export class OrderCreatePage {
   private readonly customers = inject(CustomersService);
   private readonly money = inject(MoneyService);
   readonly cashAccounts = signal<PosCashAccount[]>([]);
+  private cashLoadGeneration = 0;
   readonly cashAccountId = signal('');
   private readonly destroyRef = inject(DestroyRef);
   readonly products = signal<PosProduct[]>([]);
@@ -271,18 +272,7 @@ export class OrderCreatePage {
 
   constructor() {
     this.restoreParkedOrders();
-    // Quỹ tiền mặt nhận tiền POS: chỉ ACTIVE/CASH; backend vẫn validate scope.
-    this.money.listPosCashAccounts().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (a) => {
-        // Chỉ quỹ cấp Merchant hoặc đúng Store hiện tại; backend vẫn validate scope.
-        const storeId = this.storeContext.currentStoreId();
-        const cash = (a ?? []).filter((x) => x.status === 'ACTIVE' && x.accountType === 'CASH'
-          && (!x.storeId || x.storeId === storeId));
-        this.cashAccounts.set(cash);
-        if (cash.length === 1) this.cashAccountId.set(cash[0].id);
-      },
-      error: () => this.cashAccounts.set([]),
-    });
+    // Quỹ tiền mặt được nạp lại theo ngữ cảnh trong effect bên dưới.
 
     effect(() => {
       // Khi thay đổi store, user hoặc merchant: nạp lại danh sách đơn tạm giữ đúng ngữ cảnh và đóng modal
@@ -293,6 +283,7 @@ export class OrderCreatePage {
       this.closeParkedModal();
       this.actionError.set(null);
       this.restoreParkedOrders();
+      this.reloadCashAccounts();
     });
 
     effect(() => {
@@ -340,6 +331,24 @@ export class OrderCreatePage {
     const storeId = this.storeContext.currentStoreId();
     if (!userId || !storeId) return null;
     return `${PARKED_ORDERS_STORAGE_PREFIX}_${merchantId || 'm'}_${storeId}_${userId}`;
+  }
+
+  private reloadCashAccounts(): void {
+    const generation = ++this.cashLoadGeneration;
+    const storeId = this.storeContext.currentStoreId();
+    this.cashAccounts.set([]);
+    this.cashAccountId.set('');
+    if (!storeId || !this.authorization.merchantId()) return;
+    this.money.listPosCashAccounts().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (a) => {
+        if (generation !== this.cashLoadGeneration) return;
+        const cash = (a ?? []).filter((x) => x.status === 'ACTIVE' && x.accountType === 'CASH'
+          && (!x.storeId || x.storeId === storeId));
+        this.cashAccounts.set(cash);
+        if (cash.length === 1) this.cashAccountId.set(cash[0].id);
+      },
+      error: () => { if (generation === this.cashLoadGeneration) this.cashAccounts.set([]); },
+    });
   }
 
   private restoreParkedOrders() {

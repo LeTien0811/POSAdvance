@@ -365,6 +365,7 @@ public class SalesReturnService {
                 .requestedBy(rc.getRequestedBy())
                 .approvedBy(rc.getApprovedBy()).approvalNotes(rc.getApprovalNotes()).rejectedAt(rc.getRejectedAt())
                 .disbursedBy(rc.getDisbursedBy()).disbursedAt(rc.getDisbursedAt()).refundTransactionId(rc.getRefundTransactionId()).refundShiftId(rc.getRefundShiftId()).disbursementBlockReason(rc.getDisbursementBlockReason())
+                .refundMethod(rc.getRefundMethod()).refundMoneyAccountId(rc.getRefundMoneyAccountId()).refundExternalReference(rc.getRefundExternalReference())
                 .rejectedBy(rc.getRejectedBy())
                 .rejectionReason(rc.getRejectionReason())
                 .reason(rc.getReason())

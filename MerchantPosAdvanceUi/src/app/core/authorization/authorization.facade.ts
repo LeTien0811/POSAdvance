@@ -181,13 +181,13 @@ export class AuthorizationFacade {
         // invalidate/reset/phát request thứ hai cho cùng lần chuyển context.
         if (this.activationState() === 'activating') {
           if (this.activatingIdentity === identity) return;
-          // A session/context change outside the coordinator must retire the old target.
+          // Retire verified state without erasing the new authoritative request selector.
           this.invalidate();
-          this.context.reset();
+          this.context.reset(false);
         }
         if (this.identity() && this.identity() !== identity) {
           this.invalidate();
-          this.context.reset();
+          this.context.reset(false);
         }
         subscription?.unsubscribe();
         subscription = this.ensureLoaded().subscribe();
@@ -318,6 +318,7 @@ export class AuthorizationFacade {
   invalidate(): void {
     this.generation++;
     this.snapshot.set(null);
+    this.identity.set('');
     this.loadedAt = 0;
     this.loadedKey = '';
     this.pending = undefined;
@@ -510,7 +511,7 @@ export class AuthorizationFacade {
       return of(null);
     }
     this.restoredIdentity = this.contextIdentity();
-    return this.trackActivation(sequence, this.ensureLoaded(storeId ?? null));
+    return this.trackActivation(sequence, this.ensureLoaded(storeId));
   }
 
   /** Group là context hạng nhất: load authoritative Group snapshot rồi mới navigate. */
@@ -538,12 +539,24 @@ export class AuthorizationFacade {
         this.activatingIdentity === identity && this.activatingRequest) {
       return this.activatingRequest;
     }
+    const merchantId = this.auth.activeMerchantId() ?? '';
+    const expectedGroupId = this.auth.groupInfo?.()?.id ?? this.auth.groupWorkspace?.()?.id ?? null;
+    // Authentication alone is not an organization selection. Pure Group is an
+    // explicit exception only when an authoritative Group identity is available.
+    if (!merchantId && !expectedGroupId) {
+      if (this.pending || this.snapshot()) this.invalidate();
+      this.context.reset();
+      return of(null);
+    }
     if (this.context.merchantId() && this.context.merchantId() !== this.auth.activeMerchantId()) {
       this.invalidate();
-      this.context.reset();
+      this.context.reset(false);
     }
-    const storeId = requestedStoreId !== undefined ? requestedStoreId : this.context.currentStoreId();
-    const merchantId = this.auth.activeMerchantId() ?? '';
+    // /me or explicit selection can supply a fixed Store before the first views
+    // response. Send that selector rather than falling back to Merchant scope.
+    const storeId = requestedStoreId !== undefined
+      ? requestedStoreId
+      : this.auth.workspace?.storeId?.() ?? this.context.currentStoreId();
     const expectedDomain =
       this.auth.workspace?.membershipDomain?.() ??
       this.auth.activeWorkspace?.()?.membershipDomain ??
@@ -553,7 +566,6 @@ export class AuthorizationFacade {
       this.auth.activeWorkspace?.()?.membershipId ??
       null;
     const expectedWorkspaceStoreId = this.auth.activeWorkspace?.()?.storeId ?? null;
-    const expectedGroupId = this.auth.groupInfo?.()?.id ?? this.auth.groupWorkspace?.()?.id ?? null;
     const key = `${identity}:${merchantId}:${storeId ?? ''}`;
     if (this.loadedKey && this.loadedKey !== key) {
       this.snapshot.set(null);

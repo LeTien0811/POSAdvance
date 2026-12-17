@@ -138,7 +138,8 @@ describe('CategoryAdoptModalComponent - Contract & Workflow', () => {
 
     expect(component.currentStep()).toBe(8);
     expect(component.resultSummary()?.binding?.bindingId).toBe('bind-uuid-1234');
-    expect(mockNotificationService.success).toHaveBeenCalledWith('Tiếp nhận danh mục vào cửa hàng thành công.');
+    expect(mockNotificationService.success).toHaveBeenCalledWith(component.resultSummary()?.message);
+    expect(mockNotificationService.success).toHaveBeenCalledWith('Tiếp nhận danh mục thành công.');
   });
 
   it('không tạo preview giả khi backend từ chối endpoint đã loại bỏ', () => {

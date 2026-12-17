@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signal } from '@angular/core';
+import { of } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { AuthService } from '../../../core/services/merchants/auth.service';
@@ -10,10 +11,15 @@ describe('LandingV5Component & LandingV5ScrollService (LANDING-02 Minimal Busine
   const authStateSignal = signal<AuthState>(AuthState.UNAUTHENTICATED);
   const authStub = {
     currentAuthState: authStateSignal.asReadonly(),
+    sessionStatus: signal<undefined | 'WORKSPACE_READY'>(undefined),
+    activeMerchantId: signal<string | null>(null),
+    verifySession: vi.fn().mockReturnValue(of(false)),
+    logout: vi.fn(),
   };
 
   beforeEach(async () => {
     authStateSignal.set(AuthState.UNAUTHENTICATED);
+    authStub.sessionStatus.set(undefined);authStub.activeMerchantId.set(null);authStub.verifySession.mockClear();
     await TestBed.configureTestingModule({
       imports: [LandingV5Component],
       providers: [
@@ -130,6 +136,7 @@ describe('LandingV5Component & LandingV5ScrollService (LANDING-02 Minimal Busine
     const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     fixture.detectChanges();
 
+    expect(authStub.verifySession).toHaveBeenCalledWith({ silent: true });
     comp.onWorkspaceCta();
     expect(navSpy).toHaveBeenCalledWith(['/workspace-start']);
 

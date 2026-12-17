@@ -3,6 +3,7 @@ import { signal } from '@angular/core';
 import { of, Subject, throwError } from 'rxjs';
 import { CashFundingPanelComponent } from './cash-funding-panel.component';
 import { CashShiftService } from '../../../../../../core/services/finance/cash-shift.service';
+import { PERMISSIONS as P } from '../../../../../../core/authorization/permissions';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
 import { TEST_SHIFT } from '../../../../../../shared/interfaces/cash-shift.fixture';
 import { CashFunding, CashShift } from '../../../../../../shared/interfaces/cash-shift.interface';
@@ -13,9 +14,9 @@ describe('Real cash funding UI contract (offline)',()=>{
   const store=signal('store'),merchant=signal('merchant'),user=signal('cashier');const permissions=new Set<string>();
   const api={read:vi.fn().mockReturnValue(of(TEST_SHIFT)),floatDefault:vi.fn(),funding:vi.fn(),proposeFunding:vi.fn(),confirmFunding:vi.fn(),configureFloat:vi.fn()};
   beforeEach(()=>{
-    vi.clearAllMocks();store.set('store');merchant.set('merchant');user.set('cashier');permissions.clear();['FINANCE_STORE_VIEW','CASH_SHIFT_FUND','CASH_SHIFT_FLOAT_CONFIGURE'].forEach(p=>permissions.add(p));
+    vi.clearAllMocks();store.set('store');merchant.set('merchant');user.set('cashier');permissions.clear();[P.FINANCE.PAYMENT_DIRECTORY,'CASH_SHIFT_FUND','CASH_SHIFT_FLOAT_CONFIGURE'].forEach(p=>permissions.add(p));
     api.floatDefault.mockReturnValue(of(null));api.funding.mockReturnValue(of([funding]));api.proposeFunding.mockReturnValue(of(funding));
-    TestBed.configureTestingModule({imports:[CashFundingPanelComponent],providers:[{provide:CashShiftService,useValue:api},{provide:AuthorizationFacade,useValue:{context:{currentStoreId:store,merchantId:merchant},merchantId:merchant,userId:user,ready:signal(true),canAtStore:(p:string,s:string)=>s===store()&&permissions.has(p)}}]});
+    TestBed.configureTestingModule({imports:[CashFundingPanelComponent],providers:[{provide:CashShiftService,useValue:api},{provide:AuthorizationFacade,useValue:{context:{currentStoreId:store,merchantId:merchant},merchantId:merchant,membershipId:user,ready:signal(true),canAtStore:(p:string,s:string)=>s===store()&&permissions.has(p)}}]});
     f=TestBed.createComponent(CashFundingPanelComponent);c=f.componentInstance;f.componentRef.setInput('shift',TEST_SHIFT);f.detectChanges();
   });
   it('shows missing default without inventing funds or currency',()=>{expect(c.configuration()).toBeNull();expect(c.amount).toBe('');expect(c.currency).toBe('');expect(f.nativeElement.textContent).toContain('không phải doanh thu');});
@@ -34,7 +35,10 @@ describe('Real cash funding UI contract (offline)',()=>{
     f.componentRef.setInput('shift',{...TEST_SHIFT,status:'LOCKED'});f.detectChanges();expect(c.canFund()).toBe(false);expect(c.canConfirm(funding)).toBe(false);
   });
   it('only own cashier confirms an explicitly counted matching receipt',()=>{
-    user.set('manager');expect(c.canConfirm(funding)).toBe(false);user.set('cashier');c.beginConfirm(funding);c.receivedAmount='40000';c.confirmationAccepted=true;c.confirm();expect(api.confirmFunding).not.toHaveBeenCalled();
+    user.set('manager');expect(c.canConfirm(funding)).toBe(false);user.set('cashier');
+    expect(c.canConfirm({...funding,cashierId:'other-cashier'})).toBe(false);
+    expect(c.canConfirm({...funding,merchantId:'foreign'})).toBe(false);
+    c.beginConfirm(funding);c.receivedAmount='40000';c.confirmationAccepted=true;c.confirm();expect(api.confirmFunding).not.toHaveBeenCalled();
     const result=new Subject<CashShift>();api.confirmFunding.mockReturnValue(result);c.receivedAmount='50000';c.confirm();expect(api.confirmFunding).toHaveBeenCalledWith('shift','fund',50000);expect(c.notice()).toBeNull();result.next({...TEST_SHIFT,revision:1,expected:'82000'});result.complete();expect(c.notice()).toContain('Server đã xác nhận');
   });
   it('identifies confirmed journal by FUND:<fundingId>, not by the proposal key',()=>{

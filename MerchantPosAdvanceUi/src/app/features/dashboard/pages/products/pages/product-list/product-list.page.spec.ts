@@ -37,8 +37,8 @@ describe('ProductListPage', () => {
       isLoading: signal(false),
       isSubmitting: signal(false),
       totalTemplates: signal(0),
-      getStatus: vi.fn(),
-      skipOnboarding: vi.fn(),
+      getStatus: vi.fn().mockReturnValue(of(null)),
+      skipOnboarding: vi.fn().mockReturnValue(of(null)),
       fetchSuggestedTemplates: vi.fn(),
       adoptTemplates: vi.fn(),
     };
@@ -98,5 +98,14 @@ describe('ProductListPage', () => {
     component.onUseTemplateFromOnboarding();
     expect(component.isTemplateLibraryModalOpen()).toBe(false);
     expect(component.isAddModalOpen()).toBe(true);
+  });
+
+  it('does not claim onboarding was skipped when the supported endpoint returns no confirmed status', () => {
+    onboardingServiceMock.isBackendImplemented.set(true);
+    component.isOnboardingModalOpen.set(true);
+    component.onSkipOnboarding();
+    expect(onboardingServiceMock.skipOnboarding).toHaveBeenCalledTimes(1);
+    expect(component.isOnboardingModalOpen()).toBe(true);
+    expect(messageServiceMock.add).toHaveBeenCalledWith(expect.objectContaining({severity:'warn'}));
   });
 });

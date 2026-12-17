@@ -129,6 +129,8 @@ export interface ReturnCaseResponse {
   requestedAmount: number;
   approvedRefundAmount: number;
   actualRefundedAmount: number;
+  debtAdjustedAmount?: number;
+  remainingRefundAmount?: number;
   requestedBy?: string | null;
   approvedBy?: string | null;
   disbursedBy?: string | null;

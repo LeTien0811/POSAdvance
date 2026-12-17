@@ -8,7 +8,10 @@
 --   gán quyền qua role_permissions_assignment; copyRole để Merchant nhân bản chỉnh sửa.
 -- Chỉ gán mã grant_classification='REDELEGABLE' (guard trong INSERT...SELECT),
 --   KHÔNG tự cấp PROTECTED/SYSTEM_ONLY/SERVICE_ONLY qua preset.
--- Idempotent: ON CONFLICT theo unique code / (role_id, permission_id).
+-- Idempotent: ON CONFLICT theo partial unique uq_system_role_code (V5_13:
+--   (code) WHERE merchant_id IS NULL; preset không khai merchant_id nên NULL)
+--   / (role_id, permission_id). Bare ON CONFLICT (code) không suy ra được
+--   arbiter từ partial index và unique (merchant_id, code) còn lại.
 
 INSERT INTO authorization_schema.permissions
  (permission_id, code, resource, action, description, service_code, status, created_at, updated_at)
@@ -30,7 +33,7 @@ VALUES
  (gen_random_uuid()::text, 'PRESET_STORE_MANAGER', 'Quản lý cửa hàng', 'Preset mẫu: vận hành cửa hàng, không gồm quyền protected', 'STORE', 'SYSTEM', NULL, true, 'ACTIVE', 0, NOW(), NOW()),
  (gen_random_uuid()::text, 'PRESET_ACCOUNTING', 'Kế toán', 'Preset mẫu: xem tài chính/thuế, không gồm phê duyệt hay retry ghi sổ', 'MERCHANT', 'SYSTEM', NULL, true, 'ACTIVE', 0, NOW(), NOW()),
  (gen_random_uuid()::text, 'PRESET_MERCHANT_MANAGER', 'Quản lý doanh nghiệp', 'Preset mẫu: quản trị vận hành Merchant, không gồm quyền protected', 'MERCHANT', 'SYSTEM', NULL, true, 'ACTIVE', 0, NOW(), NOW())
-ON CONFLICT (code) DO NOTHING;
+ON CONFLICT (code) WHERE merchant_id IS NULL DO NOTHING;
 
 -- Gán quyền preset: chỉ REDELEGABLE, theo code
 INSERT INTO authorization_schema.role_permissions_assignment
@@ -39,7 +42,7 @@ SELECT gen_random_uuid()::text, r.role_id, p.permission_id, NOW(), true
 FROM authorization_schema.business_roles r
 JOIN authorization_schema.permissions p
   ON p.grant_classification = 'REDELEGABLE' AND p.status = 'ACTIVE'
-WHERE (r.code = 'PRESET_CASHIER' AND p.code IN
+WHERE r.merchant_id IS NULL AND ((r.code = 'PRESET_CASHIER' AND p.code IN
         ('ORDER_CREATE','ORDER_READ','ORDER_UPDATE','ORDER_PAYMENT_CONFIRM_OWN','CUSTOMER_DIRECTORY','CUSTOMER_OPERATION','PRODUCT_READ','CATEGORY_READ'))
    OR (r.code = 'PRESET_STOCK_STAFF' AND p.code IN
         ('INVENTORY_READ','INVENTORY_RECEIVE','INVENTORY_TRANSFER','PRODUCT_READ','STORE_PRODUCT_READ','SUPPLIER_DIRECTORY'))
@@ -54,5 +57,5 @@ WHERE (r.code = 'PRESET_CASHIER' AND p.code IN
         ('PRODUCT_CREATE','PRODUCT_READ','PRODUCT_UPDATE','CATEGORY_CREATE','CATEGORY_READ','CATEGORY_UPDATE',
          'PRICING_CREATE','PRICING_READ','PRICING_UPDATE','PROMOTION_CREATE','PROMOTION_READ','PROMOTION_UPDATE',
          'CUSTOMER_DIRECTORY','CUSTOMER_OPERATION','SUPPLIER_DIRECTORY','SUPPLIER_OPERATION',
-         'LOYALTY_DIRECTORY','LOYALTY_OPERATION','FINANCE_VIEW','BUSINESS_REPORT_READ','STAFF_READ','CATALOG_READ'))
+         'LOYALTY_DIRECTORY','LOYALTY_OPERATION','FINANCE_VIEW','BUSINESS_REPORT_READ','STAFF_READ','CATALOG_READ')))
 ON CONFLICT (role_id, permission_id) DO NOTHING;

@@ -25,6 +25,9 @@ public class ReturnCaseResponse {
     private BigDecimal requestedAmount;
     private BigDecimal approvedRefundAmount;
     private BigDecimal actualRefundedAmount;
+    // BCR-03: phần đã giảm công nợ và phần còn phải chi tiền (approved - debtAdjusted).
+    private BigDecimal debtAdjustedAmount;
+    private BigDecimal remainingRefundAmount;
     private String requestedBy;
     private String approvedBy;
     private String approvalNotes;

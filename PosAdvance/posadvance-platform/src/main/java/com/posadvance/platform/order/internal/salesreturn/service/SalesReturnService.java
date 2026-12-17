@@ -319,6 +319,14 @@ public class SalesReturnService {
         return returnCaseRepository.findByMerchantIdAndStoreIdIn(actor.merchantId(), stores, pageable).map(this::mapToResponse);
     }
 
+    // Phần còn phải chi tiền = đã duyệt - đã giảm công nợ (không âm).
+    static java.math.BigDecimal remainingRefund(ReturnCase rc) {
+        var approved = rc.getApprovedRefundAmount() == null ? java.math.BigDecimal.ZERO : rc.getApprovedRefundAmount();
+        var adjusted = rc.getDebtAdjustedAmount() == null ? java.math.BigDecimal.ZERO : rc.getDebtAdjustedAmount();
+        var remaining = approved.subtract(adjusted);
+        return remaining.signum() < 0 ? java.math.BigDecimal.ZERO : remaining;
+    }
+
     public ReturnCaseResponse mapToResponse(ReturnCase rc) {
         List<ReturnCaseItemResponse> itemResponses = rc.getItems().stream().map(it -> {
             ReturnInspectionResponse inspResponse = null;
@@ -362,6 +370,8 @@ public class SalesReturnService {
                 .requestedAmount(rc.getRequestedAmount())
                 .approvedRefundAmount(rc.getApprovedRefundAmount())
                 .actualRefundedAmount(rc.getActualRefundedAmount())
+                .debtAdjustedAmount(rc.getDebtAdjustedAmount() == null ? java.math.BigDecimal.ZERO : rc.getDebtAdjustedAmount())
+                .remainingRefundAmount(remainingRefund(rc))
                 .requestedBy(rc.getRequestedBy())
                 .approvedBy(rc.getApprovedBy()).approvalNotes(rc.getApprovalNotes()).rejectedAt(rc.getRejectedAt())
                 .disbursedBy(rc.getDisbursedBy()).disbursedAt(rc.getDisbursedAt()).refundTransactionId(rc.getRefundTransactionId()).refundShiftId(rc.getRefundShiftId()).disbursementBlockReason(rc.getDisbursementBlockReason())

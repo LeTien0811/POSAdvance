@@ -147,6 +147,7 @@ export class SalesReturnManagementPage {
       }, error: err => { if (gen === this.actionGeneration) this.errorMessage.set(this.errorText(err)); },
     });
   }
+  remainingRefund(c: ReturnCaseResponse): number { return c.remainingRefundAmount ?? Math.max(0, (c.approvedRefundAmount ?? 0) - (c.debtAdjustedAmount ?? 0)); }
   openAction(kind: 'approve' | 'reject' | 'inspect' | 'disburse', item?: ReturnCaseItemResponse): void {
     const c = this.selectedCase();
     if (!c || this.isActionSubmitting()) return;
@@ -154,7 +155,7 @@ export class SalesReturnManagementPage {
     if ((kind === 'approve' || kind === 'reject') && !this.canApprove(c)) return;
     if (kind === 'inspect' && (!this.canInspect(c) || !item || (item.inspection && !item.inspection.preliminary))) return;
     if (kind === 'disburse' && !this.canDisburse(c)) return;
-    this.notes.set(''); this.amount.set(kind === 'disburse' ? c.approvedRefundAmount : c.requestedAmount);
+    this.notes.set(''); this.amount.set(kind === 'disburse' ? this.remainingRefund(c) : c.requestedAmount);
     this.inspectionItem.set(item || null); this.condition.set('UNKNOWN'); this.fault.set('UNKNOWN');
     this.disposition.set('QUARANTINE'); this.actionError.set(null); this.action.set(kind);
     if (kind === 'disburse') { this.refundMethod.set('MANUAL_BANK_TRANSFER'); this.refundExternalReference.set(''); this.loadRefundAccounts(c); }
@@ -179,15 +180,18 @@ export class SalesReturnManagementPage {
       }
       request = this.api.inspectItem(c.id, item.id, { condition: this.condition(), faultType: this.fault(), disposition: this.disposition(), receivedQty: item.requestedQty, notes: this.notes() });
     } else if (kind === 'disburse' && this.canDisburse(c)) {
-      if (this.refundMethod() === 'CASH') {
+      if (this.remainingRefund(c) === 0) {
+        // Đã giảm nợ đủ: Backend đóng REFUNDED, không chi tiền/không cần bằng chứng quỹ.
+        request = this.api.disburseRefund(c.id, { amount: 0, paymentMethod: 'MANUAL_BANK_TRANSFER', notes: this.notes() });
+      } else if (this.refundMethod() === 'CASH') {
         if (!this.cashDisbursementAvailable) { this.actionError.set('Chi CASH chưa mở rollout ca. Chọn hoàn chuyển khoản thủ công.'); return; }
-        request = this.api.disburseRefund(c.id, { amount: c.approvedRefundAmount, paymentMethod: 'CASH', notes: this.notes() });
+        request = this.api.disburseRefund(c.id, { amount: this.remainingRefund(c), paymentMethod: 'CASH', notes: this.notes() });
       } else {
         const moneyAccountId = this.refundMoneyAccountId();
         const externalReference = this.refundExternalReference().trim();
         if (!moneyAccountId || !this.refundAccounts().some(a => a.id === moneyAccountId)) { this.actionError.set('Chọn quỹ ngân hàng/ví chi hoàn.'); return; }
         if (!externalReference) { this.actionError.set('Nhập mã giao dịch ngân hàng làm bằng chứng đối soát.'); return; }
-        request = this.api.disburseRefund(c.id, { amount: c.approvedRefundAmount, paymentMethod: 'MANUAL_BANK_TRANSFER', moneyAccountId, externalReference, notes: this.notes() });
+        request = this.api.disburseRefund(c.id, { amount: this.remainingRefund(c), paymentMethod: 'MANUAL_BANK_TRANSFER', moneyAccountId, externalReference, notes: this.notes() });
       }
     } else { this.actionError.set('Không đủ quyền hoặc trạng thái đã thay đổi.'); return; }
     const gen = this.actionGeneration; const store = this.context.currentStoreId();
@@ -200,7 +204,7 @@ export class SalesReturnManagementPage {
         }
         const confirmed = kind === 'approve' ? response.refundStatus === 'APPROVED' :
           kind === 'reject' ? response.refundStatus === 'REJECTED' :
-          kind === 'inspect' ? response.items.some(line => line.id === item?.id && line.inspection && !line.inspection.preliminary) : response.refundStatus === 'REFUNDED' && !!response.disbursedBy && !!response.disbursedAt && (this.refundMethod() === 'MANUAL_BANK_TRANSFER' ? response.refundMethod === 'MANUAL_BANK_TRANSFER' && response.refundExternalReference === this.refundExternalReference().trim() : !!response.refundTransactionId && !!response.refundShiftId);
+          kind === 'inspect' ? response.items.some(line => line.id === item?.id && line.inspection && !line.inspection.preliminary) : response.refundStatus === 'REFUNDED' && !!response.disbursedBy && !!response.disbursedAt && (this.remainingRefund(c) === 0 ? (response.debtAdjustedAmount ?? 0) >= c.approvedRefundAmount : this.refundMethod() === 'MANUAL_BANK_TRANSFER' ? response.refundMethod === 'MANUAL_BANK_TRANSFER' && response.refundExternalReference === this.refundExternalReference().trim() : !!response.refundTransactionId && !!response.refundShiftId);
         if (kind === 'disburse' && response.refundStatus === 'PENDING_DISBURSEMENT') {
           this.action.set(null); this.selectedCase.set(response); this.actionError.set('Chưa chi tiền: quỹ có chứng cứ không đủ. Hồ sơ vẫn được duyệt; cần bổ sung và xác nhận quỹ.'); this.loadReturnCases(); return;
         }

@@ -27,7 +27,7 @@
       <p>{{ c.returnNo }} · Order {{ c.orderId }} · Store {{ c.storeId }}</p>
       <p>Người tiếp nhận: {{ c.requestedBy }} · Lý do: {{ c.reason }}</p>
       <p>Hồ sơ: {{ c.returnStatus }} · Refund: {{ c.refundStatus }}</p>
-      <p class="tabular-nums">Yêu cầu {{ c.requestedAmount | number:'1.0-4' }} · Đã duyệt {{ c.approvedRefundAmount | number:'1.0-4' }} · Thực chi {{ c.actualRefundedAmount | number:'1.0-4' }} VND</p>
+      <p class="tabular-nums">Yêu cầu {{ c.requestedAmount | number:'1.0-4' }} · Đã duyệt {{ c.approvedRefundAmount | number:'1.0-4' }} · Đã giảm nợ {{ (c.debtAdjustedAmount ?? 0) | number:'1.0-4' }} · Còn chi {{ remainingRefund(c) | number:'1.0-4' }} · Thực chi {{ c.actualRefundedAmount | number:'1.0-4' }} VND</p>
       @if (c.rejectionReason) { <p>Lý do từ chối: {{ c.rejectionReason }}</p> }
       @if (c.refundMethod === 'MANUAL_BANK_TRANSFER') { <p>Hoàn chuyển khoản thủ công · Mã giao dịch: {{ c.refundExternalReference }} · Người chi: {{c.disbursedBy}} · Thời điểm: {{c.disbursedAt}}</p> }
       @if (c.refundTransactionId) { <p>Giao dịch hoàn: {{ c.refundTransactionId }} · Ca: {{c.refundShiftId}} · Người chi: {{c.disbursedBy}} · Thời điểm: {{c.disbursedAt}}</p> }
@@ -53,7 +53,7 @@
         <fieldset class="border p-3 space-y-2" [disabled]="isActionSubmitting()">
           <legend>Xác nhận {{ action() }} cho {{ c.returnNo }}</legend>
           @if (action() === 'disburse') {
-            <p class="tabular-nums">Số tiền chi hoàn: {{ c.approvedRefundAmount | number:'1.0-4' }} VND (phần còn lại sau giảm nợ nếu có do Backend quyết toán).</p>
+            <p class="tabular-nums">Số tiền chi hoàn: {{ remainingRefund(c) | number:'1.0-4' }} VND (đã duyệt {{ c.approvedRefundAmount | number:'1.0-4' }} − đã giảm nợ {{ (c.debtAdjustedAmount ?? 0) | number:'1.0-4' }}).</p>
             <label class="block">Phương thức hoàn
               <select class="block w-full border border-[var(--color-greyScale-600)] rounded p-2" [ngModel]="refundMethod()" (ngModelChange)="refundMethod.set($event)">
                 <option value="MANUAL_BANK_TRANSFER">Chuyển khoản thủ công (ghi nhận kèm mã giao dịch)</option>

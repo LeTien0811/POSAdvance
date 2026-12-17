@@ -81,6 +81,8 @@ export class OrderCreatePage {
   private readonly money = inject(MoneyService);
   readonly cashAccounts = signal<PosCashAccount[]>([]);
   private cashLoadGeneration = 0;
+  readonly cashLoading = signal(false);
+  readonly cashError = signal<string | null>(null);
   readonly cashAccountId = signal('');
   private readonly destroyRef = inject(DestroyRef);
   readonly products = signal<PosProduct[]>([]);
@@ -338,16 +340,20 @@ export class OrderCreatePage {
     const storeId = this.storeContext.currentStoreId();
     this.cashAccounts.set([]);
     this.cashAccountId.set('');
+    this.cashError.set(null);
     if (!storeId || !this.authorization.merchantId()) return;
+    if (!this.authorization.can(this.permissions.ORDER.PAYMENT_CONFIRM) && !this.authorization.can(this.permissions.ORDER.PAYMENT_CONFIRM_OWN)) return;
+    this.cashLoading.set(true);
     this.money.listPosCashAccounts().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (a) => {
         if (generation !== this.cashLoadGeneration) return;
         const cash = (a ?? []).filter((x) => x.status === 'ACTIVE' && x.accountType === 'CASH'
           && (!x.storeId || x.storeId === storeId));
+        this.cashLoading.set(false);
         this.cashAccounts.set(cash);
         if (cash.length === 1) this.cashAccountId.set(cash[0].id);
       },
-      error: () => { if (generation === this.cashLoadGeneration) this.cashAccounts.set([]); },
+      error: () => { if (generation === this.cashLoadGeneration) { this.cashLoading.set(false); this.cashAccounts.set([]); this.cashError.set('Không tải được quỹ tiền mặt. Vui lòng thử lại.'); } },
     });
   }
 

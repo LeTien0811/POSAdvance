@@ -66,14 +66,22 @@ class AuthorizationUnavailable(Exception):
 
 def _parse_context(body: dict, expected_subject: str = "") -> VerifiedContext:
     """Dựng VerifiedContext từ phản hồi Core; subject lệch là từ chối 403."""
-    subject = str(body.get("subject") or "")
-    if not subject:
+    if not isinstance(body, dict):
+        raise AuthorizationUnavailable("Phản hồi Authorization không hợp lệ")
+    subject = body.get("subject")
+    if not isinstance(subject, str) or not subject.strip():
         raise AuthorizationUnavailable("Phản hồi Authorization thiếu subject")
     if expected_subject and subject != expected_subject:
         raise AuthorizationDenied("Subject Authorization không khớp actor gốc")
-    permissions = frozenset(
-        str(item) for item in (body.get("permissions") or [])
-        if str(item).startswith("machine."))
+    raw_permissions = body.get("permissions")
+    if not isinstance(raw_permissions, list) or any(not isinstance(p, str) for p in raw_permissions):
+        raise AuthorizationUnavailable("Phản hồi Authorization thiếu permission hợp lệ")
+    for key in ("groupId", "merchantId", "storeId", "chatDelegation"):
+        if body.get(key) is not None and not isinstance(body[key], str):
+            raise AuthorizationUnavailable("Phản hồi Authorization sai kiểu dữ liệu")
+    if not isinstance(body.get("isSystemActor", False), bool):
+        raise AuthorizationUnavailable("Phản hồi Authorization sai actor type")
+    permissions = frozenset(p for p in raw_permissions if p.startswith("machine."))
     return VerifiedContext(
         subject=subject,
         group_id=body.get("groupId") or None,
@@ -253,7 +261,7 @@ def revalidate_chat_request(ai_request, permission: str) -> VerifiedContext:
         "storeId": ai_request.store_id or None, "permission": permission,
         "delegation": ai_request.chat_delegation,
     }, url=url), expected_subject=ai_request.owner_subject)
-    if not context.has(permission):
+    if context.is_system_actor or not context.has(permission):
         raise AuthorizationDenied("Core did not authorize CHAT continuation")
     return context
 

@@ -203,6 +203,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
   private workspaceSub?: Subscription;
   private pollTimer?: ReturnType<typeof setTimeout>;
   private reloadTimer?: ReturnType<typeof setTimeout>;
+  private availabilityTimer?: ReturnType<typeof setInterval>;
   private polling = false;
   private destroyed = false;
   private retryDraft?: { prompt: string; conversationId?: string; key: string };
@@ -217,6 +218,9 @@ export class AiAssistantPage implements OnInit, OnDestroy {
       this.reloadTimer = setTimeout(() => this.reloadAll(), 0);
     });
     this.reloadAll();
+    this.availabilityTimer = setInterval(() => {
+      this.scope.add(this.ai.refreshAvailability().subscribe({error: (e) => this.ai.noteError(e)}));
+    }, 15000);
     window.addEventListener('online', this.onOnline);
   }
 
@@ -224,6 +228,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     this.destroyed = true;
     window.removeEventListener('online', this.onOnline);
     clearTimeout(this.reloadTimer);
+    clearInterval(this.availabilityTimer);
     this.workspaceSub?.unsubscribe();
     this.resetScope();
   }
@@ -260,7 +265,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     if (this.busy() || this.activeRequest()) return;
     this.selected.set(conversation); this.result.set(null); this.pending.set(null);
     this.retryDraft = undefined;
-    this.ai.messages.set([]);
+    this.ai.clearMessages();
     this.loadMessages(conversation.conversationId);
   }
 
@@ -272,7 +277,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     if (this.busy() || this.activeRequest()) return;
     this.selected.set(null); this.result.set(null); this.pending.set(null);
     this.retryDraft = undefined;
-    this.ai.messages.set([]);
+    this.ai.clearMessages();
   }
 
   newConversation(): void {
@@ -285,7 +290,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
       next: (conversation) => {
         this.conversationKey = undefined;
         this.selected.set(conversation); this.result.set(null); this.pending.set(null);
-        this.retryDraft = undefined; this.ai.messages.set([]);
+        this.retryDraft = undefined; this.ai.clearMessages();
         this.scope.add(this.ai.loadConversations().subscribe({error: (e) => this.ai.noteError(e)}));
       },
       error: (e) => this.ai.noteError(e),
@@ -334,7 +339,10 @@ export class AiAssistantPage implements OnInit, OnDestroy {
         if (this.pending() || this.busy()) return;
         const chats = requests.filter((r) => r.requestType === 'CHAT');
         const latest = chats.find((r) => !['COMPLETED','FAILED','CANCELLED','TIMED_OUT','NEEDS_REVIEW'].includes(r.status)) ?? chats[0];
-        if (latest) { this.pending.set(latest); this.applyState(latest); }
+        if (latest) {
+          this.pending.set(latest);
+          this.applyState(latest);
+        }
       },
       error: (e) => this.ai.noteError(e),
     }));
@@ -357,6 +365,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     this.pending.set(state);
     clearTimeout(this.pollTimer);
     if (state.status === 'COMPLETED') {
+      if (this.result()?.requestId === state.requestId) return;
       this.scope.add(this.ai.requestResult(state.requestId).subscribe({
         next: (answer) => {
           if (this.pending()?.requestId !== answer.requestId) return;
@@ -365,7 +374,12 @@ export class AiAssistantPage implements OnInit, OnDestroy {
             this.loadMessages(state.conversationId);
           }
         },
-        error: (e) => this.ai.noteError(e),
+        error: (e) => {
+          this.ai.noteError(e);
+          if (this.pending()?.requestId === state.requestId && (e?.status === 0 || e?.status >= 500)) {
+            this.pollTimer = setTimeout(() => this.pollOnce(), 3000);
+          }
+        },
       }));
     } else if (this.activeRequest()) {
       this.schedulePoll();
@@ -380,6 +394,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
   private pollOnce(): void {
     const request = this.pending();
     if (!request || this.polling || this.destroyed) return;
+    clearTimeout(this.pollTimer);
     this.polling = true;
     this.scope.add(this.ai.requestStatus(request.requestId).pipe(finalize(() => this.polling = false)).subscribe({
       next: (state) => this.applyState(state),

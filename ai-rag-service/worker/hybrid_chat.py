@@ -67,7 +67,25 @@ class HybridChat:
             }, form=True)
             self.token = response["access_token"]
             self.token_deadline = time.monotonic() + max(0, int(response["expires_in"]) - 15)
-        return self.post(self.base + path, payload, token=self.token)["data"]
+        try:
+            return self.post(self.base + path, payload, token=self.token)["data"]
+        except HTTPError as exc:
+            if exc.code == 401:
+                self.token_deadline = 0
+            raise
+
+    def submit_result(self, path, payload):
+        """Retry the same fenced payload on transient transport failure; never regenerate."""
+        for attempt in range(3):
+            try:
+                return self.cloud(path + "/result", payload)
+            except HTTPError as exc:
+                if exc.code not in (408, 429, 500, 502, 503, 504) or attempt == 2:
+                    raise
+            except (OSError, ValueError, KeyError):
+                if attempt == 2:
+                    raise
+            time.sleep(2 ** attempt)
 
     def heartbeat(self, busy, healthy=True, readiness="READY"):
         self.sequence = max(time.time_ns() // 1000, self.sequence + 1)
@@ -122,7 +140,7 @@ class HybridChat:
         path = "/ai-requests/" + str(UUID(job["requestId"]))
         payload = {"fencingToken": int(job["fencingToken"])}
         if self.cloud(path + "/heartbeat", payload)["cancelRequested"]:
-            self.cloud(path + "/result", {**payload, "errorCode": "CANCELLED_BY_REQUEST"})
+            self.submit_result(path, {**payload, "errorCode": "CANCELLED_BY_REQUEST"})
             return
 
         future = executor.submit(self.generate, job["prompt"])
@@ -156,11 +174,11 @@ class HybridChat:
                 except (OSError, ValueError, KeyError, TypeError):
                     pass
         if cancelled or self.cloud(path + "/heartbeat", payload)["cancelRequested"]:
-            self.cloud(path + "/result", {**payload, "errorCode": "CANCELLED_BY_REQUEST"})
+            self.submit_result(path, {**payload, "errorCode": "CANCELLED_BY_REQUEST"})
         elif error_code:
-            self.cloud(path + "/result", {**payload, "errorCode": error_code})
+            self.submit_result(path, {**payload, "errorCode": error_code})
         else:
-            self.cloud(path + "/result", {
+            self.submit_result(path, {
                 **payload, "draftAnswer": answer,
                 "resultHash": sha256(answer.encode()).hexdigest(),
             })
@@ -182,8 +200,10 @@ def main():
             try:
                 worker.run_once(executor)
             except HTTPError as exc:
-                if exc.code in (401, 403):
+                if exc.code == 403:
                     raise SystemExit("Cloud từ chối danh tính worker") from None
+                if exc.code == 401:
+                    worker.token_deadline = 0
                 print(f"Worker retry after HTTP {exc.code}", flush=True)
             except (OSError, ValueError, KeyError):
                 print("Worker retry after provider or protocol failure", flush=True)

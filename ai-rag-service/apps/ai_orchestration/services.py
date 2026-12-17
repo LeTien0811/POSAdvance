@@ -29,7 +29,8 @@ TOPIC_STAGE_REQUESTED = "machine.ai.stage.requested.v1"
 TOPIC_REQUEST_EVENTS = "machine.ai.request.events.v1"
 
 TERMINAL_STATUSES = {AiRequest.Status.COMPLETED, AiRequest.Status.CANCELLED,
-                     AiRequest.Status.TIMED_OUT, AiRequest.Status.FAILED}
+                     AiRequest.Status.TIMED_OUT, AiRequest.Status.FAILED,
+                     AiRequest.Status.NEEDS_REVIEW}
 
 SYSTEM_PROMPT = """Bạn là trợ lý Machine Service của POS Advance.
 Chỉ trả lời dựa trên đoạn trích căn cứ được hệ thống cung cấp và trích dẫn
@@ -92,13 +93,8 @@ def accept_ai_request(context: VerifiedContext, conversation_id, request_type: s
     if len(prompt) > settings.AI_MAX_PROMPT_CHARS:
         raise MachineServiceError("PAYLOAD_TOO_LARGE", "prompt vượt giới hạn.",
                                   http_status=413)
-    if conversation_id:
-        from apps.conversation.models import Conversation
-
-        if not Conversation.objects.filter(
-                id=conversation_id, **actor_scope(context)
-        ).filter(status=Conversation.Status.ACTIVE).exists():
-            raise not_found("Không tìm thấy cuộc trò chuyện.")
+    if request_type == AiRequest.RequestType.CHAT and request_id and not context.chat_delegation:
+        raise MachineServiceError("CHAT_DELEGATION_UNAVAILABLE", "Thiếu bằng chứng ủy quyền.", http_status=503)
     if request_type == AiRequest.RequestType.CHAT:
         # Serialize admission per merchant/group in PostgreSQL, then check the actual count.
         if connection.vendor == "postgresql":
@@ -120,10 +116,20 @@ def accept_ai_request(context: VerifiedContext, conversation_id, request_type: s
     if not created:
         return request
 
+    if conversation_id:
+        from apps.conversation.models import Conversation
+        conversation = Conversation.objects.select_for_update().filter(
+            id=conversation_id, **actor_scope(context), status=Conversation.Status.ACTIVE).first()
+        if conversation is None:
+            raise not_found("Không tìm thấy cuộc trò chuyện.")
+        if request_type == AiRequest.RequestType.CHAT and conversation.purpose != Conversation.Purpose.CHAT:
+            raise conflict("INVALID_CONVERSATION_PURPOSE", "CHAT cần hội thoại có purpose CHAT.")
+
     if request_type == AiRequest.RequestType.CHAT and conversation_id:
         from apps.conversation.services import save_user_message
         # One persisted USER message per newly accepted CHAT; retries return the old request.
-        save_user_message(context, conversation_id, prompt, "ai-request:" + str(request.id))
+        save_user_message(context, conversation_id, prompt, "ai-request:" + str(request.id),
+                          ai_request_id=request.id)
 
     from apps.inference_runtime.services import check_quota
 
@@ -383,6 +389,13 @@ def complete_request(request_id, draft_answer: str) -> AiRequest:
     request = AiRequest.objects.select_for_update().get(id=request_id)
     if request.status in TERMINAL_STATUSES:
         return request
+    if request.request_type == AiRequest.RequestType.CHAT:
+        if request.status != AiRequest.Status.GPU_RUNNING or not request.result_hash:
+            raise conflict("INVALID_STATE", "CHAT phải qua worker publish có kiểm quyền.")
+        if not isinstance(draft_answer, str) or not draft_answer.strip():
+            raise conflict("EMPTY_AI_RESULT", "Worker chưa trả câu trả lời.")
+        if hashlib.sha256(draft_answer.encode("utf-8")).hexdigest() != request.result_hash:
+            raise conflict("RESULT_HASH_MISMATCH", "Hash kết quả chưa khớp nội dung.")
     if request.request_type == AiRequest.RequestType.CHAT and request.conversation_id:
         from apps.conversation.models import Conversation
         conversation = Conversation.objects.select_for_update().filter(
@@ -463,7 +476,7 @@ def cancel_request(context: VerifiedContext, request_id, expected_version: int,
                                   "Phiên bản request đã thay đổi.", http_status=412)
     if request.status == AiRequest.Status.COMPLETED:
         raise conflict("ALREADY_COMPLETED", "Request đã hoàn tất, không hủy được.")
-    if request.status in TERMINAL_STATUSES:
+    if request.status in TERMINAL_STATUSES or request.status == AiRequest.Status.CANCEL_REQUESTED:
         return request
     request.status = (AiRequest.Status.CANCEL_REQUESTED
                       if request.status in (AiRequest.Status.GPU_RUNNING,
@@ -471,6 +484,9 @@ def cancel_request(context: VerifiedContext, request_id, expected_version: int,
                       else AiRequest.Status.CANCELLED)
     request.version += 1
     request.save(update_fields=["status", "version", "updated_at"])
+    if request.request_type == AiRequest.RequestType.CHAT and request.status == AiRequest.Status.CANCELLED:
+        AiRequestStage.objects.filter(request=request, status=AiRequestStage.Status.PENDING).update(
+            status=AiRequestStage.Status.SKIPPED, finished_at=timezone.now())
     _record_delivery(request)
     record_audit("ai_request.cancel_requested", actor_subject=context.subject,
                  merchant_id=request.merchant_id, resource_type="ai_request",
@@ -547,12 +563,18 @@ def claim_ai_request(worker_subject: str, revalidator=None, *, worker_client_id=
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
                            ["posadvance:worker-ai-generation"])
-        # Also settle expired/cancelled CHAT while the worker is polling.
-        maintain_chat_requests()
         worker = WorkerNode.objects.filter(worker_subject=worker_subject,
                                            client_id=worker_client_id).first()
-        if worker is None or worker_availability(worker).status != AvailabilityStatus.READY:
+        if (worker is None or worker_availability(worker).status != AvailabilityStatus.READY
+                or worker.kind not in (WorkerNode.Kind.GPU, WorkerNode.Kind.BOTH)
+                or "CHAT" not in worker.supported_tasks):
             return None
+        # External hybrid workers can only consume CHAT in WP-AI-01, even if
+        # their request body is omitted or advertises additional request types.
+        if request_types and set(request_types) != {"CHAT"}:
+            raise conflict("UNSUPPORTED_WORKER_TASK", "Hybrid worker chỉ hỗ trợ CHAT.")
+        request_types = ("CHAT",)
+        maintain_chat_requests()
         if AiRequest.objects.filter(
                 status__in=[AiRequest.Status.GPU_RUNNING, AiRequest.Status.CANCEL_REQUESTED],
                 lease_expires_at__gt=timezone.now()).exists():
@@ -564,7 +586,7 @@ def claim_ai_request(worker_subject: str, revalidator=None, *, worker_client_id=
                                           lease_expires_at__lte=now))
     if request_types:
         queued = queued.filter(request_type__in=request_types)
-    candidates = list(queued.select_for_update(skip_locked=True).order_by("created_at")[:20])
+    candidates = list(queued.select_for_update(skip_locked=True).order_by("created_at", "id")[:20])
     for request in candidates:
         if request.request_type == AiRequest.RequestType.CHAT and request.fencing_token >= settings.JOB_MAX_ATTEMPTS:
             _settle_chat_failure(request, "WORKER_RETRY_EXHAUSTED", now)
@@ -579,7 +601,9 @@ def claim_ai_request(worker_subject: str, revalidator=None, *, worker_client_id=
             continue
         try:
             if revalidator is not None:
-                revalidator(request)
+                context = revalidator(request)
+                if context is not None and not _request_scope_matches(request, context):
+                    raise AuthorizationDenied("Phạm vi thi hành đã thay đổi")
             else:
                 context = (revalidate_chat_request(request, PERMISSION_AI_REQUEST_EXECUTE)
                            if request.request_type == AiRequest.RequestType.CHAT else revalidate_actor_permission(
@@ -603,6 +627,8 @@ def claim_ai_request(worker_subject: str, revalidator=None, *, worker_client_id=
             continue
         claimed_at = timezone.now()
         if request.deadline_at and request.deadline_at <= claimed_at:
+            if request.request_type == AiRequest.RequestType.CHAT:
+                _settle_chat_failure(request, "REQUEST_DEADLINE_EXCEEDED", claimed_at)
             continue
         request.status = AiRequest.Status.GPU_RUNNING
         request.claimed_by_worker = worker_subject
@@ -634,7 +660,7 @@ def _locked_claimed_request(request_id, worker_subject: str,
         id=request_id).first()
     if request is None:
         raise not_found("Không tìm thấy AI request.")
-    if request.fencing_token != int(fencing_token) or \
+    if not worker_subject or int(fencing_token) < 1 or request.fencing_token != int(fencing_token) or \
             request.claimed_by_worker != worker_subject:
         raise conflict("STALE_FENCING_TOKEN",
                        "Lease đã thuộc worker khác; kết quả cũ bị từ chối.")
@@ -707,20 +733,33 @@ def _commit_ai_result(request_id, worker_subject: str, fencing_token: int,
     if result_hash and result_hash != computed_hash:
         raise conflict("RESULT_HASH_MISMATCH", "Hash kết quả chưa khớp nội dung.")
     if existing.status == AiRequest.Status.CANCEL_REQUESTED:
-        existing.status = AiRequest.Status.CANCELLED
-        existing.lease_expires_at = None
-        existing.version += 1
-        existing.save(update_fields=["status", "lease_expires_at", "version", "updated_at"])
-        _record_delivery(existing)
+        _locked_claimed_request(request_id, worker_subject, fencing_token)
+        if existing.request_type == AiRequest.RequestType.CHAT:
+            _settle_chat_failure(existing, "CANCELLED_BY_REQUEST", timezone.now(), preserve_worker=True)
+        else:
+            existing.status = AiRequest.Status.CANCELLED
+            existing.lease_expires_at = None
+            existing.version += 1
+            existing.save(update_fields=["status", "lease_expires_at", "version", "updated_at"])
+            _record_delivery(existing)
         return existing
     request = existing
-    if existing.status not in (AiRequest.Status.GPU_RUNNING, AiRequest.Status.COMPLETED):
+    if existing.status not in (AiRequest.Status.GPU_RUNNING, AiRequest.Status.COMPLETED,
+                               AiRequest.Status.NEEDS_REVIEW):
         raise conflict("INVALID_STATE", "Request không còn nhận kết quả.")
     if existing.status == AiRequest.Status.GPU_RUNNING:
         request = _locked_claimed_request(request_id, worker_subject, fencing_token)
+    # A matching terminal replay only acknowledges the already committed state.
+    # It contains no answer and never republishes; reads still authorize anew.
+    if request.status in (AiRequest.Status.COMPLETED, AiRequest.Status.NEEDS_REVIEW):
+        if request.result_hash == computed_hash:
+            return request
+        raise conflict("RESULT_ALREADY_COMMITTED", "Request đã có kết quả khác.")
     try:
         if revalidator is not None:
-            revalidator(request)
+            context = revalidator(request)
+            if context is not None and not _request_scope_matches(request, context):
+                raise AuthorizationDenied("Phạm vi công bố đã thay đổi")
         else:
             context = (revalidate_chat_request(request, PERMISSION_AI_RESULT_PUBLISH)
                        if request.request_type == AiRequest.RequestType.CHAT else revalidate_actor_permission(
@@ -742,10 +781,6 @@ def _commit_ai_result(request_id, worker_subject: str, fencing_token: int,
                                     "version", "updated_at"])
         _record_delivery(request)
         return request
-    if request.status == AiRequest.Status.COMPLETED:
-        if request.result_hash == computed_hash:
-            return request
-        raise conflict("RESULT_ALREADY_COMMITTED", "Request đã có kết quả khác.")
     # Core có thể phản hồi sau khi hết lease hoặc deadline; kiểm lại trước ghi.
     now = timezone.now()
     if request.lease_expires_at <= now or (request.deadline_at and request.deadline_at <= now):
@@ -836,19 +871,23 @@ def expire_stale_ai_leases(now=None) -> int:
     return count
 
 
-def _settle_chat_failure(request, code, now):
+def _settle_chat_failure(request, code, now, *, preserve_worker=False):
     """Called only under request row lock. No model output is persisted on failure."""
     request.status = (AiRequest.Status.CANCELLED if request.status == AiRequest.Status.CANCEL_REQUESTED
                       else AiRequest.Status.TIMED_OUT if code == "REQUEST_DEADLINE_EXCEEDED"
                       else AiRequest.Status.FAILED)
     request.error_code = "" if request.status == AiRequest.Status.CANCELLED else code
-    request.claimed_by_worker = ""
+    if not preserve_worker:
+        request.claimed_by_worker = ""
     request.lease_expires_at = None
     request.version += 1
     request.save(update_fields=["status", "error_code", "claimed_by_worker",
                                 "lease_expires_at", "version", "updated_at"])
     AiRequestStage.objects.filter(request=request, stage=AiRequestStage.Stage.GENERATE).update(
         status=AiRequestStage.Status.FAILED, error_code=request.error_code, finished_at=now)
+    AiRequestStage.objects.filter(request=request, stage=AiRequestStage.Stage.VERIFY,
+                                  status=AiRequestStage.Status.PENDING).update(
+        status=AiRequestStage.Status.SKIPPED, finished_at=now)
     _record_delivery(request)
 
 
@@ -857,13 +896,23 @@ def fail_chat_request(request_id, worker_subject, fencing_token, error_code):
     allowed = {"MODEL_GENERATION_FAILED", "MODEL_OUTPUT_TRUNCATED", "CANCELLED_BY_REQUEST"}
     if error_code not in allowed:
         raise conflict("INVALID_WORKER_FAILURE", "Mã lỗi worker không được hỗ trợ.")
+    existing = AiRequest.objects.select_for_update().filter(id=request_id).first()
+    if existing is None:
+        raise not_found("Không tìm thấy AI request.")
+    if (not worker_subject or int(fencing_token) < 1 or existing.claimed_by_worker != worker_subject
+            or existing.fencing_token != int(fencing_token)):
+        raise conflict("STALE_FENCING_TOKEN", "Lease đã thuộc worker khác.")
+    if existing.request_type != AiRequest.RequestType.CHAT:
+        raise conflict("INVALID_STATE", "Worker chỉ hỗ trợ CHAT.")
+    if ((existing.status == AiRequest.Status.FAILED and existing.error_code == error_code)
+            or (existing.status == AiRequest.Status.CANCELLED and error_code == "CANCELLED_BY_REQUEST")):
+        return existing
     request = _locked_claimed_request(request_id, worker_subject, fencing_token)
-    if request.request_type != AiRequest.RequestType.CHAT or request.status not in (
-            AiRequest.Status.GPU_RUNNING, AiRequest.Status.CANCEL_REQUESTED):
+    if request.status not in (AiRequest.Status.GPU_RUNNING, AiRequest.Status.CANCEL_REQUESTED):
         raise conflict("INVALID_STATE", "Request không còn chạy.")
     if error_code == "CANCELLED_BY_REQUEST" and request.status != AiRequest.Status.CANCEL_REQUESTED:
         raise conflict("INVALID_STATE", "Request chưa được yêu cầu hủy.")
-    _settle_chat_failure(request, error_code, timezone.now())
+    _settle_chat_failure(request, error_code, timezone.now(), preserve_worker=True)
     return request
 
 
@@ -899,5 +948,7 @@ def maintain_chat_requests(now=None, limit=100):
             request.lease_expires_at = None
             request.version += 1
             request.save(update_fields=["status", "claimed_by_worker", "lease_expires_at", "version", "updated_at"])
+            AiRequestStage.objects.filter(request=request, stage=AiRequestStage.Stage.GENERATE).update(
+                status=AiRequestStage.Status.PENDING, error_code="LEASE_EXPIRED", finished_at=None)
             _record_delivery(request)
     return len(rows)

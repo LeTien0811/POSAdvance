@@ -78,6 +78,8 @@ class AiRequestListView(APIView):
             request, "machine.ai.request.create",
             "ai_request" if request_id else "", str(request_id) if request_id else "",
             requested_merchant_id=requested_merchant)
+        if request_id and (context.is_system_actor or not (context.group_id or context.merchant_id)):
+            raise MachineServiceError("FORBIDDEN", "CHAT chỉ hỗ trợ business WorkingContext.", http_status=403)
         if request_id and not context.chat_delegation:
             raise MachineServiceError("CHAT_DELEGATION_UNAVAILABLE",
                 "Core chưa cấp bằng chứng ủy quyền CHAT.", http_status=503)
@@ -199,17 +201,17 @@ class OutboxOpsView(APIView):
 
 class WorkerClaimDTO(serializers.Serializer):
     requestTypes = serializers.ListField(
-        child=serializers.ChoiceField(choices=AiRequest.RequestType.values),
-        required=False, default=list)
+        child=serializers.ChoiceField(choices=[AiRequest.RequestType.CHAT]),
+        required=False, default=lambda: [AiRequest.RequestType.CHAT], allow_empty=False, max_length=1)
 
 
 class WorkerLeaseDTO(serializers.Serializer):
-    fencingToken = serializers.IntegerField()
+    fencingToken = serializers.IntegerField(min_value=1)
 
 
 class WorkerResultDTO(serializers.Serializer):
     fencingToken = serializers.IntegerField(min_value=1)
-    draftAnswer = serializers.CharField(required=False, allow_blank=True, default="", max_length=100000)
+    draftAnswer = serializers.CharField(required=False, allow_blank=True, default="", max_length=100000, trim_whitespace=False)
     resultHash = serializers.CharField(required=False, allow_blank=True, default="", max_length=64)
     errorCode = serializers.ChoiceField(required=False, choices=[
         "MODEL_GENERATION_FAILED", "MODEL_OUTPUT_TRUNCATED", "CANCELLED_BY_REQUEST"])
@@ -217,6 +219,13 @@ class WorkerResultDTO(serializers.Serializer):
     def validate(self, attrs):
         if bool(attrs.get("errorCode")) == bool(attrs.get("draftAnswer", "").strip()):
             raise serializers.ValidationError("Cần đúng một draftAnswer hoặc errorCode.")
+        if attrs.get("errorCode"):
+            if attrs.get("resultHash"):
+                raise serializers.ValidationError("Failure không có resultHash.")
+        else:
+            import re
+            if not re.fullmatch(r"[0-9a-f]{64}", attrs.get("resultHash", "")):
+                raise serializers.ValidationError("Cần SHA-256 resultHash cho kết quả.")
         return attrs
 
 

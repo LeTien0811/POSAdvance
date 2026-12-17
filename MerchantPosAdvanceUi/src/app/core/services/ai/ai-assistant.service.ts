@@ -63,7 +63,9 @@ export class AiAssistantService {
     this.rawMachineUrl === 'same-origin' || this.rawMachineUrl === '/'
       ? ''
       : this.rawMachineUrl.replace(/\/+$/, '');
-  private generation = 0;
+  private conversationGeneration = 0;
+  private messageGeneration = 0;
+  private availabilityGeneration = 0;
 
   readonly availability = signal<AiAvailability | null>(null);
   readonly conversations = signal<readonly AiConversation[]>([]);
@@ -74,7 +76,9 @@ export class AiAssistantService {
   readonly unauthenticated = signal(false);
 
   clear(): void {
-    this.generation++;
+    this.conversationGeneration++;
+    this.messageGeneration++;
+    this.availabilityGeneration++;
     this.availability.set(null);
     this.conversations.set([]);
     this.messages.set([]);
@@ -95,17 +99,18 @@ export class AiAssistantService {
 
   /** Làm mới availability; lỗi mạng hiển thị trạng thái lỗi, không đoán OFFLINE/SLEEPING. */
   refreshAvailability(): Observable<AiAvailability> {
+    const generation = ++this.availabilityGeneration;
     return this.guard(this.http.get<unknown>(this.url('runtime/availability'),
       { withCredentials: true }).pipe(map((payload) => {
         const availability = parseAiAvailability(payload);
-        this.availability.set(availability);
+        if (generation === this.availabilityGeneration) this.availability.set(availability);
         return availability;
       })));
   }
 
   /** Lịch sử hội thoại của chính actor; không phụ thuộc worker availability. */
   loadConversations(): Observable<readonly AiConversation[]> {
-    const generation = ++this.generation;
+    const generation = ++this.conversationGeneration;
     this.loading.set(true);
     this.errorMessage.set(null);
     this.accessDenied.set(false);
@@ -113,7 +118,7 @@ export class AiAssistantService {
     return this.guard(this.http.get<unknown>(this.url('conversations'),
       { withCredentials: true }).pipe(map((payload) => {
         const items = unwrapList<AiConversation>(payload);
-        if (generation === this.generation) {
+        if (generation === this.conversationGeneration) {
           this.conversations.set(items); this.loading.set(false);
         }
         return items;
@@ -121,14 +126,19 @@ export class AiAssistantService {
   }
 
   loadMessages(conversationId: string): Observable<readonly AiMessage[]> {
-    const generation = ++this.generation;
+    const generation = ++this.messageGeneration;
     return this.guard(this.http.get<unknown>(
       this.url(`conversations/${encodeURIComponent(conversationId)}/messages`),
       { withCredentials: true }).pipe(map((payload) => {
         const items = unwrapList<AiMessage>(payload);
-        if (generation === this.generation) this.messages.set(items);
+        if (generation === this.messageGeneration) this.messages.set(items);
         return items;
       })));
+  }
+
+  clearMessages(): void {
+    this.messageGeneration++;
+    this.messages.set([]);
   }
 
   createConversation(title: string, key = crypto.randomUUID()): Observable<AiConversation> {
@@ -187,7 +197,12 @@ export class AiAssistantService {
     } else if (isForbidden) {
       this.errorMessage.set('Bạn chưa có quyền hoặc phạm vi xác minh (VerifiedScope) để sử dụng AI Assistant trong ngữ cảnh hiện tại (403).');
     } else {
-      this.errorMessage.set('Dịch vụ AI tạm thời không khả dụng. Lịch sử đã lưu vẫn được bảo toàn; bạn có thể thử tải lại.');
+      const code = (error as { error?: { code?: string } })?.error?.code;
+      this.errorMessage.set(code === 'QUOTA_EXCEEDED'
+        ? 'Hàng đợi AI đã đầy. Vui lòng thử lại sau.'
+        : code === 'RESULT_UNAVAILABLE'
+          ? 'Yêu cầu cũ không có kết quả đã lưu.'
+          : 'Dịch vụ AI tạm thời không khả dụng. Lịch sử đã lưu vẫn được bảo toàn; bạn có thể thử tải lại.');
     }
   }
 }

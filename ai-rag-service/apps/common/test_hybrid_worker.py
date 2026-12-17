@@ -1,6 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from unittest import TestCase
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from worker.hybrid_chat import HybridChat, trusted_url
 
@@ -30,3 +30,16 @@ class WorkerClientTests(TestCase):
         worker.generate.assert_not_called()
         self.assertEqual(worker.cloud.call_count, 4)
         self.assertEqual(worker.cloud.call_args.args[1]["errorCode"], "CANCELLED_BY_REQUEST")
+
+    @patch("worker.hybrid_chat.time.sleep")
+    def test_result_retries_identical_fenced_payload(self, sleep):
+        from urllib.error import HTTPError
+        worker = HybridChat("https://cloud.example.test/worker/v1",
+                            "https://identity.example.test/token",
+                            "fixture", "fixture", "http://127.0.0.1:11434", "model")
+        worker.cloud = MagicMock(side_effect=[HTTPError("fixture", 503, "retry", {}, None), OSError(), {"status": "COMPLETED"}])
+        payload = {"fencingToken": 2, "draftAnswer": "answer", "resultHash": "fixture"}
+        self.assertEqual(worker.submit_result("/ai-requests/test", payload)["status"], "COMPLETED")
+        self.assertEqual(worker.cloud.call_count, 3)
+        for call in worker.cloud.call_args_list:
+            self.assertEqual(call.args, ("/ai-requests/test/result", payload))

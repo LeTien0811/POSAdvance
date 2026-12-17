@@ -110,7 +110,8 @@ class HybridWorkerMvpTests(TestCase):
         for name in ("worker-a", "worker-b"):
             WorkerNode.objects.create(
                 worker_subject=name, client_id=name, last_heartbeat_at=now,
-                worker_health="HEALTHY", model_readiness="READY", capacity_total=1)
+                worker_health="HEALTHY", model_readiness="READY", capacity_total=1,
+                supported_tasks=["CHAT"])
         for _ in range(2):
             AiRequest.objects.create(
                 owner_subject="actor-fixture", merchant_id="merchant-fixture",
@@ -136,12 +137,13 @@ class ChatEndToEndTests(TestCase):
 
     def setUp(self):
         from apps.common.authorization import VerifiedContext
-        self.context = VerifiedContext(subject="u-chat", merchant_id="m-chat")
+        self.context = VerifiedContext(subject="u-chat", merchant_id="m-chat", chat_delegation="fixture")
 
     def accept(self, conversation_id=None, key="chat-key"):
+        from uuid import uuid4
         from apps.ai_orchestration.services import accept_ai_request
         return accept_ai_request(self.context, conversation_id, "CHAT", "Xin chào",
-                                 None, {}, key)
+                                 None, {}, key, request_id=uuid4())
 
     def test_accept_claim_complete_poll_and_replay_standalone(self):
         from unittest.mock import patch
@@ -209,3 +211,88 @@ class ChatEndToEndTests(TestCase):
         request = self.accept()
         with self.assertRaises(MachineServiceError):
             owned_request(VerifiedContext(subject="u-chat", merchant_id="m-chat", store_id="other"), request.id)
+
+    def test_repeated_cancel_retains_live_lease_until_worker_ack(self):
+        from apps.ai_orchestration.models import AiRequest
+        from apps.ai_orchestration.services import claim_ai_request, cancel_request, fail_chat_request
+        request = self.accept()
+        claimed = claim_ai_request("worker", lambda req: None, request_types=["CHAT"])
+        first = cancel_request(self.context, request.id, claimed.version, "")
+        second = cancel_request(self.context, request.id, first.version, "")
+        self.assertEqual(second.status, AiRequest.Status.CANCEL_REQUESTED)
+        self.assertEqual(second.version, first.version)
+        self.assertIsNotNone(second.lease_expires_at)
+        cancelled = fail_chat_request(request.id, "worker", claimed.fencing_token, "CANCELLED_BY_REQUEST")
+        replay = fail_chat_request(request.id, "worker", claimed.fencing_token, "CANCELLED_BY_REQUEST")
+        self.assertEqual(cancelled.version, replay.version)
+
+    def test_idempotency_conflict_rolls_back_second_turn(self):
+        from uuid import uuid4
+        from apps.ai_orchestration.services import accept_ai_request
+        from apps.common.errors import MachineServiceError
+        from apps.conversation.models import Conversation
+        conversation = Conversation.objects.create(owner_subject="u-chat", merchant_id="m-chat")
+        self.accept(conversation.id)
+        with self.assertRaises(MachineServiceError) as error:
+            accept_ai_request(self.context, conversation.id, "CHAT", "Changed", None, {},
+                              "chat-key", request_id=uuid4())
+        self.assertEqual(error.exception.code, "IDEMPOTENCY_CONFLICT")
+        self.assertEqual(conversation.messages.count(), 1)
+
+    def test_publish_outage_then_retry_same_payload(self):
+        from apps.ai_orchestration.models import AiRequest
+        from apps.ai_orchestration.services import claim_ai_request, commit_ai_result
+        from apps.common.authorization import AuthorizationUnavailable
+        self.accept()
+        claimed = claim_ai_request("worker", lambda req: None, request_types=["CHAT"])
+        def unavailable(req):
+            raise AuthorizationUnavailable("fixture outage")
+        with self.assertRaises(AuthorizationUnavailable):
+            commit_ai_result(claimed.id, "worker", claimed.fencing_token, "Answer", revalidator=unavailable)
+        claimed.refresh_from_db()
+        self.assertEqual(claimed.status, AiRequest.Status.GPU_RUNNING)
+        self.assertEqual(claimed.standalone_answer, "")
+        result = commit_ai_result(claimed.id, "worker", claimed.fencing_token, "Answer",
+                                  revalidator=lambda req: None)
+        self.assertEqual(result.status, AiRequest.Status.COMPLETED)
+        replay = commit_ai_result(claimed.id, "worker", claimed.fencing_token, "Answer", revalidator=unavailable)
+        self.assertEqual(replay.version, result.version)
+
+    def test_review_is_terminal_and_replay_safe(self):
+        from apps.ai_orchestration.models import AiRequest
+        from apps.ai_orchestration.services import claim_ai_request, commit_ai_result, route_request
+        self.accept()
+        claimed = claim_ai_request("worker", lambda req: None, request_types=["CHAT"])
+        result = commit_ai_result(claimed.id, "worker", claimed.fencing_token, "Unverified [1]",
+                                  revalidator=lambda req: None)
+        self.assertEqual(result.status, AiRequest.Status.NEEDS_REVIEW)
+        self.assertEqual(route_request(result.id).status, AiRequest.Status.NEEDS_REVIEW)
+        replay = commit_ai_result(claimed.id, "worker", claimed.fencing_token, "Unverified [1]")
+        self.assertEqual(replay.version, result.version)
+
+    def test_claim_scope_revoked_and_unavailable(self):
+        from apps.ai_orchestration.models import AiRequest
+        from apps.ai_orchestration.services import claim_ai_request
+        from apps.common.authorization import AuthorizationDenied, AuthorizationUnavailable
+        request = self.accept()
+        def outage(req):
+            raise AuthorizationUnavailable("fixture outage")
+        with self.assertRaises(AuthorizationUnavailable):
+            claim_ai_request("worker", outage, request_types=["CHAT"])
+        request.refresh_from_db()
+        self.assertEqual(request.status, AiRequest.Status.GPU_READY)
+        def denied(req):
+            raise AuthorizationDenied("fixture revoked")
+        self.assertIsNone(claim_ai_request("worker", denied, request_types=["CHAT"]))
+        request.refresh_from_db()
+        self.assertEqual(request.status, AiRequest.Status.CANCELLED)
+
+    def test_worker_result_contract_requires_hash_and_chat_only(self):
+        from apps.ai_orchestration.views import WorkerClaimDTO, WorkerResultDTO
+        self.assertFalse(WorkerClaimDTO(data={"requestTypes": ["TAX_RAG"]}).is_valid())
+        self.assertFalse(WorkerResultDTO(data={"fencingToken": 1, "draftAnswer": "answer"}).is_valid())
+        from hashlib import sha256
+        serializer = WorkerResultDTO(data={"fencingToken": 1, "draftAnswer": " answer ",
+                                          "resultHash": sha256(b" answer ").hexdigest()})
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(serializer.validated_data["draftAnswer"], " answer ")

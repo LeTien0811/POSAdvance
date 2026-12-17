@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.posadvance.platform.merchant.api.merchant.MerchantStoreAssignmentApi;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Store của Merchant khác phải bị chặn ở cả list lẫn update. */
@@ -20,9 +21,10 @@ class StoreSellingPolicyServiceTenantTest {
     @Test
     void updateRejectsStoreOfAnotherMerchant() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        when(jdbc.queryForObject(anyString(), eq(Boolean.class), any(), any()))
+        MerchantStoreAssignmentApi merchantStores = mock(MerchantStoreAssignmentApi.class);
+        when(merchantStores.existsActiveStoreForMerchant(anyString(), anyString()))
                 .thenReturn(false);
-        var service = new StoreSellingPolicyService(jdbc);
+        var service = new StoreSellingPolicyService(jdbc, merchantStores);
         var req = new StoreSellingPolicyService.UpdateSelling(
                 UUID.randomUUID(), UUID.randomUUID(), false);
         assertThrows(ResponseStatusException.class,
@@ -33,9 +35,10 @@ class StoreSellingPolicyServiceTenantTest {
     @Test
     void listRejectsStoreOfAnotherMerchant() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        when(jdbc.queryForObject(anyString(), eq(Boolean.class), any(), any()))
+        MerchantStoreAssignmentApi merchantStores = mock(MerchantStoreAssignmentApi.class);
+        when(merchantStores.existsActiveStoreForMerchant(anyString(), anyString()))
                 .thenReturn(false);
-        var service = new StoreSellingPolicyService(jdbc);
+        var service = new StoreSellingPolicyService(jdbc, merchantStores);
         assertThrows(ResponseStatusException.class,
                 () -> service.list(UUID.randomUUID(), UUID.randomUUID()));
     }

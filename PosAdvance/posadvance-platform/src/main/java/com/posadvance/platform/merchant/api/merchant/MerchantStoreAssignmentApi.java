@@ -29,4 +29,18 @@ public interface MerchantStoreAssignmentApi {
     List<Binding> findActiveAssignmentsForMerchants(Collection<String> merchantIds);
 
     Binding lockActiveBinding(String merchantId, String storeId);
+
+    /**
+     * Query API xác minh ownership: Store có đang gắn ACTIVE với đúng Merchant
+     * hay không. Module khác phải gọi qua đây thay vì truy vấn trực tiếp
+     * merchants_schema.* — Merchant là chủ sở hữu liên kết Merchant–Store.
+     * Fail-closed khi thiếu định danh.
+     */
+    default boolean existsActiveStoreForMerchant(String merchantId, String storeId) {
+        if (merchantId == null || merchantId.isBlank() || storeId == null || storeId.isBlank())
+            return false;
+        return findActiveAssignmentByStoreId(storeId)
+                .map(b -> merchantId.equals(b.merchantId()))
+                .orElse(false);
+    }
 }

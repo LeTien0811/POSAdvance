@@ -22,6 +22,16 @@ class PostingAccountMappingServiceValidationTest {
     }
 
     @Test
+    void rejectsSameAccountCodeForTwoRoles() {
+        // Tiền mặt trùng doanh thu: bút toán tự triệt tiêu, mất dấu vết vai trò.
+        var duplicate = new PostingAccountMappingService.CreateMapping(
+                "v2", "1111", "1121", "1111", "33311", null, null,
+                LocalDate.of(2027, 1, 1), null);
+        assertThrows(ResponseStatusException.class,
+                () -> PostingAccountMappingService.validate(duplicate));
+    }
+
+    @Test
     void rejectsBadAccountCodeAndHalfOpenPeriod() {
         var badCode = new PostingAccountMappingService.CreateMapping(
                 "v2", "1111;DROP", "1121", "5111", "33311", null, null,

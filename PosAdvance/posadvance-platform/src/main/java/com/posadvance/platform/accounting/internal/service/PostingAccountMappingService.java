@@ -217,39 +217,92 @@ public class PostingAccountMappingService {
         }
     }
 
-    /** Mọi mã phải tồn tại trong COA của đúng Merchant, đang hoạt động và postable. */
+    /**
+     * Mọi mã phải tồn tại trong COA của đúng Merchant, đang hoạt động, postable
+     * VÀ đúng bản chất theo vai trò ghi sổ (category/nature của COA chuẩn TT99):
+     * tiền/phải thu/tồn kho là ASSET dư Nợ (phải thu DUAL), doanh thu REVENUE
+     * dư Có, VAT đầu ra LIABILITY dư Có, giá vốn EXPENSE dư Nợ. Giảm trừ doanh
+     * thu (BCR-03, TT99 không có TK 521) là contra-revenue dư Nợ thuộc
+     * REVENUE hoặc EXPENSE; clearing hoàn tiền là ASSET/LIABILITY trung gian.
+     * Không kiểm tra bản chất thì mapping duyệt được nhưng ghi sổ sai phía,
+     * đối soát thuế/sổ cái lệch không rõ nguyên nhân. Các vai trò cũng không
+     * được dùng chung một mã (vd tiền mặt = doanh thu) vì bút toán sẽ tự triệt
+     * tiêu và mất dấu vết từng vai trò.
+     */
     private void validateAccountsExistActivePostable(String merchantId, CreateMapping r) {
-        requirePostable(merchantId, "cashAccountCode", r.cashAccountCode());
-        requirePostable(merchantId, "bankAccountCode", r.bankAccountCode());
-        requirePostable(merchantId, "revenueAccountCode", r.revenueAccountCode());
-        requirePostable(merchantId, "vatOutputAccountCode", r.vatOutputAccountCode());
+        requirePostable(merchantId, "cashAccountCode", r.cashAccountCode(),
+                java.util.Set.of("ASSET"), java.util.Set.of("DEBIT", "DUAL"));
+        requirePostable(merchantId, "bankAccountCode", r.bankAccountCode(),
+                java.util.Set.of("ASSET"), java.util.Set.of("DEBIT", "DUAL"));
+        requirePostable(merchantId, "revenueAccountCode", r.revenueAccountCode(),
+                java.util.Set.of("REVENUE"), java.util.Set.of("CREDIT", "DUAL"));
+        requirePostable(merchantId, "vatOutputAccountCode", r.vatOutputAccountCode(),
+                java.util.Set.of("LIABILITY"), java.util.Set.of("CREDIT", "DUAL"));
         // Phải thu khai tường minh phải là tài khoản COA thật của Merchant như mọi mã khác;
         // bỏ trống giữ mặc định giới hạn 131 ở resolver, không tự suy diễn khi duyệt.
         if (r.receivableAccountCode() != null && !r.receivableAccountCode().isBlank()) {
-            requirePostable(merchantId, "receivableAccountCode", r.receivableAccountCode());
+            requirePostable(merchantId, "receivableAccountCode", r.receivableAccountCode(),
+                    java.util.Set.of("ASSET"), java.util.Set.of("DEBIT", "DUAL"));
         }
         // BCR-03: khai returns/clearing phải là COA thật; bỏ trống = chưa cấu hình,
         // ghi sổ trả hàng sẽ FAILED rõ lý do, không đoán 521/clearing.
         if (r.salesReturnsAccountCode() != null && !r.salesReturnsAccountCode().isBlank()) {
-            requirePostable(merchantId, "salesReturnsAccountCode", r.salesReturnsAccountCode());
-            requirePostable(merchantId, "refundClearingAccountCode", r.refundClearingAccountCode());
+            requirePostable(merchantId, "salesReturnsAccountCode", r.salesReturnsAccountCode(),
+                    java.util.Set.of("REVENUE", "EXPENSE"), java.util.Set.of("DEBIT", "DUAL"));
+            requirePostable(merchantId, "refundClearingAccountCode", r.refundClearingAccountCode(),
+                    java.util.Set.of("ASSET", "LIABILITY"),
+                    java.util.Set.of("DEBIT", "CREDIT", "DUAL"));
         }
         if (r.cogsAccountCode() != null && !r.cogsAccountCode().isBlank()) {
-            requirePostable(merchantId, "cogsAccountCode", r.cogsAccountCode());
-            requirePostable(merchantId, "inventoryAccountCode", r.inventoryAccountCode());
+            requirePostable(merchantId, "cogsAccountCode", r.cogsAccountCode(),
+                    java.util.Set.of("EXPENSE"), java.util.Set.of("DEBIT", "DUAL"));
+            requirePostable(merchantId, "inventoryAccountCode", r.inventoryAccountCode(),
+                    java.util.Set.of("ASSET"), java.util.Set.of("DEBIT", "DUAL"));
         }
     }
 
-    private void requirePostable(String merchantId, String field, String code) {
-        Integer count = jdbcTemplate.queryForObject("""
-                SELECT COUNT(*) FROM accounting_schema.accounts a
+    /** Một mã tài khoản không được gánh hai vai trò ghi sổ khác nhau trong cùng mapping. */
+    private static void requireDistinctRoleCodes(CreateMapping r) {
+        var seen = new java.util.HashMap<String, String>();
+        var roles = new java.util.LinkedHashMap<String, String>();
+        roles.put("cashAccountCode", r.cashAccountCode());
+        roles.put("bankAccountCode", r.bankAccountCode());
+        roles.put("revenueAccountCode", r.revenueAccountCode());
+        roles.put("vatOutputAccountCode", r.vatOutputAccountCode());
+        roles.put("receivableAccountCode", r.receivableAccountCode());
+        roles.put("salesReturnsAccountCode", r.salesReturnsAccountCode());
+        roles.put("refundClearingAccountCode", r.refundClearingAccountCode());
+        roles.put("cogsAccountCode", r.cogsAccountCode());
+        roles.put("inventoryAccountCode", r.inventoryAccountCode());
+        roles.forEach((field, code) -> {
+            if (code == null || code.isBlank()) return;
+            String previous = seen.putIfAbsent(code.trim(), field);
+            if (previous != null) {
+                throw bad(field + " trùng mã với " + previous + ": " + code.trim()
+                        + " — mỗi vai trò ghi sổ phải dùng tài khoản riêng");
+            }
+        });
+    }
+
+    private void requirePostable(String merchantId, String field, String code,
+                                 java.util.Set<String> categories,
+                                 java.util.Set<String> natures) {
+        var rows = jdbcTemplate.query("""
+                SELECT a.category, a.nature FROM accounting_schema.accounts a
                 JOIN accounting_schema.chart_of_accounts c ON c.id = a.chart_of_accounts_id
                 WHERE a.merchant_id = ? AND a.code = ?
                   AND a.is_active = TRUE AND a.is_postable = TRUE
                   AND c.is_active = TRUE AND (c.merchant_id = ? OR c.merchant_id IS NULL)
-                """, Integer.class, merchantId, code.trim(), merchantId);
-        if (count == null || count == 0) {
+                """, (rs, rowNum) -> new String[]{rs.getString("category"), rs.getString("nature")},
+                merchantId, code.trim(), merchantId);
+        if (rows.isEmpty()) {
             throw bad(field + " không tồn tại trong COA của Merchant, đã ngưng hoạt động hoặc không được phép ghi sổ: " + code.trim());
+        }
+        boolean natureOk = rows.stream().anyMatch(row ->
+                categories.contains(row[0]) && natures.contains(row[1]));
+        if (!natureOk) {
+            throw bad(field + " sai bản chất tài khoản cho vai trò ghi sổ (cần category "
+                    + categories + ", nature " + natures + "): " + code.trim());
         }
     }
 
@@ -321,6 +374,7 @@ public class PostingAccountMappingService {
         if (r.effectiveTo() != null && !r.effectiveTo().isAfter(r.effectiveFrom())) {
             throw bad("effectiveTo phải sau effectiveFrom (khoảng nửa mở)");
         }
+        requireDistinctRoleCodes(r);
     }
 
     private static void requireCode(String field, String value) {

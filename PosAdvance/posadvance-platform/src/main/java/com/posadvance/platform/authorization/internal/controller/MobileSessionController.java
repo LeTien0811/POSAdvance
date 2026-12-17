@@ -71,6 +71,13 @@ public class MobileSessionController {
         if (request.merchantId() != null && !Objects.equals(request.merchantId(), resolved.merchantId())) {
             throw denied();
         }
+        // Store đích phải nằm trong danh sách Store actor được thấy (visibleStoreIds
+        // đã lọc theo Merchant + assignment). resolve() mới chỉ kiểm tra Store thuộc
+        // Merchant, chưa đủ cho actor Merchant-scope không được gán Store đó.
+        if (request.storeId() != null && resolved.stores() != null
+                && resolved.stores().stream().noneMatch(s -> request.storeId().equals(s.storeId()))) {
+            throw denied();
+        }
         if (request.membershipDomain() != null && resolved.membershipDomain() != null
                 && !request.membershipDomain().equals(resolved.membershipDomain().name())) {
             throw denied();
@@ -83,12 +90,15 @@ public class MobileSessionController {
     @Transactional(readOnly = true)
     public Map<String, Object> session() {
         var resolved = workspaceViews.resolve(null);
-        return Map.of(
-                "authenticated", true,
-                "subjectId", String.valueOf(resolved.subjectId()),
-                "membershipId", String.valueOf(resolved.membershipId()),
-                "merchantId", String.valueOf(resolved.merchantId()),
-                "storeId", String.valueOf(resolved.storeId()));
+        // Không dùng String.valueOf: null phải là JSON null, không phải chuỗi "null"
+        // (client có thể gửi lại "null" làm tenant header).
+        var out = new java.util.LinkedHashMap<String, Object>();
+        out.put("authenticated", true);
+        out.put("subjectId", resolved.subjectId());
+        out.put("membershipId", resolved.membershipId());
+        out.put("merchantId", resolved.merchantId());
+        out.put("storeId", resolved.storeId());
+        return out;
     }
 
     private MobileMe toMobileMe(WorkspaceViewController.WorkspaceViews resolved) {

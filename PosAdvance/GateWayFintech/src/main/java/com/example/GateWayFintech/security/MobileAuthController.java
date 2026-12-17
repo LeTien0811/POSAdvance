@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ServerWebExchange;
-import org.springframework.web.server.session.CookieWebSessionIdResolver;
+import org.springframework.web.server.session.WebSessionIdResolver;
 import reactor.core.publisher.Mono;
 
 /**
@@ -25,11 +25,14 @@ import reactor.core.publisher.Mono;
 @RequestMapping("/api/v1/auth/mobile")
 public class MobileAuthController {
     private final MobileOneTimeCodeService codes;
+    private final WebSessionIdResolver sessionIdResolver;
     private final boolean secureCookie;
 
     public MobileAuthController(MobileOneTimeCodeService codes,
+            WebSessionIdResolver sessionIdResolver,
             @Value("${app.cookies.secure:false}") boolean secureCookie) {
         this.codes = codes;
+        this.sessionIdResolver = sessionIdResolver;
         this.secureCookie = secureCookie;
     }
 
@@ -63,15 +66,10 @@ public class MobileAuthController {
         }
         return codes.redeem(request.code(), request.state(), request.codeVerifier())
                 .map(sessionId -> {
-                    // Dùng đúng resolver của Spring Session để encode session id
-                    // (mặc định Base64) — set raw sessionId sẽ không đọc lại được.
-                    CookieWebSessionIdResolver resolver = new CookieWebSessionIdResolver();
-                    resolver.setCookieName("SESSION");
-                    resolver.setCookiePath("/");
-                    resolver.setCookieMaxAge(java.time.Duration.ofDays(30));
-                    resolver.setCookieCustomizer(builder -> builder
-                            .httpOnly(true).sameSite("Lax").secure(secureCookie));
-                    resolver.setSessionId(exchange, sessionId);
+                    // Dùng bean WebSessionIdResolver hiện hữu (RedisSessionConfig) để encode
+                    // session id và áp đúng cookie initializer HttpOnly/Lax/path/secure đã cấu hình;
+                    // không tự dựng CookieWebSessionIdResolver với setter không thuộc API của nó.
+                    sessionIdResolver.setSessionId(exchange, sessionId);
                     return ResponseEntity.ok(Map.<String, Object>of("authenticated", true));
                 })
                 .defaultIfEmpty(unauthorized());

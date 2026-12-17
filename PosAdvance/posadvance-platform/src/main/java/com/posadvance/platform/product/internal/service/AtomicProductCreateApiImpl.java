@@ -9,6 +9,7 @@ import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.utils.CleanNewEntityUtils;
 import com.posadvance.platform.price.api.enums.PriceTaxBasis;
 import com.posadvance.platform.product.api.AtomicProductCreateApi;
+import com.posadvance.platform.product.api.enums.ProductKind;
 import com.posadvance.platform.product.api.enums.VatClassification;
 import com.posadvance.platform.product.internal.entity.MerchantProductAssignment;
 import com.posadvance.platform.product.internal.entity.Product;
@@ -42,7 +43,7 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
 
     // --- Hàm phụ trợ ---
 
-    private boolean isNullOrBlank(String value) {
+    private static boolean isNullOrBlank(String value) {
         return value == null || value.isBlank();
     }
 
@@ -73,12 +74,19 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
         }
     }
 
-    private void validateCommand(Command command) {
+    // Package-private de test truc tiep quy tac SERVICE khong theo doi ton kho.
+    static void validateCommand(Command command) {
         if (command == null || isNullOrBlank(command.name())
                 || isNullOrBlank(command.unitCode()) || isNullOrBlank(command.categoryId())
                 || command.vatClassification() == null
                 || command.initialPrice() == null || command.initialPrice().signum() <= 0) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        // SERVICE khong co ton kho: chan o diem tao nguyen tu de moi caller
+        // (create thuong, adopt, copy) deu khong tao duoc to hop sai, thay vi
+        // chi chan o tung controller/service rieng le.
+        if (command.productKind() == ProductKind.SERVICE && command.trackInventory()) {
+            throw new BusinessException("SERVICE_INVENTORY_TRACKING_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
         }
     }
 
@@ -154,12 +162,17 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
         if (categories.size() != 1) {
             throw new BusinessException("PRODUCT_CATEGORY_NOT_CONFIGURED", HttpStatus.CONFLICT);
         }
-        boolean trackInventory = assignmentRepository
-                .findByMerchantIdAndProductId(actor.merchantId(), sourceProductId)
-                .map(a -> Boolean.TRUE.equals(a.getTrackInventory())).orElse(true);
+        ProductKind sourceKind = isNullOrBlank(source.getProductKind())
+                ? null
+                : ProductKind.valueOf(source.getProductKind().trim().toUpperCase(java.util.Locale.ROOT));
+        boolean trackInventory = sourceKind == ProductKind.SERVICE
+                ? false
+                : assignmentRepository
+                        .findByMerchantIdAndProductId(actor.merchantId(), sourceProductId)
+                        .map(a -> Boolean.TRUE.equals(a.getTrackInventory())).orElse(true);
         Result created = create(new Command(source.getName(), source.getDescription(),
                 null, null, source.getUnitCode(), categories.get(0).categoryId(),
-                trackInventory, vat, initialPrice, priceTaxBasis, currencyCode));
+                trackInventory, vat, initialPrice, priceTaxBasis, currencyCode, sourceKind));
         productRepository.findByProductId(created.productId())
                 .ifPresent(copy -> copy.setInitialProduct(sourceProductId));
         return created;

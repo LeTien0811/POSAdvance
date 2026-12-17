@@ -1,5 +1,5 @@
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
-import { PERMISSIONS, ACTION_POLICIES } from '../../../../../../core/authorization/permissions';
+import { PERMISSIONS, ACTION_POLICIES, POS_ACCESS_POLICY } from '../../../../../../core/authorization/permissions';
 import { HasPermissionDirective } from '../../../../../../core/authorization/has-permission.directive';
 import {
   ChangeDetectionStrategy,
@@ -74,6 +74,7 @@ export class OrderCreatePage {
   get actions() {
     return ACTION_POLICIES;
   }
+  readonly posAccessPolicy = POS_ACCESS_POLICY;
   readonly storeContext = inject(StoreContextService);
   readonly pos = inject(PosService);
   private readonly orders = inject(OrderService);
@@ -480,13 +481,7 @@ export class OrderCreatePage {
   }
   onCheckout() {
     if (
-      !this.authorization.canAccess({
-        allOf: [
-          this.permissions.ORDER.POS_OPERATION,
-          this.permissions.PRODUCT.CATALOG,
-          this.permissions.PRICING.CATALOG,
-        ],
-      })
+      !this.authorization.canAccess(POS_ACCESS_POLICY)
     )
       return;
     const storeId = this.storeContext.currentStoreId();

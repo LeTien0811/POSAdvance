@@ -1,6 +1,6 @@
 import { HasPermissionDirective } from '../../../../core/authorization/has-permission.directive';
 import { AuthorizationFacade } from '../../../../core/authorization/authorization.facade';
-import { PERMISSIONS } from '../../../../core/authorization/permissions';
+import { PERMISSIONS, POS_ACCESS_POLICY } from '../../../../core/authorization/permissions';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -78,6 +78,7 @@ export class DashboardNavComponent implements OnInit {
   get permissions() {
     return PERMISSIONS;
   }
+  readonly posAccessPolicy = POS_ACCESS_POLICY;
   public readonly authService = inject(AuthService);
   public readonly storeContext = inject(StoreContextService);
   private readonly destroyRef = inject(DestroyRef);

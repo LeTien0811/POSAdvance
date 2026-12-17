@@ -202,6 +202,15 @@ export const ACTION_POLICIES = {
 // ROLE_DELEGATE (V5_13 catalog only) has no backend consumer, no role grant seed
 // and no ViewActionCatalogue registration, so requiring it here made the invite
 // action unsatisfiable. Delegation ceiling remains enforced server-side.
+// POS contract (QA-FIX-05): backend POS enforces POS_OPERATION + Store
+// access/shift; product/price lookup is scoped by POS_OPERATION. Admin
+// PRODUCT_CATALOG/PRICE_CATALOG stay separate and must not gate POS journey.
+export const POS_ACCESS_POLICY = {
+  contexts: ['STORE'],
+  allOf: [PERMISSIONS.ORDER.POS_OPERATION],
+  availableScope: true,
+} as const satisfies AuthorizationPolicy;
+
 export const STAFF_INVITE_POLICY = {
   contexts: ['MERCHANT', 'STORE'],
   allOf: [

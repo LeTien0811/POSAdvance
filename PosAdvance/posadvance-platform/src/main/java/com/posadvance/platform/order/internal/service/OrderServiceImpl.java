@@ -1040,8 +1040,12 @@ public class OrderServiceImpl implements OrderService {
     private String validatePermissionMerchantOrStore(String merchantId, String permissionCode, String storeId) {
         String userId = validateCallerTenantAndPermission(merchantId, null);
         AuthorizationDecisionDto merchantDecision = authorizationApi.checkPermission(merchantId, userId, permissionCode);
+        var currentActor = actors == null ? null : actors.current();
         if (merchantDecision != null && merchantDecision.allowed()
-                && merchantId.equals(merchantDecision.merchantId())) {
+                && merchantId.equals(merchantDecision.merchantId())
+                && merchantDecision.membershipId() != null && !merchantDecision.membershipId().isBlank()
+                && (currentActor == null || currentActor.membershipId() == null
+                    || currentActor.membershipId().equals(merchantDecision.membershipId()))) {
             return userId;
         }
         String effectiveStoreId = (storeId != null && !storeId.isBlank())
@@ -1066,8 +1070,11 @@ public class OrderServiceImpl implements OrderService {
     private boolean hasMerchantWideReadScope(String merchantId) {
         AuthorizationDecisionDto decision = authorizationApi.authorize(
                 "ORDER_DIRECTORY", "MERCHANT", merchantId, merchantId, null);
+        var currentActor = actors == null ? null : actors.current();
         if (decision == null || !decision.allowed() || !merchantId.equals(decision.merchantId())
-                || decision.membershipId() == null || decision.membershipType() == null) {
+                || decision.membershipId() == null || decision.membershipType() == null
+                || (currentActor != null && currentActor.membershipId() != null
+                    && !currentActor.membershipId().equals(decision.membershipId()))) {
             // Không có quyền Merchant-wide không đồng nghĩa bị cấm đọc Store được phân công;
             // caller sẽ authorize ORDER_DIRECTORY tại đúng Store (fail-closed ở đó).
             return false;

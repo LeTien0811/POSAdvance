@@ -271,7 +271,7 @@ export class SidebarWorkspaceSwitcherComponent {
     this.authorization.invalidate();
     this.expanded.set(false);
     this.switched.emit();
-    void this.router.navigateByUrl('/workspace-start');
+    void this.router.navigateByUrl('/dashboard/workspace');
   }
 
   confirmSwitch(): void {

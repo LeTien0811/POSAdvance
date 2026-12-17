@@ -335,7 +335,7 @@
           </p>
           <div class="flex flex-wrap gap-2">
             <button
-              *hasPermission="{allOf: [permissions.ORDER.POS_OPERATION, permissions.PRODUCT.CATALOG, permissions.PRICING.CATALOG]}"
+              *hasPermission="posAccessPolicy"
               type="button"
               class="px-3.5 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white text-xs font-semibold transition disabled:opacity-50 cursor-pointer shadow-xs"
               [disabled]="submitting() || !sameStore()"
@@ -694,7 +694,7 @@
         </div>
 
         <button
-          *hasPermission="{allOf: [permissions.ORDER.POS_OPERATION, permissions.PRODUCT.CATALOG, permissions.PRICING.CATALOG]}"
+          *hasPermission="posAccessPolicy"
           type="button"
           [disabled]="locked() || !storeContext.currentStoreId() || !validTotal() || debtCustomerMissing()"
           (click)="onCheckout()"

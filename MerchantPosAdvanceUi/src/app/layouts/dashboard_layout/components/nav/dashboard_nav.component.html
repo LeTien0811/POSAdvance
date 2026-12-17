@@ -52,7 +52,7 @@
   <div class="flex items-center gap-1 sm:gap-2 shrink-0 relative">
     <!-- Quick Action: Create Order (Compact on Mobile and Desktop) -->
     <a
-      *hasPermission="{ allOf: [permissions.ORDER.POS_OPERATION, permissions.PRODUCT.CATALOG, permissions.PRICING.CATALOG], availableScope: true }" routerLink="/dashboard/orders/create"
+      *hasPermission="posAccessPolicy" routerLink="/dashboard/orders/create"
       class="quick-action-btn inline-flex shrink-0"
       aria-label="Tạo đơn hàng mới"
       title="Tạo đơn hàng mới"

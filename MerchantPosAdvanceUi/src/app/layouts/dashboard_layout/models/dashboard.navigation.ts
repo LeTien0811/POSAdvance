@@ -1,5 +1,5 @@
 import { AuthorizationPolicy } from '../../../core/authorization/authorization.model';
-import { PERMISSIONS as P } from '../../../core/authorization/permissions';
+import { PERMISSIONS as P, POS_ACCESS_POLICY } from '../../../core/authorization/permissions';
 import { ScopeMode } from '../../../shared/interfaces/scope-mode.interface';
 
 export interface NavItem {
@@ -199,13 +199,7 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         label: 'Tạo Đơn Hàng (POS)',
         icon: 'heroPlusCircleMini',
         route: '/dashboard/orders/create',
-        access: {
-          contexts: CONTEXTS.STORE,
-          // Backend POS enforce POS_OPERATION + Store access/shift; tra cứu sản phẩm/giá scoped theo POS_OPERATION.
-          // PRODUCT_READ/PRICING_READ scope MERCHANT không gán được cho preset STORE (Sales/Cashier) nên không làm điều kiện nav.
-          allOf: [P.ORDER.POS_OPERATION],
-          availableScope: true,
-        },
+        access: POS_ACCESS_POLICY,
         keywords: 'tao don moi ban hang pos pos counter thu ngan tinh tien quet ma',
       },
       {

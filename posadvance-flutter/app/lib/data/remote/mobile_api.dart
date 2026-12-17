@@ -36,19 +36,34 @@ class MobileMe {
 }
 
 class DebtBalance {
-  const DebtBalance({required this.customerId, required this.balance});
+  const DebtBalance({required this.customerId, required this.balance,
+      this.entryCount, this.legacyUnallocatedAmount});
   final String customerId;
   final num balance;
+  final int? entryCount;
+  /// Khoản thu lịch sử chưa phân bổ (mod4): >0 nghĩa là thu mới bị Backend
+  /// chặn tới khi đối soát thủ công — Mobile phải cảnh báo, không ẩn đi.
+  final num? legacyUnallocatedAmount;
+  bool get hasLegacyUnallocated => (legacyUnallocatedAmount ?? 0) > 0;
   factory DebtBalance.fromJson(Map<String, dynamic> j) {
-    final id = j['customerId'];
-    final raw = j['balance'];
-    final balance = raw is num ? raw : num.tryParse('${raw ?? ''}');
-    // Không bịa customerId rỗng / balance 0 khi DTO lệch contract.
-    if (id is! String || id.isEmpty || balance == null) {
+    final id = j['customerId'] is String ? j['customerId'] as String : null;
+    num? parseNum(Object? raw) =>
+        raw is num ? raw : num.tryParse('${raw ?? ''}');
+    final balance = parseNum(j['balance']);
+    // Field optional nhưng nếu Backend đã gửi thì phải parse được;
+    // không lặng lẽ coi legacy = 0 / entryCount = 0 khi DTO lệch.
+    final legacy = j.containsKey('legacyUnallocatedAmount')
+        ? parseNum(j['legacyUnallocatedAmount']) : null;
+    final entries = j.containsKey('entryCount')
+        ? int.tryParse('${j['entryCount']}') : null;
+    if (id == null || id.isEmpty || balance == null ||
+        (j.containsKey('legacyUnallocatedAmount') && legacy == null) ||
+        (j.containsKey('entryCount') && entries == null)) {
       throw const ApiException('Dữ liệu dư nợ không đúng contract.',
           code: 'INVALID_RESPONSE');
     }
-    return DebtBalance(customerId: id, balance: balance);
+    return DebtBalance(customerId: id, balance: balance,
+        entryCount: entries, legacyUnallocatedAmount: legacy);
   }
 }
 

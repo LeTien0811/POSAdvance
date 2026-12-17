@@ -265,6 +265,7 @@ export class CategoryCreateEditModalComponent {
       code: val.code?.trim() || null,
       description: val.description,
       activityCode: val.activityCode?.trim() || undefined,
+      status: val.status || 'ACTIVE',
       scope: isStore ? 'STORE' : 'MERCHANT',
       storeId: isStore ? val.storeId || undefined : undefined,
       parentCategoryId: val.parentCategoryId ? val.parentCategoryId : null,

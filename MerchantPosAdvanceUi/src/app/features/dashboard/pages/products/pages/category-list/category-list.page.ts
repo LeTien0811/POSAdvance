@@ -381,10 +381,23 @@ export class CategoryListPage implements OnInit {
       const parentId = payload.parentCategoryId == null ? null : String(payload.parentCategoryId);
       const parentChanged = parentId !== (currentCat.parentCategoryId == null
         ? null : String(currentCat.parentCategoryId));
+      // Mọi trường modal cho sửa đều phải được so sánh và gửi đi; trước đây
+      // status/code/activityCode bị bỏ qua âm thầm (đổi trạng thái đóng modal
+      // như đã lưu nhưng backend không nhận được gì).
       const detailsChanged = payload.name !== currentCat.name
-        || (payload.description ?? '') !== (currentCat.description ?? '');
+        || (payload.description ?? '') !== (currentCat.description ?? '')
+        || (payload.code ?? '') !== (currentCat.code ?? '')
+        || (payload.activityCode ?? '') !== (currentCat.activityCode ?? '')
+        || (payload.status ?? currentCat.status ?? 'ACTIVE') !== (currentCat.status ?? 'ACTIVE');
       const updateDetails = (expectedVersion: number) => this.categoryService.updateCategory(
-        currentCat.id, { name: payload.name, description: payload.description, expectedVersion },
+        currentCat.id, {
+          name: payload.name,
+          description: payload.description,
+          code: payload.code ?? null,
+          activityCode: payload.activityCode,
+          status: payload.status,
+          expectedVersion,
+        },
       );
       let parentSaved = false;
       let save: Observable<Category>;
@@ -419,7 +432,7 @@ export class CategoryListPage implements OnInit {
           },
           error: (err: any) => {
             this.logger.error('Lỗi khi cập nhật danh mục:', err);
-            const msg = err?.error?.message || err?.message || 'Không thể cập nhật danh mục.';
+            const msg = this.categoryErrorMessage(err, 'Không thể cập nhật danh mục.');
             if (parentSaved) {
               this.closeCreateEditModal();
               this.loadData();
@@ -581,6 +594,16 @@ export class CategoryListPage implements OnInit {
     this.selectedCategory.set(null);
   }
 
+  // Backend trả mã lỗi nghiệp vụ thô; dịch sang hướng dẫn hành động được.
+  private categoryErrorMessage(err: any, fallback: string): string {
+    const raw = String(err?.error?.message || err?.error?.code || err?.message || '');
+    if (raw.includes('CATEGORY_HAS_PRODUCTS_USE_REPLACEMENT')) {
+      return 'Danh mục đang có sản phẩm nên không thể ngừng kích hoạt trực tiếp. '
+        + 'Hãy dùng chức năng thay thế danh mục để chuyển sản phẩm sang danh mục khác trước.';
+    }
+    return raw || fallback;
+  }
+
   onConfirmDelete(): void {
     if (!this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
     const category = this.selectedCategory();
@@ -601,7 +624,7 @@ export class CategoryListPage implements OnInit {
         },
         error: (err: any) => {
           this.logger.error('Lỗi khi xóa danh mục:', err);
-          const msg = err?.message || 'Không thể xóa danh mục. Vui lòng thử lại.';
+          const msg = this.categoryErrorMessage(err, 'Không thể xóa danh mục. Vui lòng thử lại.');
           this.notificationService.error(msg);
         },
       });

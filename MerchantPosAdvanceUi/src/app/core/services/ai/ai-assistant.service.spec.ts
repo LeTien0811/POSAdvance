@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { AiAssistantService } from './ai-assistant.service';
+import { AI_MACHINE_SERVICE_URL, AiAssistantService, MachineServiceNotConfiguredError } from './ai-assistant.service';
 
 describe('AiAssistantService (Same-origin BFF relative URL contract)', () => {
   let service: AiAssistantService;
@@ -9,7 +9,10 @@ describe('AiAssistantService (Same-origin BFF relative URL contract)', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideHttpClient(), provideHttpClientTesting(),
+        { provide: AI_MACHINE_SERVICE_URL, useValue: 'same-origin' },
+      ],
     });
     service = TestBed.inject(AiAssistantService);
     httpMock = TestBed.inject(HttpTestingController);
@@ -70,12 +73,61 @@ describe('AiAssistantService (Same-origin BFF relative URL contract)', () => {
     }
   });
 
-  it('calls relative same-origin /api/v1/runtime/availability when NG_APP_MACHINE_SERVICE_URL=same-origin', () => {
+  it('calls relative same-origin /api/v1/runtime/availability with explicit same-origin configuration', () => {
     expect(service.configured).toBe(true);
     service.refreshAvailability().subscribe();
     const req = httpMock.expectOne('/api/v1/runtime/availability');
     expect(req.request.method).toBe('GET');
     expect(req.request.withCredentials).toBe(true);
-    req.flush({ status: 'READY', message: 'OK' });
+    req.flush({ data: { status: 'READY', label: 'AI đang sẵn sàng', lastHeartbeatAt: null, asOf: '2026-12-18T00:00:00Z' } });
+    expect(service.availability()?.status).toBe('READY');
+  });
+});
+
+
+describe('AiAssistantService (missing Machine Service configuration)', () => {
+  let service: AiAssistantService;
+  let httpMock: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(), provideHttpClientTesting(),
+        { provide: AI_MACHINE_SERVICE_URL, useValue: '   ' },
+      ],
+    });
+    service = TestBed.inject(AiAssistantService);
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => httpMock.verify());
+
+  it('rejects reads through Observable errors without issuing HTTP or setting loading', () => {
+    expect(service.configured).toBe(false);
+    const errors: unknown[] = [];
+    service.loadConversations().subscribe({ error: error => errors.push(error) });
+    service.refreshAvailability().subscribe({ error: error => errors.push(error) });
+    service.loadMessages('c1').subscribe({ error: error => errors.push(error) });
+    service.listRequests().subscribe({ error: error => errors.push(error) });
+    service.requestStatus('r1').subscribe({ error: error => errors.push(error) });
+    service.requestResult('r1').subscribe({ error: error => errors.push(error) });
+    expect(errors.length).toBe(6);
+    expect(errors.every(error => error instanceof MachineServiceNotConfiguredError)).toBe(true);
+    expect(service.loading()).toBe(false);
+    expect(service.availability()).toBeNull();
+    httpMock.expectNone(() => true);
+  });
+
+  it('rejects writes without HTTP when the backend has not been configured', () => {
+    const errors: unknown[] = [];
+    service.createConversation('Hello', 'conversation-key').subscribe({ error: error => errors.push(error) });
+    service.submitRequest('Hello', 'c1', 'request-key').subscribe({ error: error => errors.push(error) });
+    service.cancelRequest({
+      requestId: 'r1', status: 'GPU_READY', requestType: 'CHAT', version: 1,
+      statusUrl: '/api/v1/ai/requests/r1', errorCode: null, createdAt: '2026-12-18T00:00:00Z',
+    }).subscribe({ error: error => errors.push(error) });
+    expect(errors.length).toBe(3);
+    expect(errors.every(error => error instanceof MachineServiceNotConfiguredError)).toBe(true);
+    httpMock.expectNone(() => true);
   });
 });

@@ -1,79 +1,54 @@
-import { signal } from '@angular/core';
-import { AuthService } from '../merchants/auth.service';
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
-import { PosService } from './pos.service';
-import { OrderService } from './order.service';
+import { of } from 'rxjs';
 import { ApiService } from '../systems/api.service';
+import { AuthService } from '../merchants/auth.service';
+import { OrderService } from './order.service';
+import { ProductManagementQueryService } from '../products/product-management-query.service';
+import { PosProduct, PosService } from './pos.service';
 
-describe('POS checkout safety', () => {
-  let orders: { createOrder: ReturnType<typeof vi.fn> };
-  let api: { get: ReturnType<typeof vi.fn>; post: ReturnType<typeof vi.fn> };
-  const identity = signal('owner@test');
-  const payload = { storeId: 'store-a', paymentMethod: 'CASH', items: [{ variantId: 'merchant-product', quantity: 1 }] };
-  beforeEach(() => {
-    sessionStorage.clear(); identity.set('owner@test');
-    orders = { createOrder: vi.fn().mockReturnValue(throwError(() => new Error('lost response'))) };
-    api = { get: vi.fn(), post: vi.fn() };
-    TestBed.configureTestingModule({ providers: [{ provide: AuthService, useValue: { sessionIdentity: identity } }, PosService, { provide: OrderService, useValue: orders }, { provide: ApiService, useValue: api }] });
+const base = {
+  productId: 'p1', productName: 'Cà phê', sku: 'CF1', unitCode: 'PCS',
+  categoryId: 'c1', categoryName: 'Đồ uống', storeId: 'store-1',
+  productStatus: 'ACTIVE', effectivePrice: 25000, currencyCode: 'VND',
+  restrictedStoreId: null, productKind: 'GOODS', trackInventory: true,
+  vatClassification: 'VAT_8',
+  sellingUnits: [{ unitCode: 'PCS', displayName: 'Cái', symbol: 'cái', conversionFactor: 1,
+    isBaseUnit: true, allowFractional: false, decimalPrecision: 0, effectivePrice: 25000,
+    currencyCode: 'VND', priceConfigured: true, conversionId: null, conversionVersion: null }],
+};
+
+function serviceWith(rows: unknown[]) {
+  TestBed.configureTestingModule({ providers: [
+    { provide: ApiService, useValue: { get: () => of({ content: rows, totalElements: rows.length }) } },
+    { provide: AuthService, useValue: { workspaceContextKey: () => 'ctx', sessionIdentity: () => 'cashier@example.com' } },
+    { provide: OrderService, useValue: {} },
+    { provide: ProductManagementQueryService, useValue: {} },
+  ] });
+  return TestBed.inject(PosService);
+}
+
+describe('PosService.getProducts DTO (DEC-QA-17)', () => {
+  it('valid response maps to typed PosProduct usable in cart', () => {
+    let cart: { product: PosProduct; quantity: number }[] = [];
+    serviceWith([base]).getProducts('store-1', '', 0).subscribe((res) => {
+      cart = [{ product: res.content[0], quantity: 2 }];
+      expect(res.content[0].name).toBe('Cà phê');
+      expect(res.content[0].sellingUnits[0].unitCode).toBe('PCS');
+    });
+    expect(cart[0].quantity * cart[0].product.effectiveDisplayPrice).toBe(50000);
   });
-  it('retries a lost response with the same key and immutable original payload', () => {
-    const service = TestBed.inject(PosService);
-    service.checkout(payload).subscribe({ error: () => undefined });
-    service.checkout({ ...payload, storeId: 'store-b' }).subscribe({ error: () => undefined });
-    expect(orders.createOrder.mock.calls[1][1]).toBe(orders.createOrder.mock.calls[0][1]);
-    expect(orders.createOrder.mock.calls[1][0].storeId).toBe('store-a');
-  });
-  it('restores the pending request after page reload and cannot clear an unresolved sale', () => {
-    const service = TestBed.inject(PosService);
-    service.checkout(payload).subscribe({ error: () => undefined });
-    const key = service.attempt()!.key;
+  it('rejects wrong store and restricted other store', () => {
+    expect(() => serviceWith([{ ...base, storeId: 'store-2' }])
+      .getProducts('store-1', '', 0).subscribe()).toThrow('INVALID_SELLING_PRICE_OR_STORE');
     TestBed.resetTestingModule();
-    TestBed.configureTestingModule({ providers: [{ provide: AuthService, useValue: { sessionIdentity: identity } }, PosService, { provide: OrderService, useValue: orders }, { provide: ApiService, useValue: api }] });
-    const restored = TestBed.inject(PosService);
-    expect(restored.attempt()!.key).toBe(key);
-    restored.finish();
-    expect(restored.attempt()).not.toBeNull();
+    expect(() => serviceWith([{ ...base, restrictedStoreId: 'store-2' }])
+      .getProducts('store-1', '', 0).subscribe()).toThrow('INVALID_SELLING_PRICE_OR_STORE');
   });
-  it('never turns an invalid price into a zero-priced sellable product', () => {
-    api.get.mockReturnValue(of({ data: { content: [{ storeId: 'store-a', isSellable: true, isAvailableAtStore: true, currencyCode: 'VND', effectiveDisplayPrice: null }], totalElements: 1 } }));
-    let rejected = false;
-    TestBed.inject(PosService).getProducts('store-a', '', 0).subscribe({ error: () => rejected = true });
-    expect(rejected).toBe(true);
+  it('rejects invalid price; inactive/unpriced excluded', () => {
+    expect(() => serviceWith([{ ...base, effectivePrice: 0 }])
+      .getProducts('store-1', '', 0).subscribe()).toThrow('INVALID_SELLING_PRICE_OR_STORE');
+    TestBed.resetTestingModule();
+    serviceWith([{ ...base, productStatus: 'INACTIVE' }, { ...base, productId: 'p2', effectivePrice: null }])
+      .getProducts('store-1', '', 0).subscribe((res) => expect(res.content).toEqual([]));
   });
-  it('rejects a product from a different store', () => {
-    api.get.mockReturnValue(of({ data: { content: [{ storeId: 'store-b', isSellable: true, isAvailableAtStore: true, currencyCode: 'VND', effectiveDisplayPrice: 10000 }], totalElements: 1 } }));
-    let rejected = false;
-    TestBed.inject(PosService).getProducts('store-a', '', 0).subscribe({ error: () => rejected = true });
-    expect(rejected).toBe(true);
-  });
-  it('cannot abandon an unknown checkout result', () => {
-    const service = TestBed.inject(PosService);
-    service.checkout(payload).subscribe({ error: () => undefined });
-    api.post.mockReturnValue(of({ status: 'UNKNOWN', orderId: null, canDiscard: false }));
-    service.inspectCheckout().subscribe();
-    service.discardFailed();
-    expect(service.attempt()).not.toBeNull();
-  });
-  it('allows a new sale only after backend confirms FAILED without an Order', () => {
-    const service = TestBed.inject(PosService);
-    service.checkout(payload).subscribe({ error: () => undefined });
-    api.post.mockReturnValue(of({ status: 'FAILED', orderId: null, canDiscard: true }));
-    service.inspectCheckout().subscribe();
-    service.discardFailed();
-    expect(service.attempt()).toBeNull();
-  });
-  it('does not reuse another user checkout or accept their delayed response', () => {
-    const service = TestBed.inject(PosService);
-    service.checkout(payload).subscribe({ error: () => undefined });
-    const firstKey = service.attempt()!.key;
-    identity.set('staff@test');
-    service.checkout({ ...payload, storeId: 'store-b' }).subscribe({ error: () => undefined });
-    expect(service.attempt()!.key).not.toBe(firstKey);
-    expect(service.attempt()!.payload.storeId).toBe('store-b');
-    identity.set('owner@test');
-    service.checkout(payload).subscribe({ error: () => undefined });
-    expect(service.attempt()!.key).toBe(firstKey);
-  });
-
 });

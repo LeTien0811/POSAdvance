@@ -7,11 +7,19 @@ import { CheckoutAttempt, CheckoutAttemptStatus, CreateOrderRequest, OrderRespon
 import { ProductManagementQueryService } from '../products/product-management-query.service';
 
 const ATTEMPT_STORAGE_KEY = 'posadvance_checkout_attempt';
+export interface PosSellingUnit { unitCode: string; displayName: string; symbol: string; conversionFactor: number; isBaseUnit: boolean; allowFractional: boolean; decimalPrecision: number; effectivePrice: number | null; currencyCode: string | null; priceConfigured: boolean; conversionId: string | null; conversionVersion: number | null; }
+export interface PosProductDto { productId: string; productName: string; sku: string | null; unitCode: string | null; categoryId: string | null; categoryName: string | null; storeId: string; productStatus: string; effectivePrice: number | null; currencyCode: string | null; restrictedStoreId: string | null; productKind: string | null; trackInventory: boolean | null; vatClassification: string | null; sellingUnits: PosSellingUnit[] | null; }
+/** Sản phẩm POS đã qua kiểm tra Store/giá; name/effectiveDisplayPrice suy ra từ DTO backend, không bịa trường quản trị. */
+export interface PosProduct extends PosProductDto { name: string; effectivePrice: number; currencyCode: string; effectiveDisplayPrice: number; sellingUnits: PosSellingUnit[]; }
+interface PosProductPage { content: PosProductDto[]; totalElements: number; }
 
 @Injectable({ providedIn: 'root' })
 export class PosService {
   private readonly auth = inject(AuthService);
-  private attemptIdentity = this.auth.sessionIdentity();
+  private attemptIdentity = this.resolveIdentity();
+  private resolveIdentity(): string {
+    return this.auth.workspaceContextKey?.() || this.auth.sessionIdentity();
+  }
   private storageKey() { return `${ATTEMPT_STORAGE_KEY}:${this.attemptIdentity}`; }
   private readonly api = inject(ApiService);
   private readonly orders = inject(OrderService);
@@ -19,9 +27,9 @@ export class PosService {
   readonly attempt = signal<CheckoutAttempt | null>(this.restore());
   readonly resolution = signal<CheckoutAttemptStatus | null>(null);
 
-  constructor() { effect(() => { this.auth.sessionIdentity(); untracked(() => this.synchronizeIdentity()); }); }
+  constructor() { effect(() => { this.resolveIdentity(); untracked(() => this.synchronizeIdentity()); }); }
   private synchronizeIdentity() {
-    const identity = this.auth.sessionIdentity();
+    const identity = this.resolveIdentity();
     if (identity !== this.attemptIdentity) { this.attemptIdentity = identity; this.attempt.set(this.restore()); this.resolution.set(null); }
   }
 
@@ -31,7 +39,7 @@ export class PosService {
     const attempt = this.attempt();
     if (!attempt) throw new Error('NO_CHECKOUT_ATTEMPT');
     return this.api.post<CheckoutAttemptStatus>('/api/v1/orders/checkout-status', attempt.payload)
-      .pipe(timeout(20000), tap(result => { if (identity === this.auth.sessionIdentity()) this.resolution.set(result); }));
+      .pipe(timeout(20000), tap(result => { if (identity === this.resolveIdentity()) this.resolution.set(result); }));
   }
 
   discardFailed(): void {
@@ -41,17 +49,23 @@ export class PosService {
     this.resolution.set(null);
   }
 
-  /** Sản phẩm bán tại Store qua contract thật pricing-management (BUG-004). */
+  /** DEC-QA-17: POS lookup riêng ORDER_CREATE, DTO tối thiểu. */
   getProducts(storeId: string, keyword: string, page: number) {
-    return this.productQuery
-      .getStoreEffectiveProducts(storeId, { keyword, page, size: 20, sort: 'name,asc' })
-      .pipe(timeout(20000), map((items) => {
-        const sellable = items.filter((p) => p.isSellable && p.isAvailableAtStore);
-        if (sellable.some((p) => p.storeId !== storeId || p.currencyCode !== 'VND' ||
-          !Number.isSafeInteger(p.effectiveDisplayPrice) || p.effectiveDisplayPrice! <= 0)) {
+    return this.api.get<PosProductPage>('/api/v1/pricing-management/pos-products',
+      { storeId, keyword: keyword || undefined, page, size: 20 })
+      .pipe(timeout(20000), map((data) => {
+        const rows = data?.content ?? [];
+        const sellable: PosProduct[] = rows.flatMap((r) =>
+          r.productStatus === 'ACTIVE' && r.effectivePrice != null && r.currencyCode != null
+            ? [{ ...r, name: r.productName, effectivePrice: r.effectivePrice, currencyCode: r.currencyCode, effectiveDisplayPrice: r.effectivePrice, sellingUnits: r.sellingUnits ?? [] }]
+            : []);
+        if (sellable.some((p) => p.storeId !== storeId ||
+          (p.restrictedStoreId && p.restrictedStoreId !== storeId) ||
+          p.currencyCode !== 'VND' ||
+          !Number.isSafeInteger(p.effectiveDisplayPrice) || p.effectiveDisplayPrice <= 0)) {
           throw new Error('INVALID_SELLING_PRICE_OR_STORE');
         }
-        return { content: sellable, totalElements: this.productQuery.totalRecords() };
+        return { content: sellable, totalElements: data?.totalElements ?? sellable.length };
       }));
   }
 
@@ -65,7 +79,7 @@ export class PosService {
       attempt.payload.idempotencyKey = attempt.key;
       this.save(attempt); // Persist before HTTP; a lost response must retain the original payload and key.
     }
-    return this.orders.createOrder(attempt.payload, attempt.key).pipe(timeout(30000), tap(order => { if (identity === this.auth.sessionIdentity()) this.recordOrder(order); }));
+    return this.orders.createOrder(attempt.payload, attempt.key).pipe(timeout(30000), tap(order => { if (identity === this.resolveIdentity()) this.recordOrder(order); }));
   }
 
   recordOrder(order: OrderResponse): void {
@@ -108,6 +122,22 @@ export class PosService {
       order,
     };
     this.save(attempt);
+  }
+
+  /** Xóa state hiển thị giao dịch khỏi bộ nhớ khi nhân viên ngoài ca hoặc mất quyền. */
+  clearTransientState(): void {
+    this.attempt.set(null);
+    this.resolution.set(null);
+  }
+
+  /** Xóa dữ liệu attempt trong sessionStorage khi ca đã đóng hẳn (CLOSED) hoặc đăng xuất. */
+  clearClosedStorage(): void {
+    try {
+      sessionStorage.removeItem(this.storageKey());
+    } catch {
+      /* Bỏ qua nếu storage bị khóa. */
+    }
+    this.clearTransientState();
   }
 
   private save(attempt: CheckoutAttempt): void {

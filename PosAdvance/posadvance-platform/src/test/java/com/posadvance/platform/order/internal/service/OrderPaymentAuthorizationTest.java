@@ -298,10 +298,10 @@ class OrderPaymentAuthorizationTest {
                 when(authorizationApi.checkStoreAccess(CASHIER_SUB, STORE_ID))
                                 .thenReturn(AuthorizationDecisionDto.permit(MERCHANT_ID, MEMBERSHIP_UUID,
                                                 "STORE_STAFF"));
-                when(authorizationApi.authorize("ORDER_PAYMENT_CONFIRM_OWN", "STORE", STORE_ID, MERCHANT_ID, STORE_ID))
+                when(authorizationApi.authorize("ORDER_READ_OWN", "STORE", STORE_ID, MERCHANT_ID, STORE_ID))
                                 .thenReturn(AuthorizationDecisionDto.permit(MERCHANT_ID, MEMBERSHIP_UUID,
                                                 "STORE_STAFF"));
-                when(authorizationApi.authorize("ORDER_PAYMENT_CONFIRM_OWN", "ORDER", ownQrOrder.getId().toString(),
+                when(authorizationApi.authorize("ORDER_READ_OWN", "ORDER", ownQrOrder.getId().toString(),
                                 MERCHANT_ID, STORE_ID))
                                 .thenReturn(AuthorizationDecisionDto.permit(MERCHANT_ID, MEMBERSHIP_UUID,
                                                 "STORE_STAFF"));
@@ -327,11 +327,28 @@ class OrderPaymentAuthorizationTest {
                 assertThrows(StoreAccessDeniedException.class,
                                 () -> ownOrderReadService.detail(foreignStoreOrder.getId()));
 
-                when(authorizationApi.authorize("ORDER_PAYMENT_CONFIRM_OWN", "STORE", STORE_ID, MERCHANT_ID, STORE_ID))
+                when(authorizationApi.authorize("ORDER_READ_OWN", "STORE", STORE_ID, MERCHANT_ID, STORE_ID))
                                 .thenReturn(AuthorizationDecisionDto.deny("OPERATIONAL_SHIFT_REQUIRED"));
                 var shiftErr = assertThrows(com.posadvance.platform.common.exception.BusinessException.class,
                                 () -> ownOrderReadService.listOwnOrders(null, null, null, null, null,
                                                 org.springframework.data.domain.PageRequest.of(0, 20)));
                 assertEquals("OPERATIONAL_SHIFT_REQUIRED", shiftErr.getMessage());
+        }
+        @Test
+        void ownReceiptRequiresReadRatherThanPaymentAndRejectsOtherStaff() {
+                authenticateAs(CASHIER_SUB, MEMBERSHIP_UUID, "STORE_STAFF");
+                Order own = sampleOrder(MERCHANT_ID, STORE_ID, CASHIER_SUB, PaymentMethod.CASH);
+                own.setStatus(OrderStatus.PAID);
+                Order foreign = sampleOrder(MERCHANT_ID, STORE_ID, "other", PaymentMethod.CASH);
+                foreign.setStatus(OrderStatus.PAID);
+                when(orderRepository.findById(own.getId())).thenReturn(Optional.of(own));
+                when(orderRepository.findById(foreign.getId())).thenReturn(Optional.of(foreign));
+                var permit = AuthorizationDecisionDto.permit(MERCHANT_ID, MEMBERSHIP_UUID, "STORE_STAFF");
+                when(authorizationApi.checkStoreAccess(CASHIER_SUB, STORE_ID)).thenReturn(permit);
+                when(authorizationApi.checkPermission(MERCHANT_ID, CASHIER_SUB, "ORDER_PAYMENT_CONFIRM_OWN")).thenReturn(permit);
+                assertThrows(StoreAccessDeniedException.class, () -> ownOrderReadService.receipt(own.getId()));
+                when(authorizationApi.authorize("ORDER_READ_OWN", "ORDER", own.getId().toString(), MERCHANT_ID, STORE_ID)).thenReturn(permit);
+                org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> { ownOrderReadService.receipt(own.getId()); });
+                assertThrows(StoreAccessDeniedException.class, () -> ownOrderReadService.receipt(foreign.getId()));
         }
 }

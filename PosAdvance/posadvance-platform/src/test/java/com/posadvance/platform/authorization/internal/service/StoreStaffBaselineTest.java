@@ -20,6 +20,8 @@ class StoreStaffBaselineTest {
             assertFalse(StoreStaffBaseline.eligible(actor, work, "other-store"));
         }
         assertTrue(StoreStaffBaseline.ACTIONS.contains("ORDER_CREATE"));
+        assertTrue(StoreStaffBaseline.ACTIONS.contains("ORDER_READ_OWN"));
+        assertFalse(StoreStaffBaseline.ACTIONS.contains("ORDER_READ_STORE"));
         assertFalse(StoreStaffBaseline.ACTIONS.contains("ORDER_READ"));
         assertFalse(StoreStaffBaseline.ACTIONS.contains("ORDER_PAYMENT_CONFIRM"));
         assertFalse(StoreStaffBaseline.ACTIONS.contains("PAYMENT_DIRECTORY"));

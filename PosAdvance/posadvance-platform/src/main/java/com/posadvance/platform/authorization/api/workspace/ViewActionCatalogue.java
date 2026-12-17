@@ -211,7 +211,6 @@ public final class ViewActionCatalogue {
         registerCanonicalView("ORDER_CANCEL", "ORDERS", "ORDER_CANCELLATION");
         registerCanonicalView("ORDER_READ", "ORDERS", "ORDER_DIRECTORY");
         registerCanonicalView("ORDER_READ", "ORDERS", "ORDER_RECEIPT");
-        registerCanonicalView("ORDER_READ_OWN", "ORDERS", "ORDER_READ_OWN");
         registerCanonicalView("ORDER_READ_STORE", "ORDERS", "ORDER_RECEIPT");
         registerCanonicalView("SALES_RETURN_INSPECT", "SALES_RETURNS", "ORDER_RETURN_INSPECTION");
         registerCanonicalView("SALES_RETURN_REQUEST_CREATE", "SALES_RETURNS", "ORDER_RETURN_REQUEST");

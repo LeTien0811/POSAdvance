@@ -4,6 +4,7 @@ import com.example.GateWayFintech.security.MobileOneTimeCodeService;
 
 import java.net.URI;
 import java.util.Arrays;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -44,6 +45,7 @@ public class SecurityConfig {
     private final MobileOneTimeCodeService mobileCodes;
     private final String mobileCallbackUri;
 
+    @Autowired
     public SecurityConfig(
             ReactiveClientRegistrationRepository clientRegistrationRepository,
             @Value("${app.web-url}") String webUrl,
@@ -55,6 +57,23 @@ public class SecurityConfig {
         this.mobileCallbackUri = mobileCallbackUri;
         this.webOrigin = parseAllowedOrigin(webUrl, "app.web-url");
         this.mobileOrigin = parseAllowedOrigin(mobileUrl, "app.mobile-url");
+    }
+
+    // Constructor tương thích cho test/bean cũ: mobile auth tắt (mobileCodes null, handler tự bỏ qua).
+    public SecurityConfig(
+            ReactiveClientRegistrationRepository clientRegistrationRepository,
+            String webUrl,
+            String mobileUrl) {
+        this(clientRegistrationRepository, webUrl, mobileUrl, null, "posadvance://auth/callback");
+    }
+
+    // CSRF chỉ miễn đúng POST exchange (code một lần + state); mọi mutation khác vẫn cần token.
+    static boolean requiresCsrfProtection(HttpMethod method, String path) {
+        boolean safeMethod = method == HttpMethod.GET || method == HttpMethod.HEAD
+                || method == HttpMethod.OPTIONS || method == HttpMethod.TRACE;
+        boolean mobileExchange = method == HttpMethod.POST
+                && "/api/v1/auth/mobile/exchange".equals(path);
+        return !safeMethod && !mobileExchange;
     }
 
     private static URI parseAllowedOrigin(String rawUrl, String propertyName) {
@@ -186,15 +205,9 @@ public class SecurityConfig {
                 .csrfTokenRepository(csrfRepository)
                 .csrfTokenRequestHandler(requestHandler)
                 // A1: app native chưa có cookie/CSRF khi đổi one-time code; code dùng một lần + state là bằng chứng.
-                .requireCsrfProtectionMatcher(exchange -> {
-                    String path = exchange.getRequest().getPath().value();
-                    boolean mobileAuth = path.equals("/api/v1/auth/mobile/start")
-                            || path.equals("/api/v1/auth/mobile/exchange");
-                    var method = exchange.getRequest().getMethod();
-                    boolean safeMethod = method == HttpMethod.GET || method == HttpMethod.HEAD
-                            || method == HttpMethod.OPTIONS || method == HttpMethod.TRACE;
-                    return reactor.core.publisher.Mono.just(!mobileAuth && !safeMethod);
-                }))
+                .requireCsrfProtectionMatcher(exchange -> Mono.just(requiresCsrfProtection(
+                        exchange.getRequest().getMethod(),
+                        exchange.getRequest().getPath().value())))
                 .cors(Customizer.withDefaults())
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers(HttpMethod.OPTIONS).permitAll()
@@ -241,7 +254,7 @@ public class SecurityConfig {
                             ServerWebExchange exchange = webFilterExchange.getExchange();
                             return exchange.getSession().flatMap(session -> {
                                 String mobileState = session.getAttribute(MobileOneTimeCodeService.STATE_SESSION_KEY);
-                                if (mobileState != null) {
+                                if (mobileState != null && mobileCodes != null) {
                                     session.getAttributes().remove(MobileOneTimeCodeService.STATE_SESSION_KEY);
                                     return session.save()
                                             .then(mobileCodes.issue(session.getId(), mobileState))

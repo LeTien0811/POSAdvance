@@ -81,7 +81,7 @@ AuthCallback parseAuthCallback(
 
 String generateAuthState([Random? random]) {
   final r = random ?? Random.secure();
-  return List.generate(32, (_) => r.nextInt(16).toRadixString(16)).join();
+  return List.generate(64, (_) => r.nextInt(16).toRadixString(16)).join();
 }
 
 /// Điều phối đăng nhập tương thích Gateway BFF:
@@ -98,6 +98,7 @@ class AuthService {
   final AppConfig config;
   final SystemBrowserLauncher launcher;
   final ApiClient apiClient;
+  String? _pendingState;
 
   Future<AuthCallback> signIn() async {
     if (!config.isGatewayConfigured) {
@@ -106,9 +107,11 @@ class AuthService {
       );
     }
     final state = generateAuthState();
-    final loginUri = config.loginUri.replace(
-      queryParameters: {'mobile_callback': config.callbackUrl, 'state': state},
-    );
+    _pendingState = state;
+    // Gateway A1: /start lưu state vào BFF session rồi redirect Keycloak;
+    // callback code bị ràng buộc state phía server (tương đương PKCE binding
+    // cho luồng BFF: code chỉ đổi được kèm đúng state, dùng một lần, TTL ngắn).
+    final loginUri = config.loginUri.replace(queryParameters: {'state': state});
     final callbackUri = await launcher.authenticate(
       loginUri: loginUri,
       callbackScheme: config.authCallbackScheme,
@@ -120,22 +123,46 @@ class AuthService {
     );
   }
 
-  /// Đổi one-time code lấy session: CHỜ contract chính thức từ Gateway.
-  /// Không tự suy diễn endpoint nên hiện ném lỗi rõ ràng thay vì gọi bừa.
+  /// Đổi one-time code + state lấy cookie SESSION (Gateway A1), rồi nạp
+  /// /api/v1/me (A2/A4) để lấy allowedFeatureIds + contextHeaders.
   Future<SessionInfo> exchangeOneTimeCode(String code) async {
-    throw const ApiException(
-      'Chưa có contract đổi mã đăng nhập một lần của Gateway (A1).',
-      code: 'CONTRACT_MISSING',
+    final state = _pendingState;
+    _pendingState = null;
+    if (state == null) {
+      throw const ApiException('Thiếu state đăng nhập.', code: 'AUTH_STATE_MISSING');
+    }
+    await apiClient.post('/api/v1/auth/mobile/exchange',
+        body: {'code': code, 'state': state});
+    final me = await apiClient.get('/api/v1/me');
+    if (me is! Map) {
+      throw const ApiException('Phản hồi phiên không hợp lệ.', code: 'INVALID_RESPONSE');
+    }
+    final headers = <String, String>{};
+    final rawHeaders = me['contextHeaders'];
+    if (rawHeaders is Map) {
+      rawHeaders.forEach((k, v) { if (v != null) headers['$k'] = '$v'; });
+    }
+    apiClient.setContextHeaders(headers);
+    final features = <String>{};
+    final rawFeatures = me['allowedFeatureIds'];
+    if (rawFeatures is List) {
+      for (final f in rawFeatures) { if (f is String) features.add(f); }
+    }
+    return SessionInfo(
+      displayName: '${me['membershipType'] ?? 'Người dùng'}',
+      workspaceName: me['merchantId']?.toString(),
+      allowedFeatureIds: features,
     );
   }
 
   Future<void> signOut() async {
     try {
       // POST /api/v1/auth/logout là contract hiện hữu của Gateway (CSRF cookie).
-      await apiClient.post('/api/v1/auth/logout');
+      await apiClient.delete('/api/v1/auth/mobile/session');
     } finally {
       // Luôn xoá session local kể cả khi Gateway không phản hồi, tránh
       // request sau vẫn gửi cookie phiên cũ.
+      apiClient.clearContextHeaders();
       await apiClient.cookieStore.clear();
     }
   }

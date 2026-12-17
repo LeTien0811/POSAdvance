@@ -116,5 +116,23 @@ const navModules = <NavModule>[
 ];
 
 /// Lọc navigation theo quyền Backend cấp. Không cấp = không hiển thị.
-List<NavModule> visibleModules(Set<String> allowedFeatureIds) =>
-    navModules.where((m) => allowedFeatureIds.contains(m.id)).toList();
+/// Chuẩn hoá id Backend (view UPPERCASE cũ) về kebab-case của catalog,
+/// phòng khi Backend chưa map. Không tự mở module ngoài danh sách cấp.
+const _backendViewAliases = <String, String>{
+  'PRODUCTS': 'products', 'POS': 'pos', 'ORDERS': 'orders',
+  'CATEGORIES': 'categories', 'PRICING': 'pricing', 'INVENTORY': 'inventory',
+  'STOCK': 'inventory', 'FINANCE': 'finance', 'CUSTOMERS': 'customers',
+  'STAFF': 'staff', 'ROLES': 'staff', 'STORES': 'stores',
+  'POLICIES': 'policies', 'ACCOUNTING': 'tax',
+  'MERCHANT_SETTINGS': 'settings', 'KPI': 'targets',
+  'WORKSPACE_OPS': 'dashboard', 'CASH_SHIFTS': 'finance',
+  'SALES_RETURNS': 'orders', 'SUPPLIERS': 'inventory',
+};
+
+Set<String> normalizeFeatureIds(Set<String> ids) =>
+    ids.map((id) => _backendViewAliases[id] ?? id).toSet();
+
+List<NavModule> visibleModules(Set<String> allowedFeatureIds) {
+  final allowed = normalizeFeatureIds(allowedFeatureIds);
+  return navModules.where((m) => allowed.contains(m.id)).toList();
+}

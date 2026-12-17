@@ -67,6 +67,9 @@ class ApiClient {
   final Duration timeout;
   final void Function()? onUnauthorized;
   final http.Client _http;
+  Map<String,String> _contextHeaders = const {};
+  void setContextHeaders(Map<String,String> h)=>_contextHeaders=Map.of(h);
+  void clearContextHeaders()=>_contextHeaders=const {};
 
   Uri _uri(String path, [Map<String, String>? query]) {
     if (!config.isGatewayConfigured) {
@@ -91,6 +94,7 @@ class ApiClient {
           .map((e) => '${e.key}=${e.value}')
           .join('; ');
     }
+    headers.addAll(_contextHeaders);
     final xsrf = cookies['XSRF-TOKEN'];
     if (mutating && xsrf != null) headers['X-XSRF-TOKEN'] = xsrf;
     return headers;

@@ -117,8 +117,34 @@ public class MobileSessionController {
                 resolved.owner(),
                 resolved.stores(),
                 resolved.views(),
-                resolved.views().stream().map(WorkspaceViewController.View::id).distinct().toList(),
+                allowedFeatureIds(resolved.views()),
                 Map.copyOf(headers));
+    }
+
+    // View id Backend là UPPERCASE (PRODUCTS/POS/FINANCE...), Mobile nav dùng
+    // kebab-case. Map tại Backend để allowedFeatureIds khớp navigation_catalog;
+    // customer-debt/work-queue suy từ action thật, không cấp theo view chung.
+    static List<String> allowedFeatureIds(List<WorkspaceViewController.View> views) {
+        var map = Map.ofEntries(
+                Map.entry("PRODUCTS", "products"), Map.entry("POS", "pos"),
+                Map.entry("ORDERS", "orders"), Map.entry("CATEGORIES", "categories"),
+                Map.entry("PRICING", "pricing"), Map.entry("INVENTORY", "inventory"),
+                Map.entry("STOCK", "inventory"), Map.entry("FINANCE", "finance"),
+                Map.entry("CUSTOMERS", "customers"), Map.entry("STAFF", "staff"),
+                Map.entry("ROLES", "staff"), Map.entry("STORES", "stores"),
+                Map.entry("POLICIES", "policies"), Map.entry("ACCOUNTING", "tax"),
+                Map.entry("MERCHANT_SETTINGS", "settings"), Map.entry("KPI", "targets"),
+                Map.entry("WORKSPACE_OPS", "dashboard"), Map.entry("CASH_SHIFTS", "finance"),
+                Map.entry("SALES_RETURNS", "orders"), Map.entry("SUPPLIERS", "inventory"));
+        var out = new java.util.LinkedHashSet<String>();
+        for (var v : views) {
+            var f = map.get(v.id());
+            if (f != null) out.add(f);
+            if (v.actions() != null && v.actions().contains("PAYMENT_DIRECTORY")) out.add("customer-debt");
+            if (v.actions() != null && v.actions().contains("ACCOUNTING_RECONCILIATION")) out.add("work-queue");
+        }
+        if (!out.isEmpty()) out.add("dashboard");
+        return List.copyOf(out);
     }
 
     private BusinessException denied() {

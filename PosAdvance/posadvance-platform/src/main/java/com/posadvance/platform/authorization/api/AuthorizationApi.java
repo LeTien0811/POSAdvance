@@ -33,6 +33,14 @@ public interface AuthorizationApi {
     AuthorizationDecisionDto author(String action, String resourceType, String resourceId, String storeId,
             String subjectId);
 
+    /**
+     * Revalidate a previously authenticated business CHAT submission from a
+     * Core-signed, request-bound delegation. This is not an impersonation API:
+     * the internal Machine controller must validate the service identity and proof first.
+     * Only machine.ai.request.create is evaluated on the original actor.
+     */
+    AuthorizationDecisionDto authorizeMachineChatContinuation(CurrentActorContext saved);
+
     /** Khóa và kiểm tra quyền actor trong transaction ghi. */
     AuthorizationDecisionDto lockAndAuthorize(String action, String storeId, String subjectId);
 

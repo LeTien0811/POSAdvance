@@ -65,7 +65,10 @@ def save_user_message(context: VerifiedContext, conversation_id, content: str,
     Client không tự gửi ASSISTANT/SYSTEM_INTERNAL; generation do
     ai_orchestration điều phối qua POST /api/v1/ai/requests.
     """
-    conversation = _owned_conversation(context, conversation_id)
+    visible = _owned_conversation(context, conversation_id)
+    conversation = Conversation.objects.select_for_update().get(id=visible.id)
+    if not conversation_visible(context, conversation):
+        raise not_found("Không tìm thấy cuộc trò chuyện.")
     if conversation.status == Conversation.Status.ARCHIVED:
         raise conflict("CONVERSATION_ARCHIVED",
                        "Cuộc trò chuyện đã lưu trữ, chỉ đọc lịch sử.")
@@ -94,13 +97,13 @@ def save_assistant_message(conversation_id, request_id, body: str,
     Một request chỉ có một kết quả cuối: gọi lại trả bản đã lưu, attempt cũ
     không ghi đè bản FINAL.
     """
+    conversation = Conversation.objects.select_for_update().filter(id=conversation_id).first()
+    if conversation is None or conversation.status == Conversation.Status.DELETED:
+        raise not_found("Không tìm thấy cuộc trò chuyện.")
     existing = ConversationMessage.objects.filter(
-        request_id=request_id, role=ConversationMessage.Role.ASSISTANT).first()
+        conversation=conversation, request_id=request_id, role=ConversationMessage.Role.ASSISTANT).first()
     if existing is not None:
         return existing
-    conversation = Conversation.objects.filter(id=conversation_id).first()
-    if conversation is None:
-        raise not_found("Không tìm thấy cuộc trò chuyện.")
     next_sequence = (conversation.messages.order_by("-sequence_no")
                      .values_list("sequence_no", flat=True).first() or 0) + 1
     message = ConversationMessage.objects.create(

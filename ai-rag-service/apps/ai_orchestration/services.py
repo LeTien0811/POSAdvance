@@ -76,7 +76,7 @@ def _enqueue_event(event_type: str, topic: str, request: AiRequest) -> EventOutb
 @transaction.atomic
 def accept_ai_request(context: VerifiedContext, conversation_id, request_type: str,
                       prompt: str, effective_at, request_context: dict,
-                      idempotency_key: str) -> AiRequest:
+                      idempotency_key: str, *, request_id=None) -> AiRequest:
     """Tiếp nhận AI request (MCS-38/24): một transaction ghi request + outbox.
 
     Quyền đã kiểm ở view qua Authorization; merchant lấy từ ngữ cảnh đã xác
@@ -97,13 +97,14 @@ def accept_ai_request(context: VerifiedContext, conversation_id, request_type: s
 
         if not Conversation.objects.filter(
                 id=conversation_id, **actor_scope(context)
-        ).exclude(status=Conversation.Status.DELETED).exists():
+        ).filter(status=Conversation.Status.ACTIVE).exists():
             raise not_found("Không tìm thấy cuộc trò chuyện.")
     payload = {"conversationId": str(conversation_id or ""),
                "requestType": request_type, "prompt": prompt,
                "effectiveAt": str(effective_at or ""), "context": request_context or {}}
+    values = {"id": request_id, "chat_delegation": context.chat_delegation} if request_id else {}
     request, created = create_scoped_resource(
-        AiRequest, context, idempotency_key, payload,
+        AiRequest, context, idempotency_key, payload, **values,
         conversation_id=conversation_id or None, request_type=request_type,
         prompt=prompt, effective_at=effective_at, context=request_context or {},
         deadline_at=timezone.now() + timedelta(
@@ -123,6 +124,11 @@ def accept_ai_request(context: VerifiedContext, conversation_id, request_type: s
     record_audit("ai_request.accepted", actor_subject=context.subject,
                  merchant_id=request.merchant_id, resource_type="ai_request",
                  resource_id=request.id, detail={"requestType": request_type})
+    # Plain CHAT has no CPU retrieval prerequisite. Route transactionally so
+    # the durable request is claimable even when Kafka delivery is delayed.
+    # Accepted and GPU_READY outbox events remain available for normal relay.
+    if request.request_type == AiRequest.RequestType.CHAT:
+        request = route_request(request.id)
     return request
 
 
@@ -154,6 +160,12 @@ def route_request(request_id) -> AiRequest:
         request.version += 1
         request.save(update_fields=["status", "version", "updated_at"])
         _enqueue_event("AI_STAGE_REQUESTED", TOPIC_STAGE_REQUESTED, request)
+        _record_delivery(request)
+    if request.request_type == AiRequest.RequestType.CHAT and request.status == AiRequest.Status.ROUTED:
+        request.status = AiRequest.Status.GPU_READY
+        request.version += 1
+        request.save(update_fields=["status", "version", "updated_at"])
+        _enqueue_event("AI_GPU_READY", TOPIC_STAGE_REQUESTED, request)
         _record_delivery(request)
     return request
 
@@ -364,6 +376,8 @@ def complete_request(request_id, draft_answer: str) -> AiRequest:
         request.error_code = "MISSING_CITATION"
     else:
         request.status = AiRequest.Status.COMPLETED
+    if request.status == AiRequest.Status.COMPLETED and not request.conversation_id and request.request_type == AiRequest.RequestType.CHAT:
+        request.standalone_answer = draft_answer
     if request.status == AiRequest.Status.COMPLETED and request.conversation_id:
         citations = [{
             "index": index, "legalRevisionId": item.get("legalRevisionId"),
@@ -378,7 +392,13 @@ def complete_request(request_id, draft_answer: str) -> AiRequest:
         request.result_message_id = message.id
     request.version += 1
     request.save(update_fields=["status", "error_code", "result_message_id",
-                                "version", "updated_at"])
+                                "standalone_answer", "version", "updated_at"])
+    if request.request_type == AiRequest.RequestType.CHAT:
+        AiRequestStage.objects.update_or_create(request=request, stage=AiRequestStage.Stage.GENERATE,
+            defaults={"status": AiRequestStage.Status.SUCCEEDED, "finished_at": timezone.now()})
+        AiRequestStage.objects.update_or_create(request=request, stage=AiRequestStage.Stage.VERIFY,
+            defaults={"status": (AiRequestStage.Status.SUCCEEDED if request.status == AiRequest.Status.COMPLETED
+                                 else AiRequestStage.Status.FAILED), "finished_at": timezone.now()})
     _enqueue_event("AI_REQUEST_RESULT", TOPIC_REQUEST_EVENTS, request)
     _record_delivery(request)
     record_audit("ai_request.completed", actor_subject=request.owner_subject,
@@ -469,7 +489,7 @@ def claim_ai_request(worker_subject: str, revalidator=None, *, worker_client_id=
     from django.db.models import Q
 
     from apps.common.authorization import (PERMISSION_AI_REQUEST_EXECUTE,
-                                           AuthorizationDenied,
+                                           AuthorizationDenied, revalidate_chat_request,
                                            revalidate_actor_permission)
 
     if worker_client_id is not None:
@@ -515,12 +535,13 @@ def claim_ai_request(worker_subject: str, revalidator=None, *, worker_client_id=
             if revalidator is not None:
                 revalidator(request)
             else:
-                context = revalidate_actor_permission(
+                context = (revalidate_chat_request(request, PERMISSION_AI_REQUEST_EXECUTE)
+                           if request.request_type == AiRequest.RequestType.CHAT else revalidate_actor_permission(
                     request.owner_subject, PERMISSION_AI_REQUEST_EXECUTE,
                     "ai_request", str(request.id),
                     merchant_id=request.merchant_id or None,
                     group_id=request.group_id or None,
-                    store_id=request.store_id or None)
+                    store_id=request.store_id or None))
                 if not _request_scope_matches(request, context):
                     raise AuthorizationDenied("Phạm vi thi hành đã thay đổi")
         except AuthorizationDenied:
@@ -548,6 +569,13 @@ def claim_ai_request(worker_subject: str, revalidator=None, *, worker_client_id=
         request.save(update_fields=["status", "claimed_by_worker",
                                     "fencing_token", "lease_expires_at",
                                     "heartbeat_at", "version", "updated_at"])
+        if request.request_type == AiRequest.RequestType.CHAT:
+            stage, _ = AiRequestStage.objects.get_or_create(request=request, stage=AiRequestStage.Stage.GENERATE)
+            stage.status = AiRequestStage.Status.RUNNING
+            stage.attempt_no += 1
+            stage.started_at = claimed_at
+            stage.finished_at = None
+            stage.save(update_fields=["status", "attempt_no", "started_at", "finished_at", "updated_at"])
         _record_delivery(request)
         return request
     return None
@@ -615,7 +643,7 @@ def _commit_ai_result(request_id, worker_subject: str, fencing_token: int,
     quả (CANCELLED), Authorization outage thì ném 503 và chưa publish.
     """
     from apps.common.authorization import (PERMISSION_AI_RESULT_PUBLISH,
-                                           AuthorizationDenied,
+                                           AuthorizationDenied, revalidate_chat_request,
                                            revalidate_actor_permission)
 
     existing = AiRequest.objects.select_for_update().filter(
@@ -627,6 +655,8 @@ def _commit_ai_result(request_id, worker_subject: str, fencing_token: int,
         raise conflict("STALE_FENCING_TOKEN", "Lease đã thuộc worker khác.")
     if existing.status == AiRequest.Status.CANCELLED:
         return existing
+    if not isinstance(draft_answer, str) or not draft_answer.strip():
+        raise conflict("EMPTY_AI_RESULT", "Worker chưa trả câu trả lời.")
     computed_hash = hashlib.sha256(draft_answer.encode("utf-8")).hexdigest()
     if result_hash and result_hash != computed_hash:
         raise conflict("RESULT_HASH_MISMATCH", "Hash kết quả chưa khớp nội dung.")
@@ -646,12 +676,13 @@ def _commit_ai_result(request_id, worker_subject: str, fencing_token: int,
         if revalidator is not None:
             revalidator(request)
         else:
-            context = revalidate_actor_permission(
+            context = (revalidate_chat_request(request, PERMISSION_AI_RESULT_PUBLISH)
+                       if request.request_type == AiRequest.RequestType.CHAT else revalidate_actor_permission(
                 request.owner_subject, PERMISSION_AI_RESULT_PUBLISH,
                 "ai_request", str(request.id),
                 merchant_id=request.merchant_id or None,
                     group_id=request.group_id or None,
-                    store_id=request.store_id or None)
+                    store_id=request.store_id or None))
             if not _request_scope_matches(request, context):
                 raise AuthorizationDenied("Phạm vi công bố đã thay đổi")
     except AuthorizationDenied:
@@ -676,11 +707,10 @@ def _commit_ai_result(request_id, worker_subject: str, fencing_token: int,
     request.result_hash = computed_hash
     request.save(update_fields=["result_hash", "updated_at"])
     completed = complete_request(request.id, draft_answer)
+    completed.lease_expires_at = None
     if completed.status == AiRequest.Status.COMPLETED:
         completed.published_at = timezone.now()
-        completed.lease_expires_at = None
-        completed.save(update_fields=["published_at", "lease_expires_at",
-                                      "updated_at"])
+    completed.save(update_fields=["published_at", "lease_expires_at", "updated_at"])
     return completed
 
 

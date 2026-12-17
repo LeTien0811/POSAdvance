@@ -18,7 +18,8 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 class MachineAuthorizationControllerTest {
     private final AuthorizationApi authorization = mock(AuthorizationApi.class);
     private final CurrentActorContextProvider actors = mock(CurrentActorContextProvider.class);
-    private final MachineAuthorizationController controller = new MachineAuthorizationController(authorization, actors);
+    private final MachineAuthorizationController controller = new MachineAuthorizationController(authorization, actors,
+            mock(MachineChatDelegationService.class));
     private final JwtAuthenticationToken authentication = new JwtAuthenticationToken(
             Jwt.withTokenValue("synthetic-unit-test-token").header("alg", "RS256")
                     .subject("actor").build(), java.util.List.of());

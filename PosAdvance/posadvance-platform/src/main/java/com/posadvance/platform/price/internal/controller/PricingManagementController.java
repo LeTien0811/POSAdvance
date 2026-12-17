@@ -48,7 +48,7 @@ public class PricingManagementController {
      * Composite Read API cho Bảng giá (Merchant view hoặc Store view).
      */
     @GetMapping("/prices")
-    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",PRICING_READ", resourceType = "PRICE")
     public ResponseEntity<ApiResponse<Page<PricingRowDto>>> getPrices(
             @RequestParam(defaultValue = "MERCHANT") PricingView view,
             @RequestParam(required = false) String storeId,
@@ -98,7 +98,7 @@ public class PricingManagementController {
     }
 
     @GetMapping("/matrix")
-    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",PRICING_READ", resourceType = "PRICE")
     public ResponseEntity<ApiResponse<Page<PriceMatrixRowDto>>> getPriceMatrix(
             @RequestParam List<String> storeIds,
             @RequestParam(required = false) String categoryId,
@@ -120,7 +120,7 @@ public class PricingManagementController {
      * Price History Read API với ngữ cảnh đầy đủ (Tên SP, SKU, Store, Người thay đổi).
      */
     @GetMapping("/history")
-    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",PRICING_READ", resourceType = "PRICE")
     public ResponseEntity<ApiResponse<Page<PriceHistoryDetailDto>>> getPriceHistory(
             @RequestParam(required = false) String productId,
             @RequestParam(required = false) String storeId,
@@ -143,7 +143,7 @@ public class PricingManagementController {
      * Quản lý Lịch giá (Scheduled Pricing): Tra cứu danh sách.
      */
     @GetMapping("/scheduled")
-    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",PRICING_READ", resourceType = "PRICE")
     public ResponseEntity<ApiResponse<Page<ScheduledPricingResponse>>> searchScheduledPricing(
             @RequestParam(required = false) String storeId,
             @RequestParam(required = false) String merchantProductId,

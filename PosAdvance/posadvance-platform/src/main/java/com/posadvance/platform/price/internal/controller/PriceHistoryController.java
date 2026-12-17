@@ -34,7 +34,7 @@ public class PriceHistoryController {
     private final ScheduledPricingService scheduledPricingService;
 
     @GetMapping
-    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",PRICING_READ", resourceType = "PRICE")
     public ResponseEntity<ApiResponse<Page<PriceHistoryResponse>>> searchHistory(
             @RequestParam(required = false) String storeId,
             @RequestParam(required = false) String merchantProductId,
@@ -52,7 +52,7 @@ public class PriceHistoryController {
     }
 
     @GetMapping("/{id}")
-    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",PRICING_READ", resourceType = "PRICE")
     public ResponseEntity<ApiResponse<PriceHistoryResponse>> getHistoryById(@PathVariable String id) {
         PriceHistoryResponse response = priceHistoryService.getHistoryById(id);
         return ResponseEntity.ok(ApiResponse.ok(response, "Lấy thông tin bản ghi lịch sử giá thành công"));

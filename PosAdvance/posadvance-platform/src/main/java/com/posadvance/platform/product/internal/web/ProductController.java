@@ -90,7 +90,7 @@ public class ProductController {
 
     /** Danh sách sản phẩm mẫu SYSTEM khả dụng để tiếp nhận vào Merchant. */
     @GetMapping("/templates")
-    @RequirePermission(action = "PRODUCT_ADOPTION,PRODUCT_MANAGEMENT,PRODUCT_CATALOG", resourceType = "PRODUCT")
+    @RequirePermission(action = "PRODUCT_ADOPTION,PRODUCT_MANAGEMENT,PRODUCT_CATALOG,PRODUCT_READ", resourceType = "PRODUCT")
     public ResponseEntity<ApiResponse<List<ProductManagementService.SystemProductTemplateDto>>> listTemplates(
             @RequestParam(required = false) String keyword) {
         return ResponseEntity.ok(ApiResponse.ok(productManagementService.listSystemTemplates(keyword)));

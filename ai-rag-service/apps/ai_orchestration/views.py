@@ -50,8 +50,11 @@ class AiRequestListView(APIView):
 
     def get(self, request):
         context = require_permission(request, "machine.ai.request.read")
-        requests = AiRequest.objects.filter(
-            **owned_scope_filters(context)).order_by("-created_at")
+        from django.db.models import Q
+        from apps.common.idempotency import actor_scope
+        requests = AiRequest.objects.filter(**owned_scope_filters(context)).filter(
+            ~Q(request_type=AiRequest.RequestType.CHAT) | Q(**actor_scope(context))
+        ).order_by("-created_at")
         status_filter = request.query_params.get("status", "")
         if status_filter:
             if status_filter not in AiRequest.Status.values:
@@ -84,6 +87,11 @@ class AiRequestListView(APIView):
             from apps.common.idempotency import actor_scope
             if actor_scope(conversation_context) != actor_scope(context):
                 raise MachineServiceError("FORBIDDEN", "Ngữ cảnh hội thoại không khớp.", http_status=403)
+            if request_id:
+                message_context = require_permission(request, "machine.conversation.message.create",
+                    "conversation", str(data["conversationId"]), requested_merchant_id=requested_merchant)
+                if actor_scope(message_context) != actor_scope(context):
+                    raise MachineServiceError("FORBIDDEN", "Ngữ cảnh message không khớp.", http_status=403)
         ai_request = accept_ai_request(
             context, data["conversationId"], data["requestType"], data["prompt"],
             data["effectiveAt"], data["context"],
@@ -200,10 +208,16 @@ class WorkerLeaseDTO(serializers.Serializer):
 
 
 class WorkerResultDTO(serializers.Serializer):
-    fencingToken = serializers.IntegerField()
-    draftAnswer = serializers.CharField()
-    resultHash = serializers.CharField(required=False, allow_blank=True,
-                                       default="")
+    fencingToken = serializers.IntegerField(min_value=1)
+    draftAnswer = serializers.CharField(required=False, allow_blank=True, default="", max_length=100000)
+    resultHash = serializers.CharField(required=False, allow_blank=True, default="", max_length=64)
+    errorCode = serializers.ChoiceField(required=False, choices=[
+        "MODEL_GENERATION_FAILED", "MODEL_OUTPUT_TRUNCATED", "CANCELLED_BY_REQUEST"])
+
+    def validate(self, attrs):
+        if bool(attrs.get("errorCode")) == bool(attrs.get("draftAnswer", "").strip()):
+            raise serializers.ValidationError("Cần đúng một draftAnswer hoặc errorCode.")
+        return attrs
 
 
 def _worker_identity(request, capability):
@@ -276,9 +290,12 @@ class WorkerAiResultView(APIView):
         serializer.is_valid(raise_exception=True)
         from apps.common.authorization import AuthorizationUnavailable
 
-        from .services import commit_ai_result
+        from .services import commit_ai_result, fail_chat_request
 
         data = serializer.validated_data
+        if data.get("errorCode"):
+            return data_response(_request_payload(fail_chat_request(
+                request_id, identity.subject, data["fencingToken"], data["errorCode"])))
         try:
             ai_request = commit_ai_result(
                 request_id, identity.subject, data["fencingToken"],

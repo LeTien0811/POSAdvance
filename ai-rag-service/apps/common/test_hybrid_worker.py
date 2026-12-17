@@ -22,10 +22,11 @@ class WorkerClientTests(TestCase):
         worker.cloud = MagicMock(side_effect=[
             {}, {"request": {"requestType": "CHAT", "requestId": "a3f7961b-49f4-41eb-b9d3-66168ec455bb",
                              "prompt": "fixture", "fencingToken": 1}},
-            {"cancelRequested": True},
+            {"cancelRequested": True}, {},
         ])
         worker.generate = MagicMock()
         with ThreadPoolExecutor(max_workers=1) as executor:
             worker.run_once(executor)
         worker.generate.assert_not_called()
-        self.assertEqual(worker.cloud.call_count, 3)
+        self.assertEqual(worker.cloud.call_count, 4)
+        self.assertEqual(worker.cloud.call_args.args[1]["errorCode"], "CANCELLED_BY_REQUEST")

@@ -69,6 +69,8 @@ import static org.mockito.Mockito.when;
  * lập.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+// Close the cached context and unregister its authoritative actor provider before subsequent unit tests.
+@org.springframework.test.annotation.DirtiesContext(classMode = org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @TestPropertySource(properties = {
         "spring.datasource.username=qa_core_user",
         "spring.datasource.password=qa_core_pass",

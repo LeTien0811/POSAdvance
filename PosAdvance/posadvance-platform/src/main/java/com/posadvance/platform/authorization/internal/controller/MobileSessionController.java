@@ -1,0 +1,127 @@
+package com.posadvance.platform.authorization.internal.controller;
+
+import com.posadvance.platform.common.exception.BusinessException;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * A2/A3/A4 cho Mobile, tái dùng nguyên WorkspaceViewController (actor, tenant,
+ * permission và View/Action đã xác thực phía Backend) — không tạo logic song song.
+ *
+ * <p>WorkingContext vẫn truyền bằng header X-Merchant-Id / X-Store-Id /
+ * X-Membership-Domain / X-Membership-Id và được CurrentActorContextProvider
+ * xác minh lại ở mọi request; client không tự khai tenant để lấy dữ liệu.
+ * Đổi context: app gửi header mới kèm POST /working-context để Backend xác
+ * nhận context đó thuộc về actor, rồi clear state cũ và nạp lại /me.
+ */
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/v1/me")
+public class MobileSessionController {
+    private final WorkspaceViewController workspaceViews;
+
+    public record WorkingContextRequest(String merchantId, String storeId, String membershipDomain) {
+    }
+
+    public record MobileMe(
+            String subjectId,
+            String membershipId,
+            String membershipType,
+            String membershipScope,
+            String membershipDomain,
+            String groupId,
+            String merchantId,
+            String storeId,
+            boolean owner,
+            List<WorkspaceViewController.StoreChoice> stores,
+            List<WorkspaceViewController.View> views,
+            List<String> allowedFeatureIds,
+            Map<String, String> contextHeaders) {
+    }
+
+    /** A2 + A4: phiên hiện tại, lựa chọn Store, View/Action và feature id cho navigation mobile. */
+    @GetMapping
+    @Transactional(readOnly = true)
+    public MobileMe me(@RequestParam(required = false) String storeId) {
+        return toMobileMe(workspaceViews.resolve(storeId));
+    }
+
+    /**
+     * A3: xác nhận WorkingContext app muốn chuyển tới. Header của request này
+     * đã được xác minh thành actor; body phải khớp actor đó, lệch là 403 —
+     * không cho phép chọn Merchant/Store ngoài quyền bằng cách khai trong body.
+     */
+    @PostMapping("/working-context")
+    @Transactional(readOnly = true)
+    public MobileMe switchWorkingContext(@RequestBody WorkingContextRequest request) {
+        if (request == null) {
+            throw denied();
+        }
+        var resolved = workspaceViews.resolve(request.storeId());
+        if (request.merchantId() != null && !Objects.equals(request.merchantId(), resolved.merchantId())) {
+            throw denied();
+        }
+        if (request.membershipDomain() != null && resolved.membershipDomain() != null
+                && !request.membershipDomain().equals(resolved.membershipDomain().name())) {
+            throw denied();
+        }
+        return toMobileMe(resolved);
+    }
+
+    /** A5: kiểm tra phiên còn sống; 401 do Gateway, 403 do Backend khi thiếu quyền/context. */
+    @GetMapping("/session")
+    @Transactional(readOnly = true)
+    public Map<String, Object> session() {
+        var resolved = workspaceViews.resolve(null);
+        return Map.of(
+                "authenticated", true,
+                "subjectId", String.valueOf(resolved.subjectId()),
+                "membershipId", String.valueOf(resolved.membershipId()),
+                "merchantId", String.valueOf(resolved.merchantId()),
+                "storeId", String.valueOf(resolved.storeId()));
+    }
+
+    private MobileMe toMobileMe(WorkspaceViewController.WorkspaceViews resolved) {
+        var headers = new java.util.LinkedHashMap<String, String>();
+        if (resolved.merchantId() != null) {
+            headers.put("X-Merchant-Id", resolved.merchantId());
+        }
+        if (resolved.storeId() != null) {
+            headers.put("X-Store-Id", resolved.storeId());
+        }
+        if (resolved.membershipId() != null) {
+            headers.put("X-Membership-Id", resolved.membershipId());
+        }
+        if (resolved.membershipDomain() != null) {
+            headers.put("X-Membership-Domain", resolved.membershipDomain().name());
+        }
+        return new MobileMe(
+                resolved.subjectId(),
+                resolved.membershipId(),
+                resolved.membershipType(),
+                resolved.membershipScope(),
+                resolved.membershipDomain() == null ? null : resolved.membershipDomain().name(),
+                resolved.groupId(),
+                resolved.merchantId(),
+                resolved.storeId(),
+                resolved.owner(),
+                resolved.stores(),
+                resolved.views(),
+                resolved.views().stream().map(WorkspaceViewController.View::id).distinct().toList(),
+                Map.copyOf(headers));
+    }
+
+    private BusinessException denied() {
+        return new BusinessException("WORKING_CONTEXT_SWITCH_DENIED", HttpStatus.FORBIDDEN);
+    }
+}

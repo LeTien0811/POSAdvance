@@ -1,5 +1,7 @@
 package com.example.GateWayFintech.config;
 
+import com.example.GateWayFintech.security.MobileOneTimeCodeService;
+
 import java.net.URI;
 import java.util.Arrays;
 import org.springframework.beans.factory.annotation.Value;
@@ -39,12 +41,18 @@ public class SecurityConfig {
     private final URI webOrigin;
     private final URI mobileOrigin;
     private final ReactiveClientRegistrationRepository clientRegistrationRepository;
+    private final MobileOneTimeCodeService mobileCodes;
+    private final String mobileCallbackUri;
 
     public SecurityConfig(
             ReactiveClientRegistrationRepository clientRegistrationRepository,
             @Value("${app.web-url}") String webUrl,
-            @Value("${app.mobile-url}") String mobileUrl) {
+            @Value("${app.mobile-url}") String mobileUrl,
+            MobileOneTimeCodeService mobileCodes,
+            @Value("${app.mobile-callback-uri:posadvance://auth/callback}") String mobileCallbackUri) {
         this.clientRegistrationRepository = clientRegistrationRepository;
+        this.mobileCodes = mobileCodes;
+        this.mobileCallbackUri = mobileCallbackUri;
         this.webOrigin = parseAllowedOrigin(webUrl, "app.web-url");
         this.mobileOrigin = parseAllowedOrigin(mobileUrl, "app.mobile-url");
     }
@@ -176,7 +184,17 @@ public class SecurityConfig {
 
         http.csrf(csrf -> csrf
                 .csrfTokenRepository(csrfRepository)
-                .csrfTokenRequestHandler(requestHandler))
+                .csrfTokenRequestHandler(requestHandler)
+                // A1: app native chưa có cookie/CSRF khi đổi one-time code; code dùng một lần + state là bằng chứng.
+                .requireCsrfProtectionMatcher(exchange -> {
+                    String path = exchange.getRequest().getPath().value();
+                    boolean mobileAuth = path.equals("/api/v1/auth/mobile/start")
+                            || path.equals("/api/v1/auth/mobile/exchange");
+                    var method = exchange.getRequest().getMethod();
+                    boolean safeMethod = method == HttpMethod.GET || method == HttpMethod.HEAD
+                            || method == HttpMethod.OPTIONS || method == HttpMethod.TRACE;
+                    return reactor.core.publisher.Mono.just(!mobileAuth && !safeMethod);
+                }))
                 .cors(Customizer.withDefaults())
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers(HttpMethod.OPTIONS).permitAll()
@@ -185,6 +203,7 @@ public class SecurityConfig {
                         .pathMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                         .pathMatchers("/actuator/**").denyAll()
                         .pathMatchers("/api/v1/public/**").permitAll()
+                        .pathMatchers("/api/v1/auth/mobile/start", "/api/v1/auth/mobile/exchange").permitAll()
                         .anyExchange().authenticated())
                 .requestCache(cache -> cache.requestCache(NoOpServerRequestCache.getInstance()))
                 // Lưu Portal đích vào session nếu người dùng đi thẳng tới /oauth2/authorization/* từ Portal mà chưa qua /api/* 401.
@@ -221,6 +240,20 @@ public class SecurityConfig {
                         .authenticationSuccessHandler((webFilterExchange, authentication) -> {
                             ServerWebExchange exchange = webFilterExchange.getExchange();
                             return exchange.getSession().flatMap(session -> {
+                                String mobileState = session.getAttribute(MobileOneTimeCodeService.STATE_SESSION_KEY);
+                                if (mobileState != null) {
+                                    session.getAttributes().remove(MobileOneTimeCodeService.STATE_SESSION_KEY);
+                                    return session.save()
+                                            .then(mobileCodes.issue(session.getId(), mobileState))
+                                            .flatMap(code -> Mono.defer(() -> {
+                                                String target = mobileCallbackUri + "?code=" + code
+                                                        + "&state=" + java.net.URLEncoder.encode(mobileState,
+                                                                java.nio.charset.StandardCharsets.UTF_8);
+                                                exchange.getResponse().setStatusCode(HttpStatus.FOUND);
+                                                exchange.getResponse().getHeaders().setLocation(URI.create(target));
+                                                return exchange.getResponse().setComplete();
+                                            }));
+                                }
                                 String rawStored = session.getAttribute(SPA_REDIRECT_SESSION_KEY);
                                 session.getAttributes().remove(SPA_REDIRECT_SESSION_KEY);
                                 URI validStored = matchAllowedPortalOrigin(rawStored);
@@ -236,7 +269,11 @@ public class SecurityConfig {
                             });
                         }))
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))
-                .exceptionHandling(ex -> ex.authenticationEntryPoint((exchange, e) -> {
+                .exceptionHandling(ex -> ex.accessDeniedHandler((exchange, denied) -> {
+                    exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
+                    exchange.getResponse().getHeaders().add("X-Auth-Error", "FORBIDDEN");
+                    return exchange.getResponse().setComplete();
+                }).authenticationEntryPoint((exchange, e) -> {
                     if (exchange.getRequest().getPath().value().startsWith("/api/")) {
                         String safeRedirectUrl = resolveSafePortalRedirect(exchange);
 
@@ -268,7 +305,7 @@ public class SecurityConfig {
         corsConfig.setMaxAge(3600L);
         corsConfig.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
         corsConfig.setAllowedHeaders(
-                Arrays.asList("Origin", "Content-Type", "Accept", "Authorization", "X-XSRF-TOKEN", "X-Requested-With", "X-Merchant-Id"));
+                Arrays.asList("Origin", "Content-Type", "Accept", "Authorization", "X-XSRF-TOKEN", "X-Requested-With", "X-Merchant-Id", "X-Store-Id", "X-Membership-Id", "X-Membership-Domain"));
         corsConfig.setAllowCredentials(true);
         corsConfig.setExposedHeaders(Arrays.asList("X-Auth-Login-Url"));
 

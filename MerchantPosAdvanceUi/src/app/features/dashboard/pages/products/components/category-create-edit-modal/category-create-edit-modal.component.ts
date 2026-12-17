@@ -179,16 +179,16 @@ export class CategoryCreateEditModalComponent {
 
   private populateForm(cat: Category | null): void {
     if (cat) {
-      const isStore = cat.scope === 'STORE' || !!cat.storeId;
+      const isStore = false;
       this.form.reset({
         name: cat.name || '',
         code: cat.code || '',
         description: cat.description || '',
         activityCode: cat.activityCode || '',
         status: cat.status || 'ACTIVE',
-        scopeType: isStore ? 'STORE' : 'MERCHANT',
-        storeId: cat.storeId || '',
-        parentCategoryId: cat.parentCategoryId ? String(cat.parentCategoryId) : '',
+        scopeType: 'MERCHANT',
+        storeId: '',
+        parentCategoryId: '',
       });
       if (isStore) {
         this.form.get('storeId')?.setValidators([Validators.required]);
@@ -197,24 +197,8 @@ export class CategoryCreateEditModalComponent {
       }
       this.form.get('storeId')?.updateValueAndValidity();
     } else {
-      const isMerchantScope = this.storeContextService.isMerchantScope();
-      const currentStoreId = this.storeContextService.currentStoreId();
-
-      let initialScope: 'MERCHANT' | 'STORE';
-      let initialStoreId = '';
-
-      if (this.isMember()) {
-        initialScope = 'STORE';
-        initialStoreId = currentStoreId || '';
-      } else {
-        if (isMerchantScope) {
-          initialScope = 'MERCHANT';
-          initialStoreId = '';
-        } else {
-          initialScope = 'STORE';
-          initialStoreId = currentStoreId || '';
-        }
-      }
+      const initialScope = 'MERCHANT';
+      const initialStoreId = '';
 
       this.form.reset({
         name: '',
@@ -227,11 +211,7 @@ export class CategoryCreateEditModalComponent {
         parentCategoryId: '',
       });
 
-      if (initialScope === 'STORE') {
-        this.form.get('storeId')?.setValidators([Validators.required]);
-      } else {
-        this.form.get('storeId')?.clearValidators();
-      }
+      this.form.get('storeId')?.clearValidators();
       this.form.get('storeId')?.updateValueAndValidity();
     }
   }
@@ -259,16 +239,14 @@ export class CategoryCreateEditModalComponent {
     }
 
     const val = this.form.value;
-    const isStore = val.scopeType === 'STORE';
     const payload: CategoryRequest = {
       name: val.name.trim(),
       code: val.code?.trim() || null,
       description: val.description,
       activityCode: val.activityCode?.trim() || undefined,
       status: val.status || 'ACTIVE',
-      scope: isStore ? 'STORE' : 'MERCHANT',
-      storeId: isStore ? val.storeId || undefined : undefined,
-      parentCategoryId: val.parentCategoryId ? val.parentCategoryId : null,
+      scope: 'MERCHANT',
+      parentCategoryId: null,
     };
 
     this.confirm.emit(payload);

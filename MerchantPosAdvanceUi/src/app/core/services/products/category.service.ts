@@ -226,6 +226,10 @@ export class CategoryService {
    * Scope cây (Tree Scope): SINGLE, WITH_ANCESTORS, SUBTREE
    * Trạng thái đồng bộ (Sync): syncSubscription boolean
    */
+  public useInitialCategory(categoryId: string): Observable<unknown> {
+    return this.apiService.post<unknown>(`${this.baseUrl}/${encodeURIComponent(categoryId)}/use-initial`, {});
+  }
+
   public adoptForMerchant(sourceCategoryId: string, adoptionMode: CategoryAdoptionMode) {
     return this.blocked<{ adoptedCount: number; message: string }>('Category adoption for Merchant');
   }

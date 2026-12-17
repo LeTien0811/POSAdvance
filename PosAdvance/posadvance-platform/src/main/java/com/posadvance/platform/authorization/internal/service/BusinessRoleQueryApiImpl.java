@@ -289,6 +289,11 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         }
         if (!scopeContains(actorScope, memberScope) || !scopeContains(memberScope, roleScope))
             throw denied();
+        // Invitation is an indirect role grant. Apply the same classification
+        // gate as direct assignment before offering the role or accepting a proof.
+        boolean verifiedOwner = "MERCHANT_OWNER".equals(actor.membershipType())
+                || "GROUP_OWNER".equals(actor.membershipType())
+                || "BUSINESS_OWNER".equals(actor.membershipType());
         List<String> data = new ArrayList<>();
         boolean workable = false;
         for (RolePermissionsAssignment link : permissions.findLinksForRole(roleId)) {
@@ -297,6 +302,10 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
                 throw denied();
             if (link.isActive() && permission.getStatus() == RoleStatus.ACTIVE
                     && policy.isPermissionScopeAllowed(memberScope, roleScope, permission.getPermissionScope())) {
+                if (!groupInvitation && !policy.isGrantableForActor(permission.getGrantClassification(),
+                        permission.getDelegable(), permission.getPermissionScope(), verifiedOwner)) {
+                    throw denied();
+                }
                 workable = true;
             }
             data.add(permission.getPermissionId() + ":" + permission.getCode() + ":" + permission.getStatus()

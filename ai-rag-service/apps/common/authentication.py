@@ -66,6 +66,9 @@ class KeycloakJWTAuthentication(authentication.BaseAuthentication):
 
     keyword = "Bearer"
 
+    def authenticate_header(self, request):
+        return "Bearer"
+
     def authenticate(self, request):
         header = authentication.get_authorization_header(request).decode("utf-8", "ignore")
         if not header.startswith("Bearer "):

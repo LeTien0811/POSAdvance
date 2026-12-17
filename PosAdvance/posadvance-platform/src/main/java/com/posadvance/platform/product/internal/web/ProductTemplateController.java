@@ -33,7 +33,7 @@ public class ProductTemplateController {
     private final ProductTemplateService service;
 
     @GetMapping
-    @RequirePermission(action = "PRODUCT_ADOPTION,PRODUCT_MANAGEMENT,PRODUCT_CATALOG", resourceType = "PRODUCT")
+    @RequirePermission(action = "PRODUCT_ADOPTION,PRODUCT_MANAGEMENT,PRODUCT_CATALOG,PRODUCT_READ", resourceType = "PRODUCT")
     public ResponseEntity<ApiResponse<List<ProductTemplateDto>>> list(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String categoryId,

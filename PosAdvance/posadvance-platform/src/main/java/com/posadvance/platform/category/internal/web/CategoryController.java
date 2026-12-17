@@ -36,7 +36,7 @@ public class CategoryController {
     private final MerchantCategoryAssignmentWriteApi merchantCategoryWriteApi;
 
     @GetMapping
-    @RequirePermission(action = "CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
+    @RequirePermission(action = "CATEGORY_READ,CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
     public ResponseEntity<ApiResponse<Page<CategoryResponse>>> search(
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "0") int page,
@@ -59,13 +59,13 @@ public class CategoryController {
     }
 
     @GetMapping("/{categoryId}")
-    @RequirePermission(action = "CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    @RequirePermission(action = "CATEGORY_READ,CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<CategoryResponse>> detail(@PathVariable String categoryId) {
         return ResponseEntity.ok(ApiResponse.ok(categoryQueryApi.detail(categoryId)));
     }
 
     @PostMapping
-    @RequirePermission(action = "CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
+    @RequirePermission(action = "CATEGORY_CREATE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
     public ResponseEntity<ApiResponse<CategoryResponse>> create(
             @RequestBody ManagerCategoryMerchantRequest request) {
         return ResponseEntity.ok(ApiResponse.ok(categoryWriteApi.createCategory(request)));
@@ -118,7 +118,7 @@ public class CategoryController {
     }
 
     @GetMapping("/merchant-assignments")
-    @RequirePermission(action = "CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
+    @RequirePermission(action = "CATEGORY_READ,CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
     public ResponseEntity<ApiResponse<List<MerchantCategoryDto>>> getMerchantAssignments(
             @RequestParam String merchantId) {
         return ResponseEntity.ok(ApiResponse.ok(merchantCategoryQueryApi.getByMerchant(merchantId)));

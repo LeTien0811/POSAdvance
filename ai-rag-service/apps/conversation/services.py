@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from django.db import transaction
 
-from apps.common.idempotency import create_scoped_resource
+from apps.common.idempotency import actor_scope, create_scoped_resource
 from apps.common.authorization import VerifiedContext, owned_scope_filters, scope_allows
 from apps.common.errors import MachineServiceError, conflict, not_found
 from apps.data_governance.services import record_audit
@@ -17,6 +17,8 @@ def conversation_visible(context: VerifiedContext, conversation) -> bool:
         return False
     if conversation.owner_subject != context.subject:
         return False
+    if conversation.purpose == Conversation.Purpose.CHAT:
+        return all(getattr(conversation, k) == v for k, v in actor_scope(context).items())
     if not (conversation.group_id or conversation.merchant_id or conversation.store_id):
         return True
     return scope_allows(context, conversation.group_id or None,
@@ -59,30 +61,38 @@ def create_conversation(context: VerifiedContext, purpose: str, title: str,
 
 @transaction.atomic
 def save_user_message(context: VerifiedContext, conversation_id, content: str,
-                      client_message_id: str) -> ConversationMessage:
+                      client_message_id: str, *, ai_request_id=None) -> ConversationMessage:
     """Lưu USER message idempotent theo clientMessageId (MCS-18).
 
     Client không tự gửi ASSISTANT/SYSTEM_INTERNAL; generation do
     ai_orchestration điều phối qua POST /api/v1/ai/requests.
     """
-    conversation = _owned_conversation(context, conversation_id)
+    visible = _owned_conversation(context, conversation_id)
+    conversation = Conversation.objects.select_for_update().get(id=visible.id)
+    if not conversation_visible(context, conversation):
+        raise not_found("Không tìm thấy cuộc trò chuyện.")
     if conversation.status == Conversation.Status.ARCHIVED:
         raise conflict("CONVERSATION_ARCHIVED",
                        "Cuộc trò chuyện đã lưu trữ, chỉ đọc lịch sử.")
+    if (client_message_id or "").startswith("ai-request:") and (
+            ai_request_id is None or client_message_id != "ai-request:" + str(ai_request_id)):
+        raise conflict("RESERVED_CLIENT_MESSAGE_ID", "clientMessageId dành riêng cho AI request.")
     if client_message_id:
         existing = conversation.messages.filter(
             client_message_id=client_message_id).first()
         if existing is not None:
-            if existing.body != content:
+            if existing.body != content or existing.request_id != ai_request_id:
                 raise conflict("DUPLICATE_CLIENT_MESSAGE_ID",
                                "clientMessageId đã dùng cho nội dung khác.")
             return existing
     next_sequence = (conversation.messages.order_by("-sequence_no")
                      .values_list("sequence_no", flat=True).first() or 0) + 1
-    return ConversationMessage.objects.create(
+    message = ConversationMessage.objects.create(
         conversation=conversation, sequence_no=next_sequence,
         role=ConversationMessage.Role.USER, body=content,
-        client_message_id=client_message_id or "")
+        client_message_id=client_message_id or "", request_id=ai_request_id)
+    conversation.save(update_fields=["updated_at"])
+    return message
 
 
 @transaction.atomic
@@ -94,13 +104,13 @@ def save_assistant_message(conversation_id, request_id, body: str,
     Một request chỉ có một kết quả cuối: gọi lại trả bản đã lưu, attempt cũ
     không ghi đè bản FINAL.
     """
+    conversation = Conversation.objects.select_for_update().filter(id=conversation_id).first()
+    if conversation is None or conversation.status == Conversation.Status.DELETED:
+        raise not_found("Không tìm thấy cuộc trò chuyện.")
     existing = ConversationMessage.objects.filter(
-        request_id=request_id, role=ConversationMessage.Role.ASSISTANT).first()
+        conversation=conversation, request_id=request_id, role=ConversationMessage.Role.ASSISTANT).first()
     if existing is not None:
         return existing
-    conversation = Conversation.objects.filter(id=conversation_id).first()
-    if conversation is None:
-        raise not_found("Không tìm thấy cuộc trò chuyện.")
     next_sequence = (conversation.messages.order_by("-sequence_no")
                      .values_list("sequence_no", flat=True).first() or 0) + 1
     message = ConversationMessage.objects.create(
@@ -117,6 +127,7 @@ def save_assistant_message(conversation_id, request_id, body: str,
             citation_label=citation.get("citationLabel", ""),
             source_url=citation.get("sourceUrl", ""))
         for index, citation in enumerate(citations, start=1)])
+    conversation.save(update_fields=["updated_at"])
     return message
 
 
@@ -168,7 +179,9 @@ def list_conversations(context, status_filter="", purpose="", cursor="",
             raise ValueError
     except Exception:
         raise MachineServiceError("INVALID_CURSOR", "cursor không hợp lệ.")
+    from django.db.models import Q
     qs = (Conversation.objects.filter(**conversation_scope_filters(context))
+          .filter(~Q(purpose=Conversation.Purpose.CHAT) | Q(**actor_scope(context)))
           .exclude(status=Conversation.Status.DELETED)
           .order_by("-updated_at", "-id"))
     if status_filter:
@@ -201,7 +214,10 @@ def apply_archive(conversation) -> bool:
 def archive_conversation(context, conversation_id):
     """Lưu trữ khung chat (DEC-18): idempotent, lịch sử vẫn đọc được,
     không nhận message mới; khác tenant trả 404."""
-    conversation = _owned_conversation(context, conversation_id)
+    visible = _owned_conversation(context, conversation_id)
+    conversation = Conversation.objects.select_for_update().get(id=visible.id)
+    if not conversation_visible(context, conversation):
+        raise not_found("Không tìm thấy cuộc trò chuyện.")
     if apply_archive(conversation):
         conversation.save(update_fields=["status", "updated_at"])
         record_audit("conversation.archived", actor_subject=context.subject,

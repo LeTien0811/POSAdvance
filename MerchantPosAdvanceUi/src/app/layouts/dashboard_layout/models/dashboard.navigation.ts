@@ -84,7 +84,7 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
   },
   {
     id: 'ai-assistant',
-    label: 'AI Assistant',
+    label: 'Trợ lý AI',
     icon: 'heroBookOpenMini',
     route: '/dashboard/ai-assistant',
     access: {

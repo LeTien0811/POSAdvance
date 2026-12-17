@@ -118,7 +118,7 @@ class InvitationApprovalCommands implements ApprovalCommandHandler {
 
     private void requireInvitationPermissions(CurrentActorContext actor) {
         if (actor == null || actor.merchantId() == null || !permissions.allowed(actor, "MEMBERSHIP_INVITATION")
-                || !permissions.allowed(actor, "ROLE_ASSIGNMENT"))
+                || !permissions.allowed(actor, "ROLE_ASSIGN"))
             throw denied();
     }
 

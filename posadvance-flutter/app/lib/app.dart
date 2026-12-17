@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'core/api/api_client.dart';
@@ -46,6 +48,30 @@ class _PosAdvanceAppState extends State<PosAdvanceApp> {
   SessionInfo? _session;
   String? _loginError;
   bool _signingIn = false;
+  bool _signingOut = false;
+  late final MobileApi _mobileApi;
+  late final StreamSubscription<void> _invalidations;
+  final _navigatorKey = GlobalKey<NavigatorState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _mobileApi = MobileApi(widget.authService.apiClient);
+    _invalidations = widget.authService.apiClient.invalidations.listen((_) {
+      if (!mounted) return;
+      _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+      setState(() {
+        _session = null;
+        _loginError = 'Phiên đăng nhập đã hết hạn.';
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _invalidations.cancel();
+    super.dispose();
+  }
 
   MerchantRepository get _repository =>
       widget.repository ??
@@ -54,6 +80,7 @@ class _PosAdvanceAppState extends State<PosAdvanceApp> {
           : ContractMissingRepository());
 
   Future<void> _signIn() async {
+    if (_signingIn || _signingOut) return;
     if (widget.config.useMockData) {
       setState(() {
         _loginError = null;
@@ -72,23 +99,26 @@ class _PosAdvanceAppState extends State<PosAdvanceApp> {
     try {
       final callback = await widget.authService.signIn();
       if (!callback.isSuccess) {
-        setState(() => _loginError = callback.error ?? 'Đăng nhập thất bại.');
+        if (mounted) setState(() => _loginError = callback.error ?? 'Đăng nhập thất bại.');
         return;
       }
       final session = await widget.authService.exchangeOneTimeCode(
         callback.oneTimeCode!,
       );
-      setState(() => _session = session);
+      if (mounted) setState(() => _session = session);
     } on ApiException catch (e) {
-      setState(() => _loginError = e.message);
+      if (mounted) setState(() => _loginError = e.message);
     } catch (_) {
-      setState(() => _loginError = 'Đăng nhập bị huỷ hoặc thất bại.');
+      if (mounted) setState(() => _loginError = 'Đăng nhập bị huỷ hoặc thất bại.');
     } finally {
       if (mounted) setState(() => _signingIn = false);
     }
   }
 
   Future<void> _signOut() async {
+    if (_signingOut) return;
+    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+    setState(() { _signingOut = true; _session = null; });
     if (!widget.config.useMockData) {
       try {
         await widget.authService.signOut();
@@ -96,12 +126,13 @@ class _PosAdvanceAppState extends State<PosAdvanceApp> {
         /* vẫn xoá phiên local */
       }
     }
-    if (mounted) setState(() => _session = null);
+    if (mounted) setState(() => _signingOut = false);
   }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'POSAdvance Merchant',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
@@ -109,7 +140,7 @@ class _PosAdvanceAppState extends State<PosAdvanceApp> {
       themeMode: _themeMode,
       home: _session == null
           ? LoginScreen(
-              onSignIn: _signingIn ? () {} : _signIn,
+              onSignIn: (_signingIn || _signingOut) ? () {} : _signIn,
               error: _loginError,
               isMock: widget.config.useMockData,
             )
@@ -117,7 +148,7 @@ class _PosAdvanceAppState extends State<PosAdvanceApp> {
               // MobileApi thật chỉ khi không mock; dùng chung ApiClient/session.
               mobileApi: widget.config.useMockData
                   ? null
-                  : MobileApi(widget.authService.apiClient),
+                  : _mobileApi,
               repository: _repository,
               session: _session!,
               onSignOut: _signOut,

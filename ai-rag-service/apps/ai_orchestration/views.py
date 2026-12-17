@@ -4,6 +4,8 @@ ops outbox/route/stages (MCS-24, 33, 38, 39, 40, 41, 43, 44, 46).
 Mọi lần đọc kết quả đều kiểm quyền lại tại thời điểm thao tác, kể cả sau
 reconnect hoặc khi request đã chờ GPU lâu (MCS-44/46).
 """
+from uuid import uuid4
+
 from rest_framework import serializers, status
 from rest_framework.views import APIView
 
@@ -32,6 +34,7 @@ class CancelAiRequestDTO(serializers.Serializer):
 def _request_payload(request: AiRequest) -> dict:
     return {"requestId": str(request.id), "status": request.status,
             "requestType": request.request_type, "version": request.version,
+            "conversationId": str(request.conversation_id) if request.conversation_id else None,
             "statusUrl": f"/api/v1/ai/requests/{request.id}",
             "errorCode": request.error_code or None,
             "createdAt": request.created_at.isoformat()}
@@ -47,8 +50,11 @@ class AiRequestListView(APIView):
 
     def get(self, request):
         context = require_permission(request, "machine.ai.request.read")
-        requests = AiRequest.objects.filter(
-            **owned_scope_filters(context)).order_by("-created_at")
+        from django.db.models import Q
+        from apps.common.idempotency import actor_scope
+        requests = AiRequest.objects.filter(**owned_scope_filters(context)).filter(
+            ~Q(request_type=AiRequest.RequestType.CHAT) | Q(**actor_scope(context))
+        ).order_by("-created_at")
         status_filter = request.query_params.get("status", "")
         if status_filter:
             if status_filter not in AiRequest.Status.values:
@@ -67,13 +73,31 @@ class AiRequestListView(APIView):
         # merchantId trong context chỉ là yêu cầu chọn phạm vi để Authorization
         # xác minh; không bao giờ dùng làm phạm vi đã cấp.
         requested_merchant = (data["context"] or {}).get("merchantId")
+        request_id = uuid4() if data["requestType"] == AiRequest.RequestType.CHAT else None
         context = require_permission(
             request, "machine.ai.request.create",
+            "ai_request" if request_id else "", str(request_id) if request_id else "",
             requested_merchant_id=requested_merchant)
+        if request_id and (context.is_system_actor or not (context.group_id or context.merchant_id)):
+            raise MachineServiceError("FORBIDDEN", "CHAT chỉ hỗ trợ business WorkingContext.", http_status=403)
+        if request_id and not context.chat_delegation:
+            raise MachineServiceError("CHAT_DELEGATION_UNAVAILABLE",
+                "Core chưa cấp bằng chứng ủy quyền CHAT.", http_status=503)
+        if data["conversationId"]:
+            conversation_context = require_permission(request, "machine.conversation.use",
+                "conversation", str(data["conversationId"]), requested_merchant_id=requested_merchant)
+            from apps.common.idempotency import actor_scope
+            if actor_scope(conversation_context) != actor_scope(context):
+                raise MachineServiceError("FORBIDDEN", "Ngữ cảnh hội thoại không khớp.", http_status=403)
+            if request_id:
+                message_context = require_permission(request, "machine.conversation.message.create",
+                    "conversation", str(data["conversationId"]), requested_merchant_id=requested_merchant)
+                if actor_scope(message_context) != actor_scope(context):
+                    raise MachineServiceError("FORBIDDEN", "Ngữ cảnh message không khớp.", http_status=403)
         ai_request = accept_ai_request(
             context, data["conversationId"], data["requestType"], data["prompt"],
             data["effectiveAt"], data["context"],
-            request.headers.get("Idempotency-Key", ""))
+            request.headers.get("Idempotency-Key", ""), request_id=request_id)
         return data_response(_request_payload(ai_request),
                              status.HTTP_202_ACCEPTED)
 
@@ -100,9 +124,11 @@ class AiRequestResultView(APIView):
         from apps.conversation.models import ConversationMessage
 
         message = ConversationMessage.objects.filter(
-            id=ai_request.result_message_id).prefetch_related("citations").first()
+            id=ai_request.result_message_id, request_id=ai_request.id,
+            conversation_id=ai_request.conversation_id, role=ConversationMessage.Role.ASSISTANT
+        ).prefetch_related("citations").first()
         citations = []
-        answer = ""
+        answer = ai_request.standalone_answer if not ai_request.conversation_id else ""
         if message is not None:
             answer = message.body
             citations = [{
@@ -114,6 +140,8 @@ class AiRequestResultView(APIView):
                 "citationLabel": citation.citation_label,
                 "sourceUrl": citation.source_url,
             } for citation in message.citations.all()]
+        if ai_request.request_type == AiRequest.RequestType.CHAT and not answer.strip():
+            raise MachineServiceError("RESULT_UNAVAILABLE", "Không có kết quả CHAT đã lưu.", http_status=409)
         return data_response({"requestId": str(ai_request.id),
                               "status": ai_request.status, "answer": answer,
                               "citations": citations})
@@ -173,19 +201,32 @@ class OutboxOpsView(APIView):
 
 class WorkerClaimDTO(serializers.Serializer):
     requestTypes = serializers.ListField(
-        child=serializers.ChoiceField(choices=AiRequest.RequestType.values),
-        required=False, default=list)
+        child=serializers.ChoiceField(choices=[AiRequest.RequestType.CHAT]),
+        required=False, default=lambda: [AiRequest.RequestType.CHAT], allow_empty=False, max_length=1)
 
 
 class WorkerLeaseDTO(serializers.Serializer):
-    fencingToken = serializers.IntegerField()
+    fencingToken = serializers.IntegerField(min_value=1)
 
 
 class WorkerResultDTO(serializers.Serializer):
-    fencingToken = serializers.IntegerField()
-    draftAnswer = serializers.CharField()
-    resultHash = serializers.CharField(required=False, allow_blank=True,
-                                       default="")
+    fencingToken = serializers.IntegerField(min_value=1)
+    draftAnswer = serializers.CharField(required=False, allow_blank=True, default="", max_length=100000, trim_whitespace=False)
+    resultHash = serializers.CharField(required=False, allow_blank=True, default="", max_length=64)
+    errorCode = serializers.ChoiceField(required=False, choices=[
+        "MODEL_GENERATION_FAILED", "MODEL_OUTPUT_TRUNCATED", "CANCELLED_BY_REQUEST"])
+
+    def validate(self, attrs):
+        if bool(attrs.get("errorCode")) == bool(attrs.get("draftAnswer", "").strip()):
+            raise serializers.ValidationError("Cần đúng một draftAnswer hoặc errorCode.")
+        if attrs.get("errorCode"):
+            if attrs.get("resultHash"):
+                raise serializers.ValidationError("Failure không có resultHash.")
+        else:
+            import re
+            if not re.fullmatch(r"[0-9a-f]{64}", attrs.get("resultHash", "")):
+                raise serializers.ValidationError("Cần SHA-256 resultHash cho kết quả.")
+        return attrs
 
 
 def _worker_identity(request, capability):
@@ -258,9 +299,12 @@ class WorkerAiResultView(APIView):
         serializer.is_valid(raise_exception=True)
         from apps.common.authorization import AuthorizationUnavailable
 
-        from .services import commit_ai_result
+        from .services import commit_ai_result, fail_chat_request
 
         data = serializer.validated_data
+        if data.get("errorCode"):
+            return data_response(_request_payload(fail_chat_request(
+                request_id, identity.subject, data["fencingToken"], data["errorCode"])))
         try:
             ai_request = commit_ai_result(
                 request_id, identity.subject, data["fencingToken"],

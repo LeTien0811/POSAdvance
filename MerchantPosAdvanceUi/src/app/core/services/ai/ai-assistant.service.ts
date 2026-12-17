@@ -1,8 +1,14 @@
 import { HttpClient } from '@angular/common/http';
-import { inject, Injectable, signal } from '@angular/core';
+import { inject, Injectable, InjectionToken, signal } from '@angular/core';
 import { AiAvailability, parseAiAvailability } from '@pos-advance/shared';
 import { Observable, throwError } from 'rxjs';
 import { map } from 'rxjs/operators';
+
+/** Runtime configuration; missing env remains disabled. Tests override this token only. */
+export const AI_MACHINE_SERVICE_URL = new InjectionToken<string>('AI_MACHINE_SERVICE_URL', {
+  providedIn: 'root',
+  factory: () => (import.meta.env?.['NG_APP_MACHINE_SERVICE_URL'] || '').trim(),
+});
 
 /** Machine Service chưa được Gateway map route cho Merchant Portal. */
 export class MachineServiceNotConfiguredError extends Error {
@@ -27,6 +33,19 @@ export interface AiMessage {
 export interface AiRequestState {
   requestId: string; status: string; requestType: string; version: number;
   statusUrl: string; errorCode: string | null; createdAt: string;
+  conversationId?: string | null;
+}
+
+export interface AiResult {
+  requestId: string; status: string; answer: string;
+  citations: readonly { index: number; [key: string]: unknown }[];
+}
+
+function unwrapList<T>(payload: unknown): readonly T[] {
+  const data = unwrap<{ items?: T[] } | T[]>(payload);
+  if (Array.isArray(data)) return data;
+  if (!data || !Array.isArray(data.items)) throw new Error('Invalid Machine list envelope');
+  return data.items;
 }
 
 function unwrap<T>(payload: unknown): T {
@@ -43,14 +62,16 @@ function unwrap<T>(payload: unknown): T {
 @Injectable({ providedIn: 'root' })
 export class AiAssistantService {
   private readonly http = inject(HttpClient);
-  private readonly rawMachineUrl = (import.meta.env?.['NG_APP_MACHINE_SERVICE_URL'] || '').trim();
+  private readonly rawMachineUrl = inject(AI_MACHINE_SERVICE_URL).trim();
   readonly configured = !!this.rawMachineUrl;
   // Hỗ trợ relative URL '/api/v1/...' theo Same-origin BFF contract khi cấu hình 'same-origin' hoặc '/'.
   private readonly baseUrl =
     this.rawMachineUrl === 'same-origin' || this.rawMachineUrl === '/'
       ? ''
       : this.rawMachineUrl.replace(/\/+$/, '');
-  private generation = 0;
+  private conversationGeneration = 0;
+  private messageGeneration = 0;
+  private availabilityGeneration = 0;
 
   readonly availability = signal<AiAvailability | null>(null);
   readonly conversations = signal<readonly AiConversation[]>([]);
@@ -61,7 +82,9 @@ export class AiAssistantService {
   readonly unauthenticated = signal(false);
 
   clear(): void {
-    this.generation++;
+    this.conversationGeneration++;
+    this.messageGeneration++;
+    this.availabilityGeneration++;
     this.availability.set(null);
     this.conversations.set([]);
     this.messages.set([]);
@@ -76,31 +99,34 @@ export class AiAssistantService {
     return `${this.baseUrl}/api/v1/${path}`;
   }
 
-  private guard<T>(request: Observable<T>): Observable<T> {
-    return this.configured ? request : throwError(() => new MachineServiceNotConfiguredError());
+  private guard<T>(request: () => Observable<T>): Observable<T> {
+    return this.configured ? request() : throwError(() => new MachineServiceNotConfiguredError());
   }
 
   /** Làm mới availability; lỗi mạng hiển thị trạng thái lỗi, không đoán OFFLINE/SLEEPING. */
   refreshAvailability(): Observable<AiAvailability> {
-    return this.guard(this.http.get<unknown>(this.url('runtime/availability'),
+    const generation = ++this.availabilityGeneration;
+    return this.guard(() => this.http.get<unknown>(this.url('runtime/availability'),
       { withCredentials: true }).pipe(map((payload) => {
         const availability = parseAiAvailability(payload);
-        this.availability.set(availability);
+        if (generation === this.availabilityGeneration) this.availability.set(availability);
         return availability;
       })));
   }
 
   /** Lịch sử hội thoại của chính actor; không phụ thuộc worker availability. */
   loadConversations(): Observable<readonly AiConversation[]> {
-    const generation = ++this.generation;
+    // Do not mark the list as loading when configuration rejects the request.
+    if (!this.configured) return throwError(() => new MachineServiceNotConfiguredError());
+    const generation = ++this.conversationGeneration;
     this.loading.set(true);
     this.errorMessage.set(null);
     this.accessDenied.set(false);
     this.unauthenticated.set(false);
-    return this.guard(this.http.get<unknown>(this.url('conversations'),
+    return this.guard(() => this.http.get<unknown>(this.url('conversations'),
       { withCredentials: true }).pipe(map((payload) => {
-        const items = unwrap<AiConversation[]>(payload) ?? [];
-        if (generation === this.generation) {
+        const items = unwrapList<AiConversation>(payload);
+        if (generation === this.conversationGeneration) {
           this.conversations.set(items); this.loading.set(false);
         }
         return items;
@@ -108,39 +134,58 @@ export class AiAssistantService {
   }
 
   loadMessages(conversationId: string): Observable<readonly AiMessage[]> {
-    const generation = ++this.generation;
-    return this.guard(this.http.get<unknown>(
+    const generation = ++this.messageGeneration;
+    return this.guard(() => this.http.get<unknown>(
       this.url(`conversations/${encodeURIComponent(conversationId)}/messages`),
       { withCredentials: true }).pipe(map((payload) => {
-        const items = unwrap<AiMessage[]>(payload) ?? [];
-        if (generation === this.generation) this.messages.set(items);
+        const items = unwrapList<AiMessage>(payload);
+        if (generation === this.messageGeneration) this.messages.set(items);
         return items;
       })));
   }
 
-  createConversation(title: string): Observable<AiConversation> {
-    return this.guard(this.http.post<unknown>(this.url('conversations'),
+  clearMessages(): void {
+    this.messageGeneration++;
+    this.messages.set([]);
+  }
+
+  createConversation(title: string, key: string = crypto.randomUUID()): Observable<AiConversation> {
+    return this.guard(() => this.http.post<unknown>(this.url('conversations'),
       { purpose: 'CHAT', title, locale: 'vi-VN' },
-      { withCredentials: true }).pipe(map((payload) => unwrap<AiConversation>(payload))));
+      { withCredentials: true, headers: { 'Idempotency-Key': key } })
+      .pipe(map((payload) => unwrap<AiConversation>(payload))));
   }
 
   /** Gửi yêu cầu AI bất đồng bộ; BUSY/STARTING được xếp hàng phía Machine Service. */
-  submitRequest(prompt: string, conversationId?: string): Observable<AiRequestState> {
-    return this.guard(this.http.post<unknown>(this.url('ai/requests'),
+  submitRequest(prompt: string, conversationId?: string, key: string = crypto.randomUUID()): Observable<AiRequestState> {
+    return this.guard(() => this.http.post<unknown>(this.url('ai/requests'),
       { conversationId: conversationId ?? null, requestType: 'CHAT', prompt },
-      { withCredentials: true }).pipe(map((payload) => unwrap<AiRequestState>(payload))));
+      { withCredentials: true, headers: { 'Idempotency-Key': key } })
+      .pipe(map((payload) => unwrap<AiRequestState>(payload))));
   }
 
   /** Poll trạng thái bền vững — dùng khi reconnect sau mất mạng/đóng tab. */
   requestStatus(requestId: string): Observable<AiRequestState> {
-    return this.guard(this.http.get<unknown>(
+    return this.guard(() => this.http.get<unknown>(
       this.url(`ai/requests/${encodeURIComponent(requestId)}`),
       { withCredentials: true }).pipe(map((payload) => unwrap<AiRequestState>(payload))));
   }
 
+  listRequests(): Observable<readonly AiRequestState[]> {
+    return this.guard(() => this.http.get<unknown>(this.url('ai/requests'),
+      { withCredentials: true, params: { limit: 100 } })
+      .pipe(map((payload) => unwrapList<AiRequestState>(payload))));
+  }
+
+  requestResult(requestId: string): Observable<AiResult> {
+    return this.guard(() => this.http.get<unknown>(
+      this.url(`ai/requests/${encodeURIComponent(requestId)}/result`),
+      { withCredentials: true }).pipe(map((payload) => unwrap<AiResult>(payload))));
+  }
+
   /** Hủy yêu cầu đang chờ/chạy với expectedVersion chống hủy nhầm bản mới. */
   cancelRequest(request: AiRequestState, reason = ''): Observable<AiRequestState> {
-    return this.guard(this.http.post<unknown>(
+    return this.guard(() => this.http.post<unknown>(
       this.url(`ai/requests/${encodeURIComponent(request.requestId)}/cancel`),
       { reason, expectedVersion: request.version },
       { withCredentials: true }).pipe(map((payload) => unwrap<AiRequestState>(payload))));
@@ -160,7 +205,12 @@ export class AiAssistantService {
     } else if (isForbidden) {
       this.errorMessage.set('Bạn chưa có quyền hoặc phạm vi xác minh (VerifiedScope) để sử dụng AI Assistant trong ngữ cảnh hiện tại (403).');
     } else {
-      this.errorMessage.set('Dịch vụ AI tạm thời không khả dụng. Lịch sử đã lưu vẫn được bảo toàn; bạn có thể thử tải lại.');
+      const code = (error as { error?: { code?: string } })?.error?.code;
+      this.errorMessage.set(code === 'QUOTA_EXCEEDED'
+        ? 'Hàng đợi AI đã đầy. Vui lòng thử lại sau.'
+        : code === 'RESULT_UNAVAILABLE'
+          ? 'Yêu cầu cũ không có kết quả đã lưu.'
+          : 'Dịch vụ AI tạm thời không khả dụng. Lịch sử đã lưu vẫn được bảo toàn; bạn có thể thử tải lại.');
     }
   }
 }

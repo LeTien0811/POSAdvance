@@ -49,6 +49,10 @@ class AiRequest(UuidModel):
     rule_bundle_version = models.PositiveIntegerField(null=True, blank=True)
     index_release_id = models.UUIDField(null=True, blank=True)
     result_message_id = models.UUIDField(null=True, blank=True)
+    # Core-issued narrow proof, private to cloud; never expose in API/outbox/worker payload.
+    chat_delegation = models.TextField(blank=True, default="")
+    # Standalone CHAT retains a final answer even without a conversation.
+    standalone_answer = models.TextField(blank=True, default="")
     error_code = models.CharField(max_length=128, blank=True)
     # Lease worker local + fencing token (DEC-16): claim lại sau hết hạn
     # tăng token, completion muộn của worker cũ bị từ chối.

@@ -31,6 +31,10 @@ def trusted_url(value, *, loopback=False):
     return value.rstrip("/")
 
 
+class TruncatedGeneration(ValueError):
+    pass
+
+
 class HybridChat:
     def __init__(self, base, token_url, client_id, secret, ollama, model):
         self.base = trusted_url(base)
@@ -55,6 +59,15 @@ class HybridChat:
             return json.loads(response.read(1_048_577))
 
     def cloud(self, path, payload):
+        for attempt in range(2):
+            try:
+                return self._cloud_once(path, payload)
+            except HTTPError as exc:
+                if exc.code != 401 or attempt:
+                    raise
+                self.token_deadline = 0
+
+    def _cloud_once(self, path, payload):
         if time.monotonic() >= self.token_deadline:
             response = self.post(self.token_url, {
                 "grant_type": "client_credentials", "client_id": self.client_id,
@@ -63,7 +76,25 @@ class HybridChat:
             }, form=True)
             self.token = response["access_token"]
             self.token_deadline = time.monotonic() + max(0, int(response["expires_in"]) - 15)
-        return self.post(self.base + path, payload, token=self.token)["data"]
+        try:
+            return self.post(self.base + path, payload, token=self.token)["data"]
+        except HTTPError as exc:
+            if exc.code == 401:
+                self.token_deadline = 0
+            raise
+
+    def submit_result(self, path, payload):
+        """Retry the same fenced payload on transient transport failure; never regenerate."""
+        for attempt in range(3):
+            try:
+                return self.cloud(path + "/result", payload)
+            except HTTPError as exc:
+                if exc.code not in (408, 429, 500, 502, 503, 504) or attempt == 2:
+                    raise
+            except (OSError, ValueError, KeyError):
+                if attempt == 2:
+                    raise
+            time.sleep(2 ** attempt)
 
     def heartbeat(self, busy, healthy=True, readiness="READY"):
         self.sequence = max(time.time_ns() // 1000, self.sequence + 1)
@@ -80,24 +111,47 @@ class HybridChat:
             "model": self.model, "stream": False, "think": "low", "keep_alive": "60s",
             "options": {"num_ctx": 1024, "num_predict": 192},
             "messages": [
-                {"role": "system", "content": "Trả lời bằng tiếng Việt. Không bịa nguồn pháp lý, "
-                 "không thực thi giao dịch, không yêu cầu thông tin bí mật."},
+                {"role": "system", "content": "Trả lời bằng tiếng Việt. Đây là CHAT tổng quát, "
+                 "không có dữ liệu nghiệp vụ hoặc nguồn pháp lý đã xác minh. "
+                 "Không khẳng định số liệu POS, quy định pháp luật hoặc nguồn chưa được cung cấp. "
+                 "Không thực thi giao dịch, không yêu cầu thông tin bí mật."},
                 {"role": "user", "content": prompt},
             ],
         }, timeout=100)
-        answer = result["message"]["content"]
+        if not isinstance(result, dict):
+            raise ValueError("Ollama trả response không hợp lệ")
+        if result.get("done_reason") == "length":
+            raise TruncatedGeneration("Model output reached its limit")
+        message = result.get("message")
+        if not isinstance(message, dict):
+            raise ValueError("Ollama trả message không hợp lệ")
+        answer = message.get("content")
         if not result.get("done") or not isinstance(answer, str) or not answer.strip():
             raise ValueError("Ollama không trả câu trả lời hoàn chỉnh")
         return answer.strip()
 
+    def model_names(self, path):
+        with self.opener.open(self.ollama + path, timeout=5) as response:
+            payload = json.load(response)
+        if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
+            raise ValueError("Ollama trả danh sách model không hợp lệ")
+        names = set()
+        for model in payload["models"]:
+            if not isinstance(model, dict) or not isinstance(model.get("name"), str):
+                raise ValueError("Ollama trả model không hợp lệ")
+            names.add(model["name"])
+        return names
+
     def run_once(self, executor):
-        with self.opener.open(self.ollama + "/api/tags", timeout=5) as response:
-            installed = {model.get("name") for model in json.load(response).get("models", [])}
+        try:
+            installed = self.model_names("/api/tags")
+            loaded = self.model_names("/api/ps") if self.model in installed else set()
+        except (OSError, ValueError, TypeError):
+            self.heartbeat(False, healthy=False)
+            return
         if self.model not in installed:
             self.heartbeat(False, healthy=False)
             return
-        with self.opener.open(self.ollama + "/api/ps", timeout=5) as response:
-            loaded = {model.get("name") for model in json.load(response).get("models", [])}
         if self.model not in loaded:
             self.heartbeat(False, readiness="LOADING")
             try:
@@ -114,9 +168,13 @@ class HybridChat:
         path = "/ai-requests/" + str(UUID(job["requestId"]))
         payload = {"fencingToken": int(job["fencingToken"])}
         if self.cloud(path + "/heartbeat", payload)["cancelRequested"]:
+            self.submit_result(path, {**payload, "errorCode": "CANCELLED_BY_REQUEST"})
             return
 
         future = executor.submit(self.generate, job["prompt"])
+        cancelled = False
+        error_code = None
+        answer = None
         try:
             while True:
                 try:
@@ -124,23 +182,36 @@ class HybridChat:
                     break
                 except FutureTimeout:
                     if future.done():
-                        raise
+                        error_code = "MODEL_GENERATION_FAILED"
+                        break
                     self.heartbeat(True)
                     if self.cloud(path + "/heartbeat", payload)["cancelRequested"]:
-                        return
-            if self.cloud(path + "/heartbeat", payload)["cancelRequested"]:
-                return
-            self.cloud(path + "/result", {
-                **payload, "draftAnswer": answer,
-                "resultHash": sha256(answer.encode()).hexdigest(),
-            })
+                        cancelled = True
+                        break
+                except TruncatedGeneration:
+                    error_code = "MODEL_OUTPUT_TRUNCATED"
+                    break
+                except (OSError, ValueError, KeyError, TypeError):
+                    error_code = "MODEL_GENERATION_FAILED"
+                    break
         finally:
-            # Ollama có thể còn đang tính; giữ slot local cho tới khi request kết thúc.
+            # Do not free the local slot while Ollama is still computing.
             if not future.done():
                 try:
                     future.result()
-                except (OSError, ValueError, KeyError):
+                except (OSError, ValueError, KeyError, TypeError):
                     pass
+        # The server checks live cancellation/fence/lease on final submission.
+        # An extra heartbeat here can lose an otherwise complete answer on a transient outage.
+        if cancelled:
+            self.submit_result(path, {**payload, "errorCode": "CANCELLED_BY_REQUEST"})
+        elif error_code:
+            self.submit_result(path, {**payload, "errorCode": error_code})
+        else:
+            self.submit_result(path, {
+                **payload, "draftAnswer": answer,
+                "resultHash": sha256(answer.encode()).hexdigest(),
+            })
 
 
 def main():

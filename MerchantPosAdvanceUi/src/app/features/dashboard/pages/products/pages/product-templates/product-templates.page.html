@@ -20,7 +20,7 @@
       <tr>
         <td>{{ t.name }}</td><td>{{ t.templateCode }}</td>
         <td>{{ categoryLabel(t.categoryId) }}</td><td>{{ t.status }}</td>
-        <td><p-button label="Dùng mẫu này" size="small" (onClick)="openAdopt(t)" /></td>
+        <td>@if (canAdopt()) { <p-button label="Dùng mẫu này" size="small" (onClick)="openAdopt(t)" /> }</td>
       </tr>
     </ng-template>
     <ng-template pTemplate="emptymessage">
@@ -33,14 +33,14 @@
     <p-button label="Trang sau" [disabled]="templates().length < size" (onClick)="nextPage()" />
   </div>
 
-  <p-dialog header="Tạo sản phẩm từ mẫu" [visible]="!!adoptTarget()" (visibleChange)="!$event && adoptTarget.set(null)" [modal]="true">
+  <p-dialog header="Tạo sản phẩm từ mẫu" [visible]="!!adoptTarget()" (visibleChange)="!$event && !adopting() && adoptTarget.set(null)" [modal]="true" [closable]="!adopting()">
     @if (adoptTarget(); as t) {
       <p>Mẫu: <strong>{{ t.name }}</strong></p>
       <label>Giá bán (đã gồm VAT) *
         <p-inputNumber [(ngModel)]="form.initialPrice" mode="currency" currency="VND" locale="vi-VN" />
       </label>
       <label>Thuế VAT *
-        <p-select [options]="vatOptions" [(ngModel)]="form.vatClassification" optionLabel="label" optionValue="value" />
+        <p-select [options]="vatOptions" [(ngModel)]="form.vatClassification" optionLabel="label" optionValue="value" placeholder="Chọn mức thuế phù hợp" />
       </label>
       <label>Đơn vị tính <input pInputText [(ngModel)]="form.unitCode" placeholder="VD: cái, hộp, kg" /></label>
       <label>SKU <input pInputText [(ngModel)]="form.sku" placeholder="Để trống để hệ thống tự sinh" /></label>
@@ -51,8 +51,8 @@
       <p-select [options]="productTypeOptions" [(ngModel)]="form.productType" optionLabel="label" optionValue="value" />
       <label><p-checkbox [(ngModel)]="form.trackInventory" [disabled]="form.productKind==='SERVICE'" [binary]="true" /> Theo dõi tồn kho</label>
       <div class="flex gap-2">
-        <p-button label="Tạo sản phẩm" [loading]="adopting()" (onClick)="submitAdopt()" />
-        <p-button label="Hủy" severity="secondary" (onClick)="adoptTarget.set(null)" />
+        <p-button label="Tạo sản phẩm" [loading]="adopting()" [disabled]="!canAdopt() || !form.vatClassification" (onClick)="submitAdopt()" />
+        <p-button label="Hủy" severity="secondary" [disabled]="adopting()" (onClick)="adoptTarget.set(null)" />
       </div>
     }
   </p-dialog>

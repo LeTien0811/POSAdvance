@@ -25,8 +25,8 @@ import static org.mockito.Mockito.when;
 
 /**
  * Contract HTTP mutation Product: delegate đúng API hiện hữu, quyền
- * PRODUCT_MANAGEMENT, DTO không nhận merchantId từ client.
- * Chỉ là test source, NOT_RUN (chưa có phê duyệt build/test).
+ * PRODUCT_CREATE hoặc PRODUCT_MANAGEMENT cho create; chỉ PRODUCT_MANAGEMENT
+ * cho update/deactivate. DTO không nhận merchantId/storeId từ client.
  */
 class ProductControllerTest {
 
@@ -76,12 +76,15 @@ class ProductControllerTest {
         }
 
         @Test
-        void mutationsRequireProductManagementAndDtoHasNoMerchantId() throws Exception {
+        void mutationsRequireExactOperationPermissionsAndDtoHasNoMerchantId() {
                 for (String method : new String[] { "create", "update", "deactivate" }) {
                         RequirePermission permission = Arrays.stream(ProductController.class.getDeclaredMethods())
                                         .filter(m -> m.getName().equals(method)).findFirst().orElseThrow()
                                         .getAnnotation(RequirePermission.class);
-                        assertEquals("PRODUCT_MANAGEMENT", permission.action(), method);
+                        assertEquals("create".equals(method)
+                                        ? java.util.Set.of("PRODUCT_CREATE", "PRODUCT_MANAGEMENT")
+                                        : java.util.Set.of("PRODUCT_MANAGEMENT"),
+                                        java.util.Set.copyOf(Arrays.asList(permission.action().split(","))), method);
                         assertEquals("PRODUCT", permission.resourceType(), method);
                 }
                 assertTrue(Arrays.stream(ProductCreateRequest.class.getRecordComponents())

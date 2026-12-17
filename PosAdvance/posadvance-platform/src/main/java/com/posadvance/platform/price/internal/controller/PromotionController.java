@@ -62,7 +62,7 @@ public class PromotionController {
     }
 
     @GetMapping("/{id}")
-    @RequirePermission(action = CatalogPermissions.PROMOTION_CATALOG, resourceType = "PROMOTION")
+    @RequirePermission(action = CatalogPermissions.PROMOTION_CATALOG + ",PROMOTION_READ", resourceType = "PROMOTION")
     public ResponseEntity<ApiResponse<PromotionResponse>> getPromotionById(
             @PathVariable String id) {
         PromotionResponse response = promotionService.getPromotionById(id);
@@ -70,7 +70,7 @@ public class PromotionController {
     }
 
     @GetMapping
-    @RequirePermission(action = CatalogPermissions.PROMOTION_CATALOG, resourceType = "PROMOTION")
+    @RequirePermission(action = CatalogPermissions.PROMOTION_CATALOG + ",PROMOTION_READ", resourceType = "PROMOTION")
     public ResponseEntity<ApiResponse<Page<PromotionResponse>>> searchPromotions(
             @RequestParam(required = false) PromotionStatus status,
             @RequestParam(required = false) PromotionScopeType scopeType,

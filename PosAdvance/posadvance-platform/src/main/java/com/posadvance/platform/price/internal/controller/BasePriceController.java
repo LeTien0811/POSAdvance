@@ -42,7 +42,7 @@ public class BasePriceController {
     }
 
     @GetMapping("/system/{productId}")
-    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",PRICING_READ", resourceType = "PRICE")
     public ResponseEntity<ApiResponse<SystemBasePriceResponse>> getSystemBasePrice(
             @PathVariable String productId) {
         SystemBasePriceResponse response = basePriceService.getSystemBasePrice(productId);
@@ -50,7 +50,7 @@ public class BasePriceController {
     }
 
     @GetMapping("/system")
-    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",PRICING_READ", resourceType = "PRICE")
     public ResponseEntity<ApiResponse<Page<SystemBasePriceResponse>>> getSystemBasePrices(
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
@@ -72,7 +72,7 @@ public class BasePriceController {
     }
 
     @GetMapping("/merchant/{merchantProductId}")
-    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",PRICING_READ", resourceType = "PRICE")
     public ResponseEntity<ApiResponse<MerchantBasePriceResponse>> getMerchantBasePrice(
             @PathVariable String merchantProductId) {
         MerchantBasePriceResponse response = basePriceService.getMerchantBasePrice(merchantProductId);
@@ -80,7 +80,7 @@ public class BasePriceController {
     }
 
     @GetMapping("/merchant")
-    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",PRICING_READ", resourceType = "PRICE")
     public ResponseEntity<ApiResponse<Page<MerchantBasePriceResponse>>> getMerchantBasePrices(
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
@@ -102,7 +102,7 @@ public class BasePriceController {
     }
 
     @GetMapping("/store/{storeId}/{merchantProductId}")
-    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",PRICING_READ", resourceType = "PRICE")
     public ResponseEntity<ApiResponse<StoreBasePriceResponse>> getStoreBasePrice(
             @PathVariable String storeId,
             @PathVariable String merchantProductId) {
@@ -111,7 +111,7 @@ public class BasePriceController {
     }
 
     @GetMapping("/store/{storeId}")
-    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",PRICING_READ", resourceType = "PRICE")
     public ResponseEntity<ApiResponse<Page<StoreBasePriceResponse>>> getStoreBasePrices(
             @PathVariable String storeId,
             @RequestParam(required = false) String status,

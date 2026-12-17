@@ -102,7 +102,7 @@ export class CategoryListPage implements OnInit {
 
   // Three-Scope Management Signals
   readonly selectedScope = signal<CategoryView>(
-    this.storeContextService.currentStoreId() ? 'STORE' : 'MERCHANT',
+    'MERCHANT',
   );
   readonly selectedPurpose = signal<CategoryPurpose>('MANAGEMENT');
   readonly includeEmpty = signal<boolean>(true);
@@ -172,7 +172,7 @@ export class CategoryListPage implements OnInit {
           return;
         }
         this.selectedScope.set(
-          this.storeContextService.currentStoreId() ? 'STORE' : 'MERCHANT',
+          'MERCHANT',
         );
         if (this.lastLazyEvent) {
           this.lastLazyEvent = { ...this.lastLazyEvent, first: 0 };
@@ -190,8 +190,7 @@ export class CategoryListPage implements OnInit {
    * Chuyển đổi chế độ xem: Bảng phẳng vs Cây phân cấp
    */
   toggleViewMode(mode: 'TABLE' | 'TREE'): void {
-    this.viewMode.set(mode);
-    this.loadTree();
+    this.viewMode.set('TABLE');
   }
 
   /**
@@ -207,7 +206,6 @@ export class CategoryListPage implements OnInit {
    */
   loadData(event?: TableLazyLoadEvent | null): void {
     this.listRequest?.unsubscribe();
-    this.loadTree();
     this.categories.set([]);
     this.totalRecords.set(0);
     const lazyEvent = event || this.lastLazyEvent || { first: 0, rows: this.pageSize() };
@@ -227,7 +225,7 @@ export class CategoryListPage implements OnInit {
 
     this.listRequest = this.categoryService
       .getCategoriesPaged(query, {
-        view: this.selectedScope(),
+        view: 'MERCHANT',
         storeId: this.storeContextService.currentStoreId() || undefined,
         purpose: this.selectedPurpose(),
         includeEmpty: this.includeEmpty(),
@@ -244,7 +242,7 @@ export class CategoryListPage implements OnInit {
         error: (err: unknown) => {
           this.logger.error('Lỗi khi tải danh sách danh mục từ backend:', err);
           this.errorMessage.set(
-            this.categoryErrorMessage(err, 'Không tải được danh sách danh mục. Vui lòng thử lại.'),
+            this.categoryErrorMessage(err, 'Không tải được danh mục. Vui lòng thử lại.'),
           );
         },
       });
@@ -279,7 +277,7 @@ export class CategoryListPage implements OnInit {
     if ((scope === 'MERCHANT' || scope === 'SYSTEM') && !this.authorization.isOwner()) return;
     if (scope === 'MERCHANT') this.storeContextService.selectMerchantScope();
     if (scope === 'STORE' && !this.storeContextService.currentStoreId()) return;
-    this.selectedScope.set(scope);
+    this.selectedScope.set('MERCHANT');
     if (this.lastLazyEvent) {
       this.lastLazyEvent = { ...this.lastLazyEvent, first: 0 };
     }
@@ -333,7 +331,7 @@ export class CategoryListPage implements OnInit {
   }
 
   openCreateModal(): void {
-    if (!this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
+    if (!this.authorization.can('CATEGORY_CREATE') && !this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
     this.selectedCategoryForEdit.set(null);
     this.showCreateEditModal.set(true);
   }
@@ -352,8 +350,9 @@ export class CategoryListPage implements OnInit {
   }
 
   openAdoptModal(category?: Category): void {
-    if (!this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
-    this.selectedCategoryForAdopt.set(category || null);
+    if (!category || category.scope !== 'SYSTEM' || category.status !== 'ACTIVE') return;
+    if (!this.authorization.can(this.permissions.CATEGORY.ADOPTION) && !this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
+    this.selectedCategoryForAdopt.set(category);
     this.showAdoptModal.set(true);
   }
 
@@ -362,13 +361,27 @@ export class CategoryListPage implements OnInit {
     this.selectedCategoryForAdopt.set(null);
   }
 
+  confirmInitialCategory(): void {
+    const category = this.selectedCategoryForAdopt();
+    if (!category || category.scope !== 'SYSTEM' || category.status !== 'ACTIVE' || this.isSubmitting()) return;
+    if (!this.authorization.can(this.permissions.CATEGORY.ADOPTION) && !this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
+    this.isSubmitting.set(true);
+    this.categoryService.useInitialCategory(String(category.id)).pipe(
+      finalize(() => this.isSubmitting.set(false)), takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: () => { this.closeAdoptModal(); this.notificationService.success('Đã tiếp nhận danh mục hệ thống.'); this.loadData(); },
+      error: (err) => this.notificationService.error(this.categoryErrorMessage(err, 'Không thể tiếp nhận danh mục.')),
+    });
+  }
+
   onAdoptionComplete(): void {
     this.loadData();
   }
 
   onSaveCategory(payload: CategoryRequest): void {
-    if (!this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
     const currentCat = this.selectedCategoryForEdit();
+    if (!this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)
+      && (currentCat || !this.authorization.can('CATEGORY_CREATE'))) return;
     this.isSubmitting.set(true);
 
     if (currentCat) {

@@ -148,10 +148,7 @@ export const routes: Routes = [
           },
         ],
       }),
-      section('system-members', {
-        title: 'System Member Management',
-        description: 'Quản trị System Member theo Actor/Authorization contract của Backend.',
-      }),
+      { path: 'system-members', loadComponent: () => import('./features/system-members.page').then(m => m.SystemMembersPageComponent) },
       section('system-roles', {
         title: 'System Roles & Permissions',
         description: 'Danh mục permission hệ thống; Backend yêu cầu ROLE_MANAGEMENT.',

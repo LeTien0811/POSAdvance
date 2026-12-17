@@ -44,4 +44,11 @@ class ViewActionCatalogueCanonicalTest {
                 && (v.action().equals("ORDER_DIRECTORY") || v.action().equals("ORDER_RECEIPT")
                 || v.action().equals("REFUND_HISTORY"))));
     }
+    @Test
+    void systemMembersViewRequiresExactEndpointPermission() {
+        assertTrue(ViewActionCatalogue.systemViews(java.util.Set.of("SYSTEM_ACCESS_MANAGE")).stream()
+                .anyMatch(v -> v.id().equals("SYSTEM_MEMBERS") && v.actions().contains("ACCESS_MANAGE")));
+        assertFalse(ViewActionCatalogue.systemViews(java.util.Set.of("SYSTEM_MEMBER_MANAGEMENT")).stream()
+                .anyMatch(v -> v.id().equals("SYSTEM_MEMBERS")));
+    }
 }

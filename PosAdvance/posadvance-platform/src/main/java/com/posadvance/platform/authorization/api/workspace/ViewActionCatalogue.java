@@ -31,7 +31,8 @@ public final class ViewActionCatalogue {
     private static final Map<String, String[]> SYSTEM_VIEWS = new LinkedHashMap<>();
 
     static {
-        SYSTEM_VIEWS.put("SYSTEM_MEMBER_MANAGEMENT", new String[] { "SYSTEM_MEMBERS", "MANAGE" });
+        // SystemMembershipController requires SYSTEM_ACCESS_MANAGE, not the legacy menu code.
+        SYSTEM_VIEWS.put("SYSTEM_ACCESS_MANAGE", new String[] { "SYSTEM_MEMBERS", "ACCESS_MANAGE" });
         SYSTEM_VIEWS.put("SYSTEM_ROLE_MANAGEMENT", new String[] { "SYSTEM_ROLES", "MANAGE" });
         SYSTEM_VIEWS.put("ROLE_MANAGEMENT", new String[] { "SYSTEM_ROLES", "MANAGE" });
         SYSTEM_VIEWS.put("SYSTEM_CATEGORY_MANAGEMENT", new String[] { "SYSTEM_CATALOG", "MANAGE" });

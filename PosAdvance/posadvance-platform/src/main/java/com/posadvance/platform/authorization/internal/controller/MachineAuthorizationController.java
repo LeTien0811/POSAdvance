@@ -20,17 +20,25 @@ public class MachineAuthorizationController {
 
     private final AuthorizationApi authorization;
     private final CurrentActorContextProvider actors;
+    private final MachineChatDelegationService chatDelegations;
 
-    public MachineAuthorizationController(AuthorizationApi authorization, CurrentActorContextProvider actors) {
+    public MachineAuthorizationController(AuthorizationApi authorization, CurrentActorContextProvider actors,
+                                          MachineChatDelegationService chatDelegations) {
         this.authorization = authorization;
         this.actors = actors;
+        this.chatDelegations = chatDelegations;
     }
 
     public record VerifyRequest(String requiredPermission, String resourceType, String resourceId,
-                                String requestedMerchantId, String originalActorSubject) {}
+                                String requestedMerchantId, String originalActorSubject, String delegationMode) {
+        public VerifyRequest(String requiredPermission, String resourceType, String resourceId,
+                             String requestedMerchantId, String originalActorSubject) {
+            this(requiredPermission, resourceType, resourceId, requestedMerchantId, originalActorSubject, null);
+        }
+    }
 
     public record VerifiedScope(String subject, String groupId, String merchantId, String storeId,
-                                List<String> permissions, boolean isSystemActor) {}
+                                List<String> permissions, boolean isSystemActor, String chatDelegation) {}
 
     @PostMapping("/authorization")
     public VerifiedScope verify(@RequestBody VerifyRequest request, JwtAuthenticationToken authentication) {
@@ -65,8 +73,28 @@ public class MachineAuthorizationController {
             }
             throw denied();
         }
+        String delegation = null;
+        if (request.delegationMode() != null) {
+            if (!"CHAT_V1".equals(request.delegationMode())
+                    || !"machine.ai.request.create".equals(request.requiredPermission())
+                    || !"ai_request".equals(request.resourceType())
+                    || "SYSTEM".equals(actor.membershipScope())) throw denied();
+            delegation = chatDelegations.issue(actor, request.resourceId());
+        }
         return new VerifiedScope(actor.subject(), actor.groupId(), actor.merchantId(), actor.storeId(),
-                List.of(request.requiredPermission()), "SYSTEM".equals(actor.membershipScope()));
+                List.of(request.requiredPermission()), "SYSTEM".equals(actor.membershipScope()), delegation);
+    }
+
+    public record ChatContinuation(String requestId, String actorSubject, String groupId,
+                                   String merchantId, String storeId, String permission, String delegation) {}
+
+    @PostMapping("/chat-continuation")
+    public VerifiedScope continueChat(@RequestBody ChatContinuation request, JwtAuthenticationToken authentication) {
+        CurrentActorContext saved = chatDelegations.verify(request, authentication);
+        var decision = authorization.authorizeMachineChatContinuation(saved);
+        if (decision == null || !decision.allowed()) throw denied();
+        return new VerifiedScope(saved.subject(), saved.groupId(), saved.merchantId(), saved.storeId(),
+                List.of(request.permission()), false, null);
     }
 
     private static BusinessException denied() {

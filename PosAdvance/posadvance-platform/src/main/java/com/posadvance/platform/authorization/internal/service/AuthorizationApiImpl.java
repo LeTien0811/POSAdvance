@@ -224,6 +224,31 @@ public class AuthorizationApiImpl implements AuthorizationApi {
     }
 
 
+    @Override
+    public AuthorizationDecisionDto authorizeMachineChatContinuation(CurrentActorContext saved) {
+        if (saved == null || !Set.of("GROUP", "MERCHANT", "STORE", "BUSINESS").contains(saved.membershipScope())) {
+            return AuthorizationDecisionDto.deny("INVALID_ACTOR_OR_PERMISSION");
+        }
+        // Resolve live working context; never install a service identity as a human actor.
+        var actor = memberContext.resolveWorkflowMember(saved);
+        if (!saved.equals(actor) || memberContext.findWorkflowWorking(actor).isEmpty()) {
+            return AuthorizationDecisionDto.deny("WORKING_CONTEXT_INVALID");
+        }
+        var linkedRole = memberContext.findWorkflowActiveRoleId(actor);
+        if (linkedRole.isEmpty() || !Objects.equals(actor.roleId(), linkedRole.get())
+                || !roleOwnershipMatches(actor, roles.findById(linkedRole.get()).orElse(null))) {
+            return AuthorizationDecisionDto.deny("ROLE_OWNER_INVALID");
+        }
+        var activePermissions = permissions.findWorkflowActivePermissions(actor);
+        if (activePermissions.stream().noneMatch(p -> "machine.ai.request.create".equals(p.getCode()))) {
+            return AuthorizationDecisionDto.deny("PERMISSION_DENIED");
+        }
+        if (!shiftAllows(actor, "machine.ai.request.create", actor.storeId(), activePermissions)) {
+            return AuthorizationDecisionDto.deny("OPERATIONAL_SHIFT_REQUIRED");
+        }
+        return AuthorizationDecisionDto.permit(actor.merchantId(), actor.membershipId(), actor.membershipType());
+    }
+
     /**
      * Actor hệ thống: revalidate SystemMembership ACTIVE thuộc đúng subject,
      * Keycloak Role "System" chính xác và permission được cấp qua System Role.

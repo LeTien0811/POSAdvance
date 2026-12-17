@@ -40,6 +40,14 @@ public class GroupCapabilityLifecycle implements GroupCapabilityApi {
             var owner = registry.requireProvider(capability);
             persistence.select(groupId, capability, memberId, true);
             if (!ready(owner, groupId, merchantId, storeId)) {
+                // QA-FIX-01: FINANCE Selected nhưng chưa Enabled khi chưa có MoneyAccount
+                // (prerequisite nghiệp vụ, remediation CONFIGURE_PAYMENT_ACCOUNT).
+                // Chỉ hoãn khi provider hỗ trợ scope; scope/provider/integrity vẫn fail-closed.
+                var scope = storeId != null ? ReadinessScope.STORE
+                        : merchantId != null ? ReadinessScope.MERCHANT : ReadinessScope.GROUP;
+                if (capability == Capability.FINANCE && owner.readinessScopes().contains(scope)) {
+                    continue;
+                }
                 throw conflict("GROUP_CAPABILITY_NOT_READY");
             }
             setEnabled(groupId, capability, memberId, true);

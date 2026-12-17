@@ -130,4 +130,54 @@ class MerchantBusinessViewsTest {
         assertTrue(viewMap.containsKey("PRODUCTS"));
         assertEquals(List.of("PRODUCT_CATALOG"), viewMap.get("PRODUCTS"));
     }
+
+    @Test
+    void pureGroupContextPublishesGroupScopedViewsAndBusinessAllowed() {
+        // DEFECT-01/02: Group Owner ở Group Workspace thuần (merchantId null).
+        var actor = new CurrentActorContext(
+                "GROUP", "sub-1", "mem-1", null, "GROUP_OWNER",
+                MembershipDomain.GROUP, null, null, null, 1L,
+                null, null, "https://auth.test/realms/BanHangSo", "ACTIVE",
+                "bind-1", 1L, "group-1", "working-1", "role-group-owner");
+        when(actors.current()).thenReturn(actor);
+        when(permissionQuery.findOwnActivePermissions(actor)).thenReturn(List.of(
+                PermissionsResponse.builder().code("MEMBERSHIP_DIRECTORY").permissionScope(PermissionScope.GROUP).status("ACTIVE").build(),
+                PermissionsResponse.builder().code("MEMBERSHIP_INVITATION").permissionScope(PermissionScope.MERCHANT).status("ACTIVE").build(),
+                PermissionsResponse.builder().code("POS_OPERATION").permissionScope(PermissionScope.STORE).status("ACTIVE").build()));
+        when(authorization.author(any(), any(), any(), any(), eq("sub-1")))
+                .thenReturn(AuthorizationDecisionDto.deny("NOT_GRANTED"));
+        when(authorization.author("GROUP_DIRECTORY", "GROUP", "group-1", null, "sub-1"))
+                .thenReturn(AuthorizationDecisionDto.permit(null, "mem-1", "GROUP_OWNER"));
+        when(authorization.author("MEMBERSHIP_DIRECTORY", "GROUP", "group-1", null, "sub-1"))
+                .thenReturn(AuthorizationDecisionDto.permit(null, "mem-1", "GROUP_OWNER"));
+
+        var result = controller.resolve(null);
+        var viewMap = result.views().stream().collect(java.util.stream.Collectors.toMap(
+                WorkspaceViewController.View::id, WorkspaceViewController.View::actions));
+
+        assertTrue(result.businessViewAllowed());
+        assertTrue(viewMap.containsKey("GROUP_WORKSPACE"));
+        assertEquals(List.of("MEMBERSHIP_DIRECTORY"), viewMap.get("STAFF"));
+        // MERCHANT/STORE permission không công bố ngoài context hợp lệ.
+        assertFalse(viewMap.getOrDefault("STAFF", List.of()).contains("MEMBERSHIP_INVITATION"));
+        assertFalse(viewMap.containsKey("POS"));
+    }
+
+    @Test
+    void groupActorWithoutGroupDirectoryIsNotBusinessAllowed() {
+        var actor = new CurrentActorContext(
+                "GROUP", "sub-1", "mem-1", null, "GROUP_MEMBER",
+                MembershipDomain.GROUP, null, null, null, 1L,
+                null, null, "https://auth.test/realms/BanHangSo", "ACTIVE",
+                "bind-1", 1L, "group-1", "working-1", "role-group-member");
+        when(actors.current()).thenReturn(actor);
+        when(permissionQuery.findOwnActivePermissions(actor)).thenReturn(List.of());
+        when(authorization.author(any(), any(), any(), any(), eq("sub-1")))
+                .thenReturn(AuthorizationDecisionDto.deny("NOT_GRANTED"));
+
+        var result = controller.resolve(null);
+
+        assertFalse(result.businessViewAllowed());
+        assertTrue(result.views().isEmpty());
+    }
 }

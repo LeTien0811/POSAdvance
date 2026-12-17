@@ -73,8 +73,11 @@ export interface RejectRefundRequest {
 
 export interface DisburseRefundRequest {
   amount: number;
-  paymentMethod: 'CASH';
+  paymentMethod: 'CASH' | 'MANUAL_BANK_TRANSFER';
   notes?: string;
+  /** MANUAL_BANK_TRANSFER: quỹ BANK/E_WALLET chi hoàn + mã giao dịch ngân hàng làm bằng chứng đối soát. */
+  moneyAccountId?: string;
+  externalReference?: string;
 }
 
 // ==========================================
@@ -133,6 +136,9 @@ export interface ReturnCaseResponse {
   refundTransactionId?: string | null;
   refundShiftId?: string | null;
   disbursementBlockReason?: string | null;
+  refundMethod?: string | null;
+  refundMoneyAccountId?: string | null;
+  refundExternalReference?: string | null;
   evidences?: ReturnEvidenceResponse[];
   rejectedBy?: string | null;
   rejectionReason?: string | null;

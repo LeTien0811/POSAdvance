@@ -27,6 +27,19 @@ export interface AiMessage {
 export interface AiRequestState {
   requestId: string; status: string; requestType: string; version: number;
   statusUrl: string; errorCode: string | null; createdAt: string;
+  conversationId?: string | null;
+}
+
+export interface AiResult {
+  requestId: string; status: string; answer: string;
+  citations: readonly { index: number; [key: string]: unknown }[];
+}
+
+function unwrapList<T>(payload: unknown): readonly T[] {
+  const data = unwrap<{ items?: T[] } | T[]>(payload);
+  if (Array.isArray(data)) return data;
+  if (!data || !Array.isArray(data.items)) throw new Error('Invalid Machine list envelope');
+  return data.items;
 }
 
 function unwrap<T>(payload: unknown): T {
@@ -99,7 +112,7 @@ export class AiAssistantService {
     this.unauthenticated.set(false);
     return this.guard(this.http.get<unknown>(this.url('conversations'),
       { withCredentials: true }).pipe(map((payload) => {
-        const items = unwrap<AiConversation[]>(payload) ?? [];
+        const items = unwrapList<AiConversation>(payload);
         if (generation === this.generation) {
           this.conversations.set(items); this.loading.set(false);
         }
@@ -112,23 +125,25 @@ export class AiAssistantService {
     return this.guard(this.http.get<unknown>(
       this.url(`conversations/${encodeURIComponent(conversationId)}/messages`),
       { withCredentials: true }).pipe(map((payload) => {
-        const items = unwrap<AiMessage[]>(payload) ?? [];
+        const items = unwrapList<AiMessage>(payload);
         if (generation === this.generation) this.messages.set(items);
         return items;
       })));
   }
 
-  createConversation(title: string): Observable<AiConversation> {
+  createConversation(title: string, key = crypto.randomUUID()): Observable<AiConversation> {
     return this.guard(this.http.post<unknown>(this.url('conversations'),
       { purpose: 'CHAT', title, locale: 'vi-VN' },
-      { withCredentials: true }).pipe(map((payload) => unwrap<AiConversation>(payload))));
+      { withCredentials: true, headers: { 'Idempotency-Key': key } })
+      .pipe(map((payload) => unwrap<AiConversation>(payload))));
   }
 
   /** Gửi yêu cầu AI bất đồng bộ; BUSY/STARTING được xếp hàng phía Machine Service. */
-  submitRequest(prompt: string, conversationId?: string): Observable<AiRequestState> {
+  submitRequest(prompt: string, conversationId?: string, key = crypto.randomUUID()): Observable<AiRequestState> {
     return this.guard(this.http.post<unknown>(this.url('ai/requests'),
       { conversationId: conversationId ?? null, requestType: 'CHAT', prompt },
-      { withCredentials: true }).pipe(map((payload) => unwrap<AiRequestState>(payload))));
+      { withCredentials: true, headers: { 'Idempotency-Key': key } })
+      .pipe(map((payload) => unwrap<AiRequestState>(payload))));
   }
 
   /** Poll trạng thái bền vững — dùng khi reconnect sau mất mạng/đóng tab. */
@@ -136,6 +151,18 @@ export class AiAssistantService {
     return this.guard(this.http.get<unknown>(
       this.url(`ai/requests/${encodeURIComponent(requestId)}`),
       { withCredentials: true }).pipe(map((payload) => unwrap<AiRequestState>(payload))));
+  }
+
+  listRequests(): Observable<readonly AiRequestState[]> {
+    return this.guard(this.http.get<unknown>(this.url('ai/requests'),
+      { withCredentials: true, params: { limit: 100 } })
+      .pipe(map((payload) => unwrapList<AiRequestState>(payload))));
+  }
+
+  requestResult(requestId: string): Observable<AiResult> {
+    return this.guard(this.http.get<unknown>(
+      this.url(`ai/requests/${encodeURIComponent(requestId)}/result`),
+      { withCredentials: true }).pipe(map((payload) => unwrap<AiResult>(payload))));
   }
 
   /** Hủy yêu cầu đang chờ/chạy với expectedVersion chống hủy nhầm bản mới. */

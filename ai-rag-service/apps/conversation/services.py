@@ -65,7 +65,10 @@ def save_user_message(context: VerifiedContext, conversation_id, content: str,
     Client không tự gửi ASSISTANT/SYSTEM_INTERNAL; generation do
     ai_orchestration điều phối qua POST /api/v1/ai/requests.
     """
-    conversation = _owned_conversation(context, conversation_id)
+    visible = _owned_conversation(context, conversation_id)
+    conversation = Conversation.objects.select_for_update().get(id=visible.id)
+    if not conversation_visible(context, conversation):
+        raise not_found("Không tìm thấy cuộc trò chuyện.")
     if conversation.status == Conversation.Status.ARCHIVED:
         raise conflict("CONVERSATION_ARCHIVED",
                        "Cuộc trò chuyện đã lưu trữ, chỉ đọc lịch sử.")
@@ -79,10 +82,12 @@ def save_user_message(context: VerifiedContext, conversation_id, content: str,
             return existing
     next_sequence = (conversation.messages.order_by("-sequence_no")
                      .values_list("sequence_no", flat=True).first() or 0) + 1
-    return ConversationMessage.objects.create(
+    message = ConversationMessage.objects.create(
         conversation=conversation, sequence_no=next_sequence,
         role=ConversationMessage.Role.USER, body=content,
         client_message_id=client_message_id or "")
+    conversation.save(update_fields=["updated_at"])
+    return message
 
 
 @transaction.atomic
@@ -94,13 +99,13 @@ def save_assistant_message(conversation_id, request_id, body: str,
     Một request chỉ có một kết quả cuối: gọi lại trả bản đã lưu, attempt cũ
     không ghi đè bản FINAL.
     """
+    conversation = Conversation.objects.select_for_update().filter(id=conversation_id).first()
+    if conversation is None or conversation.status == Conversation.Status.DELETED:
+        raise not_found("Không tìm thấy cuộc trò chuyện.")
     existing = ConversationMessage.objects.filter(
-        request_id=request_id, role=ConversationMessage.Role.ASSISTANT).first()
+        conversation=conversation, request_id=request_id, role=ConversationMessage.Role.ASSISTANT).first()
     if existing is not None:
         return existing
-    conversation = Conversation.objects.filter(id=conversation_id).first()
-    if conversation is None:
-        raise not_found("Không tìm thấy cuộc trò chuyện.")
     next_sequence = (conversation.messages.order_by("-sequence_no")
                      .values_list("sequence_no", flat=True).first() or 0) + 1
     message = ConversationMessage.objects.create(
@@ -117,6 +122,7 @@ def save_assistant_message(conversation_id, request_id, body: str,
             citation_label=citation.get("citationLabel", ""),
             source_url=citation.get("sourceUrl", ""))
         for index, citation in enumerate(citations, start=1)])
+    conversation.save(update_fields=["updated_at"])
     return message
 
 
@@ -201,7 +207,10 @@ def apply_archive(conversation) -> bool:
 def archive_conversation(context, conversation_id):
     """Lưu trữ khung chat (DEC-18): idempotent, lịch sử vẫn đọc được,
     không nhận message mới; khác tenant trả 404."""
-    conversation = _owned_conversation(context, conversation_id)
+    visible = _owned_conversation(context, conversation_id)
+    conversation = Conversation.objects.select_for_update().get(id=visible.id)
+    if not conversation_visible(context, conversation):
+        raise not_found("Không tìm thấy cuộc trò chuyện.")
     if apply_archive(conversation):
         conversation.save(update_fields=["status", "updated_at"])
         record_audit("conversation.archived", actor_subject=context.subject,

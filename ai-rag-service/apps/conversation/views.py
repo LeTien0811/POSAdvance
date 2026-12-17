@@ -69,11 +69,7 @@ class ConversationListView(APIView):
         conversation = create_conversation(
             context, data["purpose"], data["title"], data["locale"],
             request.headers.get("Idempotency-Key", ""))
-        return data_response({
-            "conversationId": str(conversation.id), "title": conversation.title,
-            "status": conversation.status,
-            "createdAt": conversation.created_at.isoformat()},
-            status.HTTP_201_CREATED)
+        return data_response(_conversation_payload(conversation), status.HTTP_201_CREATED)
 
 
 class ConversationMessageView(APIView):

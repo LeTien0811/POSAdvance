@@ -76,7 +76,7 @@ def _enqueue_event(event_type: str, topic: str, request: AiRequest) -> EventOutb
 @transaction.atomic
 def accept_ai_request(context: VerifiedContext, conversation_id, request_type: str,
                       prompt: str, effective_at, request_context: dict,
-                      idempotency_key: str) -> AiRequest:
+                      idempotency_key: str, *, request_id=None) -> AiRequest:
     """Tiếp nhận AI request (MCS-38/24): một transaction ghi request + outbox.
 
     Quyền đã kiểm ở view qua Authorization; merchant lấy từ ngữ cảnh đã xác
@@ -97,13 +97,22 @@ def accept_ai_request(context: VerifiedContext, conversation_id, request_type: s
 
         if not Conversation.objects.filter(
                 id=conversation_id, **actor_scope(context)
-        ).exclude(status=Conversation.Status.DELETED).exists():
+        ).filter(status=Conversation.Status.ACTIVE).exists():
             raise not_found("Không tìm thấy cuộc trò chuyện.")
+    if request_type == AiRequest.RequestType.CHAT:
+        # Serialize admission per merchant/group in PostgreSQL, then check the actual count.
+        if connection.vendor == "postgresql":
+            scope_key = ("merchant:" + context.merchant_id if context.merchant_id
+                         else "group:" + (context.group_id or context.subject))
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                               ["posadvance:chat-admission:" + scope_key])
     payload = {"conversationId": str(conversation_id or ""),
                "requestType": request_type, "prompt": prompt,
                "effectiveAt": str(effective_at or ""), "context": request_context or {}}
+    values = {"id": request_id, "chat_delegation": context.chat_delegation} if request_id else {}
     request, created = create_scoped_resource(
-        AiRequest, context, idempotency_key, payload,
+        AiRequest, context, idempotency_key, payload, **values,
         conversation_id=conversation_id or None, request_type=request_type,
         prompt=prompt, effective_at=effective_at, context=request_context or {},
         deadline_at=timezone.now() + timedelta(
@@ -111,18 +120,37 @@ def accept_ai_request(context: VerifiedContext, conversation_id, request_type: s
     if not created:
         return request
 
+    if request_type == AiRequest.RequestType.CHAT and conversation_id:
+        from apps.conversation.services import save_user_message
+        # One persisted USER message per newly accepted CHAT; retries return the old request.
+        save_user_message(context, conversation_id, prompt, "ai-request:" + str(request.id))
+
     from apps.inference_runtime.services import check_quota
 
-    check_quota(context.merchant_id or "", AiRequest.objects.filter(
-        merchant_id=context.merchant_id or "",
-        status__in=[AiRequest.Status.ACCEPTED, AiRequest.Status.ROUTED,
+    from django.db.models import Q
+    quota_scope = ({"merchant_id": context.merchant_id} if context.merchant_id else
+                   {"merchant_id": "", "group_id": context.group_id or ""})
+    if not context.merchant_id and not context.group_id:
+        quota_scope["owner_subject"] = context.subject
+    queued_count = AiRequest.objects.filter(
+        **quota_scope, status__in=[AiRequest.Status.ACCEPTED, AiRequest.Status.ROUTED,
                     AiRequest.Status.CPU_RUNNING, AiRequest.Status.GPU_READY,
-                    AiRequest.Status.GPU_RUNNING]).exclude(id=request.id).count())
+                    AiRequest.Status.GPU_RUNNING, AiRequest.Status.CANCEL_REQUESTED]
+    ).filter(Q(deadline_at__isnull=True) | Q(deadline_at__gt=timezone.now())).exclude(id=request.id).count()
+    if context.merchant_id:
+        check_quota(context.merchant_id, queued_count)
+    elif request_type == AiRequest.RequestType.CHAT and queued_count >= settings.AI_MAX_QUEUED_PER_MERCHANT:
+        raise MachineServiceError("QUOTA_EXCEEDED", "Vượt hạn mức hàng đợi AI.", http_status=429)
     _enqueue_event("AI_REQUEST_ACCEPTED", TOPIC_REQUEST_ACCEPTED, request)
     _record_delivery(request)
     record_audit("ai_request.accepted", actor_subject=context.subject,
                  merchant_id=request.merchant_id, resource_type="ai_request",
                  resource_id=request.id, detail={"requestType": request_type})
+    # Plain CHAT has no CPU retrieval prerequisite. Route transactionally so
+    # the durable request is claimable even when Kafka delivery is delayed.
+    # Accepted and GPU_READY outbox events remain available for normal relay.
+    if request.request_type == AiRequest.RequestType.CHAT:
+        request = route_request(request.id)
     return request
 
 
@@ -154,6 +182,12 @@ def route_request(request_id) -> AiRequest:
         request.version += 1
         request.save(update_fields=["status", "version", "updated_at"])
         _enqueue_event("AI_STAGE_REQUESTED", TOPIC_STAGE_REQUESTED, request)
+        _record_delivery(request)
+    if request.request_type == AiRequest.RequestType.CHAT and request.status == AiRequest.Status.ROUTED:
+        request.status = AiRequest.Status.GPU_READY
+        request.version += 1
+        request.save(update_fields=["status", "version", "updated_at"])
+        _enqueue_event("AI_GPU_READY", TOPIC_STAGE_REQUESTED, request)
         _record_delivery(request)
     return request
 
@@ -331,6 +365,9 @@ def verify_answer(request: AiRequest, draft_answer: str,
         flags.append("MISSING_CITATION")
     else:
         status_value = AiAnswerValidation.ValidationStatus.PASS
+        if request.request_type == AiRequest.RequestType.CHAT and not items:
+            # PASS is structural only, not a legal or business-fact correctness assertion.
+            flags.append("UNVERIFIED_GENERAL_CHAT")
     return AiAnswerValidation.objects.create(
         request=request, evidence_snapshot=snapshot,
         validation_status=status_value, citation_count=len(cited),
@@ -346,6 +383,20 @@ def complete_request(request_id, draft_answer: str) -> AiRequest:
     request = AiRequest.objects.select_for_update().get(id=request_id)
     if request.status in TERMINAL_STATUSES:
         return request
+    if request.request_type == AiRequest.RequestType.CHAT and request.conversation_id:
+        from apps.conversation.models import Conversation
+        conversation = Conversation.objects.select_for_update().filter(
+            id=request.conversation_id, owner_subject=request.owner_subject,
+            group_id=request.group_id, merchant_id=request.merchant_id, store_id=request.store_id,
+            status=Conversation.Status.ACTIVE).first()
+        if conversation is None:
+            request.status = AiRequest.Status.CANCELLED
+            request.error_code = "CONVERSATION_UNAVAILABLE"
+            request.lease_expires_at = None
+            request.version += 1
+            request.save(update_fields=["status", "error_code", "lease_expires_at", "version", "updated_at"])
+            _record_delivery(request)
+            return request
     snapshot = request.evidence_snapshots.order_by("-created_at").first()
     facts_snapshot = request.business_fact_snapshots.order_by(
         "-created_at").first()
@@ -364,6 +415,8 @@ def complete_request(request_id, draft_answer: str) -> AiRequest:
         request.error_code = "MISSING_CITATION"
     else:
         request.status = AiRequest.Status.COMPLETED
+    if request.status == AiRequest.Status.COMPLETED and not request.conversation_id and request.request_type == AiRequest.RequestType.CHAT:
+        request.standalone_answer = draft_answer
     if request.status == AiRequest.Status.COMPLETED and request.conversation_id:
         citations = [{
             "index": index, "legalRevisionId": item.get("legalRevisionId"),
@@ -378,7 +431,13 @@ def complete_request(request_id, draft_answer: str) -> AiRequest:
         request.result_message_id = message.id
     request.version += 1
     request.save(update_fields=["status", "error_code", "result_message_id",
-                                "version", "updated_at"])
+                                "standalone_answer", "version", "updated_at"])
+    if request.request_type == AiRequest.RequestType.CHAT:
+        AiRequestStage.objects.update_or_create(request=request, stage=AiRequestStage.Stage.GENERATE,
+            defaults={"status": AiRequestStage.Status.SUCCEEDED, "finished_at": timezone.now()})
+        AiRequestStage.objects.update_or_create(request=request, stage=AiRequestStage.Stage.VERIFY,
+            defaults={"status": (AiRequestStage.Status.SUCCEEDED if request.status == AiRequest.Status.COMPLETED
+                                 else AiRequestStage.Status.FAILED), "finished_at": timezone.now()})
     _enqueue_event("AI_REQUEST_RESULT", TOPIC_REQUEST_EVENTS, request)
     _record_delivery(request)
     record_audit("ai_request.completed", actor_subject=request.owner_subject,
@@ -396,7 +455,8 @@ def cancel_request(context: VerifiedContext, request_id, expected_version: int,
     hủy khi đang chạy chỉ đặt CANCEL_REQUESTED để worker dừng an toàn."""
     request = AiRequest.objects.select_for_update().filter(
         id=request_id, **owned_scope_filters(context)).first()
-    if request is None:
+    if request is None or (request.request_type == AiRequest.RequestType.CHAT
+                           and not _request_scope_matches(request, context)):
         raise not_found("Không tìm thấy AI request.")
     if request.version != expected_version:
         raise MachineServiceError("STALE_REQUEST_VERSION",
@@ -422,7 +482,8 @@ def owned_request(context: VerifiedContext, request_id) -> AiRequest:
     """Lấy request của chính actor trong đúng phạm vi; khác tenant trả 404."""
     request = AiRequest.objects.filter(
         id=request_id, **owned_scope_filters(context)).first()
-    if request is None:
+    if request is None or (request.request_type == AiRequest.RequestType.CHAT
+                           and not _request_scope_matches(request, context)):
         raise not_found("Không tìm thấy AI request.")
     return request
 
@@ -469,7 +530,7 @@ def claim_ai_request(worker_subject: str, revalidator=None, *, worker_client_id=
     from django.db.models import Q
 
     from apps.common.authorization import (PERMISSION_AI_REQUEST_EXECUTE,
-                                           AuthorizationDenied,
+                                           AuthorizationDenied, revalidate_chat_request,
                                            revalidate_actor_permission)
 
     if worker_client_id is not None:
@@ -486,6 +547,8 @@ def claim_ai_request(worker_subject: str, revalidator=None, *, worker_client_id=
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
                            ["posadvance:worker-ai-generation"])
+        # Also settle expired/cancelled CHAT while the worker is polling.
+        maintain_chat_requests()
         worker = WorkerNode.objects.filter(worker_subject=worker_subject,
                                            client_id=worker_client_id).first()
         if worker is None or worker_availability(worker).status != AvailabilityStatus.READY:
@@ -503,6 +566,9 @@ def claim_ai_request(worker_subject: str, revalidator=None, *, worker_client_id=
         queued = queued.filter(request_type__in=request_types)
     candidates = list(queued.select_for_update(skip_locked=True).order_by("created_at")[:20])
     for request in candidates:
+        if request.request_type == AiRequest.RequestType.CHAT and request.fencing_token >= settings.JOB_MAX_ATTEMPTS:
+            _settle_chat_failure(request, "WORKER_RETRY_EXHAUSTED", now)
+            continue
         if request.deadline_at and request.deadline_at <= now:
             request.status = AiRequest.Status.TIMED_OUT
             request.error_code = "REQUEST_DEADLINE_EXCEEDED"
@@ -515,12 +581,13 @@ def claim_ai_request(worker_subject: str, revalidator=None, *, worker_client_id=
             if revalidator is not None:
                 revalidator(request)
             else:
-                context = revalidate_actor_permission(
+                context = (revalidate_chat_request(request, PERMISSION_AI_REQUEST_EXECUTE)
+                           if request.request_type == AiRequest.RequestType.CHAT else revalidate_actor_permission(
                     request.owner_subject, PERMISSION_AI_REQUEST_EXECUTE,
                     "ai_request", str(request.id),
                     merchant_id=request.merchant_id or None,
                     group_id=request.group_id or None,
-                    store_id=request.store_id or None)
+                    store_id=request.store_id or None))
                 if not _request_scope_matches(request, context):
                     raise AuthorizationDenied("Phạm vi thi hành đã thay đổi")
         except AuthorizationDenied:
@@ -548,6 +615,13 @@ def claim_ai_request(worker_subject: str, revalidator=None, *, worker_client_id=
         request.save(update_fields=["status", "claimed_by_worker",
                                     "fencing_token", "lease_expires_at",
                                     "heartbeat_at", "version", "updated_at"])
+        if request.request_type == AiRequest.RequestType.CHAT:
+            stage, _ = AiRequestStage.objects.get_or_create(request=request, stage=AiRequestStage.Stage.GENERATE)
+            stage.status = AiRequestStage.Status.RUNNING
+            stage.attempt_no += 1
+            stage.started_at = claimed_at
+            stage.finished_at = None
+            stage.save(update_fields=["status", "attempt_no", "started_at", "finished_at", "updated_at"])
         _record_delivery(request)
         return request
     return None
@@ -615,7 +689,7 @@ def _commit_ai_result(request_id, worker_subject: str, fencing_token: int,
     quả (CANCELLED), Authorization outage thì ném 503 và chưa publish.
     """
     from apps.common.authorization import (PERMISSION_AI_RESULT_PUBLISH,
-                                           AuthorizationDenied,
+                                           AuthorizationDenied, revalidate_chat_request,
                                            revalidate_actor_permission)
 
     existing = AiRequest.objects.select_for_update().filter(
@@ -627,6 +701,8 @@ def _commit_ai_result(request_id, worker_subject: str, fencing_token: int,
         raise conflict("STALE_FENCING_TOKEN", "Lease đã thuộc worker khác.")
     if existing.status == AiRequest.Status.CANCELLED:
         return existing
+    if not isinstance(draft_answer, str) or not draft_answer.strip():
+        raise conflict("EMPTY_AI_RESULT", "Worker chưa trả câu trả lời.")
     computed_hash = hashlib.sha256(draft_answer.encode("utf-8")).hexdigest()
     if result_hash and result_hash != computed_hash:
         raise conflict("RESULT_HASH_MISMATCH", "Hash kết quả chưa khớp nội dung.")
@@ -646,12 +722,13 @@ def _commit_ai_result(request_id, worker_subject: str, fencing_token: int,
         if revalidator is not None:
             revalidator(request)
         else:
-            context = revalidate_actor_permission(
+            context = (revalidate_chat_request(request, PERMISSION_AI_RESULT_PUBLISH)
+                       if request.request_type == AiRequest.RequestType.CHAT else revalidate_actor_permission(
                 request.owner_subject, PERMISSION_AI_RESULT_PUBLISH,
                 "ai_request", str(request.id),
                 merchant_id=request.merchant_id or None,
                     group_id=request.group_id or None,
-                    store_id=request.store_id or None)
+                    store_id=request.store_id or None))
             if not _request_scope_matches(request, context):
                 raise AuthorizationDenied("Phạm vi công bố đã thay đổi")
     except AuthorizationDenied:
@@ -676,11 +753,10 @@ def _commit_ai_result(request_id, worker_subject: str, fencing_token: int,
     request.result_hash = computed_hash
     request.save(update_fields=["result_hash", "updated_at"])
     completed = complete_request(request.id, draft_answer)
+    completed.lease_expires_at = None
     if completed.status == AiRequest.Status.COMPLETED:
         completed.published_at = timezone.now()
-        completed.lease_expires_at = None
-        completed.save(update_fields=["published_at", "lease_expires_at",
-                                      "updated_at"])
+    completed.save(update_fields=["published_at", "lease_expires_at", "updated_at"])
     return completed
 
 
@@ -758,3 +834,70 @@ def expire_stale_ai_leases(now=None) -> int:
         _record_delivery(request)
         count += 1
     return count
+
+
+def _settle_chat_failure(request, code, now):
+    """Called only under request row lock. No model output is persisted on failure."""
+    request.status = (AiRequest.Status.CANCELLED if request.status == AiRequest.Status.CANCEL_REQUESTED
+                      else AiRequest.Status.TIMED_OUT if code == "REQUEST_DEADLINE_EXCEEDED"
+                      else AiRequest.Status.FAILED)
+    request.error_code = "" if request.status == AiRequest.Status.CANCELLED else code
+    request.claimed_by_worker = ""
+    request.lease_expires_at = None
+    request.version += 1
+    request.save(update_fields=["status", "error_code", "claimed_by_worker",
+                                "lease_expires_at", "version", "updated_at"])
+    AiRequestStage.objects.filter(request=request, stage=AiRequestStage.Stage.GENERATE).update(
+        status=AiRequestStage.Status.FAILED, error_code=request.error_code, finished_at=now)
+    _record_delivery(request)
+
+
+@transaction.atomic
+def fail_chat_request(request_id, worker_subject, fencing_token, error_code):
+    allowed = {"MODEL_GENERATION_FAILED", "MODEL_OUTPUT_TRUNCATED", "CANCELLED_BY_REQUEST"}
+    if error_code not in allowed:
+        raise conflict("INVALID_WORKER_FAILURE", "Mã lỗi worker không được hỗ trợ.")
+    request = _locked_claimed_request(request_id, worker_subject, fencing_token)
+    if request.request_type != AiRequest.RequestType.CHAT or request.status not in (
+            AiRequest.Status.GPU_RUNNING, AiRequest.Status.CANCEL_REQUESTED):
+        raise conflict("INVALID_STATE", "Request không còn chạy.")
+    if error_code == "CANCELLED_BY_REQUEST" and request.status != AiRequest.Status.CANCEL_REQUESTED:
+        raise conflict("INVALID_STATE", "Request chưa được yêu cầu hủy.")
+    _settle_chat_failure(request, error_code, timezone.now())
+    return request
+
+
+@transaction.atomic
+def maintain_chat_requests(now=None, limit=100):
+    """Cloud-side sweep: deadlines settle even if the laptop never reconnects."""
+    from django.db.models import Q
+    moment = now or timezone.now()
+    active = [AiRequest.Status.ACCEPTED, AiRequest.Status.ROUTED, AiRequest.Status.GPU_READY,
+              AiRequest.Status.GPU_RUNNING, AiRequest.Status.CANCEL_REQUESTED]
+    rows = list(AiRequest.objects.select_for_update(skip_locked=True).filter(
+        request_type=AiRequest.RequestType.CHAT, status__in=active
+    ).filter(Q(deadline_at__lte=moment) |
+             Q(status__in=[AiRequest.Status.GPU_RUNNING, AiRequest.Status.CANCEL_REQUESTED],
+               lease_expires_at__lte=moment) |
+             Q(status__in=[AiRequest.Status.ACCEPTED, AiRequest.Status.ROUTED])
+    ).order_by("created_at")[:limit])
+    for request in rows:
+        if request.status == AiRequest.Status.CANCEL_REQUESTED:
+            _settle_chat_failure(request, "CANCELLED_BY_REQUEST", moment)
+        elif request.deadline_at and request.deadline_at <= moment:
+            _settle_chat_failure(request, "REQUEST_DEADLINE_EXCEEDED", moment)
+        elif request.fencing_token >= settings.JOB_MAX_ATTEMPTS:
+            _settle_chat_failure(request, "WORKER_RETRY_EXHAUSTED", moment)
+        elif request.status in (AiRequest.Status.ACCEPTED, AiRequest.Status.ROUTED):
+            if not request.chat_delegation:
+                _settle_chat_failure(request, "CHAT_DELEGATION_MISSING", moment)
+            else:
+                route_request(request.id)
+        else:
+            request.status = AiRequest.Status.GPU_READY
+            request.claimed_by_worker = ""
+            request.lease_expires_at = None
+            request.version += 1
+            request.save(update_fields=["status", "claimed_by_worker", "lease_expires_at", "version", "updated_at"])
+            _record_delivery(request)
+    return len(rows)

@@ -129,3 +129,83 @@ class HybridWorkerMvpTests(TestCase):
         reassigned = claim_ai_request("worker-b", lambda req: None, worker_client_id="worker-b")
         self.assertEqual(reassigned.id, first.id)
         self.assertGreater(reassigned.fencing_token, first.fencing_token)
+
+
+class ChatEndToEndTests(TestCase):
+    """Source regression for durable CHAT; provider and Core boundaries are controlled fixtures."""
+
+    def setUp(self):
+        from apps.common.authorization import VerifiedContext
+        self.context = VerifiedContext(subject="u-chat", merchant_id="m-chat")
+
+    def accept(self, conversation_id=None, key="chat-key"):
+        from apps.ai_orchestration.services import accept_ai_request
+        return accept_ai_request(self.context, conversation_id, "CHAT", "Xin chào",
+                                 None, {}, key)
+
+    def test_accept_claim_complete_poll_and_replay_standalone(self):
+        from unittest.mock import patch
+        from rest_framework.test import APIRequestFactory
+        from apps.ai_orchestration.models import AiRequest
+        from apps.ai_orchestration.services import claim_ai_request, commit_ai_result
+        from apps.ai_orchestration.views import AiRequestResultView
+        request = self.accept()
+        self.assertEqual(request.status, AiRequest.Status.GPU_READY)
+        self.assertEqual(self.accept().id, request.id)
+        claimed = claim_ai_request("worker", lambda req: None, request_types=["CHAT"])
+        completed = commit_ai_result(claimed.id, "worker", claimed.fencing_token,
+                                     "Chào bạn", revalidator=lambda req: None)
+        self.assertEqual(completed.status, AiRequest.Status.COMPLETED)
+        self.assertEqual(completed.standalone_answer, "Chào bạn")
+        repeated = commit_ai_result(claimed.id, "worker", claimed.fencing_token,
+                                    "Chào bạn", revalidator=lambda req: None)
+        self.assertEqual(repeated.id, completed.id)
+        with patch("apps.ai_orchestration.views.require_permission", return_value=self.context):
+            response = AiRequestResultView().get(APIRequestFactory().get("/"), claimed.id)
+        self.assertEqual(response.data["data"]["answer"], "Chào bạn")
+
+    def test_conversation_persists_one_user_and_one_assistant(self):
+        from apps.ai_orchestration.services import claim_ai_request, commit_ai_result
+        from apps.conversation.models import Conversation
+        conversation = Conversation.objects.create(owner_subject="u-chat", merchant_id="m-chat")
+        request = self.accept(conversation.id)
+        self.assertEqual(self.accept(conversation.id).id, request.id)
+        claimed = claim_ai_request("worker", lambda req: None, request_types=["CHAT"])
+        commit_ai_result(claimed.id, "worker", claimed.fencing_token,
+                         "Chào bạn", revalidator=lambda req: None)
+        commit_ai_result(claimed.id, "worker", claimed.fencing_token,
+                         "Chào bạn", revalidator=lambda req: None)
+        self.assertEqual(list(conversation.messages.values_list("role", "body")),
+                         [("USER", "Xin chào"), ("ASSISTANT", "Chào bạn")])
+
+    def test_deadline_settles_without_worker(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.ai_orchestration.models import AiRequest
+        from apps.ai_orchestration.services import maintain_chat_requests
+        request = self.accept()
+        AiRequest.objects.filter(id=request.id).update(deadline_at=timezone.now()-timedelta(seconds=1))
+        self.assertEqual(maintain_chat_requests(), 1)
+        request.refresh_from_db()
+        self.assertEqual(request.status, AiRequest.Status.TIMED_OUT)
+
+    def test_failure_and_cancel_are_terminal(self):
+        from apps.ai_orchestration.models import AiRequest
+        from apps.ai_orchestration.services import claim_ai_request, fail_chat_request, cancel_request
+        self.accept()
+        claimed = claim_ai_request("worker", lambda req: None, request_types=["CHAT"])
+        failed = fail_chat_request(claimed.id, "worker", claimed.fencing_token, "MODEL_GENERATION_FAILED")
+        self.assertEqual(failed.status, AiRequest.Status.FAILED)
+        self.accept(key="cancel-key")
+        claimed = claim_ai_request("worker", lambda req: None, request_types=["CHAT"])
+        cancel_request(self.context, claimed.id, claimed.version, "")
+        cancelled = fail_chat_request(claimed.id, "worker", claimed.fencing_token, "CANCELLED_BY_REQUEST")
+        self.assertEqual(cancelled.status, AiRequest.Status.CANCELLED)
+
+    def test_changed_scope_cannot_read_chat(self):
+        from apps.ai_orchestration.services import owned_request
+        from apps.common.authorization import VerifiedContext
+        from apps.common.errors import MachineServiceError
+        request = self.accept()
+        with self.assertRaises(MachineServiceError):
+            owned_request(VerifiedContext(subject="u-chat", merchant_id="m-chat", store_id="other"), request.id)

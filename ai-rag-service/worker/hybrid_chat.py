@@ -31,6 +31,10 @@ def trusted_url(value, *, loopback=False):
     return value.rstrip("/")
 
 
+class TruncatedGeneration(ValueError):
+    pass
+
+
 class HybridChat:
     def __init__(self, base, token_url, client_id, secret, ollama, model):
         self.base = trusted_url(base)
@@ -80,11 +84,15 @@ class HybridChat:
             "model": self.model, "stream": False, "think": "low", "keep_alive": "60s",
             "options": {"num_ctx": 1024, "num_predict": 192},
             "messages": [
-                {"role": "system", "content": "Trả lời bằng tiếng Việt. Không bịa nguồn pháp lý, "
-                 "không thực thi giao dịch, không yêu cầu thông tin bí mật."},
+                {"role": "system", "content": "Trả lời bằng tiếng Việt. Đây là CHAT tổng quát, "
+                 "không có dữ liệu nghiệp vụ hoặc nguồn pháp lý đã xác minh. "
+                 "Không khẳng định số liệu POS, quy định pháp luật hoặc nguồn chưa được cung cấp. "
+                 "Không thực thi giao dịch, không yêu cầu thông tin bí mật."},
                 {"role": "user", "content": prompt},
             ],
         }, timeout=100)
+        if result.get("done_reason") == "length":
+            raise TruncatedGeneration("Model output reached its limit")
         answer = result["message"]["content"]
         if not result.get("done") or not isinstance(answer, str) or not answer.strip():
             raise ValueError("Ollama không trả câu trả lời hoàn chỉnh")
@@ -114,9 +122,13 @@ class HybridChat:
         path = "/ai-requests/" + str(UUID(job["requestId"]))
         payload = {"fencingToken": int(job["fencingToken"])}
         if self.cloud(path + "/heartbeat", payload)["cancelRequested"]:
+            self.cloud(path + "/result", {**payload, "errorCode": "CANCELLED_BY_REQUEST"})
             return
 
         future = executor.submit(self.generate, job["prompt"])
+        cancelled = False
+        error_code = None
+        answer = None
         try:
             while True:
                 try:
@@ -124,23 +136,34 @@ class HybridChat:
                     break
                 except FutureTimeout:
                     if future.done():
-                        raise
+                        error_code = "MODEL_GENERATION_FAILED"
+                        break
                     self.heartbeat(True)
                     if self.cloud(path + "/heartbeat", payload)["cancelRequested"]:
-                        return
-            if self.cloud(path + "/heartbeat", payload)["cancelRequested"]:
-                return
+                        cancelled = True
+                        break
+                except TruncatedGeneration:
+                    error_code = "MODEL_OUTPUT_TRUNCATED"
+                    break
+                except (OSError, ValueError, KeyError, TypeError):
+                    error_code = "MODEL_GENERATION_FAILED"
+                    break
+        finally:
+            # Do not free the local slot while Ollama is still computing.
+            if not future.done():
+                try:
+                    future.result()
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass
+        if cancelled or self.cloud(path + "/heartbeat", payload)["cancelRequested"]:
+            self.cloud(path + "/result", {**payload, "errorCode": "CANCELLED_BY_REQUEST"})
+        elif error_code:
+            self.cloud(path + "/result", {**payload, "errorCode": error_code})
+        else:
             self.cloud(path + "/result", {
                 **payload, "draftAnswer": answer,
                 "resultHash": sha256(answer.encode()).hexdigest(),
             })
-        finally:
-            # Ollama có thể còn đang tính; giữ slot local cho tới khi request kết thúc.
-            if not future.done():
-                try:
-                    future.result()
-                except (OSError, ValueError, KeyError):
-                    pass
 
 
 def main():

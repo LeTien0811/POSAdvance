@@ -1,8 +1,10 @@
 import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Subscription, finalize } from 'rxjs';
+import { WorkspaceRequestContext } from '../../../../core/services/merchants/workspace-request-context.service';
 import { aiAcceptsRequest, aiAvailabilityHint, PortalStateComponent } from '@pos-advance/shared';
 import {
-  AiAssistantService, AiConversation, AiRequestState,
+  AiAssistantService, AiConversation, AiRequestState, AiResult,
 } from '../../../../core/services/ai/ai-assistant.service';
 
 /**
@@ -20,7 +22,7 @@ import {
       <header class="pb-4 border-b border-greyScale-100">
         <h1 class="title-h2">Trợ lý AI (AI Assistant)</h1>
         <p class="body-small mt-1">
-          Hỗ trợ tra cứu nghiệp vụ, chính sách và quy định trong phạm vi dữ liệu được phân quyền.
+          CHAT tổng quát. Dữ liệu nghiệp vụ và căn cứ pháp lý chưa được kết nối vào câu trả lời của phiên bản này.
         </p>
       </header>
 
@@ -71,6 +73,10 @@ import {
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <section aria-label="Lịch sử hội thoại" class="lg:col-span-4 pos-surface p-4 space-y-3">
             <h2 class="title-h3">Lịch sử hội thoại</h2>
+            <button type="button" class="btn-sm btn-secondary" [disabled]="busy() || activeRequest()"
+              (click)="newConversation()">Hội thoại mới</button>
+            <button type="button" class="btn-sm btn-tertiary" [disabled]="busy() || activeRequest()"
+              (click)="standalone()">Hỏi nhanh</button>
             @if (ai.loading()) {
               <pos-portal-state kind="loading" title="Đang tải" description="Đang tải lịch sử hội thoại." />
             } @else if (!ai.conversations().length) {
@@ -86,6 +92,8 @@ import {
                     <button
                       type="button"
                       (click)="open(conversation)"
+                      [disabled]="busy() || activeRequest()"
+                      [attr.aria-pressed]="selected()?.conversationId === conversation.conversationId"
                       class="w-full text-left py-2.5 px-2.5 rounded-md hover:bg-greyScale-50 transition flex items-center justify-between gap-2 cursor-pointer"
                     >
                       <span class="text-sm font-medium text-greyScale-900 truncate">
@@ -101,7 +109,7 @@ import {
 
           <div class="lg:col-span-8 flex flex-col gap-4">
             <section aria-label="Nội dung hội thoại" class="pos-surface p-5 space-y-3 min-h-[220px]">
-              <h2 class="title-h3">Nội dung trao đổi</h2>
+              <h2 class="title-h3">{{ selected()?.title || 'Hỏi nhanh' }}</h2>
               @for (message of ai.messages(); track message.messageId) {
                 <article class="p-3.5 rounded-lg border border-greyScale-100 bg-greyScale-25 space-y-2">
                   <div class="flex items-center justify-between gap-2 text-xs font-semibold text-greyScale-600">
@@ -145,12 +153,22 @@ import {
                   Gửi yêu cầu
                 </button>
               </div>
+              @if (result(); as answer) {
+                <article class="p-3 rounded-lg border border-greyScale-100">
+                  <h3 class="font-semibold">Kết quả yêu cầu</h3>
+                  <p class="whitespace-pre-wrap">{{ answer.answer }}</p>
+                  <p class="text-xs">CHAT tổng quát; chưa được đối chiếu nguồn nghiệp vụ hoặc pháp lý.</p>
+                </article>
+              }
               @if (pending(); as request) {
                 <div role="status" class="pos-alert pos-alert--info flex-wrap items-center">
                   <span class="font-mono text-xs">Yêu cầu {{ request.requestId }}: {{ request.status }}</span>
                   <div class="flex gap-2">
                     <button type="button" class="btn-sm btn-secondary" (click)="reconnect()">Kết nối lại trạng thái</button>
-                    <button type="button" class="btn-sm btn-tertiary" (click)="cancel()">Hủy yêu cầu</button>
+                    @if (activeRequest()) {
+                      <button type="button" class="btn-sm btn-tertiary" [disabled]="busy() || request.status === 'CANCEL_REQUESTED'" (click)="cancel()">Hủy yêu cầu</button>
+                    }
+                    @if (request.errorCode) { <span>{{ request.errorCode }}</span> }
                   </div>
                 </div>
               }
@@ -175,21 +193,50 @@ import {
 })
 export class AiAssistantPage implements OnInit, OnDestroy {
   readonly ai = inject(AiAssistantService);
+  private readonly workspace = inject(WorkspaceRequestContext);
   prompt = '';
   readonly pending = signal<AiRequestState | null>(null);
-  private pollTimer?: ReturnType<typeof setInterval>;
+  readonly result = signal<AiResult | null>(null);
+  readonly selected = signal<AiConversation | null>(null);
+  readonly busy = signal(false);
+  private scope = new Subscription();
+  private workspaceSub?: Subscription;
+  private pollTimer?: ReturnType<typeof setTimeout>;
+  private reloadTimer?: ReturnType<typeof setTimeout>;
+  private polling = false;
+  private destroyed = false;
+  private retryDraft?: { prompt: string; conversationId?: string; key: string };
+  private conversationKey?: string;
   private readonly onOnline = (): void => this.reconnect();
 
   ngOnInit(): void {
     if (!this.ai.configured) return;
-    this.ai.refreshAvailability().subscribe({ error: (e) => this.ai.noteError(e) });
-    this.ai.loadConversations().subscribe({ error: (e) => this.ai.noteError(e) });
+    this.workspaceSub = this.workspace.changed.subscribe(() => {
+      this.resetScope();
+      clearTimeout(this.reloadTimer);
+      this.reloadTimer = setTimeout(() => this.reloadAll(), 0);
+    });
+    this.reloadAll();
     window.addEventListener('online', this.onOnline);
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
     window.removeEventListener('online', this.onOnline);
-    clearInterval(this.pollTimer);
+    clearTimeout(this.reloadTimer);
+    this.workspaceSub?.unsubscribe();
+    this.resetScope();
+  }
+
+  private resetScope(): void {
+    clearTimeout(this.pollTimer);
+    this.scope.unsubscribe();
+    this.scope = new Subscription();
+    this.polling = false;
+    this.pending.set(null); this.result.set(null); this.selected.set(null);
+    this.retryDraft = undefined; this.conversationKey = undefined;
+    this.prompt = ''; this.busy.set(false);
+    this.ai.clear();
   }
 
   hint(): string {
@@ -197,69 +244,149 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     return availability ? aiAvailabilityHint(availability.status) : '';
   }
 
-  /** OFFLINE/SLEEPING/MAINTENANCE không nhận yêu cầu mới; lịch sử vẫn đọc được. */
+  activeRequest(): boolean {
+    const request = this.pending();
+    return !!request && !['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT', 'NEEDS_REVIEW'].includes(request.status);
+  }
+
   canSubmit(): boolean {
     const availability = this.ai.availability();
-    return !!availability && aiAcceptsRequest(availability.status);
+    return !this.busy() && !this.activeRequest() && !this.ai.accessDenied() &&
+      !this.ai.unauthenticated() && (!this.selected() || this.selected()?.status === 'ACTIVE') &&
+      !!availability && aiAcceptsRequest(availability.status);
   }
 
   open(conversation: AiConversation): void {
-    this.ai.loadMessages(conversation.conversationId)
-      .subscribe({ error: (e) => this.ai.noteError(e) });
+    if (this.busy() || this.activeRequest()) return;
+    this.selected.set(conversation); this.result.set(null); this.pending.set(null);
+    this.retryDraft = undefined;
+    this.ai.messages.set([]);
+    this.loadMessages(conversation.conversationId);
+  }
+
+  private loadMessages(id: string): void {
+    this.scope.add(this.ai.loadMessages(id).subscribe({ error: (e) => this.ai.noteError(e) }));
+  }
+
+  standalone(): void {
+    if (this.busy() || this.activeRequest()) return;
+    this.selected.set(null); this.result.set(null); this.pending.set(null);
+    this.retryDraft = undefined;
+    this.ai.messages.set([]);
+  }
+
+  newConversation(): void {
+    if (this.busy() || this.activeRequest()) return;
+    this.busy.set(true);
+    this.conversationKey ??= crypto.randomUUID();
+    this.scope.add(this.ai.createConversation('Hội thoại AI', this.conversationKey).pipe(
+      finalize(() => this.busy.set(false))
+    ).subscribe({
+      next: (conversation) => {
+        this.conversationKey = undefined;
+        this.selected.set(conversation); this.result.set(null); this.pending.set(null);
+        this.retryDraft = undefined; this.ai.messages.set([]);
+        this.scope.add(this.ai.loadConversations().subscribe({error: (e) => this.ai.noteError(e)}));
+      },
+      error: (e) => this.ai.noteError(e),
+    }));
   }
 
   submit(): void {
-    this.ai.submitRequest(this.prompt.trim()).subscribe({
-      next: (request) => { this.pending.set(request); this.prompt = ''; this.startPolling(); },
+    const prompt = this.prompt.trim();
+    if (!this.canSubmit() || !prompt) return;
+    const conversationId = this.selected()?.conversationId;
+    if (this.retryDraft?.prompt !== prompt || this.retryDraft?.conversationId !== conversationId) {
+      this.retryDraft = { prompt, conversationId, key: crypto.randomUUID() };
+    }
+    const draft = this.retryDraft!;
+    this.busy.set(true);
+    this.scope.add(this.ai.submitRequest(prompt, conversationId, draft.key).pipe(
+      finalize(() => this.busy.set(false))
+    ).subscribe({
+      next: (request) => {
+        this.retryDraft = undefined; this.prompt = ''; this.result.set(null);
+        this.ai.errorMessage.set(null); this.pending.set(request);
+        if (conversationId) this.loadMessages(conversationId);
+        this.applyState(request);
+      },
       error: (e) => this.ai.noteError(e),
-    });
+    }));
   }
 
   cancel(): void {
     const request = this.pending();
-    if (!request) return;
-    this.ai.cancelRequest(request).subscribe({
-      next: (state) => { this.pending.set(state); clearInterval(this.pollTimer); },
-      error: (e) => this.ai.noteError(e),
-    });
+    if (!request || !this.activeRequest() || this.busy()) return;
+    this.busy.set(true);
+    this.scope.add(this.ai.cancelRequest(request).pipe(finalize(() => this.busy.set(false))).subscribe({
+      next: (state) => this.applyState(state),
+      error: (e) => { this.ai.noteError(e); this.schedulePoll(); },
+    }));
   }
 
   reloadAll(): void {
-    if (!this.ai.configured) return;
-    this.ai.refreshAvailability().subscribe({ error: (e) => this.ai.noteError(e) });
-    this.ai.loadConversations().subscribe({ error: (e) => this.ai.noteError(e) });
+    if (!this.ai.configured || this.destroyed) return;
+    this.scope.add(this.ai.refreshAvailability().subscribe({error: (e) => this.ai.noteError(e)}));
+    this.scope.add(this.ai.loadConversations().subscribe({error: (e) => this.ai.noteError(e)}));
+    if (this.pending()) { this.reconnect(); return; }
+    this.scope.add(this.ai.listRequests().subscribe({
+      next: (requests) => {
+        if (this.pending() || this.busy()) return;
+        const chats = requests.filter((r) => r.requestType === 'CHAT');
+        const latest = chats.find((r) => !['COMPLETED','FAILED','CANCELLED','TIMED_OUT','NEEDS_REVIEW'].includes(r.status)) ?? chats[0];
+        if (latest) { this.pending.set(latest); this.applyState(latest); }
+      },
+      error: (e) => this.ai.noteError(e),
+    }));
   }
 
   reauthenticate(): void {
-    if (typeof window !== 'undefined') {
-      window.location.assign('/oauth2/authorization/keycloak');
-    }
+    window.location.assign('/oauth2/authorization/keycloak');
   }
 
-  /** Reconnect: poll lại trạng thái bền vững + availability, không gửi lại yêu cầu. */
   reconnect(): void {
-    this.ai.refreshAvailability().subscribe({ error: (e) => this.ai.noteError(e) });
-    const request = this.pending();
-    if (request) {
-      this.ai.requestStatus(request.requestId).subscribe({
-        next: (state) => this.pending.set(state),
+    if (this.destroyed || !this.ai.configured) return;
+    this.scope.add(this.ai.refreshAvailability().subscribe({error: (e) => this.ai.noteError(e)}));
+    if (this.pending()) this.pollOnce();
+    else this.reloadAll();
+  }
+
+  private applyState(state: AiRequestState): void {
+    const old = this.pending();
+    if (!old || old.requestId !== state.requestId || old.version > state.version) return;
+    this.pending.set(state);
+    clearTimeout(this.pollTimer);
+    if (state.status === 'COMPLETED') {
+      this.scope.add(this.ai.requestResult(state.requestId).subscribe({
+        next: (answer) => {
+          if (this.pending()?.requestId !== answer.requestId) return;
+          this.result.set(answer);
+          if (this.selected()?.conversationId === state.conversationId && state.conversationId) {
+            this.loadMessages(state.conversationId);
+          }
+        },
         error: (e) => this.ai.noteError(e),
-      });
+      }));
+    } else if (this.activeRequest()) {
+      this.schedulePoll();
     }
   }
 
-  private startPolling(): void {
-    clearInterval(this.pollTimer);
-    this.pollTimer = setInterval(() => {
-      const request = this.pending();
-      if (!request || ['COMPLETED', 'FAILED', 'CANCELLED'].includes(request.status)) {
-        clearInterval(this.pollTimer);
-        return;
-      }
-      this.ai.requestStatus(request.requestId).subscribe({
-        next: (state) => this.pending.set(state),
-        error: (e) => this.ai.noteError(e),
-      });
-    }, 3000);
+  private schedulePoll(): void {
+    clearTimeout(this.pollTimer);
+    if (!this.destroyed && this.activeRequest()) this.pollTimer = setTimeout(() => this.pollOnce(), 3000);
+  }
+
+  private pollOnce(): void {
+    const request = this.pending();
+    if (!request || this.polling || this.destroyed) return;
+    this.polling = true;
+    this.scope.add(this.ai.requestStatus(request.requestId).pipe(finalize(() => this.polling = false)).subscribe({
+      next: (state) => this.applyState(state),
+      error: (e) => {
+        this.ai.noteError(e);
+        if (e?.status !== 401 && e?.status !== 403 && e?.status !== 404) this.schedulePoll();
+      },
+    }));
   }
 }

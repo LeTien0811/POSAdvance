@@ -25,6 +25,7 @@ import org.springframework.security.web.server.csrf.CookieServerCsrfTokenReposit
 import org.springframework.security.web.server.csrf.CsrfToken;
 import org.springframework.security.web.server.csrf.ServerCsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.server.savedrequest.NoOpServerRequestCache;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.reactive.CorsConfigurationSource;
 import org.springframework.web.cors.reactive.UrlBasedCorsConfigurationSource;
@@ -74,6 +75,17 @@ public class SecurityConfig {
         boolean mobileExchange = method == HttpMethod.POST
                 && "/api/v1/auth/mobile/exchange".equals(path);
         return !safeMethod && !mobileExchange;
+    }
+
+    // Contract Spring Security: ServerWebExchangeMatcher.matches trả
+    // Mono<MatchResult>, không phải Mono<Boolean>. Lambda trả Boolean
+    // không compile với requireCsrfProtectionMatcher(ServerWebExchangeMatcher).
+    static ServerWebExchangeMatcher csrfProtectionMatcher() {
+        return exchange -> requiresCsrfProtection(
+                exchange.getRequest().getMethod(),
+                exchange.getRequest().getPath().value())
+                ? ServerWebExchangeMatcher.MatchResult.match()
+                : ServerWebExchangeMatcher.MatchResult.notMatch();
     }
 
     private static URI parseAllowedOrigin(String rawUrl, String propertyName) {
@@ -205,9 +217,7 @@ public class SecurityConfig {
                 .csrfTokenRepository(csrfRepository)
                 .csrfTokenRequestHandler(requestHandler)
                 // A1: app native chưa có cookie/CSRF khi đổi one-time code; code dùng một lần + state là bằng chứng.
-                .requireCsrfProtectionMatcher(exchange -> Mono.just(requiresCsrfProtection(
-                        exchange.getRequest().getMethod(),
-                        exchange.getRequest().getPath().value())))
+                .requireCsrfProtectionMatcher(csrfProtectionMatcher())
                 .cors(Customizer.withDefaults())
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers(HttpMethod.OPTIONS).permitAll()

@@ -198,6 +198,27 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         return moved;
     }
 
+    @Override
+    @Transactional
+    public void lockActiveCategory(String merchantId, String categoryId) {
+        if (isNullOrBlank(merchantId) || isNullOrBlank(categoryId)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        // Khóa trước, kiểm tra sau: trạng thái đọc được là trạng thái đã khóa,
+        // tắt/thay thế đồng thời phải chờ transaction gán sản phẩm kết thúc.
+        // @Transactional mặc định REQUIRED nên khóa tham gia transaction của
+        // caller (gán sản phẩm) và giữ tới khi transaction đó kết thúc.
+        Category category = lockCategory(categoryId.trim());
+        if (!"ACTIVE".equals(category.getStatus())) {
+            throw new BusinessException("CATEGORY_INACTIVE", HttpStatus.BAD_REQUEST);
+        }
+        if (!category.isInitialCategory()
+                && !assignmentRepository.existsByMerchantIdAndCategoryId(merchantId, categoryId.trim())) {
+            // Không lộ tồn tại danh mục của Merchant khác.
+            throw new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND);
+        }
+    }
+
     private Category lockCategory(String categoryId) {
         return categoryRepository.findByCategoryIdForUpdate(categoryId)
                 .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));

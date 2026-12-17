@@ -31,16 +31,21 @@ BEGIN
     -- merchant/customer: rời khỏi scope cũ cũng không được để lại
     -- credit vượt tổng CHARGE ở scope đó. Khóa advisory theo từng
     -- scope theo thứ tự cố định để tránh deadlock hai chiều.
+    -- Postgres: SELECT DISTINCT chỉ ORDER BY được biểu thức có trong
+    -- select list; ORDER BY merchant_id::text (cast không nằm trong
+    -- select list) bị reject lúc runtime. Distinct trong subquery rồi
+    -- sắp xếp ở ngoài theo đúng thứ tự khóa cố định.
     FOR scope IN
-        SELECT DISTINCT merchant_id, customer_id
-          FROM (VALUES
-                (CASE WHEN TG_OP = 'DELETE' THEN OLD.merchant_id ELSE NEW.merchant_id END,
-                 CASE WHEN TG_OP = 'DELETE' THEN OLD.customer_id ELSE NEW.customer_id END),
-                (CASE WHEN TG_OP = 'UPDATE' THEN OLD.merchant_id END,
-                 CASE WHEN TG_OP = 'UPDATE' THEN OLD.customer_id END)
-               ) AS s(merchant_id, customer_id)
-         WHERE merchant_id IS NOT NULL AND customer_id IS NOT NULL
-         ORDER BY merchant_id::text, customer_id::text
+        SELECT merchant_id, customer_id
+          FROM (SELECT DISTINCT merchant_id, customer_id
+                  FROM (VALUES
+                        (CASE WHEN TG_OP = 'DELETE' THEN OLD.merchant_id ELSE NEW.merchant_id END,
+                         CASE WHEN TG_OP = 'DELETE' THEN OLD.customer_id ELSE NEW.customer_id END),
+                        (CASE WHEN TG_OP = 'UPDATE' THEN OLD.merchant_id END,
+                         CASE WHEN TG_OP = 'UPDATE' THEN OLD.customer_id END)
+                       ) AS s(merchant_id, customer_id)
+                 WHERE merchant_id IS NOT NULL AND customer_id IS NOT NULL) d
+         ORDER BY merchant_id, customer_id
     LOOP
         PERFORM pg_advisory_xact_lock(
             hashtextextended(scope.merchant_id::text || ':' || scope.customer_id::text, 0));
@@ -125,12 +130,32 @@ CREATE OR REPLACE FUNCTION accounting_schema.guard_posting_mapping_no_approved_o
 RETURNS trigger
 LANGUAGE plpgsql
 AS $$
+DECLARE
+    scope RECORD;
 BEGIN
+    IF NEW.status <> 'APPROVED' AND (TG_OP <> 'UPDATE' OR OLD.status <> 'APPROVED') THEN
+        RETURN NEW;
+    END IF;
+    -- Khóa cả scope OLD lẫn NEW theo thứ tự cố định: UPDATE chuyển
+    -- merchant/event mà chỉ khóa NEW thì hai giao dịch hoán đổi scope
+    -- có thể khóa chéo/deadlock và kiểm tra chồng lấn trên snapshot cũ.
+    FOR scope IN
+        SELECT merchant_id, event_type
+          FROM (SELECT DISTINCT merchant_id, event_type
+                  FROM (VALUES
+                        (NEW.merchant_id, NEW.event_type),
+                        (CASE WHEN TG_OP = 'UPDATE' THEN OLD.merchant_id END,
+                         CASE WHEN TG_OP = 'UPDATE' THEN OLD.event_type END)
+                       ) AS s(merchant_id, event_type)
+                 WHERE merchant_id IS NOT NULL AND event_type IS NOT NULL) d
+         ORDER BY merchant_id, event_type
+    LOOP
+        PERFORM pg_advisory_xact_lock(
+            hashtextextended(scope.merchant_id::text || ':' || scope.event_type, 0));
+    END LOOP;
     IF NEW.status <> 'APPROVED' THEN
         RETURN NEW;
     END IF;
-    PERFORM pg_advisory_xact_lock(
-        hashtextextended(NEW.merchant_id || ':' || NEW.event_type, 0));
     IF EXISTS (
         SELECT 1
           FROM accounting_schema.posting_account_mappings other
@@ -175,3 +200,63 @@ END $$;
 
 ALTER TABLE authorization_schema.permissions
     VALIDATE CONSTRAINT ck_permissions_delegable_grant_classification;
+
+-- 4) Lock ordering allocation (V5_108) vs debt guard/service:
+--    Service lấy advisory theo Merchant+khách TRƯỚC rồi mới khóa
+--    CHARGE row; trigger V5_108 khóa entry row mà không lấy advisory,
+--    nên ghi allocation trực tiếp có thể giữ row lock rồi chờ advisory
+--    trong khi service giữ advisory chờ row lock (deadlock, một bên abort).
+--    Thay function V5_108 bằng bản lấy cùng advisory scope trước
+--    (đọc scope không khóa, rồi FOR UPDATE theo id như cũ).
+CREATE OR REPLACE FUNCTION finance_schema.validate_debt_allocation_amounts()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    scope_merchant UUID;
+    scope_customer UUID;
+    repayment_amount NUMERIC(19,2);
+    charge_amount NUMERIC(19,2);
+    allocated_to_repayment NUMERIC(19,2);
+    allocated_to_charge NUMERIC(19,2);
+BEGIN
+    SELECT merchant_id, customer_id INTO scope_merchant, scope_customer
+      FROM finance_schema.customer_debt_entries
+     WHERE id = NEW.charge_entry_id;
+    IF scope_merchant IS NOT NULL THEN
+        PERFORM pg_advisory_xact_lock(
+            hashtextextended(scope_merchant::text || ':' || scope_customer::text, 0));
+    END IF;
+
+    PERFORM 1 FROM finance_schema.customer_debt_entries
+     WHERE id IN (NEW.repayment_entry_id, NEW.charge_entry_id)
+     ORDER BY id
+       FOR UPDATE;
+
+    SELECT amount INTO repayment_amount
+      FROM finance_schema.customer_debt_entries
+     WHERE id = NEW.repayment_entry_id;
+    SELECT amount INTO charge_amount
+      FROM finance_schema.customer_debt_entries
+     WHERE id = NEW.charge_entry_id;
+
+    SELECT COALESCE(SUM(amount),0) INTO allocated_to_repayment
+      FROM finance_schema.customer_debt_allocations
+     WHERE repayment_entry_id = NEW.repayment_entry_id
+       AND id <> NEW.id;
+    SELECT COALESCE(SUM(amount),0) INTO allocated_to_charge
+      FROM finance_schema.customer_debt_allocations
+     WHERE charge_entry_id = NEW.charge_entry_id
+       AND id <> NEW.id;
+
+    IF allocated_to_repayment + NEW.amount > repayment_amount THEN
+        RAISE EXCEPTION 'DEBT_ALLOCATION_EXCEEDS_REPAYMENT_AMOUNT'
+            USING ERRCODE = '23514';
+    END IF;
+    IF allocated_to_charge + NEW.amount > charge_amount THEN
+        RAISE EXCEPTION 'DEBT_ALLOCATION_EXCEEDS_CHARGE_AMOUNT'
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;

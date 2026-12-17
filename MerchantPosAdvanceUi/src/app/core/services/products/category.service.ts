@@ -355,7 +355,8 @@ export class CategoryService {
       status: (data as any).status ?? null,
       description: data.description || '',
       sortOrder: data.sortOrder ?? null,
-      expectedVersion: data.expectedVersion ?? null,
+      // expectedVersion chỉ có nghĩa khi cập nhật (optimistic locking),
+      // không gửi khi tạo mới.
     };
 
     return this.apiService
@@ -382,6 +383,11 @@ export class CategoryService {
       status: (data as any).status ?? null,
       description: data.description ?? '',
       sortOrder: data.sortOrder ?? null,
+      // Optimistic locking end-to-end: page gửi version đã đọc, service phải
+      // chuyển tiếp vào payload PUT để backend so với version hiện tại;
+      // thiếu trường này thì kiểm tra CATEGORY_VERSION_CONFLICT không bao
+      // giờ kích hoạt. Caller cũ không gửi sẽ là null (backend bỏ qua).
+      expectedVersion: data.expectedVersion ?? null,
     };
     return this.apiService
       .put<ApiResponse<Category> | Category>(`${this.baseUrl}/${encodeURIComponent(categoryId)}`, payload)

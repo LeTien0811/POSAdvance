@@ -9,6 +9,7 @@ import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.utils.CleanNewEntityUtils;
 import com.posadvance.platform.price.api.enums.PriceTaxBasis;
 import com.posadvance.platform.product.api.AtomicProductCreateApi;
+import com.posadvance.platform.product.api.UnitOfMeasureApi;
 import com.posadvance.platform.product.api.enums.ProductKind;
 import com.posadvance.platform.product.api.enums.VatClassification;
 import com.posadvance.platform.product.internal.entity.MerchantProductAssignment;
@@ -39,6 +40,8 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
     private final ProductCategoryAssignmentQueryApi categoryAssignmentQueryApi;
     private final ProductPricingInitializationApi pricingInitializationApi;
     private final CurrentActorContextProvider actorProvider;
+    private final ProductCapabilityService capabilityService;
+    private final UnitOfMeasureApi unitOfMeasureApi;
     private final JdbcTemplate jdbcTemplate;
 
     // --- Hàm phụ trợ ---
@@ -90,6 +93,33 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
         }
     }
 
+    /**
+     * Khôi phục kiểm tra ProductKind theo Business Capability tại điểm tạo
+     * nguyên tử, để mọi caller (tạo thường, adopt template, copy-on-customize)
+     * đều chịu cùng một quy tắc thay vì chỉ một số luồng tự kiểm tra:
+     * Merchant chưa cấu hình hoạt động kinh doanh thì fail-closed; không khai
+     * ProductKind thì chỉ dùng loại mặc định khi capability xác định duy nhất
+     * một loại (MIXED bắt buộc khai tường minh); loại đã khai phải được
+     * capability cho phép. Package-private để test trực tiếp không cần mock.
+     */
+    static ProductKind resolveProductKind(ProductKind requested, boolean trackInventory,
+            ProductCapabilityService.ProductKindCapability capability) {
+        if (capability == null || !capability.configured()) {
+            throw new BusinessException("BUSINESS_CAPABILITY_UNCONFIGURED", HttpStatus.CONFLICT);
+        }
+        ProductKind resolved = requested != null ? requested : capability.defaultKind();
+        if (resolved == null) {
+            throw new BusinessException("PRODUCT_KIND_REQUIRED", HttpStatus.BAD_REQUEST);
+        }
+        if (!capability.supports(resolved)) {
+            throw new BusinessException("PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY", HttpStatus.BAD_REQUEST);
+        }
+        if (resolved == ProductKind.SERVICE && trackInventory) {
+            throw new BusinessException("SERVICE_INVENTORY_TRACKING_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
+        }
+        return resolved;
+    }
+
     // --- Nghiệp vụ chính ---
 
     @Override
@@ -97,6 +127,18 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
     public Result create(Command command) {
         validateCommand(command);
         CurrentActorContext actor = requireMerchantActor();
+        // ProductKind phải khớp Business Capability của Merchant (khôi phục
+        // validation bị mất do stale-base); loại đã phân giải được ghi xuống
+        // thay vì giá trị thô từ caller, kể cả khi caller không khai và
+        // capability có loại mặc định duy nhất.
+        ProductKind productKind = resolveProductKind(command.productKind(),
+                command.trackInventory(),
+                capabilityService.resolveForMerchant(actor.merchantId()));
+        // Đơn vị gốc phải thuộc danh mục UoM chuẩn SYSTEM đang ACTIVE
+        // (UNIT_NOT_FOUND / UNIT_INACTIVE từ UnitOfMeasureApi); lưu mã chuẩn
+        // hoá của danh mục thay vì chuỗi tự do từ client.
+        String canonicalUnitCode = unitOfMeasureApi
+                .requireActiveCanonicalUnit(command.unitCode()).code();
         String sku = CleanNewEntityUtils.cleanField(command.sku());
         String barcode = CleanNewEntityUtils.cleanField(command.barcode());
         requireSkuBarcodeUnique(actor.merchantId(), sku, barcode);
@@ -106,7 +148,7 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
                 .description(CleanNewEntityUtils.cleanField(command.description()))
                 .sku(sku)
                 .barcode(barcode)
-                .unitCode(CleanNewEntityUtils.cleanField(command.unitCode()))
+                .unitCode(canonicalUnitCode)
                 .status("ACTIVE")
                 .vatClassification(command.vatClassification().name())
                 .build());
@@ -114,7 +156,7 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
         // merchant_products la bang mirror legacy, chi UPDATE neu co dong.
         jdbcTemplate.update("UPDATE product_schema.products SET product_type = ?, product_kind = ? WHERE product_id = ?",
                 command.productType() == null ? null : command.productType().name(),
-                command.productKind() == null ? null : command.productKind().name(),
+                productKind.name(),
                 saved.getProductId());
         jdbcTemplate.update("UPDATE product_schema.merchant_products SET product_type = ? WHERE product_id = ? AND merchant_id = ?",
                 command.productType() == null ? null : command.productType().name(),

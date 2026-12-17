@@ -1,0 +1,46 @@
+package com.example.GateWayFintech.config;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.server.RequestPath;
+import org.springframework.http.server.reactive.ServerHttpRequest;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
+import org.springframework.web.server.ServerWebExchange;
+
+// Contract: matcher phải trả Mono<MatchResult>; chỉ POST exchange được miễn CSRF.
+class SecurityConfigCsrfMatcherTest {
+
+    private ServerWebExchange exchange(HttpMethod method, String path) {
+        ServerWebExchange exchange = mock(ServerWebExchange.class);
+        ServerHttpRequest request = mock(ServerHttpRequest.class);
+        RequestPath requestPath = mock(RequestPath.class);
+        when(exchange.getRequest()).thenReturn(request);
+        when(request.getMethod()).thenReturn(method);
+        when(request.getPath()).thenReturn(requestPath);
+        when(requestPath.value()).thenReturn(path);
+        return exchange;
+    }
+
+    private boolean matches(HttpMethod method, String path) {
+        ServerWebExchangeMatcher.MatchResult result =
+                SecurityConfig.csrfProtectionMatcher().matches(exchange(method, path)).block();
+        return result != null && result.isMatch();
+    }
+
+    @Test
+    void mutationRequiresCsrf() {
+        assertTrue(matches(HttpMethod.POST, "/api/v1/orders"));
+        assertTrue(matches(HttpMethod.DELETE, "/api/v1/auth/logout"));
+    }
+
+    @Test
+    void mobileExchangeAndSafeMethodsExempt() {
+        assertFalse(matches(HttpMethod.POST, "/api/v1/auth/mobile/exchange"));
+        assertFalse(matches(HttpMethod.GET, "/api/v1/me"));
+    }
+}

@@ -11,13 +11,15 @@ import { AuthorizationFacade } from '../../../../../../core/authorization/author
 import { HasPermissionDirective } from '../../../../../../core/authorization/has-permission.directive';
 import { PERMISSIONS } from '../../../../../../core/authorization/permissions';
 import { BusinessRoleDefinition, SystemPermission, RoleAudit, permissionGroups, capabilityLabel } from '../../../../../../core/models/staff-access.model';
-import { PERMISSION_RESOURCE_LABELS, permissionLabel } from '../../../../../../core/models/permission-labels';
 import { SearchBarComponent } from '../../../../../../shared/components/search-bar/search-bar.component';
+import { permissionLabel } from '../../../../../../core/models/permission-labels';
 import { ROLE_AUDIT_LABELS } from '../../models/role-audit.labels';
 @Component({selector: 'app-role-management', standalone: true, imports: [CommonModule, FormsModule, TableModule, DialogModule, SkeletonModule, HasPermissionDirective, SearchBarComponent], templateUrl: './role-management.page.html', changeDetection: ChangeDetectionStrategy.OnPush})
 export class RoleManagementPage {
   readonly authorization = inject(AuthorizationFacade);
   get permissions() { return PERMISSIONS; }
+  readonly capabilityLabel = capabilityLabel;
+  readonly permissionLabel = permissionLabel;
   get auditLabels() { return ROLE_AUDIT_LABELS; }
   private readonly service = inject(RoleManagementService);
   private readonly destroy = inject(DestroyRef);
@@ -29,9 +31,23 @@ export class RoleManagementPage {
   readonly catalog = signal<SystemPermission[]>([]); readonly selectedIds = signal<string[]>([]);
   readonly permSearch = signal('');
   readonly collapsedGroups = signal<Record<string, boolean>>({});
-  readonly resourceLabels = PERMISSION_RESOURCE_LABELS;
-  readonly permissionLabel = permissionLabel;
-  readonly capabilityLabel = capabilityLabel;
+  readonly resourceLabels: Record<string, string> = {
+    WORKSPACE: 'Không gian làm việc & Tổng quan',
+    MERCHANT: 'Doanh nghiệp (Merchant)',
+    STORE: 'Cửa hàng (Store)',
+    MEMBERSHIP: 'Thành viên & Nhân sự',
+    AUTHORIZATION: 'Phân quyền & Vai trò',
+    CATEGORY: 'Danh mục ngành hàng',
+    PRODUCT: 'Sản phẩm & Hàng hóa',
+    PRICING: 'Giá bán & Khuyến mãi',
+    INVENTORY: 'Kho hàng & Tồn kho',
+    STOCK: 'Nhập xuất & Điều chuyển kho',
+    ORDER: 'Bán hàng & Đơn hàng',
+    FINANCE: 'Tài chính & Thanh toán',
+    ACCOUNTING: 'Kế toán & Hồ sơ thuế',
+    POLICY: 'Chính sách vận hành',
+    KPI: 'Chỉ tiêu & Hiệu suất (KPI)',
+  };
   readonly matrix = computed(() => {
     const list = this.catalog();
     const q = this.permSearch().trim().toLowerCase();
@@ -68,18 +84,9 @@ export class RoleManagementPage {
   readonly transferOpen = signal(false); readonly steward = signal(''); readonly reason = signal('');
   readonly auditOpen = signal(false); readonly auditRows = signal<RoleAudit[]>([]); readonly auditTotal = signal(0); readonly auditLoading = signal(false); readonly auditError = signal<string | null>(null);
   readonly canEdit = computed(() => this.creating() ? this.authorization.can(PERMISSIONS.AUTHORIZATION.ROLE_MANAGEMENT) : !!this.selected()?.editable && this.authorization.can(PERMISSIONS.AUTHORIZATION.ROLE_MANAGEMENT));
-  readonly canSave = computed(() => this.canEdit() && !this.editorLoading() && !this.editorError() && !!this.name().trim() && !!this.description().trim() && /^[A-Z][A-Z0-9_]{2,63}$/.test(this.code()) && this.selectedIds().length > 0 && this.selectedIds().every(id => this.isExistingPermission(id) || this.catalog().some(p => p.permissionId === id && this.canSelectPermission(p))));
-  // Quyền đã gán sẵn cho Role đang sửa được bảo toàn kể cả khi actor
-  // không cấp mới được (protected/chưa phân loại); backend cũng bảo toàn.
-  isExistingPermission(id: string): boolean {
-    return !!this.selected()?.permissions.some(p => p.permissionId === id);
-  }
+  readonly canSave = computed(() => this.canEdit() && !this.editorLoading() && !this.editorError() && !!this.name().trim() && !!this.description().trim() && /^[A-Z][A-Z0-9_]{2,63}$/.test(this.code()) && this.selectedIds().length > 0 && this.selectedIds().every(id => this.catalog().some(p => p.permissionId === id && this.canSelectPermission(p))));
   canSelectPermission(permission: SystemPermission): boolean {
     if (permission.status !== 'ACTIVE') return false;
-    // Fail-closed (REVIEW-05): chỉ grantable === true mới chọn mới được.
-    // grantable vắng mặt (contract cũ/thiếu dữ liệu) không suy diễn thành
-    // được cấp; quyền đã gán sẵn được bảo toàn read-only, không qua đây.
-    if (permission.grantable !== true) return false;
     if (this.roleScope() === 'STORE') return permission.permissionScope === 'STORE';
     return permission.permissionScope === 'MERCHANT' || permission.permissionScope === 'STORE';
   }
@@ -106,16 +113,7 @@ export class RoleManagementPage {
     }
     this.service.catalog().pipe(finalize(() => this.editorLoading.set(false)), takeUntilDestroyed(this.destroy)).subscribe({next: list => this.catalog.set(list), error: () => this.editorError.set('Không thể tải Permission Catalog. Không thể lưu khi chưa xác minh quyền. Nhà quản trị hệ thống quản lý các định nghĩa này.')});
   }
-  togglePermission(id: string, checked: boolean) {
-    // Quyền đã gán mà actor không cấp mới được: bảo toàn read-only, không
-    // bỏ chọn/chọn lại qua editor (backend cũng chặn thay đổi tập quyền).
-    const existing = this.catalog().find(p => p.permissionId === id);
-    if (this.isExistingPermission(id) && (!existing || !this.canSelectPermission(existing))) return;
-    // Không cho chọn mới quyền không grantable (kể cả grantable vắng mặt).
-    if (checked && !this.isExistingPermission(id)
-        && !this.catalog().some(p => p.permissionId === id && this.canSelectPermission(p))) return;
-    this.selectedIds.update(ids => checked ? [...new Set([...ids, id])] : ids.filter(value => value !== id));
-  }
+  togglePermission(id: string, checked: boolean) { this.selectedIds.update(ids => checked ? [...new Set([...ids, id])] : ids.filter(value => value !== id)); }
   save() {
     if(!this.canSave() || this.busy()) return;
     const role = this.selected(); const command = {code: this.code(), name: this.name().trim(), description: this.description().trim(), permissionCodes: this.selectedIds().map(permissionId => ({permissionId})), ...(role ? {version: role.version} : {roleScope: this.roleScope()})};

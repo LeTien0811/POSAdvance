@@ -18,9 +18,9 @@ class _TasksScreenState extends State<TasksScreen> {
       if (rows.isEmpty) return const Center(child: Text('Không có nghĩa vụ chờ xử lý.'));
       return ListView.builder(itemCount: rows.length, itemBuilder: (_, i) {
         final r = rows[i];
-        return ListTile(title: Text(r.eventType ?? r.id),
-          subtitle: Text(r.status),
-          trailing: r.amount == null ? null : Text('${r.amount}'));
+        return ListTile(title: Text(r.sourceType ?? r.eventKey ?? r.id),
+          subtitle: Text(r.retryCount == null || r.retryCount == 0 ? r.status : '${r.status} · thử lại ${r.retryCount} lần'),
+          trailing: r.totalAmount == null ? null : Text('${r.totalAmount}'));
       });
     }),
   );

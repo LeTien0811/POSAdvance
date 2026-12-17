@@ -259,3 +259,13 @@ export interface LotAllocationPreviewResult {
   totalAllocatedQty: number; shortageQty: number; isFullyAllocated: boolean;
   pickingPolicy: string; allocatedLots: LotAllocationPreviewItem[];
 }
+
+// Chốt sổ kho cuối ngày (backend StockDailyCloseController, quyền INVENTORY_ADJUST;
+// duy nhất theo cửa hàng + ngày nghiệp vụ, create trả bản nháp hiện có nếu đã tạo)
+export interface StockDailyCloseRequest { storeId: string; businessDate: string; notes?: string; }
+export interface StockDailyCloseResponse {
+  id: string; merchantId?: string; storeId: string; businessDate: string;
+  status: StockDocumentStatus; notes?: string; postedAt?: string; createdAt?: string;
+  totalSoldQty?: number; movementCount?: number;
+  items?: { merchantProductId: string; productName?: string; soldQty?: number; closingQty?: number }[];
+}

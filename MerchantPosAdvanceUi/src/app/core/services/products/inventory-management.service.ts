@@ -11,6 +11,8 @@ import {
   StockLotItem,
   StoreLotPriorityItem,
   LotAllocationPreviewResult,
+  StockDailyCloseRequest,
+  StockDailyCloseResponse,
 } from '../../../shared/interfaces/inventory-management.interface';
 import { StoreProductManagementItem } from '../../../shared/interfaces/product-management.interface';
 import { inject, Injectable, signal } from '@angular/core';
@@ -288,5 +290,15 @@ export class InventoryManagementService {
       requestedQty: number; policy: 'FEFO' | 'FIFO' }) {
     return this.apiService.post<{data: LotAllocationPreviewResult}>('/api/v1/inventory/lots/preview-allocation', payload)
       .pipe(timeout(20000), map(res => res.data));
+  }
+  // Chốt sổ cuối ngày: tạo/lấy bản nháp theo ngày, ghi sổ chính thức khi xác nhận
+  createOrGetDailyClose(payload: StockDailyCloseRequest) {
+    return this.apiService.post<{data: StockDailyCloseResponse}>('/api/v1/catalog/stock-daily-closes', payload).pipe(timeout(20000), map(res => res.data));
+  }
+  postDailyClose(id: string) {
+    return this.apiService.post<{data: StockDailyCloseResponse}>(`/api/v1/catalog/stock-daily-closes/${encodeURIComponent(id)}/post`, {}).pipe(timeout(20000), map(res => res.data));
+  }
+  getDailyClose(id: string) {
+    return this.apiService.get<{data: StockDailyCloseResponse}>(`/api/v1/catalog/stock-daily-closes/${encodeURIComponent(id)}`).pipe(timeout(20000), map(res => res.data));
   }
 }

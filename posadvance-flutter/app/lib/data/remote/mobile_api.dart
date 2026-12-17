@@ -69,10 +69,16 @@ class DebtBalance {
 
 class PostingObligation {
   const PostingObligation(
-      {required this.id, required this.status, this.eventType, this.amount});
+      {required this.id, required this.status, this.sourceType,
+      this.eventKey, this.totalAmount, this.retryCount});
   final String id, status;
-  final String? eventType;
-  final num? amount;
+  // Contract thật của Backend ObligationSummary (PostingObligationReadService):
+  // sourceType/eventKey/totalAmount — không có eventType/amount. Đọc sai tên
+  // field khiến tiêu đề luôn rơi về id và số tiền không bao giờ hiện.
+  final String? sourceType;
+  final String? eventKey;
+  final num? totalAmount;
+  final int? retryCount;
   factory PostingObligation.fromJson(Map<String, dynamic> j) {
     final id = j['id']?.toString();
     final status = j['status'];
@@ -80,12 +86,23 @@ class PostingObligation {
       throw const ApiException('Dữ liệu nghĩa vụ không đúng contract.',
           code: 'INVALID_RESPONSE');
     }
-    final rawAmount = j['amount'];
+    // totalAmount optional, nhưng Backend đã gửi thì phải parse được;
+    // không lặng lẽ ẩn số tiền khi DTO lệch contract.
+    final rawAmount = j['totalAmount'];
+    final amount = rawAmount is num
+        ? rawAmount
+        : num.tryParse('${rawAmount ?? ''}');
+    if (j.containsKey('totalAmount') && rawAmount != null && amount == null) {
+      throw const ApiException('Dữ liệu nghĩa vụ không đúng contract.',
+          code: 'INVALID_RESPONSE');
+    }
     return PostingObligation(
       id: id,
       status: status,
-      eventType: j['eventType']?.toString(),
-      amount: rawAmount is num ? rawAmount : num.tryParse('${rawAmount ?? ''}'),
+      sourceType: j['sourceType']?.toString(),
+      eventKey: j['eventKey']?.toString(),
+      totalAmount: amount,
+      retryCount: int.tryParse('${j['retryCount'] ?? ''}'),
     );
   }
 }

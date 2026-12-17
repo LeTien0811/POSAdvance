@@ -1,11 +1,11 @@
 <div class="p-4 md:p-6 space-y-5">
   <header class="flex flex-wrap gap-3 items-center justify-between"><div><h1 class="title-h2">Vai trò & Phân quyền</h1><p class="text-greyScale-600 mt-1">Vai trò doanh nghiệp, quyền hệ thống và lịch sử thay đổi.</p></div><button *hasPermission="permissions.AUTHORIZATION.ROLE_MANAGEMENT" class="btn-md bg-primary-300 text-white" (click)="open()">Tạo vai trò</button></header>
   <app-search-bar placeholder="Tìm tên hoặc mã vai trò" (search)="search($event)" />
-  @if (notice()) { <div role="status" class="pos-alert pos-alert--info">{{notice()}}</div> }
-  @if (error()) { <div role="alert" class="pos-alert pos-alert--error items-center"><span>{{error()}}</span><button type="button" class="btn-sm btn-secondary shrink-0" (click)="load()">Thử lại</button></div> }
+  @if (notice()) { <p role="status" class="p-3 bg-primary-25 rounded-lg">{{notice()}}</p> }
+  @if (error()) { <div role="alert" class="p-4 bg-white text-alertError-200">{{error()}} <button class="btn-md" (click)="load()">Thử lại</button></div> }
   <p-table [value]="rows()" [lazy]="true" (onLazyLoad)="load($event)" [paginator]="true" [rows]="size()" [first]="page()*size()" [totalRecords]="total()" [rowsPerPageOptions]="[10,20,50]" [rowHover]="true" [scrollable]="true" [loading]="loading()" [tableStyle]="{'min-width':'65rem'}">
-    <ng-template pTemplate="header"><tr><th>Vai trò / Mã</th><th>Loại</th><th>Trạng thái</th><th class="text-right">Quyền</th><th class="text-right">Staff được gán</th><th>Người quản lý</th><th>Ngày tạo</th><th>Thao tác</th></tr></ng-template>
-    <ng-template pTemplate="body" let-role><tr><td><button type="button" class="font-semibold text-primary-300 text-left cursor-pointer hover:underline" (click)="open(role)">{{role.name}}</button><span class="block text-xs font-mono text-greyScale-500">{{role.code}}</span></td><td><span class="pos-status">{{role.roleScope}}</span></td><td><span class="pos-status" [class.pos-status--success]="role.status === 'ACTIVE'" [class.pos-status--warning]="role.status !== 'ACTIVE'">{{role.status}}</span></td><td class="text-right font-mono tabular-nums">{{role.permissions.length}}</td><td class="text-right font-mono tabular-nums">{{role.assignmentCountAvailable ? role.assignedStaffCount : '-'}}</td><td class="max-w-40 truncate" [title]="role.createdBy ?? ''">{{role.roleScope === 'SYSTEM' ? 'Hệ thống' : role.createdBy || 'Legacy: chưa xác định'}}</td><td class="tabular-nums">{{role.createdAt | date:'dd/MM/yyyy'}}</td><td><div class="flex gap-2 flex-wrap">
+    <ng-template pTemplate="header"><tr><th>Vai trò / Mã</th><th>Loại</th><th>Trạng thái</th><th>Quyền</th><th>Staff được gán</th><th>Người quản lý</th><th>Ngày tạo</th><th>Thao tác</th></tr></ng-template>
+    <ng-template pTemplate="body" let-role><tr><td><button class="font-semibold text-primary-300 text-left" (click)="open(role)">{{role.name}}</button><span class="block text-xs text-greyScale-600">{{role.code}}</span></td><td><span class="px-2 py-1 rounded bg-greyScale-100">{{role.roleScope}}</span></td><td>{{role.status}}</td><td>{{role.permissions.length}}</td><td>{{role.assignmentCountAvailable ? role.assignedStaffCount : '—'}}</td><td class="max-w-40 truncate" [title]="role.createdBy ?? ''">{{role.roleScope === 'SYSTEM' ? 'Hệ thống' : role.createdBy || 'Legacy: chưa xác định'}}</td><td>{{role.createdAt | date:'dd/MM/yyyy'}}</td><td><div class="flex gap-2 flex-wrap">
       <button class="btn-sm border border-greyScale-200" (click)="open(role)">{{role.editable ? 'Sửa / Chi tiết' : 'Chi tiết'}}</button>
       @if(role.statusEditable) { <button *hasPermission="permissions.AUTHORIZATION.ROLE_MANAGEMENT" class="btn-sm border border-greyScale-200" (click)="askStatus(role)">{{role.status === 'ACTIVE' ? 'Vô hiệu hóa' : 'Kích hoạt'}}</button> }
       <button *hasPermission="permissions.AUTHORIZATION.AUTHORIZATION_AUDIT" class="btn-sm border border-greyScale-200" (click)="openHistory(role)">Lịch sử</button>
@@ -95,22 +95,20 @@
                       type="checkbox"
                       class="mt-1 rounded text-primary-300 focus:ring-primary-300 cursor-pointer"
                       [checked]="selectedIds().includes(permission.permissionId)"
-                      [disabled]="!canEdit() || !canSelectPermission(permission)"
+                      [disabled]="!canEdit() || (!canSelectPermission(permission) && !selectedIds().includes(permission.permissionId))"
                       (change)="togglePermission(permission.permissionId, $any($event.target).checked)"
                     />
                     <span class="flex-1">
                       <span class="font-medium text-greyScale-800">{{ permissionLabel(permission) }}</span>
-                      @if (permission.requiredCapability) {
-                        <span class="pos-status mt-1">Cần capability: {{ capabilityLabel(permission.requiredCapability) }}</span>
-                      }
                       <span class="block text-xs font-mono text-greyScale-500">{{ permission.code }}</span>
                       @if (permission.description) {
                         <span class="block text-xs text-greyScale-600 mt-0.5">{{ permission.description }}</span>
                       }
-                      @if (permission.grantable !== true) {
-                        <span class="pos-status pos-status--warning mt-1">Quyền được bảo vệ hoặc chưa phân loại — bạn không cấp mới được{{ selectedIds().includes(permission.permissionId) ? ', quyền đã gán được giữ nguyên (chỉ đọc)' : '' }}</span>
-                      } @else if (!canSelectPermission(permission)) {
-                        <span class="pos-status pos-status--warning mt-1">Không phù hợp phạm vi hoặc chưa hoạt động</span>
+                      @if (permission.requiredCapability) {
+                        <span class="inline-block text-[11px] text-teal-800 bg-teal-50 px-1 rounded mt-0.5">Cần capability: {{ capabilityLabel(permission.requiredCapability) }}</span>
+                      }
+                      @if (!canSelectPermission(permission)) {
+                        <span class="inline-block text-[11px] text-amber-700 bg-amber-50 px-1 rounded mt-0.5">Không phù hợp phạm vi hoặc chưa hoạt động</span>
                       }
                     </span>
                   </label>

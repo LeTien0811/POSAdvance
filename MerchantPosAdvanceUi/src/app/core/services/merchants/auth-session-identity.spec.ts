@@ -1,25 +1,26 @@
-// Regression fixture QA-FIX-06: GROUP_WORKSPACE_READY với activeMerchantId=null
-// là context hợp lệ; sessionIdentity không được phụ thuộc Merchant đã chọn.
-describe('group workspace session identity fixture', () => {
-  const me = {
-    hasMerchant: true,
-    assignmentAuthority: true,
-    membershipType: 'GROUP_OWNER',
-    membershipDomain: 'GROUP',
-    activeMerchantId: null,
-    sessionStatus: 'GROUP_WORKSPACE_READY',
-    groupId: 'group-1',
-    workspaceScope: 'GROUP',
-    workspaces: [{ merchantId: 'merchant-1' }],
-  };
+import { TestBed } from '@angular/core/testing';
+import { of } from 'rxjs';
+import { ApiService } from '../systems/api.service';
+import { AuthService } from './auth.service';
 
-  it('pure Group context vẫn có identity và context key phân biệt Group/Merchant', () => {
-    const email = 'owner@example.com';
-    const sessionIdentity = email;
-    const workspaceContextKey = `${email}:group:${me.groupId}:merchant:${me.activeMerchantId ?? ''}:GROUP:`;
-    expect(me.activeMerchantId).toBeNull();
-    expect(sessionIdentity).toBeTruthy();
-    expect(workspaceContextKey).toContain('group:group-1');
-    expect(workspaceContextKey).not.toContain('merchant:merchant-1');
+// Regression QA-FIX-06 với AuthService thật: GROUP_WORKSPACE_READY,
+// activeMerchantId=null là context hợp lệ (runtime LOC04).
+describe('pure Group workspace identity (real AuthService)', () => {
+  it('sessionIdentity không phụ thuộc Merchant đã chọn', () => {
+    const api = { get: vi.fn().mockReturnValue(of({
+      hasMerchant: true, assignmentAuthority: true,
+      merchantData: { email: 'owner@example.com' },
+      membershipType: 'GROUP_OWNER', membershipDomain: 'GROUP',
+      activeMerchantId: null, sessionStatus: 'GROUP_WORKSPACE_READY',
+      groupId: 'group-1', groupName: 'Group 1', workspaceScope: 'GROUP',
+      workspaces: [{ merchantId: 'merchant-1', membershipId: 'm1', displayName: 'M1', membershipType: 'GROUP_OWNER' }],
+    })) };
+    TestBed.configureTestingModule({ providers: [{ provide: ApiService, useValue: api }] });
+    const auth = TestBed.inject(AuthService);
+    auth.verifySession().subscribe();
+    expect(auth.activeMerchantId()).toBeNull();
+    expect(auth.sessionIdentity()).toBe('owner@example.com');
+    expect(auth.workspaceContextKey()).toContain('group:group-1');
+    expect(auth.workspaceContextKey()).not.toContain('merchant:merchant-1');
   });
 });

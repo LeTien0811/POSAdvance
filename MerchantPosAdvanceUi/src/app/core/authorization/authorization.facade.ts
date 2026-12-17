@@ -470,6 +470,7 @@ export class AuthorizationFacade {
       this.auth.activeWorkspace?.()?.membershipId ??
       null;
     const expectedWorkspaceStoreId = this.auth.activeWorkspace?.()?.storeId ?? null;
+    const expectedGroupId = this.auth.groupInfo?.()?.id ?? this.auth.groupWorkspace?.()?.id ?? null;
     const key = `${identity}:${merchantId}:${storeId ?? ''}`;
     if (this.loadedKey && this.loadedKey !== key) {
       this.snapshot.set(null);
@@ -508,6 +509,7 @@ export class AuthorizationFacade {
           actualMerchantId !== expectedMerchantId ||
           !domainMatches ||
           !membershipMatches ||
+          (expectedGroupId && visibility?.groupId && visibility.groupId !== expectedGroupId) ||
           !storeMatches ||
           !Array.isArray(visibility.views)
         ) {

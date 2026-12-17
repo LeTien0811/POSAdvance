@@ -201,7 +201,9 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         route: '/dashboard/orders/create',
         access: {
           contexts: CONTEXTS.STORE,
-          allOf: [P.ORDER.POS_OPERATION, P.PRODUCT.CATALOG, P.PRICING.CATALOG],
+          // Backend POS enforce POS_OPERATION + Store access/shift; tra cứu sản phẩm/giá scoped theo POS_OPERATION.
+          // PRODUCT_READ/PRICING_READ scope MERCHANT không gán được cho preset STORE (Sales/Cashier) nên không làm điều kiện nav.
+          allOf: [P.ORDER.POS_OPERATION],
           availableScope: true,
         },
         keywords: 'tao don moi ban hang pos pos counter thu ngan tinh tien quet ma',

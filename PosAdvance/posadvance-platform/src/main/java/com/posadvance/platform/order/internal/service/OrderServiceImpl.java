@@ -1052,9 +1052,12 @@ public class OrderServiceImpl implements OrderService {
         requireBackendStoreAccess(userId, effectiveStoreId);
         AuthorizationDecisionDto storeDecision = authorizationApi.authorize(
                 permissionCode, "STORE", effectiveStoreId, merchantId, effectiveStoreId);
+        var actor = actors == null ? null : actors.current();
         if (storeDecision == null || !storeDecision.allowed()
                 || !merchantId.equals(storeDecision.merchantId())
-                || storeDecision.membershipId() == null || storeDecision.membershipId().isBlank()) {
+                || storeDecision.membershipId() == null || storeDecision.membershipId().isBlank()
+                || (actor != null && actor.membershipId() != null
+                    && !actor.membershipId().equals(storeDecision.membershipId()))) {
             throw new StoreAccessDeniedException("PERMISSION_DENIED: " + permissionCode);
         }
         return userId;

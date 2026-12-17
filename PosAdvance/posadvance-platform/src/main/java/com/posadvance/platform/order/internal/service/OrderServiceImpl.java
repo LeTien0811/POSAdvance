@@ -498,7 +498,7 @@ public class OrderServiceImpl implements OrderService {
 
         log.info("Lấy danh sách đơn hàng cho merchantId={}", merchantId);
         boolean isAdminOrOwner = hasMerchantWideReadScope(merchantId);
-        String actorStoreId = SecurityUtils.getCurrentStoreId();
+        String actorStoreId = actors.current().storeId();
 
         List<Order> orders;
         if (!isAdminOrOwner) {
@@ -539,7 +539,7 @@ public class OrderServiceImpl implements OrderService {
         pageable = normalizeOrderPageable(pageable);
         String keycloakUserId = validatePermissionMerchantOrStore(merchantId, "ORDER_READ", storeId);
         boolean isAdminOrOwner = hasMerchantWideReadScope(merchantId);
-        String actorStoreId = SecurityUtils.getCurrentStoreId();
+        String actorStoreId = actors.current().storeId();
 
         final String effectiveStoreId;
         if (!isAdminOrOwner) {
@@ -574,6 +574,7 @@ public class OrderServiceImpl implements OrderService {
             }
         }
 
+        if (!isAdminOrOwner) requireSelectedReadStore(actors.current(), effectiveStoreId);
         if (effectiveStoreId != null)
             requireBackendStoreAccess(keycloakUserId, effectiveStoreId);
 
@@ -631,6 +632,7 @@ public class OrderServiceImpl implements OrderService {
         }
 
         validatePermissionMerchantOrStore(merchantId, "ORDER_READ", order.getStoreId());
+        if (!hasMerchantWideReadScope(merchantId)) requireSelectedReadStore(actors.current(), order.getStoreId());
         if (isOwnOrderOnly(merchantId, keycloakUserId) && !keycloakUserId.equals(order.getCashierKeycloakUserId())) {
             throw new OrderNotFoundException("Không tìm thấy đơn hàng với ID: " + orderId);
         }
@@ -1079,6 +1081,13 @@ public class OrderServiceImpl implements OrderService {
         return userId;
     }
 
+
+    static void requireSelectedReadStore(com.posadvance.platform.common.context.CurrentActorContext actor, String targetStoreId) {
+        if (actor == null || targetStoreId == null || targetStoreId.isBlank()
+                || !targetStoreId.equals(actor.storeId())) {
+            throw new StoreAccessDeniedException("ORDER_READ_OUTSIDE_SELECTED_STORE");
+        }
+    }
 
     /** DEC-QA-10: ORDER_READ phạm vi Store chỉ đọc đơn mình tạo; đọc rộng cần ORDER_READ tại Merchant. */
     private boolean isOwnOrderOnly(String merchantId, String keycloakUserId) {

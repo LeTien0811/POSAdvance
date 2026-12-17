@@ -24,6 +24,7 @@ public record StaffInvitationResponse(
         Instant createdAt,
         Long version,
         boolean responseSupported,
+        boolean declineSupported,
         LocalDate workingStart,
         LocalDate workingEnd,
         String timeZoneId) {

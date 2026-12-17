@@ -19,6 +19,14 @@ export class StaffInvitationsPage {
   readonly merchantActions = computed(() => this.authorization.membershipScope() !== 'STORE');
   private readonly service = inject(StaffInvitationService); private readonly destroy = inject(DestroyRef);
   readonly rows = signal<StaffInvitation[]>([]); readonly total = signal(0); readonly page = signal(0); readonly size = signal(20); readonly loading = signal(false); readonly busy = signal(false); readonly error = signal<string | null>(null); readonly notice = signal<string | null>(null);
+
+  private eligibilityMessage(error: any, fallback: string): string {
+    const code = error?.error?.code ?? error?.error?.message ?? error?.message;
+    if (code === 'MEMBER_ALREADY_WORKING') return 'Người nhận đang thuộc một không gian làm việc khác nên chưa thể nhận lời mời. Lời mời chưa được tạo/gửi.';
+    if (code === 'MEMBER_RESTRICTED' || code === 'LEGACY_WORK_RECONCILIATION_REQUIRED') return 'Người nhận hiện chưa đủ điều kiện nhận lời mời. Lời mời chưa được tạo/gửi.';
+    if (code === 'INVITATION_SELF_NOT_ALLOWED') return 'Không thể tự mời chính tài khoản của mình.';
+    return fallback;
+  }
   readonly dialog = signal(false); readonly roles = signal<InvitationRoleCandidate[]>([]); readonly roleIds = signal<string[]>([]); readonly storeIds = signal<string[]>([]);
   readonly inviteTarget = signal<'MERCHANT' | 'STORE'>('MERCHANT');
   readonly activeStore = this.authorization.context.currentStoreId;
@@ -178,7 +186,7 @@ export class StaffInvitationsPage {
           this.notice.set(action === 'revoke' ? 'Đã thu hồi lời mời Store.' : 'Đã yêu cầu gửi lại lời mời Store.');
           if (this.activeStore() === invitation.storeId) this.loadStore(this.storePage());
         },
-        error: error => this.error.set(error?.error?.message ?? 'Không thể cập nhật lời mời Store.'),
+        error: error => this.error.set(this.eligibilityMessage(error, 'Không thể cập nhật lời mời Store.')),
       });
   }
 
@@ -293,7 +301,7 @@ export class StaffInvitationsPage {
         if (store) this.loadStore();
         else this.load();
       },
-      error: error => this.formError.set(error?.error?.message ?? 'Không thể gửi lời mời.'),
+      error: error => this.formError.set(this.eligibilityMessage(error, 'Không thể gửi lời mời.')),
     });
   }
 
@@ -302,6 +310,6 @@ export class StaffInvitationsPage {
     const target = this.confirmation(); if (!target || this.busy() || !this.merchantActions()
       || !this.authorization.canAccess(target.action === 'reissue' ? this.invitePolicy : this.revokePolicy)) return;
     this.busy.set(true); const request = target.action === 'revoke' ? this.service.revoke(target.invitation) : this.service.reissue(target.invitation);
-    request.pipe(finalize(() => this.busy.set(false)),takeUntilDestroyed(this.destroy)).subscribe({next: () => {this.confirmation.set(null);this.notice.set(target.action === 'revoke'?'Đã thu hồi lời mời.':'Đã xác nhận lại Role/version và xếp hàng email mới. Link cũ không còn hiệu lực.');this.load();},error: error => {this.confirmation.set(null);this.error.set(error?.message ?? 'Không thể xử lý lời mời.');}});
+    request.pipe(finalize(() => this.busy.set(false)),takeUntilDestroyed(this.destroy)).subscribe({next: () => {this.confirmation.set(null);this.notice.set(target.action === 'revoke'?'Đã thu hồi lời mời.':'Đã xác nhận lại Role/version và xếp hàng email mới. Link cũ không còn hiệu lực.');this.load();},error: error => {this.confirmation.set(null);this.error.set(this.eligibilityMessage(error, 'Không thể xử lý lời mời.'));}});
   }
 }

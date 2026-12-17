@@ -99,7 +99,7 @@ public class InvitationIssueService {
                 invitation.getLastName(), invitation.getPhone(), roleVersions, invitation.getStoreIds(),
                 invitation.getStatus().name(), invitation.getExpiresAt(), actor.membershipId(), null,
                 invitation.getDeliveryStatus(), invitation.getDeliveryAttempts(), invitation.getDeliveryErrorCode(),
-                invitation.getCreatedAt(), invitation.getVersion(), true, invitation.getWorkingStart(),
+                invitation.getCreatedAt(), invitation.getVersion(), true, true, invitation.getWorkingStart(),
                 invitation.getWorkingEnd(), invitation.getWorkingTimeZone());
     }
 

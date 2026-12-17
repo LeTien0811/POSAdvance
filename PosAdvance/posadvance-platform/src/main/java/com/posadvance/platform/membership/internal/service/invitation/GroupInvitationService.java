@@ -61,6 +61,7 @@ public class GroupInvitationService implements ApprovalCommandHandler, Notificat
     private final InvitationNotificationLink links;
     private final ObjectMapper mapper;
     private final ObjectProvider<GroupInvitationService> self;
+    private final InvitationRecipientEligibilityPolicy eligibility;
 
     private View view(Row row) {
         String status = "PENDING".equals(row.status()) && !row.expiresAt().isAfter(Instant.now())
@@ -112,6 +113,7 @@ public class GroupInvitationService implements ApprovalCommandHandler, Notificat
         var values = arguments(arguments);
         var row = owned(requester, values.id(), false);
         requireSendVersion(row, values.version());
+        eligibility.requireEligibleByEmail(row.email(), requester.subject());
         var role = rows.validate(requester, row.groupId(), row.roleId(), row.start(), row.end(), row.zone());
         if (row.end() != null && !LocalDate.now(java.time.ZoneId.of(row.zone())).isBefore(row.end())) throw changed();
         return new Prepared(null, null, List.of(), List.of(row.roleId()), List.of(), Map.of(
@@ -150,6 +152,7 @@ public class GroupInvitationService implements ApprovalCommandHandler, Notificat
         var actor = actors.current();
         var row = owned(actor, id, true);
         requireSendVersion(row, version);
+        eligibility.requireEligibleByEmail(row.email(), actor.subject());
         rows.validate(actor, row.groupId(), row.roleId(), row.start(), row.end(), row.zone());
         if (row.generation() != null) notifications.requireSafeReissue(kind(), id, row.generation());
         String generation = UUID.randomUUID().toString();

@@ -16,7 +16,7 @@ export interface MerchantAssignmentFacts {
 export interface ApprovalPending { code: 'APPROVAL_PENDING'; requestId: string; status: string; }
 
 export interface RoleAudit { auditId: string; actorMembershipId: string | null; actorIdentityId: string | null; actorKind: string; targetMembershipId: string | null; roleId: string | null; permissionId: string | null; action: string; beforeState: string; afterState: string; reason: string | null; createdAt: string; correlationId: string; }
-export interface StaffInvitation { merchantName: string; invitationId: string; merchantId: string; email: string; firstName: string; lastName: string; phone: string; roleVersions: Record<string, number>; storeIds: string[]; status: string; expiresAt: string; invitedBy: string; acceptedMembershipId: string | null; deliveryStatus: string; deliveryAttempts: number; deliveryErrorCode: string | null; createdAt: string; version: number; responseSupported?: boolean; }
+export interface StaffInvitation { merchantName: string; invitationId: string; merchantId: string; email: string; firstName: string; lastName: string; phone: string; roleVersions: Record<string, number>; storeIds: string[]; status: string; expiresAt: string; invitedBy: string; acceptedMembershipId: string | null; deliveryStatus: string; deliveryAttempts: number; deliveryErrorCode: string | null; createdAt: string; version: number; responseSupported?: boolean; declineSupported?: boolean; }
 export interface InviteStaffCommand { firstName: string; lastName: string; email: string; phone: string; roleIds: string[]; storeIds: string[]; membershipScope: 'MERCHANT' | 'STORE'; }
 export function permissionPreview(roles: AssignableRole[], selectedIds: readonly string[]): string[] {
   const selected = new Set(selectedIds);

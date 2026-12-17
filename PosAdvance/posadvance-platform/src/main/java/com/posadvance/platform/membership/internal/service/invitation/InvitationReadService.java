@@ -71,7 +71,7 @@ public class InvitationReadService {
                 invitation.getEmail(), invitation.getFirstName(), invitation.getLastName(), invitation.getPhone(),
                 roles, stores, invitation.getStatus().name(), invitation.getExpiresAt(), invitation.getInvitedBy(),
                 invitation.getAcceptedMembershipId(), invitation.getDeliveryStatus(), invitation.getDeliveryAttempts(),
-                invitation.getDeliveryErrorCode(), invitation.getCreatedAt(), invitation.getVersion(), responseSupported,
+                invitation.getDeliveryErrorCode(), invitation.getCreatedAt(), invitation.getVersion(), responseSupported, true,
                 invitation.getWorkingStart(), invitation.getWorkingEnd(), invitation.getWorkingTimeZone());
     }
 

@@ -60,7 +60,7 @@ export class StaffInvitationAcceptPage {
   readonly declineAvailable = computed(() => {
     const invitation = this.invitation();
     return invitation?.status === 'PENDING' && Date.parse(invitation.expiresAt) > Date.now()
-      && (invitation.responseSupported === true || ('declineSupported' in invitation && invitation.declineSupported === true));
+      && invitation.declineSupported === true;
   });
 
   constructor() {

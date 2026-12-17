@@ -32,4 +32,28 @@ class InvitationRecipientEligibilityPolicyTest {
                 () -> policy.requireEligibleByEmail("owner@example.com", "issuer"));
         assertEquals("MEMBER_ALREADY_WORKING", ex.getMessage());
     }
+
+    private Membership member(String status, String reason) {
+        Membership m = mock(Membership.class);
+        when(m.membershipId()).thenReturn("m1"); when(m.subject()).thenReturn("other");
+        when(m.status()).thenReturn(status); when(m.statusReason()).thenReturn(reason);
+        when(members.findByEmailIgnoreCase("a@example.com")).thenReturn(Optional.of(m));
+        when(working.findByMemberIdAndWorkingStatusIn(eq("m1"), anyList())).thenReturn(List.of());
+        return m;
+    }
+    @Test void pendingRejected() {
+        member("ACTIVE", null);
+        when(working.findByMemberIdAndWorkingStatusIn(eq("m1"), anyList()))
+            .thenReturn(List.of(mock(com.posadvance.platform.membership.internal.entity.MemberWorkingContext.class)));
+        assertEquals("MEMBER_ALREADY_WORKING", assertThrows(BusinessException.class,
+            () -> policy.requireEligibleByEmail("a@example.com", "issuer")).getMessage());
+    }
+    @Test void workEndedAllowed() { member("INACTIVE", "WORK_ENDED");
+        assertDoesNotThrow(() -> policy.requireEligibleByEmail("a@example.com", "issuer")); }
+    @Test void restrictedRejected() { member("INACTIVE", "SUSPENDED");
+        assertEquals("MEMBER_RESTRICTED", assertThrows(BusinessException.class,
+            () -> policy.requireEligibleByEmail("a@example.com", "issuer")).getMessage()); }
+    @Test void selfRejected() { member("ACTIVE", null);
+        assertEquals("INVITATION_SELF_NOT_ALLOWED", assertThrows(BusinessException.class,
+            () -> policy.requireEligibleByEmail("a@example.com", "other")).getMessage()); }
 }

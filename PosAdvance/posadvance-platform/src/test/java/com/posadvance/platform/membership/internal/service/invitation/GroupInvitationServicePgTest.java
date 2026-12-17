@@ -23,6 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * Kiểm chứng GroupInvitationService.expire() qua Spring ApplicationContext + CGLIB proxy thật trên PostgreSQL QA.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+// Close the cached context and unregister its authoritative actor provider before subsequent unit tests.
+@org.springframework.test.annotation.DirtiesContext(classMode = org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @TestPropertySource(properties = {
         "spring.datasource.url=jdbc:postgresql://127.0.0.1:55432/posadvance_core_qa_01",
         "spring.datasource.username=qa_core_user",

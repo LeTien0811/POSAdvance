@@ -575,7 +575,7 @@ export class AuthorizationFacade {
     }
     const request = this.api.get<WorkspaceViews>('/api/v1/authorization/views', params, headers).pipe(
       timeout(10000),
-      filter(() => generation === this.generation && identity === this.contextIdentity()),
+      filter<WorkspaceViews>(() => generation === this.generation && identity === this.contextIdentity()),
       map((visibility): WorkspaceAuthorization => {
         const expectedMerchantId = merchantId;
         const actualMerchantId = visibility?.merchantId ?? '';
@@ -684,8 +684,8 @@ export class AuthorizationFacade {
         }
       }),
         // Response superseded không emit cho caller, không lái orchestration tiếp.
-        filter(() => generation === this.generation && identity === this.contextIdentity()),
-        switchMap((snapshot) => {
+        filter<WorkspaceAuthorization>(() => generation === this.generation && identity === this.contextIdentity()),
+        switchMap((snapshot: WorkspaceAuthorization): Observable<WorkspaceAuthorization | null> => {
           if (snapshot && snapshot.storeId !== this.context.currentStoreId()) {
             // This is an intentional second resolution, not a guard joining the activation.
             return this.ensureLoaded(this.context.currentStoreId());

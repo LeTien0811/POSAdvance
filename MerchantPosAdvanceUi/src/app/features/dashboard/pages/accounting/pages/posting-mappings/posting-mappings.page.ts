@@ -38,7 +38,7 @@ export class PostingMappingsPage {
   form: CreatePostingAccountMapping = {
     policyVersion: '', cashAccountCode: '1111', bankAccountCode: '1121',
     revenueAccountCode: '5111', vatOutputAccountCode: '33311',
-    cogsAccountCode: '', inventoryAccountCode: '', receivableAccountCode: '',
+    cogsAccountCode: '', inventoryAccountCode: '', receivableAccountCode: '', salesReturnsAccountCode: '', refundClearingAccountCode: '',
     effectiveFrom: '', effectiveTo: '',
   };
 
@@ -63,6 +63,8 @@ export class PostingMappingsPage {
       cogsAccountCode: blank(this.form.cogsAccountCode),
       inventoryAccountCode: blank(this.form.inventoryAccountCode),
       receivableAccountCode: blank(this.form.receivableAccountCode),
+      salesReturnsAccountCode: blank(this.form.salesReturnsAccountCode),
+      refundClearingAccountCode: blank(this.form.refundClearingAccountCode),
       effectiveTo: blank(this.form.effectiveTo),
     };
     this.error.set(null); this.notice.set(null); this.creating.set(true);

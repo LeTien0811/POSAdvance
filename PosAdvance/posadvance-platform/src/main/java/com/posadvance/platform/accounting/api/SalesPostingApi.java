@@ -64,5 +64,19 @@ public interface SalesPostingApi {
                 recognitionDate, idempotencyKey);
     }
 
+    /** BCR-03 ghi nhận trả hàng khi duyệt: Dr giảm trừ doanh thu + Dr VAT
+     *  snapshot dòng / Cr phải trả hoàn tiền (clearing cấu hình mapping).
+     *  cogsReversal chỉ RESTOCK đã nhận thực tế; null/0 = không hoàn COGS. */
+    default void postSalesReturnRecognition(String merchantId, String storeId, String returnCaseId,
+                      String orderId, BigDecimal approvedAmount, BigDecimal vatAmount,
+                      BigDecimal cogsReversal, String actorId, LocalDate recognitionDate) {
+        throw new UnsupportedOperationException("RETURN_POSTING_NOT_IMPLEMENTED");
+    }
+    /** BCR-03 quyết toán khi chi thật: Dr clearing / Cr tiền đúng kênh đã xác minh. */
+    default void postSalesReturnSettlement(String merchantId, String storeId, String returnCaseId,
+                      BigDecimal amount, boolean cashPayment, String actorId, LocalDate recognitionDate) {
+        throw new UnsupportedOperationException("RETURN_POSTING_NOT_IMPLEMENTED");
+    }
+
     String retryObligation(String merchantId, java.util.UUID obligationId, String actorId);
 }

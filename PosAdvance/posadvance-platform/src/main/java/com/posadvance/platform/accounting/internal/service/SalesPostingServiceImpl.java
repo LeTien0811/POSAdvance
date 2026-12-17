@@ -125,6 +125,40 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
                 null, customerId, useExplicitPolicy, explicitPolicyVersion);
     }
 
+    @Override
+    public void postSalesReturnRecognition(String merchantId, String storeId, String returnCaseId,
+                             String orderId, BigDecimal approvedAmount, BigDecimal vatAmount,
+                             BigDecimal cogsReversal, String actorId, LocalDate recognitionDate) {
+        // Provenance: policy của nghĩa vụ bán gốc nếu có, không trôi theo mapping hiện hành.
+        String[] prov = originalPolicy(merchantId, "SALE:" + orderId + ":PRIMARY");
+        postSaleInternal(merchantId, storeId, returnCaseId, "RETURN:" + returnCaseId + ":RECOGNITION",
+                "RETURN_RECOGNITION", approvedAmount, vatAmount, true, actorId, recognitionDate,
+                cogsReversal, null, prov != null, prov == null ? null : prov[0]);
+    }
+
+    @Override
+    public void postSalesReturnSettlement(String merchantId, String storeId, String returnCaseId,
+                             BigDecimal amount, boolean cashPayment, String actorId, LocalDate recognitionDate) {
+        String[] prov = originalPolicy(merchantId, "RETURN:" + returnCaseId + ":RECOGNITION");
+        postSaleInternal(merchantId, storeId, returnCaseId, "RETURN:" + returnCaseId + ":SETTLEMENT",
+                "RETURN_SETTLEMENT", amount, null, cashPayment, actorId, recognitionDate,
+                null, null, prov != null, prov == null ? null : prov[0]);
+    }
+
+    /** policy_version snapshot của nghĩa vụ gốc; null nếu không có nghĩa vụ gốc. */
+    private String[] originalPolicy(String merchantId, String eventKey) {
+        var rows = jdbcTemplate.query(
+                "SELECT policy_version, recognition_date FROM accounting_schema.posting_obligations "
+                        + "WHERE merchant_id=? AND event_key=?",
+                (rs, i) -> new Object[]{rs.getString(1), rs.getObject(2, LocalDate.class)},
+                merchantId, eventKey);
+        if (rows.isEmpty()) return null;
+        String v = (String) rows.get(0)[0];
+        if (v == null && rows.get(0)[1] != null)
+            v = mappingResolver.resolve(merchantId, (LocalDate) rows.get(0)[1]).policyVersion();
+        return new String[]{v};
+    }
+
     private void postSaleInternal(String merchantId, String storeId, String sourceId,
                              String eventKey, String settlementType,
                              BigDecimal totalAmount, BigDecimal vatAmount,
@@ -291,7 +325,26 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
         try {
             var mapping = mappingResolver.resolveVersion(merchantId, policyVersion, recognition);
             String settlement = settlementType == null ? "PAID" : settlementType;
-            if ("REPAYMENT".equals(settlement)) {
+            if ("RETURN_RECOGNITION".equals(settlement) || "RETURN_SETTLEMENT".equals(settlement)) {
+                // BCR-03: không đoán tài khoản giảm trừ/clearing theo chế độ kế toán.
+                // Chưa cấu hình trong mapping versioned -> nghĩa vụ FAILED rõ lý do.
+                if (mapping.salesReturnsAccount() == null || mapping.refundClearingAccount() == null)
+                    throw new IllegalStateException("RETURN_MAPPING_NOT_CONFIGURED: cần salesReturnsAccountCode và refundClearingAccountCode trong mapping APPROVED");
+                if ("RETURN_RECOGNITION".equals(settlement)) {
+                    BigDecimal net = totalAmount.subtract(vat);
+                    if (net.signum() > 0) lines.add(line(mapping.salesReturnsAccount(), net, BigDecimal.ZERO, "Giảm trừ doanh thu hàng bán trả lại"));
+                    if (vat.signum() > 0) lines.add(line(mapping.vatOutputAccount(), vat, BigDecimal.ZERO, "Điều chỉnh VAT đầu ra hàng trả lại"));
+                    lines.add(line(mapping.refundClearingAccount(), BigDecimal.ZERO, totalAmount, "Phải trả hoàn tiền khách hàng"));
+                    // Hoàn COGS chỉ phần RESTOCK đã nhận (snapshot cogsAmount = cogsReversal).
+                    if (cogsAmount != null && cogsAmount.signum() > 0) {
+                        lines.add(line(mapping.inventoryAccount(), cogsAmount, BigDecimal.ZERO, "Nhập lại kho hàng trả lại RESTOCK"));
+                        lines.add(line(mapping.cogsAccount(), BigDecimal.ZERO, cogsAmount, "Hoàn giá vốn hàng trả lại"));
+                    }
+                } else {
+                    lines.add(line(mapping.refundClearingAccount(), totalAmount, BigDecimal.ZERO, "Quyết toán phải trả hoàn tiền"));
+                    lines.add(line(mapping.settlementAccount(cashPayment), BigDecimal.ZERO, totalAmount, "Chi hoàn tiền khách hàng"));
+                }
+            } else if ("REPAYMENT".equals(settlement)) {
                 // Khách trả nợ: tiền vào thật, giảm phải thu 131; doanh thu
                 // đã ghi nhận lúc bán ghi nợ nên không ghi lại.
                 lines.add(line(mapping.settlementAccount(cashPayment), totalAmount, BigDecimal.ZERO, "Thu tiền khách trả nợ"));
@@ -307,7 +360,7 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
                 if (vat.signum() > 0) lines.add(line(mapping.vatOutputAccount(), BigDecimal.ZERO, vat, "Thuế GTGT đầu ra phải nộp"));
             }
             // Giá vốn chỉ ghi khi có snapshot COGS dương; null là chưa đủ bằng chứng, không bịa 0.
-            if (!"REPAYMENT".equals(settlementType) && cogsAmount != null && cogsAmount.signum() > 0) {
+            if (!"REPAYMENT".equals(settlementType) && !"RETURN_RECOGNITION".equals(settlementType) && !"RETURN_SETTLEMENT".equals(settlementType) && cogsAmount != null && cogsAmount.signum() > 0) {
                 lines.add(line(mapping.cogsAccount(), cogsAmount, BigDecimal.ZERO, "Giá vốn hàng bán"));
                 lines.add(line(mapping.inventoryAccount(), BigDecimal.ZERO, cogsAmount, "Xuất kho hàng bán"));
             }
@@ -316,9 +369,9 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
                     .postingDate(recognition).entryDate(recognition)
                     .businessPostingKey(eventKey)
                     .sourceModule("REPAYMENT".equals(settlementType) ? "FINANCE" : "ORDER")
-                    .sourceDocumentType("REPAYMENT".equals(settlementType) ? "CUSTOMER_DEBT" : "ORDER")
+                    .sourceDocumentType("REPAYMENT".equals(settlementType) ? "CUSTOMER_DEBT" : settlementType != null && settlementType.startsWith("RETURN_") ? "SALES_RETURN" : "ORDER")
                     .sourceDocumentId(orderId)
-                    .description("REPAYMENT".equals(settlementType) ? "Ghi sổ khách trả nợ " + orderId : "Ghi sổ bán hàng đơn " + orderId)
+                    .description("REPAYMENT".equals(settlementType) ? "Ghi sổ khách trả nợ " + orderId : settlementType != null && settlementType.startsWith("RETURN_") ? "Ghi sổ trả hàng " + orderId : "Ghi sổ bán hàng đơn " + orderId)
                     .actorId(actorId == null ? "SYSTEM" : actorId)
                     .lines(lines).build());
             markPosted(eventKey, journal.getId());
@@ -365,7 +418,7 @@ public class SalesPostingServiceImpl implements SalesPostingApi {
                 VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (event_key) DO NOTHING
                 """, merchantId, storeId,
-                "REPAYMENT".equals(settlementType) ? "CUSTOMER_DEBT" : "ORDER",
+                "REPAYMENT".equals(settlementType) ? "CUSTOMER_DEBT" : settlementType != null && settlementType.startsWith("RETURN_") ? "SALES_RETURN" : "ORDER",
                 orderId, eventKey, recognition,
                 totalAmount, vatAmount, cashPayment, actorId, policyVersion, cogsAmount,
                 settlementType, customerId);

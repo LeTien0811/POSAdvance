@@ -22,6 +22,8 @@ public class RefundExecutionService {
     private final SalesReturnService returns;
     private final com.posadvance.platform.finance.api.CashRefundApi cashRefunds;
     private final com.posadvance.platform.order.internal.repository.OrderRepository orders;
+    private final com.posadvance.platform.order.internal.repository.OrderItemRepository orderItems;
+    private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.accounting.api.SalesPostingApi> salesPosting;
 
     private ReturnCase locked(UUID id, String permission) {
         access.actor();
@@ -41,7 +43,20 @@ public class RefundExecutionService {
         c.setApprovedBy(access.actor().membershipId()); c.setApprovedAt(LocalDateTime.now());
         c.setRefundStatus(RefundStatus.APPROVED);
         ReturnWorkflow.refresh(c);
-        return returns.mapToResponse(cases.save(c));
+        ReturnCase saved = cases.save(c);
+        // BCR-03 ghi nhận giảm trừ/VAT/clearing khi duyệt (nghĩa vụ bền vững
+        // cùng transaction; ghi sổ sau commit từ snapshot). Thiếu bean kế toán
+        // thì fail-closed, không duyệt mà mất nghĩa vụ.
+        if (amount.signum() > 0) {
+            var posting = salesPosting.getIfAvailable();
+            if (posting == null) throw SalesReturnService.conflict("RETURN_POSTING_UNAVAILABLE");
+            var calc = calculateReturnPosting(saved, amount, orderItems.findByOrderId(saved.getOrderId()));
+            posting.postSalesReturnRecognition(saved.getMerchantId(), saved.getStoreId(),
+                    saved.getId().toString(), saved.getOrderId().toString(), amount,
+                    calc.vatAmount(), calc.cogsReversal(), access.actor().membershipId(),
+                    java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
+        }
+        return returns.mapToResponse(saved);
     }
     @Transactional
     public ReturnCaseResponse rejectRefund(UUID id, RejectRefundRequest request) {
@@ -87,6 +102,66 @@ public class RefundExecutionService {
         c.setDisbursedAt(LocalDateTime.ofInstant(result.confirmedAt(),java.time.ZoneOffset.UTC));
         c.setDisbursementBlockReason(null); c.setRefundStatus(RefundStatus.REFUNDED);
         ReturnWorkflow.refresh(c);
-        return returns.mapToResponse(cases.save(c));
+        ReturnCase saved = cases.save(c);
+        // BCR-03 quyết toán clearing chỉ khi chi thật đã có bằng chứng DISBURSED.
+        var posting = salesPosting.getIfAvailable();
+        if (posting == null) throw SalesReturnService.conflict("RETURN_POSTING_UNAVAILABLE");
+        posting.postSalesReturnSettlement(saved.getMerchantId(), saved.getStoreId(),
+                saved.getId().toString(), amount, true, result.performedByMembershipId(),
+                java.time.LocalDate.ofInstant(result.confirmedAt(), java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
+        return returns.mapToResponse(saved);
+    }
+
+    public record ReturnPostingCalc(BigDecimal vatAmount, BigDecimal cogsReversal) {}
+
+    /**
+     * BCR-03: VAT theo snapshot từng dòng gốc (vatAmount x qty trả/qty gốc),
+     * phân bổ số duyệt từng phần theo lineTotal từng dòng, dư làm tròn vào
+     * dòng lớn nhất — không scale theo tổng đơn trộn thuế suất, không dùng
+     * thuế suất hiện hành. COGS hoàn chỉ RESTOCK đã nhận thực tế.
+     */
+    static ReturnPostingCalc calculateReturnPosting(ReturnCase c, BigDecimal approved,
+            java.util.List<com.posadvance.platform.order.internal.entity.OrderItem> originals) {
+        var byId = new java.util.HashMap<java.util.UUID, com.posadvance.platform.order.internal.entity.OrderItem>();
+        for (var o : originals) byId.put(o.getId(), o);
+        var items = c.getItems() == null ? java.util.List.<com.posadvance.platform.order.internal.salesreturn.entity.ReturnCaseItem>of() : c.getItems();
+        BigDecimal requested = items.stream().map(i -> i.getLineTotal() == null ? BigDecimal.ZERO : i.getLineTotal())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (requested.signum() <= 0) throw SalesReturnService.conflict("RETURN_LINE_EVIDENCE_MISSING");
+        // Phân bổ approved theo dòng, residual vào dòng lineTotal lớn nhất.
+        var allocated = new java.util.HashMap<java.util.UUID, BigDecimal>();
+        BigDecimal sum = BigDecimal.ZERO;
+        com.posadvance.platform.order.internal.salesreturn.entity.ReturnCaseItem largest = null;
+        for (var i : items) {
+            if (largest == null || i.getLineTotal().compareTo(largest.getLineTotal()) > 0) largest = i;
+            BigDecimal a = approved.multiply(i.getLineTotal())
+                    .divide(requested, 4, java.math.RoundingMode.HALF_UP);
+            allocated.put(i.getId(), a); sum = sum.add(a);
+        }
+        if (largest != null) allocated.merge(largest.getId(), approved.subtract(sum), BigDecimal::add);
+        BigDecimal vat = BigDecimal.ZERO, cogs = BigDecimal.ZERO;
+        for (var i : items) {
+            var o = byId.get(i.getOrderItemId());
+            if (o == null || o.getQuantity() == null || o.getQuantity().signum() <= 0)
+                throw SalesReturnService.conflict("RETURN_ORIGINAL_LINE_MISSING");
+            if (o.getVatAmount() == null && o.getVatRate() != null && o.getVatRate().signum() > 0)
+                throw SalesReturnService.conflict("RETURN_VAT_SNAPSHOT_MISSING");
+            BigDecimal lineVatFull = o.getVatAmount() == null ? BigDecimal.ZERO
+                    : o.getVatAmount().multiply(i.getRequestedQty())
+                        .divide(o.getQuantity(), 4, java.math.RoundingMode.HALF_UP);
+            if (i.getLineTotal().signum() > 0) {
+                vat = vat.add(lineVatFull.multiply(allocated.get(i.getId()))
+                        .divide(i.getLineTotal(), 4, java.math.RoundingMode.HALF_UP));
+            }
+            if (i.getDisposition() == com.posadvance.platform.order.internal.salesreturn.enums.ReturnDisposition.RESTOCK
+                    && i.getReceivedQty() != null && i.getReceivedQty().signum() > 0
+                    && i.getUnitCost() != null) {
+                cogs = cogs.add(i.getReceivedQty().multiply(i.getUnitCost())
+                        .setScale(4, java.math.RoundingMode.HALF_UP));
+            }
+        }
+        if (vat.compareTo(approved) > 0) vat = approved;
+        return new ReturnPostingCalc(vat.setScale(4, java.math.RoundingMode.HALF_UP),
+                cogs.setScale(4, java.math.RoundingMode.HALF_UP));
     }
 }

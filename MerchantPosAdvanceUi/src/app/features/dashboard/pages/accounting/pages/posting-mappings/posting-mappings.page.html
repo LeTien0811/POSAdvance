@@ -16,6 +16,8 @@
       <label>VAT đầu ra <input name="vat" [(ngModel)]="form.vatOutputAccountCode" required /></label>
       <label>Giá vốn <input name="cogs" [(ngModel)]="form.cogsAccountCode" placeholder="632" /></label>
       <label>Tồn kho <input name="inventory" [(ngModel)]="form.inventoryAccountCode" placeholder="1561" /></label>
+      <label>Giảm trừ doanh thu trả hàng (BCR-03) <input name="salesReturns" [(ngModel)]="form.salesReturnsAccountCode" placeholder="Theo chế độ kế toán, vd 521" /></label>
+      <label>Phải trả hoàn tiền (clearing) <input name="refundClearing" [(ngModel)]="form.refundClearingAccountCode" placeholder="Tài khoản clearing cấu hình" /></label>
       <label>Phải thu khách hàng <input name="receivable" [(ngModel)]="form.receivableAccountCode" placeholder="131 (bỏ trống = mặc định)" /></label>
       <label>Hiệu lực từ <input type="date" name="from" [(ngModel)]="form.effectiveFrom" required /></label>
       <label>Hiệu lực đến <input type="date" name="to" [(ngModel)]="form.effectiveTo" /></label>

@@ -26,3 +26,6 @@ flutter build apk --debug --dart-define=POSADVANCE_MOCK=true
 adb install -r build/app/outputs/flutter-apk/app-debug.apk
 ```
 Inspect all screens at device default and larger system font sizes, portrait/landscape, keyboard open/closed and light/dark. Scroll Dashboard chart and all module cards; verify cart totals and checkout placeholder. Capture any RenderFlex or golden differences; do not update goldens automatically to hide a regression. No integration merge/deploy until Owner review.
+
+## Follow-up — Owner runtime evidence, 2026-12-18
+At cafc0cd, Owner ran analyze with --no-fatal-infos (0 errors/warnings, 19 deprecated import infos). Responsive suite: 1 passed, 9 failed. All nine first failures reported setState callback returning a Future during POS or Products search. The search handler existed before the responsive change and was exposed by the new tests. Fix starts the request outside setState and assigns its Future in a synchronous block. The same source defect was also corrected in DebtScreen reload; added a widget regression for reload. Existing responsive tests are unchanged. Post-fix analyze/tests/build/device UAT: NOT_RUN, pending Owner execution. No change to mock data, API endpoints, payment, auth or integration branches.

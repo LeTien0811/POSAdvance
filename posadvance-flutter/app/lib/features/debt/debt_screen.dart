@@ -14,7 +14,12 @@ class DebtScreen extends StatefulWidget {
 class _DebtScreenState extends State<DebtScreen> {
   late Future<List<DebtBalance>> _future = widget.api.debtBalances();
 
-  void _reload() => setState(() => _future = widget.api.debtBalances());
+  void _reload() {
+    final next = widget.api.debtBalances();
+    setState(() {
+      _future = next;
+    });
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(

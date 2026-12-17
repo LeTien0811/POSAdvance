@@ -22,7 +22,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   void _onQueryChanged(String v) {
-    setState(() => _future = widget.repository.products(query: v));
+    final next = widget.repository.products(query: v);
+    setState(() {
+      _future = next;
+    });
   }
 
   @override

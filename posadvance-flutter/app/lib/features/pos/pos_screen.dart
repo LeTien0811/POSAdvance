@@ -27,7 +27,10 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   void _onQueryChanged(String v) {
-    setState(() => _future = widget.repository.products(query: v));
+    final next = widget.repository.products(query: v);
+    setState(() {
+      _future = next;
+    });
   }
 
   int get _total =>

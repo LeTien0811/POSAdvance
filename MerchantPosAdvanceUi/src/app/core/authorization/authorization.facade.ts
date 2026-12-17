@@ -116,7 +116,11 @@ export class AuthorizationFacade {
     if (!this.ready()) return false;
     const viewIds = this.snapshot()?.viewIds ?? [];
     if (viewIds.length === 0) return false;
-    return viewIds.some((id) => id !== 'GROUP_WORKSPACE') || this.permissionCodes().size > 0;
+    return (
+      viewIds.some((id) => id !== 'GROUP_WORKSPACE') ||
+      this.permissionCodes().size > 0 ||
+      (viewIds.includes('GROUP_WORKSPACE') && this.businessViewAllowed())
+    );
   });
 
   readonly visibleNavigation = computed(() => {
@@ -284,7 +288,10 @@ export class AuthorizationFacade {
       return false;
     }
 
-    if (policy.view) return this.snapshot()?.viewIds?.includes(policy.view) === true;
+    if (policy.view) {
+      if (this.snapshot()?.viewIds?.includes(policy.view) !== true) return false;
+      return !policy.viewAction || this.canViewAction(policy.view, policy.viewAction);
+    }
 
     const codes = this.permissionCodes();
 

@@ -3,6 +3,7 @@ import { MembershipDomain } from '../services/merchants/workspace-request-contex
 
 export interface AuthorizationPolicy {
   view?: string;
+  viewAction?: string;
   contexts?: readonly ScopeMode[];
   anyOf?: readonly string[];
   allOf?: readonly string[];

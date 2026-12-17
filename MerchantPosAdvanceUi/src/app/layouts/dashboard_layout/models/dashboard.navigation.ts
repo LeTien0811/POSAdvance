@@ -113,8 +113,9 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
     icon: 'heroCog6ToothMini',
     route: '/dashboard/group/capabilities',
     access: {
-      contexts: CONTEXTS.BUSINESS,
-      allOf: [P.GROUP.MANAGEMENT],
+      contexts: CONTEXTS.MANAGEMENT,
+      view: 'GROUP_WORKSPACE',
+      viewAction: 'EDIT_CAPABILITY_SELECTION',
     },
     keywords: 'group capability phan he cau hinh he thong sales inventory finance accounting',
   },

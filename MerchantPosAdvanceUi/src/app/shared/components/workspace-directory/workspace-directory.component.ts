@@ -65,7 +65,7 @@ export class WorkspaceDirectoryComponent {
     this.auth.enterGroupSpace();
     this.authorization.invalidate();
     this.selected.emit();
-    void this.router.navigateByUrl('/workspace-start');
+    void this.router.navigateByUrl('/dashboard/workspace');
   }
 
   chooseBusiness(): void {

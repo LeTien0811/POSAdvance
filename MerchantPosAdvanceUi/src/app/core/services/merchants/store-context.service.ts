@@ -45,35 +45,28 @@ export class StoreContextService {
     merchantViewAllowed: boolean,
     businessViewAllowed: boolean,
   ): ScopeMode {
-    if (membersScope === 'GROUP') {
-      if (!this.merchantId()) return 'UNRESOLVED';
-      if (this.active()) return 'STORE';
-      return merchantViewAllowed ? 'MERCHANT' : 'UNRESOLVED';
-    }
-
-    if (membersScope === null || !['BUSINESS', 'MERCHANT', 'STORE'].includes(membersScope)) {
+    // businessViewAllowed và merchantViewAllowed không loại trừ nhau:
+    // Group Owner chọn Merchant có cả hai cờ, vẫn là MERCHANT presentation.
+    // Phạm vi trình bày suy từ context tổ chức đã chọn (membershipScope +
+    // merchantId/store đã chọn), cờ view chỉ xác minh quyền truy cập.
+    if (!['GROUP', 'BUSINESS', 'MERCHANT', 'STORE'].includes(membersScope)) {
       return 'UNRESOLVED';
     }
-
     if (this.active() !== null) {
-      return 'STORE';
+      return this.merchantId() ? 'STORE' : 'UNRESOLVED';
     }
-
-    if (membersScope === 'BUSINESS') {
-      if (merchantViewAllowed && !businessViewAllowed) {
-        return 'MERCHANT';
-      } else if (!merchantViewAllowed && businessViewAllowed) {
-        return 'BUSINESS';
-      }
-    } else if (membersScope === 'MERCHANT') {
-      if (merchantViewAllowed && !businessViewAllowed) {
+    if (membersScope === 'GROUP' || membersScope === 'BUSINESS') {
+      // Đã chọn Merchant hợp lệ trong Group/Business context.
+      if (this.merchantId() && merchantViewAllowed && membersScope === 'GROUP') {
         return 'MERCHANT';
       }
-    } else if (membersScope === 'STORE') {
-      if (!merchantViewAllowed && !businessViewAllowed) {
-        return 'STORE';
-      }
+      // Pure Group: không cần Merchant ID giả, chỉ cần Group access đã xác minh.
+      return businessViewAllowed ? 'BUSINESS' : 'UNRESOLVED';
     }
+    if (membersScope === 'MERCHANT') {
+      return merchantViewAllowed && this.merchantId() ? 'MERCHANT' : 'UNRESOLVED';
+    }
+    // STORE chưa chọn Store: không suy diễn quyền Merchant.
     return 'UNRESOLVED';
   }
 

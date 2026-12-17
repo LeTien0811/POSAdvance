@@ -9,95 +9,7 @@
   styleClass="p-dialog-clean"
 >
   <form [formGroup]="form" (ngSubmit)="onSubmit()" class="flex flex-col gap-4 pt-2">
-    <!-- 1. Phạm vi áp dụng (Doanh nghiệp vs Cửa hàng) -->
-    @if (!isEditing()) {
-      <div class="flex flex-col gap-2 p-3 rounded-xl bg-greyScale-25 border border-greyScale-100">
-        <label class="text-xs font-semibold text-greyScale-800 flex items-center justify-between">
-          <span>Phạm vi tạo danh mục <span class="text-red-500">*</span></span>
-          @if (isMember()) {
-            <span class="text-[11px] font-normal text-greyScale-500">Cố định theo chi nhánh làm việc</span>
-          }
-        </label>
-
-        @if (canSwitchStore()) {
-          <div class="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              (click)="form.get('scopeType')?.setValue('MERCHANT')"
-              class="flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold border transition cursor-pointer"
-              [ngClass]="{
-                'bg-primary-50 text-primary-500 border-primary-200 shadow-2xs': form.get('scopeType')?.value === 'MERCHANT',
-                'bg-white text-greyScale-700 border-greyScale-200 hover:bg-greyScale-50': form.get('scopeType')?.value !== 'MERCHANT'
-              }"
-            >
-              <i class="pi pi-building text-xs"></i>
-              <span>Toàn bộ Merchant</span>
-            </button>
-
-            <button
-              type="button"
-              (click)="form.get('scopeType')?.setValue('STORE')"
-              class="flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold border transition cursor-pointer"
-              [ngClass]="{
-                'bg-primary-50 text-primary-500 border-primary-200 shadow-2xs': form.get('scopeType')?.value === 'STORE',
-                'bg-white text-greyScale-700 border-greyScale-200 hover:bg-greyScale-50': form.get('scopeType')?.value !== 'STORE'
-              }"
-            >
-              <i class="pi pi-shop text-xs"></i>
-              <span>Cửa hàng cụ thể</span>
-            </button>
-          </div>
-        }
-
-        @if (form.get('scopeType')?.value === 'STORE') {
-          <div class="flex flex-col gap-1.5 mt-1 pt-2 border-t border-greyScale-100">
-            <label for="modal-cat-store" class="text-xs font-semibold text-greyScale-700">
-              Chọn chi nhánh áp dụng <span class="text-red-500">*</span>
-            </label>
-            @if (canSwitchStore()) {
-              <select
-                id="modal-cat-store"
-                formControlName="storeId"
-                class="w-full px-3 py-2 text-sm rounded-lg border border-greyScale-200 focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300 transition bg-white"
-                [ngClass]="{
-                  'border-red-400': form.get('storeId')?.invalid && form.get('storeId')?.touched
-                }"
-              >
-                <option value="">-- Vui lòng chọn cửa hàng --</option>
-                @for (s of stores(); track (s.storeId || s.id)) {
-                  <option [value]="s.storeId || s.id">{{ s.storeName || s.name }}</option>
-                }
-              </select>
-              @if (form.get('storeId')?.invalid && form.get('storeId')?.touched) {
-                <span class="text-xs text-red-600">Vui lòng chọn cửa hàng áp dụng.</span>
-              }
-            } @else {
-              <div class="px-3 py-2 rounded-lg bg-white border border-greyScale-200 text-xs font-medium text-greyScale-800 flex items-center gap-2">
-                <i class="pi pi-shop text-xs text-primary-400"></i>
-                <span>{{ storeContextService.currentStoreName() }}</span>
-              </div>
-            }
-          </div>
-        } @else {
-          <p class="text-[11px] text-greyScale-500 mt-0.5">
-            Danh mục sẽ hiển thị và áp dụng trên tất cả các chi nhánh của Merchant.
-          </p>
-        }
-      </div>
-    } @else {
-      <div class="flex items-center justify-between p-2.5 rounded-lg bg-greyScale-50 border border-greyScale-100 text-xs text-greyScale-700">
-        <span class="font-medium">Phạm vi danh mục:</span>
-        <span class="inline-flex items-center gap-1.5 font-semibold text-primary-500">
-          @if (form.get('scopeType')?.value === 'STORE') {
-            <i class="pi pi-shop text-xs"></i>
-            <span>Cửa hàng: {{ getStoreName(form.get('storeId')?.value) }}</span>
-          } @else {
-            <i class="pi pi-building text-xs"></i>
-            <span>Toàn bộ Doanh nghiệp (Merchant)</span>
-          }
-        </span>
-      </div>
-    }
+    <p class="text-sm text-greyScale-600">Danh mục thuộc Merchant hiện tại, dùng chung tại các cửa hàng. Không có danh mục cha.</p>
 
     <!-- 2. Tên danh mục -->
     <div class="flex flex-col gap-1.5">
@@ -116,32 +28,6 @@
       />
       @if (form.get('name')?.invalid && form.get('name')?.touched) {
         <span class="text-xs text-red-600">Tên danh mục là bắt buộc (tối thiểu 2 ký tự).</span>
-      }
-    </div>
-
-    <!-- 3. Danh mục cha (Parent Category) & Cycle Prevention -->
-    <div class="flex flex-col gap-1.5">
-      <label for="modal-cat-parent" class="text-xs font-semibold text-greyScale-800 flex items-center justify-between">
-        <span>Danh mục cha (Cấu trúc phân cấp)</span>
-        <span class="text-[11px] font-normal text-greyScale-400">Tùy chọn</span>
-      </label>
-      <select
-        id="modal-cat-parent"
-        formControlName="parentCategoryId"
-        class="w-full px-3 py-2 text-sm rounded-lg border border-greyScale-200 focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300 transition bg-white"
-        [ngClass]="{ 'border-red-500': parentCycleError() }"
-      >
-        <option value="">(Gốc - Không có danh mục cha)</option>
-        @for (p of parentCandidates(); track p.id) {
-          <option [value]="p.id">
-            {{ p.hierarchyPath || p.name }} ({{ p.code || 'CAT-' + p.id }})
-          </option>
-        }
-      </select>
-      @if (parentCycleError()) {
-        <span class="text-xs text-red-600 font-medium">
-          {{ parentCycleError() }}
-        </span>
       }
     </div>
 

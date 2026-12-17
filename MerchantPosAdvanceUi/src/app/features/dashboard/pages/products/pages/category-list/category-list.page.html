@@ -4,53 +4,17 @@
     <div>
       <h1 class="text-2xl font-bold text-greyScale-900 tracking-tight">Quản lý Danh mục</h1>
       <p class="text-sm text-greyScale-600 mt-0.5">
-        Phân loại danh mục theo 3 phạm vi: Doanh nghiệp, Cửa hàng và Hệ thống tích hợp Product Visibility.
+        Danh mục phẳng của Merchant và danh mục tham chiếu hệ thống. Các cửa hàng dùng chung danh mục Merchant.
       </p>
     </div>
 
     <div class="flex items-center gap-2.5 shrink-0">
-      <!-- Nút Chuyển đổi Bảng phẳng / Cây phân cấp -->
-      <div class="inline-flex items-center p-0.5 bg-greyScale-50 rounded-lg border border-greyScale-200">
-        <button
-          type="button"
-          (click)="toggleViewMode('TABLE')"
-          class="px-2.5 py-1.5 rounded-md text-xs font-medium transition cursor-pointer flex items-center gap-1.5"
-          [ngClass]="viewMode() === 'TABLE' ? 'bg-white text-greyScale-900 shadow-2xs font-semibold' : 'text-greyScale-600 hover:text-greyScale-900'"
-          title="Chế độ xem bảng phẳng"
-        >
-          <i class="pi pi-table text-xs"></i>
-          <span>Bảng phẳng</span>
-        </button>
-        <button
-          type="button"
-          (click)="toggleViewMode('TREE')"
-          class="px-2.5 py-1.5 rounded-md text-xs font-medium transition cursor-pointer flex items-center gap-1.5"
-          [ngClass]="viewMode() === 'TREE' ? 'bg-white text-primary-300 shadow-2xs font-semibold' : 'text-greyScale-600 hover:text-greyScale-900'"
-          title="Chế độ xem cây phân cấp"
-        >
-          <i class="pi pi-sitemap text-xs"></i>
-          <span>Cây phân cấp</span>
-        </button>
-      </div>
-
-      <!-- Nút Tiếp nhận danh mục (Adoption Wizard) -->
-      <button *hasPermission="permissions.CATEGORY.MANAGEMENT"
-        type="button"
-        (click)="openAdoptModal()"
-        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-secondary-0 border border-secondary-200 text-secondary-300 hover:bg-secondary-50 font-medium text-sm transition cursor-pointer shadow-xs"
-        aria-label="Tiếp nhận danh mục vào cửa hàng"
-        title="Tiếp nhận danh mục từ Merchant/Hệ thống vào cửa hàng"
-      >
-        <i class="pi pi-clone text-sm"></i>
-        <span>Tiếp nhận danh mục</span>
-      </button>
-
       @if (selectedScope() === 'SYSTEM') {
         <span class="text-xs text-greyScale-500 italic bg-greyScale-100 px-3 py-1.5 rounded-lg border border-greyScale-200">
           Danh mục chuẩn hệ thống (Chỉ xem)
         </span>
       } @else {
-        <button *hasPermission="permissions.CATEGORY.MANAGEMENT"
+        <button *hasPermission="{anyOf: ['CATEGORY_CREATE', permissions.CATEGORY.MANAGEMENT]}"
           type="button"
           (click)="openCreateModal()"
           class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white font-medium text-sm transition cursor-pointer shadow-xs"
@@ -63,112 +27,7 @@
     </div>
   </header>
 
-  <!-- 2. Three-Scope Navigation Tabs -->
-  <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-2 rounded-xl border border-greyScale-100 shadow-2xs shrink-0">
-    <!-- Scope Selector Tabs -->
-    <div class="inline-flex items-center p-1 bg-greyScale-50 rounded-lg border border-greyScale-100">
-      <button *hasPermission="{ownerOnly: true}"
-        type="button"
-        (click)="onScopeChange('MERCHANT')"
-        class="px-3.5 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer flex items-center gap-2"
-        [ngClass]="
-          selectedScope() === 'MERCHANT'
-            ? 'bg-white text-primary-300 shadow-2xs'
-            : 'text-greyScale-600 hover:text-greyScale-900'
-        "
-      >
-        <i class="pi pi-briefcase text-xs"></i>
-        <span>Doanh nghiệp (Merchant View)</span>
-      </button>
-
-      <button
-        type="button"
-        (click)="onScopeChange('STORE')"
-        class="px-3.5 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer flex items-center gap-2"
-        [ngClass]="
-          selectedScope() === 'STORE'
-            ? 'bg-white text-secondary-300 shadow-2xs'
-            : 'text-greyScale-600 hover:text-greyScale-900'
-        "
-      >
-        <i class="pi pi-shop text-xs"></i>
-        <span>Cửa hàng (Store View)</span>
-      </button>
-
-      <button *hasPermission="{ownerOnly: true}"
-        type="button"
-        (click)="onScopeChange('SYSTEM')"
-        class="px-3.5 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer flex items-center gap-2"
-        [ngClass]="
-          selectedScope() === 'SYSTEM'
-            ? 'bg-white text-amber-700 shadow-2xs'
-            : 'text-greyScale-600 hover:text-greyScale-900'
-        "
-      >
-        <i class="pi pi-globe text-xs"></i>
-        <span>Hệ thống chung (System View)</span>
-      </button>
-    </div>
-
-    <!-- Store Specific Controls (Purpose & Store Label) -->
-    @if (selectedScope() === 'STORE') {
-      <div class="flex flex-wrap items-center gap-3">
-        @if (storeContextService.canSwitchStore()) {
-          <div class="flex items-center gap-1.5">
-            <label for="cat-store-select" class="text-xs font-semibold text-greyScale-600">
-              Cửa hàng:
-            </label>
-            <select
-              id="cat-store-select"
-              [ngModel]="storeContextService.currentStoreId() || 'ALL'"
-              (ngModelChange)="onStoreChange($event)"
-              class="text-xs px-2.5 py-1.5 bg-white border border-secondary-200 rounded-lg text-secondary-500 font-medium focus:outline-none focus:ring-1 focus:ring-secondary-300 cursor-pointer shadow-2xs"
-            >
-              <option value="ALL">Toàn bộ Merchant (Tất cả chi nhánh)</option>
-              @for (s of storeContextService.stores(); track (s.storeId || s.id)) {
-                <option [value]="s.storeId || s.id">{{ s.storeName || s.name }}</option>
-              }
-            </select>
-          </div>
-        } @else {
-          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-secondary-50 text-secondary-400 border border-secondary-100">
-            <i class="pi pi-map-marker text-[10px]"></i>
-            <span>{{ storeContextService.currentStoreName() }}</span>
-          </span>
-        }
-
-        <!-- Purpose Segmented Control -->
-        <div class="inline-flex items-center p-0.5 bg-greyScale-50 rounded-lg border border-greyScale-100">
-          <button
-            type="button"
-            (click)="onPurposeChange('MANAGEMENT')"
-            class="px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer"
-            [ngClass]="
-              selectedPurpose() === 'MANAGEMENT'
-                ? 'bg-white text-greyScale-900 shadow-2xs font-semibold'
-                : 'text-greyScale-600 hover:text-greyScale-900'
-            "
-          >
-            Quản lý kho
-          </button>
-          <button
-            type="button"
-            (click)="onPurposeChange('POS')"
-            class="px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer"
-            [ngClass]="
-              selectedPurpose() === 'POS'
-                ? 'bg-white text-emerald-700 shadow-2xs font-semibold'
-                : 'text-greyScale-600 hover:text-greyScale-900'
-            "
-          >
-            Bán lẻ POS
-          </button>
-        </div>
-      </div>
-    }
-  </div>
-
-  <!-- 3. Data-First Container: Toolbar + Hàng tóm tắt số liệu gọn + Bảng dữ liệu chính -->
+    <!-- 3. Data-First Container: Toolbar + Hàng tóm tắt số liệu gọn + Bảng dữ liệu chính -->
   <div class="rounded-xl bg-white border border-greyScale-100 overflow-hidden flex flex-col shadow-xs flex-1 min-h-0">
     <!-- Toolbar: Tìm kiếm, Bộ lọc trạng thái & Tóm tắt số lượng -->
     <div class="p-3.5 sm:p-4 border-b border-greyScale-100 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-white shrink-0">
@@ -180,66 +39,13 @@
       </div>
 
       <div class="flex flex-wrap items-center justify-between lg:justify-end gap-3">
-        <!-- Status Filter Segmented Control -->
-        <div class="inline-flex items-center p-0.5 bg-greyScale-50 rounded-lg border border-greyScale-100">
-          <button
-            type="button"
-            (click)="onFilterChange('ALL')"
-            class="px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer"
-            [ngClass]="
-              selectedFilter() === 'ALL'
-                ? 'bg-white text-greyScale-900 shadow-2xs font-semibold'
-                : 'text-greyScale-600 hover:text-greyScale-900'
-            "
-          >
-            Tất cả
-          </button>
-          <button
-            type="button"
-            (click)="onFilterChange('ACTIVE')"
-            class="px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer"
-            [ngClass]="
-              selectedFilter() === 'ACTIVE'
-                ? 'bg-white text-emerald-700 shadow-2xs font-semibold'
-                : 'text-greyScale-600 hover:text-greyScale-900'
-            "
-          >
-            Hoạt động
-          </button>
-          <button
-            type="button"
-            (click)="onFilterChange('INACTIVE')"
-            class="px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer"
-            [ngClass]="
-              selectedFilter() === 'INACTIVE'
-                ? 'bg-white text-amber-700 shadow-2xs font-semibold'
-                : 'text-greyScale-600 hover:text-greyScale-900'
-            "
-          >
-            Tạm ngưng
-          </button>
-        </div>
-
-        <!-- Checkbox Include Empty Categories (Store Scope) -->
-        @if (selectedScope() === 'STORE') {
-          <label class="inline-flex items-center gap-1.5 text-xs text-greyScale-600 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              [ngModel]="includeEmpty()"
-              (ngModelChange)="onIncludeEmptyChange($event)"
-              class="rounded border-greyScale-300 text-primary-300 focus:ring-primary-100 h-3.5 w-3.5"
-            />
-            <span>Hiện danh mục chưa có sản phẩm</span>
-          </label>
-        }
-
         <!-- Inline Metrics Strip -->
         <div class="hidden sm:inline-flex items-center gap-2 text-xs text-greyScale-500 font-medium border-l border-greyScale-200 pl-3">
           <span>Tổng: <strong class="text-greyScale-900 tabular-nums">{{ totalRecords() }}</strong></span>
           <span class="text-greyScale-300">·</span>
-          <span>Hoạt động: <strong class="text-emerald-700 tabular-nums">{{ activeCount() }}</strong></span>
+          <span>Hoạt động (trang này): <strong class="text-emerald-700 tabular-nums">{{ activeCount() }}</strong></span>
           <span class="text-greyScale-300">·</span>
-          <span>Tạm ngưng: <strong class="text-amber-700 tabular-nums">{{ inactiveCount() }}</strong></span>
+          <span>Tạm ngưng (trang này): <strong class="text-amber-700 tabular-nums">{{ inactiveCount() }}</strong></span>
         </div>
       </div>
     </div>
@@ -261,89 +67,7 @@
       </div>
     }
 
-    <!-- 4A. VIEW MODE = TREE (Cây phân cấp) -->
-    @if (viewMode() === 'TREE') {
-      <div class="flex-1 overflow-auto p-4">
-        <div class="border border-greyScale-100 rounded-lg overflow-hidden bg-white">
-          <table class="w-full text-left text-sm divide-y divide-greyScale-100">
-            <thead class="bg-greyScale-50 text-xs font-semibold text-greyScale-600 uppercase">
-              <tr>
-                <th class="p-3.5">Cấu trúc cây danh mục</th>
-                <th class="p-3.5">Mã định danh</th>
-                <th class="p-3.5 text-center">Cấp độ</th>
-                <th class="p-3.5 text-center">Sản phẩm</th>
-                <th class="p-3.5 text-center">Tiếp nhận (Adoption)</th>
-                <th class="p-3.5 text-center">Trạng thái</th>
-                <th class="p-3.5 text-right">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-greyScale-100">
-              @for (row of categoryTree(); track row.node.id) {
-                @let node = row.node;
-                <tr class="hover:bg-greyScale-50 transition-colors">
-                  <td class="p-3.5 font-semibold text-greyScale-900" [style.padding-left.px]="14 + row.depth * 24">
-                    <i class="pi pi-folder text-primary-300 text-sm"></i>
-                    <span class="ml-2">{{ node.name }}</span>
-                    @if (node.isPrimary) {
-                      <span class="text-[10px] px-1.5 py-0.5 bg-primary-0 text-primary-400 rounded border border-primary-100 font-normal">Chính</span>
-                    }
-                  </td>
-                  <td class="p-3.5 font-mono text-xs text-greyScale-600">{{ node.code || 'CAT-' + node.id }}</td>
-                  <td class="p-3.5 text-center text-xs text-greyScale-500">Cấp {{ row.depth }}</td>
-                  <td class="p-3.5 text-center tabular-nums text-xs font-medium">{{ node.productCount ?? "-" }}</td>
-                  <td class="p-3.5 text-center text-xs">
-                    @if (node.adoptionType && node.adoptionType !== 'NONE') {
-                      <span class="px-2 py-0.5 rounded-full text-[11px] bg-secondary-0 text-secondary-300 font-medium">
-                        {{ node.adoptionType }}
-                      </span>
-                    } @else {
-                      <span class="text-greyScale-400">-</span>
-                    }
-                  </td>
-                  <td class="p-3.5 text-center">
-                    <p-tag [value]="node.status || 'ACTIVE'" [severity]="node.status === 'ACTIVE' ? 'success' : 'warn'" />
-                  </td>
-                  <td class="p-3.5 text-right whitespace-nowrap">
-                    <button *hasPermission="permissions.CATEGORY.MANAGEMENT"
-                      type="button"
-                      (click)="openAdoptModal(node)"
-                      class="text-xs text-secondary-300 hover:text-secondary-400 mr-2 font-medium"
-                      title="Tiếp nhận danh mục này"
-                    >
-                      Tiếp nhận
-                    </button>
-                    <button *hasPermission="permissions.CATEGORY.MANAGEMENT"
-                      type="button"
-                      (click)="openEditModal(node)"
-                      class="p-1 rounded text-greyScale-600 hover:text-primary-300 mr-1"
-                    >
-                      <i class="pi pi-pencil text-xs"></i>
-                    </button>
-                  </td>
-                </tr>
-
-              } @empty {
-                <tr>
-                  <td colspan="7" class="text-center p-8 text-greyScale-500">
-                    @if (treeLoading()) {
-                      Đang tải cây danh mục…
-                    } @else if (treeError(); as message) {
-                      <span>{{ message }}</span>
-                      <button type="button" class="ml-2 underline" (click)="loadTree()">Thử lại</button>
-                    } @else {
-                      Chưa có danh mục trong phạm vi này.
-                    }
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      </div>
-    }
-
-    <!-- 4B. VIEW MODE = TABLE (Bảng phẳng phân trang chuẩn PrimeNG) -->
-    @if (viewMode() === 'TABLE') {
+        @if (viewMode() === 'TABLE') {
       <div class="flex-1 overflow-hidden relative">
         <p-table
           [value]="categories()"
@@ -387,7 +111,7 @@
                 Mã danh mục <p-sortIcon field="code" />
               </th>
               <th class="p-3.5 text-left whitespace-nowrap">
-                Danh mục cha
+                Nguồn danh mục
               </th>
               @if (selectedScope() === 'STORE') {
                 <th class="p-3.5 text-left whitespace-nowrap">
@@ -397,8 +121,8 @@
               <th class="p-3.5 text-left whitespace-nowrap">
                 Ngành hàng / Hoạt động
               </th>
-              <th pSortableColumn="productCount" class="p-3.5 text-right whitespace-nowrap">
-                Số sản phẩm <p-sortIcon field="productCount" />
+              <th class="p-3.5 text-right whitespace-nowrap">
+                Số sản phẩm
               </th>
               <th pSortableColumn="status" class="p-3.5 text-center whitespace-nowrap">
                 Trạng thái <p-sortIcon field="status" />
@@ -429,7 +153,7 @@
               </td>
 
               <td class="p-3.5 text-xs text-greyScale-500 whitespace-nowrap">
-                {{ category.parentName || (category.parentId ? 'Mã: ' + category.parentId : 'Gốc') }}
+                {{ category.scope === 'SYSTEM' ? 'Hệ thống' : 'Merchant' }}
               </td>
 
               @if (selectedScope() === 'STORE') {
@@ -473,15 +197,7 @@
               <td class="p-3.5 text-right whitespace-nowrap">
                 @if (category.scope !== 'SYSTEM') {
                   <div class="inline-flex items-center justify-end gap-1">
-                    <button *hasPermission="permissions.CATEGORY.MANAGEMENT"
-                      type="button"
-                      (click)="openAdoptModal(category)"
-                      class="p-1.5 rounded text-greyScale-600 hover:text-secondary-300 hover:bg-greyScale-50 transition cursor-pointer"
-                      title="Tiếp nhận danh mục này"
-                      aria-label="Tiếp nhận danh mục"
-                    >
-                      <i class="pi pi-clone text-sm"></i>
-                    </button>
+
                     <button *hasPermission="permissions.CATEGORY.MANAGEMENT"
                       type="button"
                       (click)="openEditModal(category)"
@@ -504,7 +220,7 @@
                       type="button"
                       (click)="openDeleteModal(category)"
                       class="p-1.5 rounded text-greyScale-600 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                      title="Xóa danh mục"
+                      title="Ngừng hoạt động danh mục"
                       aria-label="Xóa danh mục"
                     >
                       <i class="pi pi-trash text-sm"></i>
@@ -512,8 +228,9 @@
                   </div>
                 } @else {
                   <div class="inline-flex items-center justify-end gap-1">
-                    <button *hasPermission="permissions.CATEGORY.MANAGEMENT"
+                    <button *hasPermission="{anyOf: [permissions.CATEGORY.ADOPTION, permissions.CATEGORY.MANAGEMENT]}"
                       type="button"
+                      [disabled]="category.status !== 'ACTIVE'"
                       (click)="openAdoptModal(category)"
                       class="px-2 py-1 rounded text-xs bg-secondary-0 hover:bg-secondary-50 text-secondary-300 border border-secondary-200 font-medium transition cursor-pointer"
                     >
@@ -553,15 +270,16 @@
   ></app-category-create-edit-modal>
 }
 
-<!-- Modal Tiếp nhận danh mục (Category Adoption Wizard) -->
-@if (showAdoptModal()) {
-  <app-category-adopt-modal
-    [isOpen]="showAdoptModal()"
-    [initialSourceCategory]="selectedCategoryForAdopt()"
-    (close)="closeAdoptModal()"
-    (adoptionComplete)="onAdoptionComplete()"
-  ></app-category-adopt-modal>
-}
+<!-- Canonical use-initial: only SYSTEM -> Merchant; no Store/tree/sync wizard. -->
+<p-dialog header="Tiếp nhận danh mục hệ thống" [visible]="showAdoptModal()" (visibleChange)="!$event && !isSubmitting() && closeAdoptModal()" [modal]="true" [closable]="!isSubmitting()">
+  @if (selectedCategoryForAdopt(); as category) {
+    <p>Tiếp nhận danh mục <strong>{{ category.name }}</strong> vào Merchant hiện tại. Cửa hàng dùng chung danh mục Merchant.</p>
+    <div class="flex justify-end gap-2 mt-4">
+      <button type="button" class="btn-md btn-secondary" [disabled]="isSubmitting()" (click)="closeAdoptModal()">Hủy</button>
+      <button type="button" class="btn-md btn-primary" [disabled]="isSubmitting()" (click)="confirmInitialCategory()">Tiếp nhận</button>
+    </div>
+  }
+</p-dialog>
 
 <!-- Modal xác nhận xóa danh mục -->
 @if (isDeleteModalOpen() && selectedCategory()) {

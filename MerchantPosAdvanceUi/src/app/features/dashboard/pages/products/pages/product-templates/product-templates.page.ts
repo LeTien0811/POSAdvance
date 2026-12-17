@@ -7,6 +7,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { SelectModule } from 'primeng/select';
 import { CheckboxModule } from 'primeng/checkbox';
+import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
 import { ProductTemplateService } from '../../../../../../core/services/products/product-template.service';
 import { CategoryService } from '../../../../../../core/services/products/category.service';
 import {
@@ -29,6 +30,8 @@ import { PRODUCT_TYPES, ProductTypeCode } from '../../../../../../shared/interfa
 })
 export class ProductTemplatesPage implements OnInit {
   private readonly service = inject(ProductTemplateService);
+  private readonly authorization = inject(AuthorizationFacade);
+  canAdopt(): boolean { return this.authorization.can('PRODUCT_ADOPTION') || this.authorization.can('PRODUCT_MANAGEMENT'); }
   private readonly categoryService = inject(CategoryService);
   // Dropdown danh mục thật từ category.service (không nhập mã thủ công).
   readonly categoryOptions = signal<{ label: string; value: string }[]>([]);
@@ -45,7 +48,7 @@ export class ProductTemplatesPage implements OnInit {
 
   readonly adoptTarget = signal<ProductTemplate | null>(null);
   readonly adopting = signal(false);
-  form = { initialPrice: null as number | null, vatClassification: 'RATE_8',
+  form = { initialPrice: null as number | null, vatClassification: '',
     unitCode: '', sku: '', barcode: '', trackInventory: true, productKind: 'GOODS' as 'GOODS'|'SERVICE', productType: 'MERCHANDISE' as ProductTypeCode };
 
   ngOnInit(): void { this.loadCategories(); this.load(); }
@@ -55,7 +58,7 @@ export class ProductTemplatesPage implements OnInit {
       next: (res: any) => {
         const items = res?.items ?? res?.content ?? res?.data?.content ?? [];
         this.categoryOptions.set(items.map((c: any) => ({
-          label: c.name ?? c.code ?? String(c.id), value: String(c.id),
+          label: c.name ?? c.code ?? String(c.categoryId ?? c.id), value: String(c.categoryId ?? c.id),
         })));
       },
       error: () => this.categoryOptions.set([]),
@@ -70,7 +73,7 @@ export class ProductTemplatesPage implements OnInit {
     this.loading.set(true); this.error.set('');
     this.service.list(this.keyword.trim(), (this.categoryId ?? '').trim(), this.page, this.size).subscribe({
       next: (res: any) => { this.templates.set(res?.data ?? res ?? []); this.loading.set(false); },
-      error: () => { this.error.set('Không tải được danh sách mẫu sản phẩm.'); this.loading.set(false); },
+      error: (e: unknown) => { this.templates.set([]); this.error.set(e instanceof Error ? e.message : 'Không tải được danh sách mẫu sản phẩm.'); this.loading.set(false); },
     });
   }
 
@@ -79,17 +82,20 @@ export class ProductTemplatesPage implements OnInit {
   prevPage(): void { if (this.page > 0) { this.page--; this.load(); } }
 
   openAdopt(t: ProductTemplate): void {
+    if (!this.canAdopt() || this.adopting()) return;
     this.notice.set(''); this.error.set('');
-    this.form = { initialPrice: null, vatClassification: 'RATE_8', unitCode: '',
+    this.form = { initialPrice: null, vatClassification: '', unitCode: '',
       sku: '', barcode: '', trackInventory: true, productKind: 'GOODS', productType: 'MERCHANDISE' };
     this.adoptTarget.set(t);
   }
 
   submitAdopt(): void {
+    if (!this.canAdopt() || this.adopting()) return;
     const t = this.adoptTarget();
     if (!t || !this.form.initialPrice || this.form.initialPrice <= 0) {
       this.error.set('Vui lòng nhập giá bán lớn hơn 0.'); return;
     }
+    if (!this.form.vatClassification) { this.error.set('Vui lòng chọn thuế VAT phù hợp.'); return; }
     this.adopting.set(true);
     this.service.adopt(t.templateId, {
       initialPrice: this.form.initialPrice,
@@ -107,9 +113,7 @@ export class ProductTemplatesPage implements OnInit {
       },
       error: (e: any) => {
         this.adopting.set(false);
-        this.error.set(e?.status === 409
-          ? 'Mẫu này đã được doanh nghiệp của bạn sử dụng trước đó. Hãy mở danh sách Sản phẩm để chỉnh sửa, hoặc tạo sản phẩm mới thủ công nếu cần biến thể riêng.'
-          : 'Không tạo được sản phẩm từ mẫu. Vui lòng kiểm tra giá, VAT và thử lại.');
+        this.error.set(e?.message || 'Không tạo được sản phẩm từ mẫu. Vui lòng kiểm tra giá, VAT và thử lại.');
       },
     });
   }

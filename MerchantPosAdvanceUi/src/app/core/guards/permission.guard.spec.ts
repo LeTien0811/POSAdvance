@@ -15,12 +15,14 @@ describe('Permission child route guard', () => {
         provideRouter([]),
         {
           provide: AuthService,
-          useValue: { activeMerchantId: () => 'merchant', merchantChoices: () => [] },
+          useValue: { activeMerchantId: () => 'merchant', merchantChoices: () => [], groupWorkspace: () => null, groupInfo: () => null },
         },
         {
           provide: AuthorizationFacade,
           useValue: {
-            ensureLoaded: () => of(null),
+            ensureLoaded: () => of({ merchantId: 'merchant' }),
+            ready: () => true,
+            context: { contextType: () => 'MERCHANT' },
             canAccess: (policy: any) => evaluatePolicy(policy, codes, false, false),
           },
         },
@@ -30,15 +32,16 @@ describe('Permission child route guard', () => {
   function resolve(url: string) {
     let result: any;
     TestBed.runInInjectionContext(() => {
-      (permissionGuard({} as any, { url } as any) as any).subscribe(
-        (value: any) => (result = value),
-      );
+      const decision = permissionGuard({} as any, { url } as any);
+      if (typeof decision === 'object' && 'subscribe' in decision)
+        decision.subscribe(value => result = value);
+      else result = decision;
     });
     return result;
   }
 
   it('permits a readable Product deep link and refuses independent Order creation', () => {
-    codes.add(P.PRODUCT.READ);
+    codes.add(P.PRODUCT.CATALOG);
     expect(resolve('/dashboard/products/list')).toBe(true);
     expect(TestBed.inject(Router).serializeUrl(resolve('/dashboard/orders/create'))).toBe(
       '/forbidden',
@@ -46,7 +49,7 @@ describe('Permission child route guard', () => {
   });
 
   it('prevents ordinary Staff overview even with a finance code and blocks unknown routes', () => {
-    codes.add(P.FINANCE.VIEW);
+    codes.add(P.FINANCE.PAYMENT_DIRECTORY);
     expect(TestBed.inject(Router).serializeUrl(resolve('/dashboard/overview'))).toBe('/forbidden');
     expect(TestBed.inject(Router).serializeUrl(resolve('/dashboard/not-implemented'))).toBe(
       '/forbidden',
@@ -63,8 +66,9 @@ describe('Permission child route guard', () => {
     Object.assign(TestBed.inject(AuthService), {
       merchantChoices: () => [{ merchantId: 'a' }, { merchantId: 'b' }],
     });
+    Object.assign(TestBed.inject(AuthService), { groupInfo: () => ({ id: 'g', name: 'Group' }) });
     expect(TestBed.inject(Router).serializeUrl(resolve('/dashboard/staff/roles'))).toBe(
-      '/dashboard',
+      '/dashboard/workspace',
     );
     expect(resolve('/dashboard')).toBe(true);
   });

@@ -70,7 +70,7 @@ describe('StockTransferCreateModalComponent (Validation & Fine-Grained Permissio
       isOwner: isOwnerSignal,
       isManagement: signal(false),
       can: vi.fn().mockReturnValue(true),
-      canAtStore: vi.fn().mockReturnValue(true),
+      canAtStore: vi.fn((code: string, storeId: string) => code === PERMISSIONS.STOCK.TRANSFER_MANAGEMENT && storeId === 'store-a'),
       hasStoreAccess: vi.fn().mockReturnValue(true),
     };
 
@@ -115,9 +115,9 @@ describe('StockTransferCreateModalComponent (Validation & Fine-Grained Permissio
     expect(component.isValid()).toBe(true);
   });
 
-  it('sourceStores chỉ hiển thị các chi nhánh mà nhân viên có quyền TRANSFER_CREATE', () => {
+  it('sourceStores chỉ hiển thị các chi nhánh mà nhân viên có quyền STOCK_TRANSFER_MANAGEMENT', () => {
     mockAuthorization.canAtStore.mockImplementation((perm, storeId) => {
-      return perm === PERMISSIONS.INVENTORY.TRANSFER_CREATE && storeId === 'store-a';
+      return perm === PERMISSIONS.STOCK.TRANSFER_MANAGEMENT && storeId === 'store-a';
     });
     // Kích hoạt cập nhật signal để computed re-evaluate
     storesSignal.set([...storesSignal()]);
@@ -128,7 +128,7 @@ describe('StockTransferCreateModalComponent (Validation & Fine-Grained Permissio
 
   it('sourceStores loại trừ chi nhánh nếu nhân viên chỉ có quyền gộp broad INVENTORY_TRANSFER', () => {
     mockAuthorization.canAtStore.mockImplementation((perm) => {
-      return perm === 'INVENTORY_TRANSFER'; // Chỉ có quyền cũ, không có TRANSFER_CREATE
+      return perm === 'INVENTORY_TRANSFER'; // Chỉ có quyền cũ, không có STOCK_TRANSFER_MANAGEMENT
     });
     storesSignal.set([...storesSignal()]);
 
@@ -136,23 +136,23 @@ describe('StockTransferCreateModalComponent (Validation & Fine-Grained Permissio
     expect(sources.length).toBe(0);
   });
 
-  it('Chủ sở hữu (Owner) cũng phải tuân thủ quyền TRANSFER_CREATE tại kho xuất, không có shortcut', () => {
+  it('Chủ sở hữu (Owner) cũng phải tuân thủ quyền STOCK_TRANSFER_MANAGEMENT tại kho xuất, không có shortcut', () => {
     isOwnerSignal.set(true);
-    // Khi backend chưa cấp quyền TRANSFER_CREATE cho store nào
+    // Khi backend chưa cấp quyền STOCK_TRANSFER_MANAGEMENT cho store nào
     mockAuthorization.canAtStore.mockReturnValue(false);
     storesSignal.set([...storesSignal()]);
 
     const sources = component.sourceStores();
     expect(sources.length).toBe(0);
 
-    // Khi backend cấp quyền TRANSFER_CREATE tại store-a và store-b
+    // A Store choice is not an action grant; only the selected authoritative Store may be used.
     mockAuthorization.canAtStore.mockImplementation((perm, storeId) => {
-      return perm === PERMISSIONS.INVENTORY.TRANSFER_CREATE && (storeId === 'store-a' || storeId === 'store-b');
+      return perm === PERMISSIONS.STOCK.TRANSFER_MANAGEMENT && storeId === 'store-a';
     });
     storesSignal.set([...storesSignal()]);
 
     const permittedSources = component.sourceStores();
-    expect(permittedSources.map((s) => s.storeId)).toEqual(['store-a', 'store-b']);
+    expect(permittedSources.map((s) => s.storeId)).toEqual(['store-a']);
   });
 
   it('chặn submit và hiển thị lỗi nếu nhân viên không có quyền tại kho xuất đã chọn', () => {

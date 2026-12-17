@@ -1,8 +1,9 @@
+import { PERMISSIONS } from '../../../../../../core/authorization/permissions';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
 import { presentationAuthorization } from '../../../../../../core/authorization/authorization.test-fixture';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
 import { CategoryListPage } from './category-list.page';
 import { CategoryService } from '../../../../../../core/services/products/category.service';
@@ -27,6 +28,7 @@ describe('CategoryListPage', () => {
       id: 'cat-1',
       code: 'CAT-1',
       name: 'Đồ Uống',
+      description: '',
       scope: 'MERCHANT',
       status: 'ACTIVE',
       productCount: 10,
@@ -35,8 +37,8 @@ describe('CategoryListPage', () => {
       id: 'cat-2',
       code: 'CAT-2',
       name: 'Bánh Mì',
-      scope: 'STORE',
-      storeId: 'store-01',
+      description: '',
+      scope: 'MERCHANT',
       status: 'ACTIVE',
       productCount: 5,
     },
@@ -44,6 +46,8 @@ describe('CategoryListPage', () => {
 
   beforeEach(async () => {
     mockCategoryService = {
+      getCategoryTreeFromBackend: vi.fn().mockReturnValue(throwError(() => new Error('BLOCKED_BACKEND_ENDPOINT'))),
+      getStoreCategoryTree: vi.fn().mockReturnValue(throwError(() => new Error('BLOCKED_BACKEND_ENDPOINT'))),
       getCategoriesPaged: vi.fn().mockReturnValue(
         of({
           items: mockCategories,
@@ -108,8 +112,12 @@ describe('CategoryListPage', () => {
     fixture.detectChanges();
   });
 
-  it('khởi tạo thành công', () => {
+  it('khởi tạo bảng phẳng theo DEC-CAT, không gọi endpoint cây đã loại bỏ', () => {
     expect(component).toBeTruthy();
+    expect(component.viewMode()).toBe('TABLE');
+    expect(component.categories()).toEqual(mockCategories);
+    expect(mockCategoryService.getCategoryTreeFromBackend).not.toHaveBeenCalled();
+    expect(mockCategoryService.getStoreCategoryTree).not.toHaveBeenCalled();
   });
 
   it('openCreateModal nên mở modal thêm mới và đặt selectedCategoryForEdit là null', () => {

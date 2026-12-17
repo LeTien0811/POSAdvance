@@ -141,7 +141,7 @@ export class AiAssistantService {
     this.messages.set([]);
   }
 
-  createConversation(title: string, key = crypto.randomUUID()): Observable<AiConversation> {
+  createConversation(title: string, key: string = crypto.randomUUID()): Observable<AiConversation> {
     return this.guard(this.http.post<unknown>(this.url('conversations'),
       { purpose: 'CHAT', title, locale: 'vi-VN' },
       { withCredentials: true, headers: { 'Idempotency-Key': key } })
@@ -149,7 +149,7 @@ export class AiAssistantService {
   }
 
   /** Gửi yêu cầu AI bất đồng bộ; BUSY/STARTING được xếp hàng phía Machine Service. */
-  submitRequest(prompt: string, conversationId?: string, key = crypto.randomUUID()): Observable<AiRequestState> {
+  submitRequest(prompt: string, conversationId?: string, key: string = crypto.randomUUID()): Observable<AiRequestState> {
     return this.guard(this.http.post<unknown>(this.url('ai/requests'),
       { conversationId: conversationId ?? null, requestType: 'CHAT', prompt },
       { withCredentials: true, headers: { 'Idempotency-Key': key } })

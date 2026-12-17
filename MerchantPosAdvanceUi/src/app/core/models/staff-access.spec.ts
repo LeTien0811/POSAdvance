@@ -10,8 +10,9 @@ import { permissionPreview, permissionGroups, AssignableRole, SystemPermission, 
 import { RoleManagementPage } from '../../features/dashboard/pages/staff/pages/role-management/role-management.page';
 import { StaffInvitationsPage } from '../../features/dashboard/pages/staff/pages/staff-invitations/staff-invitations.page';
 import { PERMISSIONS as P } from '../authorization/permissions';
+import { AuthorizationInvalidationService } from '../authorization/authorization-invalidation.service';
 
-const permission = (code: string, resource = 'PRODUCT'): SystemPermission => ({permissionId: code, code, resource, action: 'READ', description: code, status: 'ACTIVE', delegable: true});
+const permission = (code: string, resource = 'PRODUCT'): SystemPermission => ({permissionId: code, code, resource, action: 'READ', description: code, status: 'ACTIVE', permissionScope: 'MERCHANT', grantable: true, delegable: true});
 const role = (id: string, codes: string[]): AssignableRole => ({roleId:id, code:id, name:id, roleScope:'MERCHANT', version:2, permissions:codes.map(code => permission(code))});
 
 describe('Staff permission matrix and real API contracts', () => {
@@ -19,7 +20,7 @@ describe('Staff permission matrix and real API contracts', () => {
   beforeEach(() => {api = {get:vi.fn(),post:vi.fn().mockReturnValue(of({})),put:vi.fn().mockReturnValue(of({}))}; TestBed.configureTestingModule({providers:[{provide:ApiService,useValue:api}]});});
   it('unions any number of selected roles, deduplicates overlap and ignores unselected roles', () => {
     const roles = [role('cash',[P.PRODUCT.CATALOG, P.ORDER.POS_OPERATION]),role('stock',[P.PRODUCT.CATALOG, P.INVENTORY.OVERVIEW]),role('report',[P.ORDER.SALES_REPORT]),role('other',[P.FINANCE.PAYMENT_DIRECTORY])];
-    expect(permissionPreview(roles,['cash','stock','report','stock'])).toEqual([P.FINANCE.PAYMENT_DIRECTORY, P.INVENTORY.OVERVIEW, P.ORDER.POS_OPERATION, P.ORDER.SALES_REPORT, P.PRODUCT.CATALOG].sort());
+    expect(permissionPreview(roles,['cash','stock','report','stock'])).toEqual([P.INVENTORY.OVERVIEW, P.ORDER.POS_OPERATION, P.ORDER.SALES_REPORT, P.PRODUCT.CATALOG].sort());
     expect(permissionPreview(roles,[])).toEqual([]);
   });
   it('groups source definitions by resource without changing their status or delegability', () => {
@@ -33,19 +34,22 @@ describe('Staff permission matrix and real API contracts', () => {
   });
   it('preserves optimistic version and deduplicates multi-role and Store commands', () => {
     TestBed.inject(RoleManagementService).replaceRoles('staff/id',['a','b','a'],7).subscribe();
-    expect(api.put).toHaveBeenCalledWith('/api/v1/membership-roles/staff/staff%2Fid/roles',{roleIds:['a','b'],version:7});
-    TestBed.inject(StaffInvitationService).create({firstName:'A',lastName:'B',email:'a@example.test',phone:'',roleIds:['a','b','a'],storeIds:['s','s']}).subscribe();
-    expect(api.post.mock.calls[0][1]).toMatchObject({roleIds:['a','b'],storeIds:['s']});
+    expect(api.put).toHaveBeenCalledWith('/api/v1/membership-roles/staff/staff%2Fid/roles',{roleIds:['a','b'],version:7,storeId:undefined},expect.anything());
+    expect(api.put.mock.calls[0][2].get('Idempotency-Key')).toBeTruthy();
+    const key = '1bcd5bc0-3e46-4ca4-9d8c-8066070b562e';
+    TestBed.inject(StaffInvitationService).create({firstName:'A',lastName:'B',email:'a@example.test',phone:'',roleIds:['a','a'],storeIds:['s','s'],membershipScope:'MERCHANT',workingStart:'2026-12-18',timeZoneId:'Asia/Ho_Chi_Minh'},key).subscribe();
+    expect(api.post.mock.calls[0][1]).toMatchObject({roleIds:['a'],storeIds:['s'],workingStart:'2026-12-18',timeZoneId:'Asia/Ho_Chi_Minh'});
+    expect(api.post.mock.calls[0][2].get('Idempotency-Key')).toBe(key);
   });
 });
 
-describe('Role editor and multi-role invitation policies', () => {
+describe('Role editor and canonical single-role invitation policies', () => {
   let service: any; let invites: any; let authorization: any; let allowed: Set<string>;
   beforeEach(() => {
     allowed = new Set(Object.values(P.AUTHORIZATION));
-    authorization = {can:(code:string)=>allowed.has(code),canAccess:()=>true,isOwner:()=>false,refresh:()=>of(null),context:{stores:signal([{storeId:'s',storeName:'Store'}])}};
+    authorization = {can:(code:string)=>allowed.has(code),canAccess:()=>true,isOwner:()=>false,ready:()=>true,membershipScope:()=> 'MERCHANT',membershipId:()=> 'member',refresh:()=>of(null),context:{stores:signal([{storeId:'s',storeName:'Store'}]),currentStoreId:signal<string|null>(null),merchantId:signal('merchant')}};
     service = {catalog:vi.fn().mockReturnValue(of([permission(P.PRODUCT.CATALOG)])),create:vi.fn().mockReturnValue(of({})),update:vi.fn(),roles:vi.fn().mockReturnValue(of({content:[],totalElements:0})),assignable:vi.fn().mockReturnValue(of([role('a',[P.PRODUCT.CATALOG]),role('b',[P.ORDER.POS_OPERATION])]))};
-    invites = {create:vi.fn().mockReturnValue(of({})),list:vi.fn().mockReturnValue(of({content:[],totalElements:0}))};
+    invites = {create:vi.fn().mockReturnValue(of({})),list:vi.fn().mockReturnValue(of({content:[],totalElements:0})),roleCandidates:vi.fn().mockImplementation((scope:string,storeId?:string)=>of({timeZoneId:'Asia/Ho_Chi_Minh',roles:scope==='STORE'&&storeId!=='s'?[]:[{roleId:'a',name:'A',roleScope:scope,version:2},{roleId:'b',name:'B',roleScope:scope,version:2}]}))};
     TestBed.configureTestingModule({providers:[{provide:AuthorizationFacade,useValue:authorization},{provide:RoleManagementService,useValue:service},{provide:StaffInvitationService,useValue:invites}]});
   });
   function editor() {return TestBed.runInInjectionContext(()=>new RoleManagementPage());}
@@ -60,27 +64,40 @@ describe('Role editor and multi-role invitation policies', () => {
     service.catalog.mockReturnValue(throwError(()=>new Error('offline')));page.open();page.selectedIds.set([P.PRODUCT.CATALOG]);page.save();
     expect(page.catalog()).toEqual([]);expect(page.canSave()).toBe(false);expect(service.create).not.toHaveBeenCalled();
   });
-  it('rejects inactive or nondelegable definitions in the editor command', () => {
-    const page=editor();page.open();page.code.set('TEST_ROLE');page.name.set('Test');page.description.set('Test');page.selectedIds.set([P.PRODUCT.CATALOG]);page.catalog.set([{...permission(P.PRODUCT.CATALOG),delegable:false}]);expect(page.canSave()).toBe(false);
+  it('rejects inactive or ungrantable definitions in the editor command', () => {
+    const page=editor();page.open();page.code.set('TEST_ROLE');page.name.set('Test');page.description.set('Test');page.selectedIds.set([P.PRODUCT.CATALOG]);page.catalog.set([{...permission(P.PRODUCT.CATALOG),grantable:false}]);expect(page.canSave()).toBe(false);
     page.catalog.set([{...permission(P.PRODUCT.CATALOG),status:'INACTIVE'}]);expect(page.canSave()).toBe(false);
+    page.catalog.set([{...permission(P.PRODUCT.CATALOG),grantable:undefined}]);expect(page.canSave()).toBe(false);
+    page.catalog.set([{...permission(P.PRODUCT.CATALOG),permissionScope:'SYSTEM'}]);expect(page.canSave()).toBe(false);
+    page.catalog.set([{...permission(P.PRODUCT.CATALOG),delegable:false,grantable:true}]);expect(page.canSave()).toBe(true);
   });
-  it('uses actual assignable roles and allowed Stores and submits all selected roles', () => {
-    const page=invitation();page.open();page.firstName.set('A');page.lastName.set('B');page.email.set('a@example.test');page.roleIds.set(['a','b']);page.storeIds.set(['s']);
-    expect(page.preview()).toEqual([P.ORDER.POS_OPERATION, P.PRODUCT.CATALOG]);expect(page.valid()).toBe(true);page.invite();
-    expect(invites.create.mock.calls[0][0].roleIds).toEqual(['a','b']);expect(page.notice()).toContain('chưa có quyền');
+  function fill(page: StaffInvitationsPage) {
+    page.firstName.set('A'); page.lastName.set('B'); page.email.set('a@example.test');
+    page.workingStart.set('2026-12-18');
+  }
+  it('submits a single server-authorized Role and work term with an idempotency key', () => {
+    const page=invitation(); page.open(); fill(page); page.roleIds.set(['a']);
+    expect(page.valid()).toBe(true); page.invite();
+    expect(invites.create.mock.calls[0][0]).toMatchObject({roleIds:['a'], workingStart:'2026-12-18', timeZoneId:'Asia/Ho_Chi_Minh'});
+    expect(invites.create.mock.calls[0][1]).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(page.notice()).toBe('Đã tạo lời mời.');
   });
-  it('refuses an injected role or foreign Store that was absent from server choices', () => {
-    const page=invitation();page.open();page.firstName.set('A');page.lastName.set('B');page.email.set('a@example.test');page.roleIds.set(['unknown']);page.storeIds.set(['s']);expect(page.valid()).toBe(false);
-    page.roleIds.set(['a']);page.storeIds.set(['foreign']);expect(page.valid()).toBe(false);page.invite();expect(invites.create).not.toHaveBeenCalled();
+  it('refuses multiple or injected Roles, and a Store with no authorized candidates', () => {
+    const page=invitation(); page.open(); fill(page);
+    page.roleIds.set(['a','b']); expect(page.valid()).toBe(false);
+    page.roleIds.set(['unknown']); expect(page.valid()).toBe(false);
+    page.changeMembershipScope('STORE'); page.changeStores(['foreign']); page.roleIds.set(['a']);
+    expect(invites.roleCandidates).toHaveBeenCalledWith('STORE','foreign');
+    expect(page.valid()).toBe(false); page.invite(); expect(invites.create).not.toHaveBeenCalled();
   });
 });
 
 describe('Multiple Merchant identities', () => {
   let api: any; let auth: AuthService;
   const choices = [{merchantId:'a',membershipId:'ma',displayName:'A',membershipType:'MERCHANT_OWNER'},{merchantId:'b',membershipId:'mb',displayName:'B',membershipType:'MERCHANT_STAFF'}];
-  beforeEach(()=>{api={get:vi.fn().mockReturnValue(of({hasMerchant:true,merchantData:{email:'user@example.test'},workspaces:choices,activeMerchantId:null}))};TestBed.configureTestingModule({providers:[{provide:ApiService,useValue:api}]});auth=TestBed.inject(AuthService);});
+  beforeEach(()=>{sessionStorage.removeItem('finpos_workspace:user@example.test');api={get:vi.fn().mockReturnValue(of({hasMerchant:true,merchantData:{email:'user@example.test'},workspaces:choices,activeMerchantId:null}))};TestBed.configureTestingModule({providers:[{provide:ApiService,useValue:api}]});auth=TestBed.inject(AuthService);});
   it('requires an explicit selection and changes the permission-cache identity with Merchant',()=>{
-    auth.verifySession().subscribe();expect(auth.sessionIdentity()).toBe('');expect(auth.selectMerchant('a')).toBe(true);expect(auth.sessionIdentity()).toBe('user@example.test:a');expect(auth.selectMerchant('b')).toBe(true);expect(auth.sessionIdentity()).toBe('user@example.test:b');expect(auth.selectMerchant('foreign')).toBe(false);expect(auth.activeMerchantId()).toBe('b');
+    auth.verifySession().subscribe();expect(auth.activeMerchantId()).toBeNull();expect(auth.sessionIdentity()).toBe('user@example.test');expect(auth.selectMerchant('a')).toBe(true);const a=auth.workspaceContextKey();expect(a).toContain(':merchant:a:');expect(auth.selectMerchant('b')).toBe(true);expect(auth.workspaceContextKey()).toContain(':merchant:b:');expect(auth.workspaceContextKey()).not.toBe(a);expect(auth.selectMerchant('foreign')).toBe(false);expect(auth.activeMerchantId()).toBe('b');
   });
   it('does not trust a selected Merchant absent from authoritative Membership choices',()=>{
     api.get.mockReturnValue(of({hasMerchant:true,merchantData:{email:'user@example.test'},workspaces:choices,activeMerchantId:'foreign'}));auth.verifySession().subscribe();expect(auth.activeMerchantId()).toBeNull();
@@ -90,28 +107,36 @@ describe('Multiple Merchant identities', () => {
   });
 });
 
-describe('Role change notifications', () => {
-  let listener: (()=>void) | undefined;
-  let closed: ReturnType<typeof vi.fn>;
-  let identity: ReturnType<typeof signal<string>>;
+describe('Role change refresh and invalidation (authoritative views, no SSE endpoint)', () => {
   let facade: AuthorizationFacade;
-  let api: any;
+  let api: { get: ReturnType<typeof vi.fn> };
+  const identity = signal('staff@example.test');
+  const snapshot = (actions: string[]) => ({
+    merchantId:'merchant', membershipId:'member', membershipType:'MERCHANT_STAFF',
+    membershipScope:'MERCHANT', membershipDomain:'MERCHANT', owner:false,
+    merchantViewAllowed:true, businessViewAllowed:false, storeId:null, groupId:null, stores:[],
+    views: [{id:'ROLES',actions}],
+  });
   beforeEach(() => {
-    closed=vi.fn(); listener=undefined; identity=signal('staff@example.test:merchant');
-    vi.stubGlobal('EventSource',class {close=closed;addEventListener(name:string,callback:()=>void){if(name==='authorization-changed')listener=callback;}});
-    const snapshot = {userId:'user',membershipId:'member',merchantId:'merchant',membershipType:'MERCHANT_STAFF',owner:false,management:false,merchantViewAllowed:false,storeId:null,permissions:[],merchantPermissions:[],availablePermissions:[P.AUTHORIZATION.ROLE_DIRECTORY],stores:[{storeId:'s',storeName:'Store',permissions:[P.AUTHORIZATION.ROLE_DIRECTORY]}]};
-    api={get:vi.fn().mockReturnValue(of(snapshot))};
-    TestBed.configureTestingModule({providers:[{provide:ApiService,useValue:api},{provide:AuthService,useValue:{sessionIdentity:identity}}]});
-    facade=TestBed.inject(AuthorizationFacade);facade.ensureLoaded().subscribe();
+    identity.set('staff@example.test');
+    api={get:vi.fn().mockReturnValue(of(snapshot([P.AUTHORIZATION.ROLE_DIRECTORY])))};
+    TestBed.configureTestingModule({providers:[{provide:ApiService,useValue:api},
+      {provide:AuthService,useValue:{sessionIdentity:identity,activeMerchantId:()=> 'merchant',
+        workspace:{invalidateRequests:vi.fn(),syncResolvedStore:vi.fn()}}}]});
+    facade=TestBed.inject(AuthorizationFacade);
+    vi.spyOn(facade.context,'preferredStoreId').mockReturnValue(null);
+    facade.ensureLoaded().subscribe();
   });
-  afterEach(()=>{TestBed.resetTestingModule();vi.unstubAllGlobals();});
-  it('closes role navigation immediately on a committed role change and refreshes from backend', async()=>{
-    expect(facade.commands().some(c=>c.route==='/dashboard/staff/roles')).toBe(true);
-    api.get.mockReturnValue(of({userId:'user',membershipId:'member',merchantId:'merchant',membershipType:'MERCHANT_STAFF',owner:false,management:false,merchantViewAllowed:false,storeId:null,permissions:[],merchantPermissions:[],availablePermissions:[],stores:[{storeId:'s',storeName:'Store',permissions:[]}]}));
-    listener!();expect(facade.ready()).toBe(false);expect(facade.commands()).toEqual([]);
-    await new Promise(resolve=>setTimeout(resolve,200));expect(facade.ready()).toBe(true);expect(facade.commands().some(c=>c.route==='/dashboard/staff/roles')).toBe(false);
+  it('refreshes committed role revocation without retaining the prior action', () => {
+    expect(facade.can(P.AUTHORIZATION.ROLE_DIRECTORY)).toBe(true);
+    api.get.mockReturnValue(of(snapshot([])));
+    facade.refresh().subscribe();
+    expect(facade.can(P.AUTHORIZATION.ROLE_DIRECTORY)).toBe(false);
   });
-  it('discards the previous Merchant permissions and closes its stream on identity change',()=>{
-    TestBed.tick();identity.set('staff@example.test:other');TestBed.tick();expect(closed).toHaveBeenCalled();
+  it('closes access on identity change or authentication invalidation', () => {
+    identity.set('other@example.test'); expect(facade.ready()).toBe(false);
+    identity.set('staff@example.test');
+    TestBed.inject(AuthorizationInvalidationService).denied.next(401);
+    expect(facade.can(P.AUTHORIZATION.ROLE_DIRECTORY)).toBe(false);
   });
 });

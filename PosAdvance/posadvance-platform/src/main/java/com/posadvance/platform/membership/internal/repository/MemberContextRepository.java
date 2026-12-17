@@ -28,6 +28,7 @@ public interface MemberContextRepository extends JpaRepository<Membership, Strin
             """)
     List<Membership> findWorkingStoreMembers(@Param("storeId") String storeId);
     Optional<Membership> findBySubject(String subject);
+    Optional<Membership> findByEmailIgnoreCase(String email);
 
     @Query("""
             select count(a) > 0 from MemberMerchantAssignment a

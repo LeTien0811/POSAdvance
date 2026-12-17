@@ -28,6 +28,17 @@ export class StaffInvitationAcceptPage {
   private readonly destroy = inject(DestroyRef);
   readonly invitation = signal<StaffInvitation | StoreInvitationView | null>(null);
   readonly error = signal<string | null>(null);
+  private eligibilityMessage(error: any, fallback: string): string {
+    const code = error?.error?.code ?? error?.code ?? error?.message;
+    if (code === 'MEMBER_ALREADY_WORKING')
+      return 'Tài khoản này đang thuộc một không gian làm việc khác nên chưa thể nhận lời mời. Hãy kết thúc công việc hiện tại rồi liên hệ người mời gửi lại.';
+    if (code === 'MEMBER_RESTRICTED' || code === 'LEGACY_WORK_RECONCILIATION_REQUIRED')
+      return 'Tài khoản này hiện chưa đủ điều kiện nhận lời mời. Vui lòng liên hệ người mời để được hỗ trợ.';
+    if (code === 'INVITATION_SELF_NOT_ALLOWED')
+      return 'Không thể tự mời chính tài khoản của mình.';
+    return fallback;
+  }
+
   readonly loading = signal(false);
   readonly busy = signal(false);
   readonly id = this.route.snapshot.paramMap.get('id') ?? '';
@@ -99,7 +110,7 @@ export class StaffInvitationAcceptPage {
         next: (invitation) => this.invitation.set(invitation),
         error: (error) =>
           this.error.set(
-            error?.message ?? 'Không thể xác minh lời mời. Đăng nhập bằng đúng email đã xác minh.',
+            this.eligibilityMessage(error, 'Không thể xác minh lời mời. Đăng nhập bằng đúng email đã xác minh.'),
           ),
       });
   }
@@ -126,7 +137,7 @@ export class StaffInvitationAcceptPage {
         },
         error: (error) =>
           this.error.set(
-            error?.message ?? 'Không thể Accept. Người mời có thể cần xác nhận lại Role/version.',
+            this.eligibilityMessage(error, 'Không thể chấp nhận lời mời. Người mời có thể cần xác nhận lại vai trò.'),
           ),
       });
   }

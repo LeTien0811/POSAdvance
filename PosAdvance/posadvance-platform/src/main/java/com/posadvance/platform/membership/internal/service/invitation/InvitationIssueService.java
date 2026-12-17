@@ -41,6 +41,7 @@ public class InvitationIssueService {
     private final ApprovalApi approvals;
     private final RoleAuditWriteApi audit;
     private final InvitationDraftRecords drafts;
+    private final InvitationRecipientEligibilityPolicy eligibility;
 
     private void requireTokenKey() {
         if (!tokens.configured())
@@ -61,6 +62,7 @@ public class InvitationIssueService {
         drafts.validate(actor, request.draftId(), request.draftVersion(), null,
                 InvitationDraftRecords.content(request), true);
         String email = InvitationIdentityRules.normalizedEmail(request.email());
+        eligibility.requireEligibleByEmail(email, actor.subject());
         Instant now = Instant.now();
         var previous = staffInvitations.findByMerchantIdAndEmailIgnoreCaseAndStatus(actor.merchantId(), email,
                 InvitationStatus.PENDING);
@@ -112,6 +114,7 @@ public class InvitationIssueService {
                 InvitationDraftRecords.content(request), true);
         var binding = bindings.lockActiveBinding(actor.merchantId(), storeId);
         String email = InvitationIdentityRules.normalizedEmail(request.email());
+        eligibility.requireEligibleByEmail(email, actor.subject());
         Instant now = Instant.now();
         if (storeInvitations.existsByStoreIdAndEmailIgnoreCaseAndStatusAndExpiresAtAfter(storeId, email, "PENDING",
                 now))

@@ -83,6 +83,7 @@ public class InvitationLifecycleService {
     private final InvitationDeliveryService delivery;
     private final NotificationApi notifications;
     private final InvitationReadService views;
+    private final InvitationRecipientEligibilityPolicy eligibility;
     private final EntityManager entityManager;
 
     private BusinessException invalid() { return new BusinessException("INVITATION_INVALID", HttpStatus.FORBIDDEN); }
@@ -140,9 +141,7 @@ public class InvitationLifecycleService {
     }
 
     private void requireNoWork(String memberId) {
-        if (!workingContexts.findByMemberIdAndWorkingStatusIn(memberId, List.of("PENDING", "WORKING")).isEmpty())
-            throw conflict("MEMBER_ALREADY_WORKING");
-        if (members.hasUnreconciledLegacyWork(memberId)) throw conflict("LEGACY_WORK_RECONCILIATION_REQUIRED");
+        members.findById(memberId).ifPresent(eligibility::requireEligible);
     }
 
     String resolveRecipient(AuthenticatedIdentity recipient) {
@@ -353,6 +352,7 @@ public class InvitationLifecycleService {
             if (!actor.membershipId().equals(invitation.getInvitedBy()) || invitation.getStatus() == InvitationStatus.ACCEPTED)
                 throw conflict("INVITATION_REISSUE_NOT_ALLOWED");
             verifier.verify(invitation);
+            eligibility.requireEligibleByEmail(invitation.getEmail(), actor.subject());
             if (staff.existsByMerchantIdAndEmailIgnoreCaseAndStatusAndExpiresAtAfterAndInvitationIdNot(
                     invitation.getMerchantId(), invitation.getEmail(), InvitationStatus.PENDING, Instant.now(), id))
                 throw conflict("INVITATION_ALREADY_PENDING");
@@ -401,6 +401,7 @@ public class InvitationLifecycleService {
             if (!actor.membershipId().equals(invitation.getInvitedBy()) || "ACCEPTED".equals(invitation.getStatus()))
                 throw conflict("INVITATION_REISSUE_NOT_ALLOWED");
             verifier.verify(invitation, binding.merchantId());
+            eligibility.requireEligibleByEmail(invitation.getEmail(), actor.subject());
             if (storeInvitations.existsByStoreIdAndEmailIgnoreCaseAndStatusAndExpiresAtAfterAndInvitationIdNot(
                     storeId, invitation.getEmail(), "PENDING", Instant.now(), id))
                 throw conflict("INVITATION_ALREADY_PENDING");

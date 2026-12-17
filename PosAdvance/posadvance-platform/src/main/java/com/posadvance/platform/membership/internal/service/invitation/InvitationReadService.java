@@ -35,6 +35,7 @@ public class InvitationReadService {
     private final MerchantQueryApi merchants;
     private final WorkspaceAccessApi workspaces;
     private final MerchantStoreAssignmentApi bindings;
+    private final InvitationRecipientEligibilityPolicy eligibility;
 
     public record StoreInvitationResponse(String id, String storeId, String merchantId, String status,
             Instant expiresAt, String acceptedMembershipId, Long version, boolean responseSupported,
@@ -60,13 +61,17 @@ public class InvitationReadService {
     }
 
     StaffInvitationResponse staffResponse(StaffInvitation invitation, String merchantName) {
+        return staffResponse(invitation, merchantName, true);
+    }
+
+    StaffInvitationResponse staffResponse(StaffInvitation invitation, String merchantName, boolean responseSupported) {
         Map<String, Long> roles = invitation.getRoleVersions() == null ? Map.of() : invitation.getRoleVersions();
         List<String> stores = invitation.getStoreIds() == null ? List.of() : invitation.getStoreIds();
         return new StaffInvitationResponse(invitation.getInvitationId(), invitation.getMerchantId(), merchantName,
                 invitation.getEmail(), invitation.getFirstName(), invitation.getLastName(), invitation.getPhone(),
                 roles, stores, invitation.getStatus().name(), invitation.getExpiresAt(), invitation.getInvitedBy(),
                 invitation.getAcceptedMembershipId(), invitation.getDeliveryStatus(), invitation.getDeliveryAttempts(),
-                invitation.getDeliveryErrorCode(), invitation.getCreatedAt(), invitation.getVersion(), true,
+                invitation.getDeliveryErrorCode(), invitation.getCreatedAt(), invitation.getVersion(), responseSupported,
                 invitation.getWorkingStart(), invitation.getWorkingEnd(), invitation.getWorkingTimeZone());
     }
 
@@ -77,9 +82,13 @@ public class InvitationReadService {
     }
 
     StoreInvitationResponse storeResponse(StoreInvitation invitation, String merchantId) {
+        return storeResponse(invitation, merchantId, true);
+    }
+
+    StoreInvitationResponse storeResponse(StoreInvitation invitation, String merchantId, boolean responseSupported) {
         return new StoreInvitationResponse(invitation.getInvitationId(), invitation.getStoreId(), merchantId,
                 invitation.getStatus(), invitation.getExpiresAt(), invitation.getCanonicalRecipientId(),
-                invitation.getVersion(), true, true, invitation.getWorkingStart(), invitation.getWorkingEnd(),
+                invitation.getVersion(), responseSupported, true, invitation.getWorkingStart(), invitation.getWorkingEnd(),
                 invitation.getWorkingTimeZone());
     }
 
@@ -106,7 +115,8 @@ public class InvitationReadService {
         requireUnexpired(invitation.getExpiresAt());
         String merchantName = merchants.findById(invitation.getMerchantId())
                 .map(merchant -> merchant.displayName()).orElse("Doanh nghiệp");
-        return staffResponse(invitation, merchantName);
+        boolean eligible = eligibility.eligibleBySubject(identities.currentVerified().userId());
+        return staffResponse(invitation, merchantName, eligible);
     }
 
     public StoreInvitationResponse inspectStore(String invitationId, String token) {
@@ -115,6 +125,7 @@ public class InvitationReadService {
         requireUnexpired(invitation.getExpiresAt());
         var binding = bindings.findActiveAssignmentByStoreId(invitation.getStoreId())
                 .orElseThrow(this::invalidInvitation);
-        return storeResponse(invitation, binding.merchantId());
+        boolean eligible = eligibility.eligibleBySubject(identities.currentVerified().userId());
+        return storeResponse(invitation, binding.merchantId(), eligible);
     }
 }

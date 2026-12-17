@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, injec
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs/operators';
 import { ApiService } from '../../core/services/systems/api.service';
+import { RouterLink } from '@angular/router';
 
 /**
  * WP-01 (DEC-GRAD-01/09): danh mục capability lấy từ backend, không hardcode
@@ -79,6 +80,7 @@ interface CapabilitySelection {
 @Component({
   selector: 'app-group-capability-selection',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink],
   template: `
     <section class="pos-surface p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
@@ -137,7 +139,7 @@ interface CapabilitySelection {
                         </button>
                       }
                     } @else if (capState.selected) {
-                      <span class="pos-status">Đã chọn — Chưa kích hoạt</span>
+                      <span class="pos-status">Đã chọn — Chờ cấu hình, chưa kích hoạt</span>
                       @if (canEdit()) {
                         <button
                           type="button"
@@ -167,7 +169,7 @@ interface CapabilitySelection {
                           </button>
                         }
                       } @else if (canEdit()) {
-                        <span class="pos-status">Đã chọn — Chưa kích hoạt</span>
+                        <span class="pos-status">Đã chọn — Chờ cấu hình, chưa kích hoạt</span>
                         <button
                           type="button"
                           class="btn-sm btn-secondary"
@@ -193,6 +195,11 @@ interface CapabilitySelection {
                     Chưa sẵn sàng{{ capState.readinessReason ? ': ' + capState.readinessReason : '.' }}
                     @if (remediationLabel(capState.remediationAction); as remediation) {
                       {{ remediation }}
+                    }
+                    @if (capState.remediationAction === 'CONFIGURE_PAYMENT_ACCOUNT') {
+                      <a class="underline font-medium" routerLink="/dashboard/settlements/money-accounts">
+                        Thiết lập tài khoản tiền
+                      </a>
                     }
                   </p>
                 }
@@ -305,3 +312,4 @@ export class GroupCapabilitySelectionComponent {
     return `/api/v1/groups/${encodeURIComponent(groupId)}/capability-selection`;
   }
 }
+

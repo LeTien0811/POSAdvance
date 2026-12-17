@@ -74,8 +74,7 @@ export class OrderDetailPage {
     this.loading.set(true); this.error.set(null); this.order.set(null);
     const hasDirectory = this.authorization.can(this.permissions.ORDER.DIRECTORY);
     const hasOwnRead = !!this.authorization.context.currentStoreId() && (
-      this.authorization.can(this.permissions.ORDER.PAYMENT_CONFIRM_OWN) ||
-      this.authorization.can(this.permissions.ORDER.POS_OPERATION));
+      this.authorization.can(this.permissions.ORDER.READ_OWN));
     if (!hasDirectory && !hasOwnRead) {
       this.loading.set(false); this.error.set("Tài khoản chưa được cấp quyền xem đơn hàng."); return;
     }

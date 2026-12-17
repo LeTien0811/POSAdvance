@@ -61,8 +61,7 @@ export class OrdersListPage {
     const ready = this.authorization.ready();
     const hasDirectory = this.authorization.can(PERMISSIONS.ORDER.DIRECTORY);
     const hasOwnRead =
-      this.authorization.can(PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN) ||
-      this.authorization.can(PERMISSIONS.ORDER.POS_OPERATION);
+      this.authorization.can(PERMISSIONS.ORDER.READ_OWN);
     return { ready, hasDirectory, hasOwnRead, page: q.page, size: q.size,
       sort: `${q.sortField ?? 'createdAt'},${q.sortOrder ?? 'desc'}`,
       keyword: this.searchQuery() || undefined, status: this.statusFilter() || undefined,

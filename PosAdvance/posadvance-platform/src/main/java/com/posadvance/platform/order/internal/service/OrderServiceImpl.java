@@ -494,7 +494,7 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional(readOnly = true)
     public List<OrderResponse> getOrders(String merchantId) {
-        String keycloakUserId = validatePermissionMerchantOrStore(merchantId, "ORDER_READ", SecurityUtils.getCurrentStoreId());
+        String keycloakUserId = validateOrderRead(merchantId, actors.current().storeId());
 
         log.info("Lấy danh sách đơn hàng cho merchantId={}", merchantId);
         boolean isAdminOrOwner = hasMerchantWideReadScope(merchantId);
@@ -512,7 +512,7 @@ public class OrderServiceImpl implements OrderService {
         } else {
             orders = orderRepository.findByMerchantIdOrderByCreatedAtDesc(merchantId);
         }
-        if (isOwnOrderOnly(merchantId, keycloakUserId)) {
+        if (!isAdminOrOwner && !hasStoreWideReadScope(merchantId, actorStoreId)) {
             orders = orders.stream().filter(o -> keycloakUserId.equals(o.getCashierKeycloakUserId())).toList();
         }
         return orders.stream()
@@ -537,7 +537,7 @@ public class OrderServiceImpl implements OrderService {
             throw new IllegalArgumentException("fromTime must not be after toTime");
         }
         pageable = normalizeOrderPageable(pageable);
-        String keycloakUserId = validatePermissionMerchantOrStore(merchantId, "ORDER_READ", storeId);
+        String keycloakUserId = validateOrderRead(merchantId, storeId);
         boolean isAdminOrOwner = hasMerchantWideReadScope(merchantId);
         String actorStoreId = actors.current().storeId();
 
@@ -578,10 +578,11 @@ public class OrderServiceImpl implements OrderService {
         if (effectiveStoreId != null)
             requireBackendStoreAccess(keycloakUserId, effectiveStoreId);
 
+        boolean ownOnly = !isAdminOrOwner && !hasStoreWideReadScope(merchantId, effectiveStoreId);
         Specification<Order> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             predicates.add(cb.equal(root.get("merchantId"), merchantId));
-            if (isOwnOrderOnly(merchantId, keycloakUserId)) {
+            if (ownOnly) {
                 predicates.add(cb.equal(root.get("cashierKeycloakUserId"), keycloakUserId));
             }
 
@@ -631,9 +632,9 @@ public class OrderServiceImpl implements OrderService {
             throw new OrderNotFoundException("Không tìm thấy đơn hàng với ID: " + orderId);
         }
 
-        validatePermissionMerchantOrStore(merchantId, "ORDER_READ", order.getStoreId());
+        validateOrderRead(merchantId, order.getStoreId());
         if (!hasMerchantWideReadScope(merchantId)) requireSelectedReadStore(actors.current(), order.getStoreId());
-        if (isOwnOrderOnly(merchantId, keycloakUserId) && !keycloakUserId.equals(order.getCashierKeycloakUserId())) {
+        if (!hasMerchantWideReadScope(merchantId) && !hasStoreWideReadScope(merchantId, order.getStoreId()) && !keycloakUserId.equals(order.getCashierKeycloakUserId())) {
             throw new OrderNotFoundException("Không tìm thấy đơn hàng với ID: " + orderId);
         }
         requireBackendStoreAccess(keycloakUserId, order.getStoreId());
@@ -906,7 +907,7 @@ public class OrderServiceImpl implements OrderService {
             if (merchantId == null || !merchantId.equals(order.getMerchantId())) {
                 throw new StoreAccessDeniedException("Không có quyền truy cập đơn hàng của Merchant này");
             }
-            String userId = validatePermissionMerchantOrStore(merchantId, "ORDER_READ", order.getStoreId());
+            String userId = validateOrderRead(merchantId, order.getStoreId());
             String storeId = order.getStoreId();
             if (storeId == null || storeId.isBlank()) {
                 throw new StoreAccessDeniedException("Không xác định được Store của đơn hàng");
@@ -921,15 +922,11 @@ public class OrderServiceImpl implements OrderService {
             if (!owner && !storeId.equals(actor.storeId())) {
                 throw new StoreAccessDeniedException("Đơn hàng ngoài Store đang chọn");
             }
-            if (isOwnOrderOnly(merchantId, userId) && !userId.equals(order.getCashierKeycloakUserId())) {
+            if (!hasMerchantWideReadScope(merchantId) && !hasStoreWideReadScope(merchantId, storeId) && !userId.equals(order.getCashierKeycloakUserId())) {
                 throw new StoreAccessDeniedException("Không có quyền đọc đơn hàng của thu ngân khác");
             }
             requireBackendStoreAccess(userId, storeId);
-            var storeDecision = authorizationApi.authorize("ORDER_READ", "STORE", storeId, merchantId, storeId);
-            if (storeDecision == null || !storeDecision.allowed() || !merchantId.equals(storeDecision.merchantId())
-                    || !actor.membershipId().equals(storeDecision.membershipId())) {
-                throw new StoreAccessDeniedException("Không có quyền đọc đơn hàng tại Store này");
-            }
+
 
             return Optional.of(new OrderSummaryDto(
                     order.getId().toString(),
@@ -1089,9 +1086,33 @@ public class OrderServiceImpl implements OrderService {
         }
     }
 
-    /** DEC-QA-10: ORDER_READ phạm vi Store chỉ đọc đơn mình tạo; đọc rộng cần ORDER_READ tại Merchant. */
-    private boolean isOwnOrderOnly(String merchantId, String keycloakUserId) {
-        return !hasMerchantWideReadScope(merchantId);
+    // Legacy ORDER_READ remains own-only at Store scope; explicit broad read is independent of payment.
+    private String validateOrderRead(String merchantId, String requestedStore) {
+        String user = validateCallerTenantAndPermission(merchantId, null);
+        if (hasMerchantWideReadScope(merchantId)) return user;
+        var actor = actors.current();
+        String store = requestedStore == null || requestedStore.isBlank() ? actor.storeId() : requestedStore.trim();
+        requireSelectedReadStore(actor, store);
+        requireBackendStoreAccess(user, store);
+        if (!hasStoreWideReadScope(merchantId, store)
+                && !allowsSelectedStoreRead("ORDER_READ_OWN", merchantId, store)
+                && !allowsSelectedStoreRead("ORDER_READ", merchantId, store)) {
+            throw new StoreAccessDeniedException("ORDER_READ_ACCESS_DENIED");
+        }
+        return user;
+    }
+
+    private boolean hasStoreWideReadScope(String merchantId, String store) {
+        return allowsSelectedStoreRead("ORDER_READ_STORE", merchantId, store);
+    }
+
+    private boolean allowsSelectedStoreRead(String action, String merchantId, String store) {
+        var actor = actors.current();
+        if (actor == null || actor.membershipId() == null || store == null || store.isBlank()
+                || !store.equals(actor.storeId()) || !merchantId.equals(actor.merchantId())) return false;
+        var decision = authorizationApi.authorize(action, "STORE", store, merchantId, store);
+        return decision != null && decision.allowed() && merchantId.equals(decision.merchantId())
+                && actor.membershipId().equals(decision.membershipId());
     }
 
     private boolean hasMerchantWideReadScope(String merchantId) {

@@ -131,7 +131,7 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
     hidden: true,
     access: {
       contexts: CONTEXTS.ALL,
-      anyOf: [P.ORDER.DIRECTORY, P.ORDER.PAYMENT_CONFIRM_OWN, P.ORDER.POS_OPERATION],
+      anyOf: [P.ORDER.DIRECTORY, P.ORDER.READ_OWN, P.ORDER.READ_STORE],
     },
   },
   {
@@ -209,7 +209,7 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         route: '/dashboard/orders/list',
         access: {
           contexts: CONTEXTS.ALL,
-          anyOf: [P.ORDER.DIRECTORY],
+          anyOf: [P.ORDER.DIRECTORY, P.ORDER.READ_OWN, P.ORDER.READ_STORE],
         },
         keywords: 'don hang hoa don ban hang khach hang lich su don',
       },

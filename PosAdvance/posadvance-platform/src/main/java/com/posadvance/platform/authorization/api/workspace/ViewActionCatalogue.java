@@ -93,6 +93,9 @@ public final class ViewActionCatalogue {
         registerBusinessView("ORDER_PAYMENT_CONFIRM", "POS");
         registerBusinessView("ORDER_PAYMENT_CONFIRM_OWN", "POS");
         registerBusinessView("ORDER_DIRECTORY", "ORDERS");
+        registerBusinessView("ORDER_READ_OWN", "ORDERS");
+        registerBusinessView("ORDER_READ_STORE", "ORDERS");
+        registerCanonicalView("ORDER_READ_STORE", "ORDERS", "ORDER_DIRECTORY");
         registerBusinessView("ORDER_CANCELLATION", "ORDERS");
         registerBusinessView("ORDER_RECEIPT", "ORDERS");
         registerBusinessView("SALES_REPORT", "ORDERS");

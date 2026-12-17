@@ -35,7 +35,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class OwnOrderReadService {
     private static final String OWN = "ORDER_PAYMENT_CONFIRM_OWN";
-    private static final String POS = "POS_OPERATION";
+    private static final String READ_OWN = "ORDER_READ_OWN";
     private final CurrentActorContextProvider actors;
     private final AuthorizationApi authorization;
     private final OrderRepository orders;
@@ -145,23 +145,18 @@ public class OwnOrderReadService {
         }
         requireSameActorOrShift(storeAccess, actor);
 
-        AuthorizationDecisionDto ownConfirm;
-        AuthorizationDecisionDto posOperation;
         try {
-            ownConfirm = authorization.authorize(OWN, resourceType, resourceId, actor.merchantId(), storeId);
-            if (isSameActorAllowed(ownConfirm, actor)) {
-                return;
-            }
-            if (ownConfirm != null && "OPERATIONAL_SHIFT_REQUIRED".equals(ownConfirm.reason())) {
+            var ownRead = authorization.authorize(READ_OWN, resourceType, resourceId, actor.merchantId(), storeId);
+            if (isSameActorAllowed(ownRead, actor)) return;
+            if (ownRead != null && "OPERATIONAL_SHIFT_REQUIRED".equals(ownRead.reason()))
                 throw new BusinessException("OPERATIONAL_SHIFT_REQUIRED", HttpStatus.FORBIDDEN);
-            }
-            posOperation = authorization.authorize(POS, resourceType, resourceId, actor.merchantId(), storeId);
+            requireSameActorOrShift(authorization.authorize("ORDER_READ", resourceType, resourceId,
+                    actor.merchantId(), storeId), actor);
         } catch (BusinessException ex) {
             throw ex;
         } catch (RuntimeException ex) {
             throw denied();
         }
-        requireSameActorOrShift(posOperation, actor);
     }
 
     private Order authorizedOwnCashOrder(UUID id) {

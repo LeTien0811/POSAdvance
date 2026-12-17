@@ -107,6 +107,12 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
             throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
         }
         requireOwned(actor, categoryId);
+        // Optimistic locking: client gửi phiên bản đã đọc; lệch nghĩa là
+        // danh mục đã bị sửa ở nơi khác, không ghi đè âm thầm.
+        if (request.expectedVersion() != null
+                && !request.expectedVersion().equals(category.getVersion())) {
+            throw new BusinessException("CATEGORY_VERSION_CONFLICT", HttpStatus.CONFLICT);
+        }
         // CAT-02: code is immutable in a normal update.
         if (!isNullOrBlank(request.code())
                 && !request.code().trim().equalsIgnoreCase(category.getCode())) {
@@ -190,26 +196,6 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
                 actor.merchantId(), categoryId, replacementCategoryId, actor.membershipId());
         category.setStatus("INACTIVE");
         return moved;
-    }
-
-
-    @Override
-    @Transactional
-    public void lockActiveCategory(String merchantId, String categoryId) {
-        if (isNullOrBlank(merchantId) || isNullOrBlank(categoryId)) {
-            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
-        }
-        // Khóa trước, kiểm tra sau: trạng thái đọc được là trạng thái đã khóa,
-        // tắt/thay thế đồng thời phải chờ transaction gán sản phẩm kết thúc.
-        Category category = lockCategory(categoryId.trim());
-        if (!"ACTIVE".equals(category.getStatus())) {
-            throw new BusinessException("CATEGORY_INACTIVE", HttpStatus.BAD_REQUEST);
-        }
-        if (!category.isInitialCategory()
-                && !assignmentRepository.existsByMerchantIdAndCategoryId(merchantId, categoryId.trim())) {
-            // Không lộ tồn tại danh mục của Merchant khác.
-            throw new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND);
-        }
     }
 
     private Category lockCategory(String categoryId) {

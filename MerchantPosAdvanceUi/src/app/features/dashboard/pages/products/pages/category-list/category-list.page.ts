@@ -597,6 +597,9 @@ export class CategoryListPage implements OnInit {
   // Backend trả mã lỗi nghiệp vụ thô; dịch sang hướng dẫn hành động được.
   private categoryErrorMessage(err: any, fallback: string): string {
     const raw = String(err?.error?.message || err?.error?.code || err?.message || '');
+    if (raw.includes('CATEGORY_VERSION_CONFLICT')) {
+      return 'Danh mục vừa được người khác cập nhật. Vui lòng tải lại danh sách rồi thử lại.';
+    }
     if (raw.includes('CATEGORY_HAS_PRODUCTS_USE_REPLACEMENT')) {
       return 'Danh mục đang có sản phẩm nên không thể ngừng kích hoạt trực tiếp. '
         + 'Hãy dùng chức năng thay thế danh mục để chuyển sản phẩm sang danh mục khác trước.';

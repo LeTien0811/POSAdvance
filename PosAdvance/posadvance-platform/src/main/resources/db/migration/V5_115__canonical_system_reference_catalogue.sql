@@ -92,7 +92,18 @@ END $$;
 
 INSERT INTO product_schema.product_templates
  (template_id,template_code,name,category_id,business_activity_code,status,created_at,updated_at)
-SELECT s.id,s.code,s.name,s.category_id,c.activity_code,'PUBLISHED',now(),now()
+-- Category.activity_code is a business-activity registry code (e.g. FOOD_BEVERAGE).
+-- ProductTemplate.business_activity_code is instead an industry code constrained
+-- by V5.104 and validated by V5.107. Do not copy one namespace into the other.
+-- Explicit mapping for these reference templates only; packaging is cross-industry.
+SELECT s.id,s.code,s.name,s.category_id,
+       CASE s.category_id
+           WHEN '10000000-0000-4000-8000-000000000011' THEN 'FNB'
+           WHEN '10000000-0000-4000-8000-000000000012' THEN 'FNB'
+           WHEN '10000000-0000-4000-8000-000000000013' THEN 'FNB'
+           ELSE NULL
+       END,
+       'PUBLISHED',now(),now()
 FROM wp03_reference_template s
 JOIN category_schema.categories c ON c.category_id=s.category_id
  AND c.initial_category=true AND c.status='ACTIVE'

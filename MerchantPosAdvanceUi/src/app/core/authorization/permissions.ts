@@ -196,13 +196,17 @@ export const ACTION_POLICIES = {
   UNIMPLEMENTED: { unsupported: true },
 } as const satisfies Record<string, AuthorizationPolicy>;
 
-// Existing invite command assigns roles atomically; keep assignment and delegation requirements.
+// Backend contract (QA-FIX-03): StaffInvitationController enforces
+// MEMBERSHIP_INVITATION and the invitation/role-assignment services enforce
+// ROLE_ASSIGNMENT plus grant-authority (grant_classification/delegable) checks.
+// ROLE_DELEGATE (V5_13 catalog only) has no backend consumer, no role grant seed
+// and no ViewActionCatalogue registration, so requiring it here made the invite
+// action unsatisfiable. Delegation ceiling remains enforced server-side.
 export const STAFF_INVITE_POLICY = {
   contexts: ['MERCHANT', 'STORE'],
   allOf: [
     PERMISSIONS.MEMBERSHIP.INVITATION,
     PERMISSIONS.AUTHORIZATION.ROLE_ASSIGNMENT,
-    LEGACY_PERMISSION_CONSTRAINTS.DELEGATE,
   ],
 } as const satisfies AuthorizationPolicy;
 
@@ -211,7 +215,6 @@ export const STAFF_ASSIGN_POLICY = {
   allOf: [
     PERMISSIONS.AUTHORIZATION.ROLE_DIRECTORY,
     PERMISSIONS.AUTHORIZATION.ROLE_ASSIGNMENT,
-    LEGACY_PERMISSION_CONSTRAINTS.DELEGATE,
   ],
 } as const satisfies AuthorizationPolicy;
 

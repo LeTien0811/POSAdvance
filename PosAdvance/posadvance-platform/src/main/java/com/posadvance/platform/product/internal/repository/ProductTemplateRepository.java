@@ -9,14 +9,14 @@ import org.springframework.data.repository.query.Param;
 
 public interface ProductTemplateRepository extends JpaRepository<ProductTemplate, String> {
 
-    /** Chỉ mẫu PUBLISHED mới hiển thị cho Merchant; tìm theo tên/mã, lọc Category tùy chọn. */
+    /** Chỉ mẫu PUBLISHED; chuỗi rỗng biểu thị không lọc. Không truyền null vào JPQL concat/lower. */
     @Query("""
             SELECT t FROM ProductTemplate t
             WHERE t.status = 'PUBLISHED'
-              AND (:categoryId IS NULL OR t.categoryId = :categoryId)
-              AND (:businessActivityCode IS NULL OR t.businessActivityCode IS NULL
+              AND (:categoryId = '' OR t.categoryId = :categoryId)
+              AND (:businessActivityCode = '' OR t.businessActivityCode IS NULL
                    OR t.businessActivityCode = :businessActivityCode)
-              AND (:keyword IS NULL
+              AND (:keyword = ''
                    OR lower(t.name) LIKE lower(concat('%', :keyword, '%'))
                    OR lower(t.templateCode) LIKE lower(concat('%', :keyword, '%')))
             ORDER BY t.name ASC, t.templateId ASC

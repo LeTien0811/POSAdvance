@@ -205,13 +205,29 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
     // Ánh xạ xác định resource/code -> capability đã duyệt (FINANCE/SALES/
     // INVENTORY/ACCOUNTING). Không suy diễn capability mới; không khớp = null.
     static String requiredCapability(Permissions permission) {
-        String key = ((permission.getResource() == null ? "" : permission.getResource())
-                + " " + (permission.getCode() == null ? "" : permission.getCode()))
-                .toUpperCase(Locale.ROOT);
-        if (key.contains("ACCOUNTING") || key.contains("JOURNAL") || key.contains("TAX")) return "ACCOUNTING";
-        if (key.contains("INVENTORY") || key.contains("STOCK") || key.contains("WAREHOUSE")) return "INVENTORY";
-        if (key.contains("FINANCE") || key.contains("PAYMENT") || key.contains("CASH") || key.contains("MONEY")) return "FINANCE";
-        if (key.contains("ORDER") || key.contains("POS") || key.contains("SALES")) return "SALES";
+        String code = permission.getCode() == null ? ""
+                : permission.getCode().trim().toUpperCase(Locale.ROOT);
+        String resource = permission.getResource() == null ? ""
+                : permission.getResource().trim().toUpperCase(Locale.ROOT);
+        // Ưu tiên tiền tố mã quyền (chủ thể nghiệp vụ) trước từ khóa phụ:
+        // ORDER_PAYMENT_CONFIRM* là bán hàng, không phải FINANCE chỉ vì
+        // chứa PAYMENT; preset thu ngân không được đòi capability FINANCE.
+        if (code.startsWith("ACCOUNTING_") || code.startsWith("JOURNAL_")
+                || code.startsWith("TAX_")) return "ACCOUNTING";
+        if (code.startsWith("INVENTORY_") || code.startsWith("STOCK")
+                || code.startsWith("WAREHOUSE_")) return "INVENTORY";
+        if (code.startsWith("ORDER_") || code.startsWith("POS_")
+                || code.startsWith("SALES_") || code.startsWith("RETURN_")
+                || code.startsWith("REFUND_")) return "SALES";
+        if (code.startsWith("FINANCE_") || code.startsWith("PAYMENT_")
+                || code.startsWith("CASH") || code.startsWith("MONEY_")
+                || code.startsWith("DEBT_")) return "FINANCE";
+        // Mã không có tiền tố rõ ràng mới xét resource, vẫn theo thứ tự
+        // chủ thể trước từ khóa phụ để tránh khớp nhầm substring.
+        if (resource.contains("ACCOUNTING") || resource.contains("JOURNAL")) return "ACCOUNTING";
+        if (resource.contains("INVENTORY") || resource.contains("STOCK")) return "INVENTORY";
+        if (resource.contains("ORDER") || resource.contains("POS")) return "SALES";
+        if (resource.contains("FINANCE") || resource.contains("PAYMENT")) return "FINANCE";
         return null;
     }
 }

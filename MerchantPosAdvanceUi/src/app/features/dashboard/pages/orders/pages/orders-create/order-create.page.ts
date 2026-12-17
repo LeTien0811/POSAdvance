@@ -274,7 +274,10 @@ export class OrderCreatePage {
     // Quỹ tiền mặt nhận tiền POS: chỉ ACTIVE/CASH; backend vẫn validate scope.
     this.money.listAccounts().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (a) => {
-        const cash = (a ?? []).filter((x) => x.status === 'ACTIVE' && x.accountType === 'CASH');
+        // Chỉ quỹ cấp Merchant hoặc đúng Store hiện tại; backend vẫn validate scope.
+        const storeId = this.storeContext.currentStoreId();
+        const cash = (a ?? []).filter((x) => x.status === 'ACTIVE' && x.accountType === 'CASH'
+          && (!x.storeId || x.storeId === storeId));
         this.cashAccounts.set(cash);
         if (cash.length === 1) this.cashAccountId.set(cash[0].id);
       },

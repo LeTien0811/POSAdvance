@@ -142,6 +142,12 @@ public class PostingAccountMappingService {
                 draft.vatOutputAccountCode(), draft.cogsAccountCode(), draft.inventoryAccountCode(),
                 draft.receivableAccountCode(), draft.salesReturnsAccountCode(), draft.refundClearingAccountCode(),
                 draft.effectiveFrom(), draft.effectiveTo()));
+        // Khóa advisory theo Merchant+event trong transaction: hai DRAFT khác nhau
+        // duyệt song song không thể cùng qua kiểm tra chồng lấn (findForUpdate chỉ
+        // khóa từng hàng riêng). Khóa tự giải phóng khi commit/rollback.
+        jdbcTemplate.query(
+                "SELECT pg_advisory_xact_lock(hashtextextended(? || ':SALE', 0))",
+                rs -> null, merchantId);
         requireNoApprovedOverlap(merchantId, draft);
         int updated = jdbcTemplate.update("""
                 UPDATE accounting_schema.posting_account_mappings

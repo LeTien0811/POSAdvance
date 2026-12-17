@@ -12,7 +12,7 @@
       <p class="body-small m-0 text-greyScale-600 truncate">
         Đang làm việc tại:
         <span class="font-semibold text-greyScale-900">{{ currentWorkspaceTitle() }}</span>
-        @if (!storeContext.isMerchantScope() && auth.merchantName()) {
+        @if (storeContext.contextType() === 'STORE' && auth.merchantName()) {
           <span class="text-greyScale-500"> · {{ auth.merchantName() }}</span>
         }
       </p>

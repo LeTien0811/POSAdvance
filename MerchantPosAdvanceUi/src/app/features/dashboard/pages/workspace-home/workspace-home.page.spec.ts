@@ -41,6 +41,7 @@ describe('WS-PKG-02 — WorkspaceHomePage (/dashboard/workspace)', () => {
     errorMessage.set(null);
     isMerchantScope.set(false);
     contextType.set('STORE');
+    authStub.groupInfo.set(null);
     commands.set([
       {
         id: 'cmd-workspace-home',
@@ -102,6 +103,16 @@ describe('WS-PKG-02 — WorkspaceHomePage (/dashboard/workspace)', () => {
     expect(fixture.nativeElement.textContent).toContain('Chi Nhánh Test E2E 2');
     expect(component.quickActions().map((a) => a.route)).toEqual(['/dashboard/overview']);
     expect(component.canAccessWorkQueue()).toBe(false);
+  });
+
+  it('uses verified Group scope rather than the legacy business-owner role label', () => {
+    authStub.groupInfo.set({ id: 'group-1', name: 'Hệ thống Test' });
+    authStub.isBusiness.set(false);
+    contextType.set('BUSINESS');
+    fixture.detectChanges();
+    expect(component.currentWorkspaceTitle()).toBe('Hệ thống Test');
+    expect(component.currentWorkspaceScopeBadge()).toBe('Phạm vi Hệ thống');
+    expect(fixture.nativeElement.textContent).not.toContain('Chi Nhánh Test E2E 2');
   });
 
   it('caps quick actions to maximum 8 prioritized items on Desktop even when user has > 8 commands', () => {

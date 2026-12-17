@@ -26,6 +26,7 @@ describe('WS-PKG-01 — SidebarWorkspaceSwitcherComponent', () => {
   const currentStoreId = signal<string | null>(null);
   const currentStoreName = signal('Chi Nhánh Test E2E 2');
   const isMerchantScope = signal(true);
+  const contextType = signal<'STORE' | 'MERCHANT' | 'BUSINESS' | 'UNRESOLVED'>('MERCHANT');
   const merchantViewAllowed = signal(true);
 
   const authStub = {
@@ -43,6 +44,7 @@ describe('WS-PKG-01 — SidebarWorkspaceSwitcherComponent', () => {
       currentStoreId,
       currentStoreName,
       isMerchantScope,
+      contextType,
       merchantViewAllowed,
       setCurrentStore: vi.fn().mockReturnValue(true),
       selectMerchantScope: vi.fn().mockReturnValue(true),
@@ -82,6 +84,7 @@ describe('WS-PKG-01 — SidebarWorkspaceSwitcherComponent', () => {
     ]);
     currentStoreId.set(null);
     isMerchantScope.set(true);
+    contextType.set('MERCHANT');
     merchantViewAllowed.set(true);
     vi.clearAllMocks();
 
@@ -117,6 +120,7 @@ describe('WS-PKG-01 — SidebarWorkspaceSwitcherComponent', () => {
     activeWorkspace.set(choices()[0]);
     merchantViewAllowed.set(false);
     isMerchantScope.set(false);
+    contextType.set('STORE');
     stores.set([{ storeId: 'str-2', storeName: 'Chi Nhánh Test E2E 2' }]);
     currentStoreId.set('str-2');
     fixture.detectChanges();
@@ -229,6 +233,17 @@ describe('WS-PKG-01 — SidebarWorkspaceSwitcherComponent', () => {
     });
 
     expect(component.storesFor(choices()[1])).toEqual([]);
+  });
+
+  it('labels verified pure Group scope without treating it as an unselected Store', () => {
+    activeWorkspace.set(null);
+    isBusiness.set(false);
+    isMerchantScope.set(false);
+    contextType.set('BUSINESS');
+    stores.set([]);
+    fixture.detectChanges();
+    expect(component.currentLocationLabel()).toBe('Hệ Thống Test E2E');
+    expect(component.currentScopeLabel()).toBe('Hệ thống kinh doanh');
   });
 
   it('waits for authoritative Group activation before navigating to unified workspace', () => {

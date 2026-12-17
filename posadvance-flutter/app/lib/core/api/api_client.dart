@@ -67,9 +67,37 @@ class ApiClient {
   final Duration timeout;
   final void Function()? onUnauthorized;
   final http.Client _http;
+  int _epoch = 0;
+  final _invalidations = StreamController<void>.broadcast(sync: true);
+  Stream<void> get invalidations => _invalidations.stream;
+  Future<void> _cookieTail = Future<void>.value();
+
+  Future<void> _cookieOperation(Future<void> Function() action) {
+    final next = _cookieTail.then((_) => action());
+    _cookieTail = next.then<void>((_) {}, onError: (Object e, StackTrace s) {});
+    return next;
+  }
+
+  void _checkEpoch(int epoch) {
+    if (epoch != _epoch) {
+      throw const ApiException('Phiên hoặc ngữ cảnh đã thay đổi.', code: 'STALE_CONTEXT');
+    }
+  }
+
+  Future<void> invalidateSession() {
+    clearContextHeaders();
+    return _cookieOperation(cookieStore.clear);
+  }
   Map<String,String> _contextHeaders = const {};
-  void setContextHeaders(Map<String,String> h)=>_contextHeaders=Map.of(h);
-  void clearContextHeaders()=>_contextHeaders=const {};
+  void setContextHeaders(Map<String, String> h) {
+    if (h.length == _contextHeaders.length && h.entries.every((e) => _contextHeaders[e.key] == e.value)) return;
+    _epoch++;
+    _contextHeaders = Map.of(h);
+  }
+  void clearContextHeaders() {
+    _epoch++;
+    _contextHeaders = const {};
+  }
 
   Uri _uri(String path, [Map<String, String>? query]) {
     if (!config.isGatewayConfigured) {
@@ -78,13 +106,20 @@ class ApiClient {
         code: 'GATEWAY_NOT_CONFIGURED',
       );
     }
-    return Uri.parse(config.gatewayBaseUrl)
-        .resolve(path)
-        .replace(queryParameters: query);
+    final base = Uri.parse(config.gatewayBaseUrl);
+    final target = base.resolve(path).replace(queryParameters: query);
+    if (!{'http', 'https'}.contains(base.scheme) || base.host.isEmpty ||
+        target.origin != base.origin || target.userInfo.isNotEmpty) {
+      throw const ApiException('Gateway URL không hợp lệ.', code: 'INVALID_GATEWAY_URL');
+    }
+    return target;
   }
 
-  Future<Map<String, String>> _headers({required bool mutating}) async {
+  Future<Map<String, String>> _headers({required bool mutating, required int epoch}) async {
+    await _cookieTail;
+    _checkEpoch(epoch);
     final cookies = await cookieStore.readCookies();
+    _checkEpoch(epoch);
     final headers = <String, String>{
       'Accept': 'application/json',
       'Content-Type': 'application/json',
@@ -94,17 +129,24 @@ class ApiClient {
           .map((e) => '${e.key}=${e.value}')
           .join('; ');
     }
-    headers.addAll(_contextHeaders);
+    const allowed = {'X-Merchant-Id', 'X-Store-Id', 'X-Membership-Domain', 'X-Membership-Id'};
+    headers.addEntries(_contextHeaders.entries.where((e) => allowed.contains(e.key)));
     final xsrf = cookies['XSRF-TOKEN'];
     if (mutating && xsrf != null) headers['X-XSRF-TOKEN'] = xsrf;
     return headers;
   }
 
-  Future<void> _captureCookies(http.Response res) async {
+  Future<void> _captureCookies(http.Response res, int epoch) async {
     final raw = res.headers['set-cookie'];
     if (raw == null) return;
     final parsed = parseSetCookieHeader(raw);
-    if (parsed.isNotEmpty) await cookieStore.saveCookies(parsed);
+    parsed.removeWhere((key, _) => key != 'SESSION' && key != 'XSRF-TOKEN');
+    if (parsed.isNotEmpty) {
+      await _cookieOperation(() async {
+        _checkEpoch(epoch);
+        await cookieStore.saveCookies(parsed);
+      });
+    }
   }
 
   /// Tách Set-Cookie gộp: dấu phẩy trong Expires=Wed, 21 Oct... không phải
@@ -128,7 +170,8 @@ class ApiClient {
     return parsed;
   }
 
-  Future<dynamic> _send(Future<http.Response> Function() run) async {
+  Future<dynamic> _send(int epoch, Future<http.Response> Function() run) async {
+    _checkEpoch(epoch);
     http.Response res;
     try {
       res = await run().timeout(timeout);
@@ -137,19 +180,22 @@ class ApiClient {
     } on http.ClientException {
       throw const ApiException('Không kết nối được máy chủ.', code: 'NETWORK');
     }
-    await _captureCookies(res);
+    _checkEpoch(epoch);
     if (res.statusCode == 401) {
       // Session isolation: phiên hết hạn/thu hồi thì bỏ cookie + context
       // ngay, không để request sau mang tenant của phiên cũ.
-      clearContextHeaders();
-      await cookieStore.clear();
+      final clearing = invalidateSession();
+      _invalidations.add(null);
       onUnauthorized?.call();
+      await clearing;
       throw ApiException(
         'Phiên đăng nhập đã hết hạn.',
         statusCode: res.statusCode,
         code: 'UNAUTHORIZED',
       );
     }
+    await _captureCookies(res, epoch);
+    _checkEpoch(epoch);
     if (res.statusCode == 403) {
       // 403 = đã đăng nhập nhưng thiếu quyền cho thao tác này; không được
       // coi là hết phiên và đá người dùng về màn hình đăng nhập.
@@ -185,54 +231,50 @@ class ApiClient {
     return 'Yêu cầu thất bại (${res.statusCode}).';
   }
 
-  Future<dynamic> get(String path, {Map<String, String>? query}) async => _send(
-    () async =>
-        _http.get(_uri(path, query), headers: await _headers(mutating: false)),
-  );
+  Future<dynamic> get(String path, {Map<String, String>? query}) {
+    final epoch = _epoch;
+    return _send(epoch, () async {
+      final headers = await _headers(mutating: false, epoch: epoch);
+      _checkEpoch(epoch);
+      return _http.get(_uri(path, query), headers: headers);
+    });
+  }
 
-  /// Mutation cần X-XSRF-TOKEN; nếu cookie chưa được phát (vừa exchange),
-  /// gọi GET /api/v1/me để Gateway phát XSRF-TOKEN rồi mới gửi mutation.
-  Future<void> _ensureCsrf(String path) async {
+  Future<void> _ensureCsrf(String path, int epoch) async {
     if (path == '/api/v1/auth/mobile/exchange') return;
+    await _cookieTail;
+    _checkEpoch(epoch);
     final cookies = await cookieStore.readCookies();
+    _checkEpoch(epoch);
     if (cookies['XSRF-TOKEN'] == null && cookies.isNotEmpty) {
       await get('/api/v1/me');
+      _checkEpoch(epoch);
     }
   }
 
-  Future<dynamic> post(String path, {Object? body}) async {
-    await _ensureCsrf(path);
-    return _send(
-    () async => _http.post(
-      _uri(path),
-      headers: await _headers(mutating: true),
-      body: body == null ? null : jsonEncode(body),
-    ));
+  Future<dynamic> _mutate(String method, String path, Object? body) async {
+    final epoch = _epoch;
+    await _ensureCsrf(path, epoch);
+    _checkEpoch(epoch);
+    return _send(epoch, () async {
+      final headers = await _headers(mutating: true, epoch: epoch);
+      _checkEpoch(epoch);
+      final request = http.Request(method, _uri(path))
+        ..followRedirects = false
+        ..headers.addAll(headers);
+      if (body != null) request.body = jsonEncode(body);
+      return http.Response.fromStream(await _http.send(request));
+    });
   }
 
-  Future<dynamic> put(String path, {Object? body}) async => _send(
-    () async => _http.put(
-      _uri(path),
-      headers: await _headers(mutating: true),
-      body: body == null ? null : jsonEncode(body),
-    ),
-  );
+  Future<dynamic> post(String path, {Object? body}) => _mutate('POST', path, body);
+  Future<dynamic> put(String path, {Object? body}) => _mutate('PUT', path, body);
+  Future<dynamic> patch(String path, {Object? body}) => _mutate('PATCH', path, body);
+  Future<dynamic> delete(String path) => _mutate('DELETE', path, null);
 
-  Future<dynamic> patch(String path, {Object? body}) async => _send(
-    () async => _http.patch(
-      _uri(path),
-      headers: await _headers(mutating: true),
-      body: body == null ? null : jsonEncode(body),
-    ),
-  );
-
-  Future<dynamic> delete(String path) async {
-    await _ensureCsrf(path);
-    return _send(
-      () async =>
-          _http.delete(_uri(path), headers: await _headers(mutating: true)),
-    );
+  void close() {
+    clearContextHeaders();
+    _http.close();
+    _invalidations.close();
   }
-
-  void close() => _http.close();
 }

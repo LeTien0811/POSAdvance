@@ -12,7 +12,7 @@ import { HasPermissionDirective } from '../../../../../../core/authorization/has
 import { PERMISSIONS } from '../../../../../../core/authorization/permissions';
 import { BusinessRoleDefinition, SystemPermission, RoleAudit, permissionGroups, capabilityLabel } from '../../../../../../core/models/staff-access.model';
 import { SearchBarComponent } from '../../../../../../shared/components/search-bar/search-bar.component';
-import { permissionLabel } from '../../../../../../core/models/permission-labels';
+import { permissionLabel, permissionGroupLabel, permissionScopeLabel, permissionDescription } from '../../../../../../core/models/permission-labels';
 import { ROLE_AUDIT_LABELS } from '../../models/role-audit.labels';
 @Component({selector: 'app-role-management', standalone: true, imports: [CommonModule, FormsModule, TableModule, DialogModule, SkeletonModule, HasPermissionDirective, SearchBarComponent], templateUrl: './role-management.page.html', changeDetection: ChangeDetectionStrategy.OnPush})
 export class RoleManagementPage {
@@ -20,6 +20,9 @@ export class RoleManagementPage {
   get permissions() { return PERMISSIONS; }
   readonly capabilityLabel = capabilityLabel;
   readonly permissionLabel = permissionLabel;
+  readonly permissionGroupLabel = permissionGroupLabel;
+  readonly permissionScopeLabel = permissionScopeLabel;
+  readonly permissionDescription = permissionDescription;
   get auditLabels() { return ROLE_AUDIT_LABELS; }
   private readonly service = inject(RoleManagementService);
   private readonly destroy = inject(DestroyRef);
@@ -27,27 +30,10 @@ export class RoleManagementPage {
   readonly loading = signal(false); readonly busy = signal(false); readonly error = signal<string | null>(null); readonly notice = signal<string | null>(null);
   readonly keyword = signal('');
   readonly editorOpen = signal(false); readonly selected = signal<BusinessRoleDefinition | null>(null); readonly creating = signal(false);
-  readonly roleScope = signal<'MERCHANT' | 'STORE'>('STORE');
+  readonly roleScope = signal<'GROUP' | 'MERCHANT' | 'STORE'>('STORE');
   readonly catalog = signal<SystemPermission[]>([]); readonly selectedIds = signal<string[]>([]);
   readonly permSearch = signal('');
   readonly collapsedGroups = signal<Record<string, boolean>>({});
-  readonly resourceLabels: Record<string, string> = {
-    WORKSPACE: 'Không gian làm việc & Tổng quan',
-    MERCHANT: 'Doanh nghiệp (Merchant)',
-    STORE: 'Cửa hàng (Store)',
-    MEMBERSHIP: 'Thành viên & Nhân sự',
-    AUTHORIZATION: 'Phân quyền & Vai trò',
-    CATEGORY: 'Danh mục ngành hàng',
-    PRODUCT: 'Sản phẩm & Hàng hóa',
-    PRICING: 'Giá bán & Khuyến mãi',
-    INVENTORY: 'Kho hàng & Tồn kho',
-    STOCK: 'Nhập xuất & Điều chuyển kho',
-    ORDER: 'Bán hàng & Đơn hàng',
-    FINANCE: 'Tài chính & Thanh toán',
-    ACCOUNTING: 'Kế toán & Hồ sơ thuế',
-    POLICY: 'Chính sách vận hành',
-    KPI: 'Chỉ tiêu & Hiệu suất (KPI)',
-  };
   readonly matrix = computed(() => {
     const list = this.catalog();
     const q = this.permSearch().trim().toLowerCase();
@@ -57,7 +43,7 @@ export class RoleManagementPage {
             p.code.toLowerCase().includes(q) || permissionLabel(p).toLowerCase().includes(q) ||
             p.action.toLowerCase().includes(q) ||
             (p.description && p.description.toLowerCase().includes(q)) ||
-            (this.resourceLabels[p.resource] && this.resourceLabels[p.resource].toLowerCase().includes(q))
+            permissionGroupLabel(p.resource).toLowerCase().includes(q)
         )
       : list;
     return permissionGroups(filtered);
@@ -86,11 +72,19 @@ export class RoleManagementPage {
   readonly canEdit = computed(() => this.creating() ? this.authorization.can(PERMISSIONS.AUTHORIZATION.ROLE_MANAGEMENT) : !!this.selected()?.editable && this.authorization.can(PERMISSIONS.AUTHORIZATION.ROLE_MANAGEMENT));
   readonly canSave = computed(() => this.canEdit() && !this.editorLoading() && !this.editorError() && !!this.name().trim() && !!this.description().trim() && /^[A-Z][A-Z0-9_]{2,63}$/.test(this.code()) && this.selectedIds().length > 0 && this.selectedIds().every(id => this.catalog().some(p => p.permissionId === id && this.canSelectPermission(p))));
   canSelectPermission(permission: SystemPermission): boolean {
-    if (permission.status !== 'ACTIVE') return false;
+    // DEC-QA-14/16: backend grantable flag is authority; unclassified/system-only fail closed in UI too.
+    if (permission.status !== 'ACTIVE' || permission.grantable !== true) return false;
     if (this.roleScope() === 'STORE') return permission.permissionScope === 'STORE';
+    if (this.roleScope() === 'GROUP') return permission.permissionScope === 'GROUP';
     return permission.permissionScope === 'MERCHANT' || permission.permissionScope === 'STORE';
   }
-  changeRoleScope(scope: 'MERCHANT' | 'STORE') {
+  permissionDisabledReason(permission: SystemPermission): string {
+    if (permission.systemOnly) return 'Chỉ hệ thống — không cấp cho vai trò doanh nghiệp';
+    if (permission.grantable !== true) return 'Chưa được phân loại cấp quyền — không thể cấp';
+    if (permission.status !== 'ACTIVE') return 'Quyền chưa hoạt động';
+    return 'Không phù hợp phạm vi vai trò';
+  }
+  changeRoleScope(scope: 'GROUP' | 'MERCHANT' | 'STORE') {
     this.roleScope.set(scope);
     this.selectedIds.update(ids => ids.filter(id => this.catalog().some(p => p.permissionId === id && this.canSelectPermission(p))));
   }
@@ -106,8 +100,12 @@ export class RoleManagementPage {
     this.selected.set(role ?? null); this.creating.set(!role); this.editorOpen.set(true); this.editorError.set(null); this.editorLoading.set(true); this.catalog.set([]);
     this.permSearch.set(''); this.collapsedGroups.set({});
     this.code.set(role?.code ?? ''); this.name.set(role?.name ?? ''); this.description.set(role?.description ?? ''); this.selectedIds.set(role?.permissions.map(p => p.permissionId) ?? []);
-    if (role?.roleScope === 'STORE' || (!role && this.authorization.membershipScope() === 'STORE')) {
+    if (role?.roleScope === 'GROUP' || role?.roleScope === 'MERCHANT' || role?.roleScope === 'STORE') {
+      this.roleScope.set(role.roleScope);
+    } else if (this.authorization.membershipScope() === 'STORE') {
       this.roleScope.set('STORE');
+    } else if (this.authorization.membershipScope() === 'GROUP') {
+      this.roleScope.set('GROUP');
     } else {
       this.roleScope.set('MERCHANT');
     }

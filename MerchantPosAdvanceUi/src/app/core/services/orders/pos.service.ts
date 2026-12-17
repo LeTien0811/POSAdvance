@@ -44,19 +44,23 @@ export class PosService {
     this.resolution.set(null);
   }
 
-  /** Sản phẩm bán tại Store qua contract thật pricing-management (BUG-004). */
+  /** DEC-QA-17: POS lookup riêng ORDER_CREATE, DTO tối thiểu. */
   getProducts(storeId: string, keyword: string, page: number) {
-    return this.productQuery
-      .getStoreEffectiveProducts(storeId, { keyword, page, size: 20, sort: 'name,asc' })
-      .pipe(timeout(20000), map((items) => {
-        const sellable = items.filter((p) => p.isSellable && p.isAvailableAtStore);
-        if (sellable.some((p) => p.storeId !== storeId ||
+    return this.api.get<any>('/api/v1/pricing-management/pos-products',
+      { storeId, keyword: keyword || undefined, page, size: 20 })
+      .pipe(timeout(20000), map((res: any) => {
+        const data = res?.data ?? res;
+        const rows = (data?.content ?? []) as any[];
+        const sellable = rows.filter((r) => r.productStatus === 'ACTIVE' && r.effectivePrice != null)
+          .map((r) => ({ ...r, name: r.productName, isSellable: true, isAvailableAtStore: true,
+            effectiveDisplayPrice: r.effectivePrice }));
+        if (sellable.some((p: any) => p.storeId !== storeId ||
           (p.restrictedStoreId && p.restrictedStoreId !== storeId) ||
           p.currencyCode !== 'VND' ||
-          !Number.isSafeInteger(p.effectiveDisplayPrice) || p.effectiveDisplayPrice! <= 0)) {
+          !Number.isSafeInteger(p.effectiveDisplayPrice) || p.effectiveDisplayPrice <= 0)) {
           throw new Error('INVALID_SELLING_PRICE_OR_STORE');
         }
-        return { content: sellable, totalElements: this.productQuery.totalRecords() };
+        return { content: sellable, totalElements: data?.totalElements ?? sellable.length };
       }));
   }
 

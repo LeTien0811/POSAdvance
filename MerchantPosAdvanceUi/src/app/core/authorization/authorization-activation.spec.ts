@@ -1,0 +1,91 @@
+import { TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
+import { Subject } from 'rxjs';
+import { AuthorizationFacade } from './authorization.facade';
+import { AuthorizationInvalidationService } from './authorization-invalidation.service';
+import { ApiService } from '../services/systems/api.service';
+import { AuthService } from '../services/merchants/auth.service';
+import { StoreContextService } from '../services/merchants/store-context.service';
+
+// B01 regression: một coordinator, superseded response không emit,
+// pure Group load được, thiếu groupId fail-closed. NOT_RUN tại Muse.
+describe('workspace activation coordinator (real facade, deferred HTTP)', () => {
+  function setup() {
+    const responses: Subject<unknown>[] = [];
+    const api = { get: vi.fn(() => { const s = new Subject<unknown>(); responses.push(s); return s; }) };
+    const merchantId = signal<string | null>(null);
+    const auth = {
+      sessionIdentity: signal('owner@example.com'),
+      workspaceContextKey: signal('owner@example.com|group:group-1'),
+      activeMerchantId: merchantId,
+      activeWorkspace: signal(null),
+      groupInfo: signal({ id: 'group-1' }),
+      groupWorkspace: signal({ id: 'group-1' }),
+      workspace: {
+        membershipDomain: signal(null), membershipId: signal(null),
+        invalidateRequests: vi.fn(), syncResolvedStore: vi.fn(),
+      },
+      enterGroupSpace: vi.fn(() => merchantId.set(null)),
+      selectWorkspace: vi.fn((sel: { merchantId: string }) => { merchantId.set(sel.merchantId); return true; }),
+      selectMerchant: vi.fn((id: string) => { merchantId.set(id); return true; }),
+    };
+    const currentStoreId = signal<string | null>(null);
+    const context = {
+      currentStoreId, merchantId: signal<string | null>(null),
+      contextType: signal('BUSINESS'), stores: signal([]),
+      merchantViewAllowed: signal(false),
+      reset: vi.fn(() => currentStoreId.set(null)),
+      applyAuthorization: vi.fn((snap: { storeId: string | null }) => currentStoreId.set(snap.storeId)),
+      preferredStoreId: () => null, setCurrentStore: vi.fn(() => true),
+    };
+    TestBed.configureTestingModule({ providers: [
+      { provide: ApiService, useValue: api },
+      { provide: AuthService, useValue: auth },
+      { provide: StoreContextService, useValue: context },
+      { provide: AuthorizationInvalidationService, useValue: { denied: new Subject<number>() } },
+    ]});
+    return { facade: TestBed.inject(AuthorizationFacade), api, responses, auth };
+  }
+
+  const groupViews = {
+    merchantId: null, storeId: null, groupId: 'group-1', membershipId: 'gm1',
+    membershipDomain: 'GROUP', membershipType: 'GROUP_OWNER', membershipScope: 'GROUP',
+    owner: true, merchantViewAllowed: false, businessViewAllowed: true,
+    stores: [], views: [{ id: 'GROUP_WORKSPACE', actions: ['EDIT_CAPABILITY_SELECTION'] }],
+  };
+
+  it('pure Group: một request, snapshot ready sau response', () => {
+    const { facade, api, responses } = setup();
+    const seen: unknown[] = [];
+    const before = api.get.mock.calls.length;
+    facade.activateGroupWorkspace().subscribe((s) => seen.push(s));
+    expect(api.get.mock.calls.length).toBe(before + 1);
+    const last = responses[responses.length - 1];
+    last.next(groupViews); last.complete();
+    expect(seen.length).toBe(1);
+    expect(facade.ready()).toBe(true);
+    expect(facade.activationState()).toBe('idle');
+  });
+
+  it('thiếu groupId trong pure Group bị reject fail-closed', () => {
+    const { facade, responses } = setup();
+    const seen: unknown[] = [];
+    facade.activateGroupWorkspace().subscribe((s) => seen.push(s));
+    const last = responses[responses.length - 1];
+    last.next({ ...groupViews, groupId: null }); last.complete();
+    expect(seen).toEqual([null]);
+    expect(facade.ready()).toBe(false);
+  });
+
+  it('superseded response không emit cho caller cũ', () => {
+    const { facade, responses, auth } = setup();
+    const seen: unknown[] = [];
+    facade.activateGroupWorkspace().subscribe((s) => seen.push(s));
+    // Activation mới supersede Group activation.
+    auth.workspaceContextKey.set('owner@example.com|merchant:merchant-1');
+    facade.activateWorkspace('merchant-1').subscribe(() => undefined);
+    const groupResponse = responses[responses.length - 2];
+    groupResponse.next(groupViews); groupResponse.complete();
+    expect(seen.length).toBe(0);
+  });
+});

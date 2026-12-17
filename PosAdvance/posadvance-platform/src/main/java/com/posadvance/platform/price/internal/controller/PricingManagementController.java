@@ -48,9 +48,7 @@ public class PricingManagementController {
      * Composite Read API cho Bảng giá (Merchant view hoặc Store view).
      */
     @GetMapping("/prices")
-    // Tra cứu sản phẩm/giá bán tại POS: thu ngân có POS_OPERATION được đọc,
-    // không mở matrix/history/scheduled hay bất kỳ thao tác ghi giá nào.
-    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",POS_OPERATION", resourceType = "PRICE")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
     public ResponseEntity<ApiResponse<Page<PricingRowDto>>> getPrices(
             @RequestParam(defaultValue = "MERCHANT") PricingView view,
             @RequestParam(required = false) String storeId,
@@ -74,6 +72,31 @@ public class PricingManagementController {
     /**
      * Composite Read API cho Ma trận giá đa cửa hàng (Multi-Store Price Matrix).
      */
+
+    /** DEC-QA-17: POS lookup riêng, DTO tối thiểu, quyền canonical ORDER_CREATE. */
+    public record PosProductDto(String productId, String productName, String sku, String unitCode,
+            String categoryId, String categoryName, String storeId, String productStatus,
+            java.math.BigDecimal effectivePrice, String currencyCode, String restrictedStoreId,
+            String productKind, Boolean trackInventory, String vatClassification,
+            java.util.List<com.posadvance.platform.product.api.UnitOfMeasureApi.SellingUnitOptionDto> sellingUnits) {}
+
+    @GetMapping("/pos-products")
+    @RequirePermission(action = "ORDER_CREATE", resourceType = "PRICE")
+    public ResponseEntity<ApiResponse<Page<PosProductDto>>> getPosProducts(
+            @RequestParam String storeId,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        Pageable pageable = PricePageables.productSort(page, size, "name", "asc");
+        Page<PricingRowDto> results = pricingManagementService.getPrices(
+                PricingView.STORE, storeId, null, null, null, keyword, pageable);
+        Page<PosProductDto> minimal = results.map(r -> new PosProductDto(r.productId(), r.productName(), r.sku(),
+                r.unitCode(), r.categoryId(), r.categoryName(), r.storeId(), r.productStatus(),
+                r.effectivePrice(), r.currencyCode(), r.restrictedStoreId(), r.productKind(),
+                r.trackInventory(), r.vatClassification(), r.sellingUnits()));
+        return ResponseEntity.ok(ApiResponse.ok(minimal, "Tra cứu sản phẩm POS thành công"));
+    }
+
     @GetMapping("/matrix")
     @RequirePermission(action = CatalogPermissions.PRICE_CATALOG, resourceType = "PRICE")
     public ResponseEntity<ApiResponse<Page<PriceMatrixRowDto>>> getPriceMatrix(

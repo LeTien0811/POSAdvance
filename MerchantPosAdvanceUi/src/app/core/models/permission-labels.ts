@@ -27,14 +27,35 @@ export const PERMISSION_CODE_LABELS: Record<string, string> = {
   SUPPLIER_DIRECTORY: 'Xem danh sách nhà cung cấp', SUPPLIER_OPERATION: 'Thao tác nhà cung cấp',
   LOYALTY_DIRECTORY: 'Xem chương trình tích điểm', LOYALTY_OPERATION: 'Thao tác tích điểm',
   SYSTEM_AUDIT_READ: 'Xem nhật ký hệ thống',
+  MEMBERSHIP_INVITATION: 'Mời thành viên', ROLE_ASSIGNMENT: 'Gán vai trò cho thành viên',
+  ROLE_DIRECTORY: 'Xem danh sách vai trò', ORDER_CREATE: 'Tạo đơn hàng', ORDER_READ: 'Xem đơn hàng',
+  ORDER_UPDATE: 'Cập nhật đơn hàng', ORDER_CANCEL: 'Hủy đơn hàng',
+  ORDER_PAYMENT_CONFIRM_OWN: 'Xác nhận thanh toán đơn của mình',
+  PRODUCT_READ: 'Xem sản phẩm', PRICING_READ: 'Xem giá bán', INVENTORY_READ: 'Xem tồn kho',
+  ACCOUNTING_REPORT: 'Xem báo cáo kế toán', PAYMENT_DIRECTORY: 'Xem danh sách thanh toán',
+  PAYMENT_OPERATION: 'Thao tác thanh toán', PAYMENT_CONFIGURATION: 'Cấu hình thanh toán',
 };
 export function permissionGroupLabel(resource: string): string {
   return PERMISSION_RESOURCE_LABELS[resource] ?? resource;
 }
 /** Nhãn chính: map code -> mô tả backend -> hành động + nhóm -> code (fallback cuối). */
+export const PERMISSION_SCOPE_LABELS: Record<string, string> = {
+  GROUP: 'Nhóm doanh nghiệp', MERCHANT: 'Doanh nghiệp', STORE: 'Cửa hàng',
+  BUSINESS: 'Hệ thống kinh doanh', SYSTEM: 'Hệ thống',
+};
+export function permissionScopeLabel(scope?: string | null): string {
+  return scope ? (PERMISSION_SCOPE_LABELS[scope] ?? scope) : 'Chưa phân loại phạm vi';
+}
+/** Mô tả chỉ hiển thị khi là mô tả thật, không trùng code/nhãn (seed cũ description=code). */
+export function permissionDescription(p: Pick<SystemPermission, 'code' | 'resource' | 'action' | 'description'>): string | null {
+  const d = p.description?.trim();
+  if (!d || d === p.code || d === permissionLabel(p)) return null;
+  return d;
+}
 export function permissionLabel(p: Pick<SystemPermission, 'code' | 'resource' | 'action' | 'description'>): string {
   if (PERMISSION_CODE_LABELS[p.code]) return PERMISSION_CODE_LABELS[p.code];
-  if (p.description?.trim()) return p.description.trim();
+  const desc = p.description?.trim();
+  if (desc && desc !== p.code) return desc;
   const action = PERMISSION_ACTION_LABELS[p.action];
   if (action) return `${action} — ${permissionGroupLabel(p.resource)}`;
   return p.code;

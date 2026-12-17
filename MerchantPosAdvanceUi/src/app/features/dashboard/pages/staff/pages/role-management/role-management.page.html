@@ -22,6 +22,7 @@
       @if (creating()) {
         <label class="block mt-4">Phạm vi vai trò
           <select class="border rounded p-2 block w-full" [ngModel]="roleScope()" (ngModelChange)="changeRoleScope($event)">
+            @if (authorization.membershipScope() === 'GROUP') { <option value="GROUP">Nhóm doanh nghiệp</option> }
             @if (authorization.membershipScope() !== 'STORE') { <option value="MERCHANT">Doanh nghiệp</option> }
             <option value="STORE">Cửa hàng</option>
           </select>
@@ -101,8 +102,9 @@
                     <span class="flex-1">
                       <span class="font-medium text-greyScale-800">{{ permissionLabel(permission) }}</span>
                       <span class="block text-xs font-mono text-greyScale-500">{{ permission.code }}</span>
-                      @if (permission.description) {
-                        <span class="block text-xs text-greyScale-600 mt-0.5">{{ permission.description }}</span>
+                      <span class="block text-xs text-greyScale-600 mt-0.5">{{ permissionScopeLabel(permission.permissionScope) }}@if (permission.grantable && !permission.redelegable) { · Owner cấp được, không ủy quyền lại }</span>
+                      @if (permissionDescription(permission)) {
+                        <span class="block text-xs text-greyScale-600 mt-0.5">{{ permissionDescription(permission) }}</span>
                       }
                       @if (permission.requiredCapability) {
                         <span class="inline-block text-[11px] text-teal-800 bg-teal-50 px-1 rounded mt-0.5">Cần capability: {{ capabilityLabel(permission.requiredCapability) }}</span>

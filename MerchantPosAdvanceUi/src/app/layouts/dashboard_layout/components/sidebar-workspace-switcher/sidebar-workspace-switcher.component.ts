@@ -267,11 +267,29 @@ export class SidebarWorkspaceSwitcherComponent {
 
   enterGroupWorkspace(): void {
     if (this.switching()) return;
-    this.auth.enterGroupSpace();
-    this.authorization.invalidate();
-    this.expanded.set(false);
-    this.switched.emit();
-    void this.router.navigateByUrl('/dashboard/workspace');
+    this.switching.set(true);
+    this.error.set(null);
+    // B01: chờ authoritative Group snapshot rồi mới navigate; không invalidate/navigate đua guard.
+    this.authorization
+      .activateGroupWorkspace()
+      .pipe(
+        finalize(() => this.switching.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (snapshot) => {
+          if (!snapshot) {
+            this.error.set('Quyền truy cập đã thay đổi hoặc không thể xác minh. Hãy chọn lại.');
+            return;
+          }
+          this.expanded.set(false);
+          this.switched.emit();
+          void this.router.navigateByUrl('/dashboard/workspace');
+        },
+        error: () => {
+          this.error.set('Không thể chuyển không gian làm việc. Vui lòng thử lại.');
+        },
+      });
   }
 
   confirmSwitch(): void {

@@ -35,7 +35,7 @@ public class CreateBusinessRoleRequest {
     /** Optional owner selector; the backend derives actual tenant/Store from the authenticated context. */
     @jakarta.validation.constraints.Pattern(regexp="MERCHANT|STORE")
     private String ownerDomain;
-    @jakarta.validation.constraints.Pattern(regexp="MERCHANT|STORE")
+    @jakarta.validation.constraints.Pattern(regexp="GROUP|MERCHANT|STORE")
     private String roleScope;
     public CreateBusinessRoleRequest(String code,String name,String description,List<PermissionRequest> permissions){this.code=code;this.name=name;this.description=description;this.permissionCodes=permissions;}
 

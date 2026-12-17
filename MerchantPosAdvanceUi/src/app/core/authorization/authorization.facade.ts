@@ -25,6 +25,8 @@ import {
   timeout,
   Subscription,
   switchMap,
+  filter,
+  EMPTY,
 } from 'rxjs';
 
 @Injectable({ providedIn: 'root' })
@@ -42,6 +44,9 @@ export class AuthorizationFacade {
   private loadedAt = 0;
   private loadedKey = '';
   private restoredIdentity = '';
+  /** B01: một coordinator duy nhất cho activation; effect chỉ là observer. */
+  readonly activationState = signal<'idle' | 'activating' | 'failed'>('idle');
+  private activatingKey = '';
   /** Định danh ngữ cảnh hiện hành bao gồm email, merchantId, membershipDomain và membershipId. */
   private readonly contextIdentity = computed(() => {
     const sessionId = this.auth.sessionIdentity();
@@ -161,7 +166,7 @@ export class AuthorizationFacade {
     let subscription: Subscription | undefined;
     effect(() => {
       const identity = this.contextIdentity();
-      const storeId = this.context.currentStoreId();
+      const storeId = requestedStoreId !== undefined ? requestedStoreId : this.context.currentStoreId();
       untracked(() => {
         if (!identity) {
           this.invalidate();
@@ -169,6 +174,9 @@ export class AuthorizationFacade {
           subscription?.unsubscribe();
           return;
         }
+        // B01: activation đang chạy là orchestrator duy nhất; effect không
+        // invalidate/reset/phát request thứ hai cho cùng lần chuyển context.
+        if (this.activationState() === 'activating') return;
         if (this.identity() && this.identity() !== identity) {
           this.invalidate();
           this.context.reset();
@@ -307,6 +315,8 @@ export class AuthorizationFacade {
     this.pending = undefined;
   }
   refresh() {
+    // Background refresh không được invalidate activation do người dùng khởi tạo.
+    if (this.activationState() === 'activating') return of(this.snapshot());
     this.loadedAt = 0;
     this.loadedKey = '';
     return this.ensureLoaded();
@@ -428,6 +438,12 @@ export class AuthorizationFacade {
     storeId?: string,
     selector?: Omit<WorkspaceSelector, 'merchantId'>,
   ): Observable<WorkspaceAuthorization | null> {
+    const targetKey = `MERCHANT:${merchantId}:${selector?.membershipDomain ?? ''}:${selector?.membershipId ?? ''}:${storeId ?? ''}`;
+    if (this.activationState() === 'activating' && this.activatingKey === targetKey && this.pending) {
+      return this.pending.request;
+    }
+    this.activationState.set('activating');
+    this.activatingKey = targetKey;
     this.auth.workspace.invalidateRequests();
     this.invalidate();
     this.context.reset();
@@ -435,24 +451,48 @@ export class AuthorizationFacade {
       selector && this.auth.selectWorkspace
         ? this.auth.selectWorkspace({ merchantId, ...selector })
         : this.auth.selectMerchant(merchantId);
-    if (!selected) return of(null);
+    if (!selected) {
+      this.activationState.set('failed');
+      this.activatingKey = '';
+      return of(null);
+    }
     this.restoredIdentity = this.contextIdentity();
-    return this.ensureLoaded().pipe(
-      switchMap((snapshot) => {
-        if (!snapshot || !storeId) return of(snapshot);
-        if (snapshot.storeId === storeId && this.context.currentStoreId() === storeId) {
-          return of(snapshot);
+    // Một request duy nhất mang đúng target store; không tải Merchant rồi
+    // setCurrentStore trên choices đã bị reset như trước.
+    return this.ensureLoaded(storeId ?? null).pipe(
+      tap((snapshot) => {
+        if (this.activatingKey === targetKey) {
+          this.activationState.set(snapshot ? 'idle' : 'failed');
+          this.activatingKey = '';
         }
-        if (!this.context.setCurrentStore(storeId)) {
-          this.invalidate();
-          return of(null);
-        }
-        return this.ensureLoaded();
       }),
     );
   }
 
-  ensureLoaded(): Observable<WorkspaceAuthorization | null> {
+  /** Group là context hạng nhất: load authoritative Group snapshot rồi mới navigate. */
+  activateGroupWorkspace(): Observable<WorkspaceAuthorization | null> {
+    const groupId = this.auth.groupWorkspace?.()?.id ?? this.auth.groupInfo?.()?.id ?? '';
+    const targetKey = `GROUP:${groupId}`;
+    if (this.activationState() === 'activating' && this.activatingKey === targetKey && this.pending) {
+      return this.pending.request;
+    }
+    this.activationState.set('activating');
+    this.activatingKey = targetKey;
+    this.auth.enterGroupSpace();
+    this.invalidate();
+    this.context.reset();
+    this.restoredIdentity = this.contextIdentity();
+    return this.ensureLoaded(null).pipe(
+      tap((snapshot) => {
+        if (this.activatingKey === targetKey) {
+          this.activationState.set(snapshot ? 'idle' : 'failed');
+          this.activatingKey = '';
+        }
+      }),
+    );
+  }
+
+  ensureLoaded(requestedStoreId?: string | null): Observable<WorkspaceAuthorization | null> {
     const identity = this.contextIdentity();
     if (!identity) return of(null);
     if (this.context.merchantId() && this.context.merchantId() !== this.auth.activeMerchantId()) {
@@ -482,16 +522,22 @@ export class AuthorizationFacade {
     this.loading.set(true);
     this.errorMessage.set(null);
     const params = storeId ? { storeId } : {};
-    const request = this.api.get<WorkspaceViews>('/api/v1/authorization/views', params).pipe(
+    // Header selector tường minh theo target, không phụ thuộc ambient interceptor state.
+    let headers = new HttpHeaders();
+    if (merchantId) {
+      headers = headers.set('X-Merchant-Id', merchantId);
+      if (expectedDomain) headers = headers.set('X-Membership-Domain', expectedDomain);
+      if (expectedMembershipId) headers = headers.set('X-Membership-Id', expectedMembershipId);
+      if (storeId) headers = headers.set('X-Store-Id', storeId);
+    }
+    const request = this.api.get<WorkspaceViews>('/api/v1/authorization/views', params, headers).pipe(
       timeout(10000),
       map((visibility): WorkspaceAuthorization => {
         const expectedMerchantId = merchantId;
         const actualMerchantId = visibility?.merchantId ?? '';
         const actualStoreId = visibility?.storeId ?? null;
         const domainMatches =
-          !expectedDomain ||
-          !visibility?.membershipDomain ||
-          visibility.membershipDomain === expectedDomain;
+          !expectedDomain || visibility?.membershipDomain === expectedDomain;
         const membershipMatches =
           !expectedMembershipId || visibility?.membershipId === expectedMembershipId;
         const storeMatches =
@@ -509,7 +555,9 @@ export class AuthorizationFacade {
           actualMerchantId !== expectedMerchantId ||
           !domainMatches ||
           !membershipMatches ||
-          (expectedGroupId && visibility?.groupId && visibility.groupId !== expectedGroupId) ||
+          // Pure Group: thiếu groupId là invalid, không fail-open.
+          (!merchantId && expectedGroupId && visibility?.groupId !== expectedGroupId) ||
+          (merchantId && expectedGroupId && visibility?.groupId && visibility.groupId !== expectedGroupId) ||
           !storeMatches ||
           !Array.isArray(visibility.views)
         ) {
@@ -521,8 +569,7 @@ export class AuthorizationFacade {
       tap((snapshot) => {
         if (
           generation !== this.generation ||
-          identity !== this.contextIdentity() ||
-          storeId !== this.context.currentStoreId()
+          identity !== this.contextIdentity()
         )
           return;
         const storeMatches =
@@ -536,9 +583,7 @@ export class AuthorizationFacade {
             expectedWorkspaceStoreId,
           );
         const domainMatches =
-          !expectedDomain ||
-          !snapshot.membershipDomain ||
-          snapshot.membershipDomain === expectedDomain;
+          !expectedDomain || snapshot.membershipDomain === expectedDomain;
         const membershipMatches =
           !expectedMembershipId || snapshot.membershipId === expectedMembershipId;
         if (
@@ -595,6 +640,8 @@ export class AuthorizationFacade {
           this.context.setCurrentStore(snapshot.stores[0].storeId);
         }
       }),
+        // Response superseded không emit cho caller, không lái orchestration tiếp.
+        filter(() => generation === this.generation),
         switchMap((snapshot) => {
           if (snapshot && snapshot.storeId !== this.context.currentStoreId()) {
             return this.ensureLoaded();
@@ -602,6 +649,7 @@ export class AuthorizationFacade {
           return of(snapshot);
         }),
         catchError((error) => {
+          if (generation !== this.generation) return EMPTY;
           if (generation === this.generation) {
             this.snapshot.set(null);
             if (error?.status === 403 && storeId) this.context.reset();
@@ -609,14 +657,13 @@ export class AuthorizationFacade {
           }
           return of(null);
         }),
-        defaultIfEmpty(null),
         finalize(() => {
           if (generation === this.generation) {
             this.loading.set(false);
             this.pending = undefined;
           }
         }),
-        shareReplay({ bufferSize: 1, refCount: true }),
+        shareReplay({ bufferSize: 1, refCount: false }),
       );
     this.pending = { key, request };
     return request;

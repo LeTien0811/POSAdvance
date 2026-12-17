@@ -44,6 +44,20 @@ public class MoneyController {
                 request.currency(), request.provider(), request.providerAccountRef());
     }
 
+    public record PosCashAccount(UUID id, String name, String storeId, String accountType, String status) { }
+
+    /** DEC-QA-10/B04: quỹ tiền mặt tối thiểu cho xác nhận đơn của mình, không số dư. */
+    @GetMapping("/pos-cash-accounts")
+    @RequirePermission(action = "ORDER_PAYMENT_CONFIRM_OWN,ORDER_PAYMENT_CONFIRM", resourceType = "FINANCE")
+    public List<PosCashAccount> posCashAccounts() {
+        var actor = actors.current();
+        return accountService.list(actor.merchantId()).stream()
+                .filter(a -> "ACTIVE".equals(a.getStatus()) && "CASH".equals(a.getAccountType()))
+                .filter(a -> a.getStoreId() == null || a.getStoreId().equals(actor.storeId()))
+                .map(a -> new PosCashAccount(a.getId(), a.getName(), a.getStoreId(), a.getAccountType(), a.getStatus()))
+                .toList();
+    }
+
     @GetMapping("/accounts")
     @RequirePermission(action = FinancePermissions.PAYMENT_DIRECTORY, resourceType = "FINANCE")
     public List<MoneyAccount> listAccounts() {

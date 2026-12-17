@@ -26,6 +26,7 @@ import { finalize } from 'rxjs';
 import { AuthService, MerchantWorkspace } from '../../../../core/services/merchants/auth.service';
 import { AuthorizationFacade } from '../../../../core/authorization/authorization.facade';
 import { WorkspaceDirectoryComponent } from '../../../../shared/components/workspace-directory/workspace-directory.component';
+import { ApiService } from '../../../../core/services/systems/api.service';
 
 export type BusinessTab =
   | 'overview'
@@ -46,9 +47,9 @@ export interface BusinessStoreItem {
 
 export interface BusinessKpiSummary {
   totalMerchants: number;
-  totalStores: number;
-  activeStaffCount: number;
-  pendingApprovals: number;
+  totalStores: number | null;
+  activeStaffCount: number | null;
+  pendingApprovals: number | null;
   systemStatus: 'OPTIMAL' | 'DEGRADED';
 }
 
@@ -86,6 +87,8 @@ export class BusinessPage implements OnInit {
   private readonly router = inject(Router);
   private readonly fb = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly api = inject(ApiService);
+  readonly registering = signal(false);
 
   readonly activeTab = signal<BusinessTab>('overview');
   readonly loading = signal(false);
@@ -101,50 +104,18 @@ export class BusinessPage implements OnInit {
     contactPhone: ['', [Validators.required, Validators.pattern(/^[0-9]{10,11}$/)]],
     businessType: ['RETAIL', Validators.required],
     address: ['', Validators.required],
+    representativeName: ['', Validators.required],
   });
 
   // KPI Metrics computed from authorized context
-  readonly kpi = computed<BusinessKpiSummary>(() => {
-    const merchants = this.auth.merchantChoices();
-    return {
-      totalMerchants: merchants.length,
-      totalStores: merchants.length * 2, // Estimated store presence across verified workspaces
-      activeStaffCount: merchants.length * 5,
-      pendingApprovals: 3, // Operational approval tasks awaiting executive review
-      systemStatus: 'OPTIMAL',
-    };
-  });
+  readonly kpi = computed<BusinessKpiSummary>(() => ({
+    // DEC-QA-11/12: chỉ số liệu thật từ workspace directory; không ước lượng giả.
+    totalMerchants: this.auth.merchantChoices().length,
+    totalStores: null, activeStaffCount: null, pendingApprovals: null, systemStatus: 'OPTIMAL',
+  }));
 
   // Targets & Alerts List
-  readonly targets = signal<BusinessTargetItem[]>([
-    {
-      id: 'tg-01',
-      merchantName: 'Hệ thống Bán lẻ FINPOS',
-      metric: 'Doanh thu tháng này',
-      targetValue: 500000000,
-      currentValue: 420000000,
-      progressPercent: 84,
-      status: 'ON_TRACK',
-    },
-    {
-      id: 'tg-02',
-      merchantName: 'Chi nhánh Miền Bắc',
-      metric: 'Tỷ lệ thanh toán không tiền mặt',
-      targetValue: 70,
-      currentValue: 68,
-      progressPercent: 97,
-      status: 'ON_TRACK',
-    },
-    {
-      id: 'tg-03',
-      merchantName: 'Kho Phân phối Trung tâm',
-      metric: 'Độ chính xác tồn kho',
-      targetValue: 99,
-      currentValue: 94,
-      progressPercent: 95,
-      status: 'AT_RISK',
-    },
-  ]);
+  readonly targets = signal<BusinessTargetItem[]>([]); // Không hiển thị mục tiêu giả; chờ API thật.
 
   ngOnInit(): void {
     if (this.auth.merchantChoices().length === 0) {
@@ -205,17 +176,19 @@ export class BusinessPage implements OnInit {
   }
 
   submitRegister(): void {
-    if (this.registerForm.invalid) {
-      this.registerForm.markAllAsTouched();
-      return;
-    }
-    // Simulation / Pending Backend Registration Flow
-    this.loading.set(true);
-    setTimeout(() => {
-      this.loading.set(false);
-      this.closeRegisterDialog();
-      this.refresh();
-    }, 600);
+    if (this.registerForm.invalid || this.registering()) { this.registerForm.markAllAsTouched(); return; }
+    const groupId = this.auth.groupInfo()?.id ?? this.auth.groupWorkspace()?.id;
+    if (!groupId) { this.error.set('Chưa xác định được nhóm doanh nghiệp hiện tại.'); return; }
+    const v = this.registerForm.getRawValue();
+    this.registering.set(true); this.error.set('');
+    // DEC-QA-11/12: tạo Merchant con thật, không Store ban đầu, không Merchant Owner membership thừa.
+    this.api.post(`/api/v1/groups/${encodeURIComponent(groupId)}/merchants`, {
+      displayName: v.businessName, legalName: v.businessName, legalAddress: v.address,
+      representativeName: v.representativeName, taxCode: v.taxCode, phone: v.contactPhone,
+      email: v.contactEmail, timeZoneId: 'Asia/Ho_Chi_Minh',
+    }).pipe(finalize(() => this.registering.set(false)), takeUntilDestroyed(this.destroyRef))
+      .subscribe({ next: () => { this.closeRegisterDialog(); this.refresh(); },
+        error: (e) => this.error.set(e?.message ?? 'Không thể tạo doanh nghiệp. Vui lòng kiểm tra lại thông tin.') });
   }
 
   formatCurrency(amount: number): string {

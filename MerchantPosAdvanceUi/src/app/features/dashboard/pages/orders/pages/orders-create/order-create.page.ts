@@ -174,7 +174,7 @@ export class OrderCreatePage {
 
     // 3. Thu ngân: Đối chiếu định danh người tạo tin cậy từ dữ liệu backend (cashierKeycloakUserId)
     const creatorUserId = ord.cashierKeycloakUserId;
-    const currentUserId = this.authorization.membershipId();
+    const currentUserId = this.authorization.subjectId();
 
     if (!creatorUserId) {
       // Backend chưa cung cấp định danh người tạo: TUYỆT ĐỐI không dùng ORDER_CREATE để tự suy đoán
@@ -215,7 +215,7 @@ export class OrderCreatePage {
 
   readonly isOwnOrder = computed(() => {
     const ord = this.order();
-    const currentUserId = this.authorization.membershipId();
+    const currentUserId = this.authorization.subjectId();
     return (
       !!ord?.cashierKeycloakUserId && !!currentUserId && ord.cashierKeycloakUserId === currentUserId
     );
@@ -784,7 +784,7 @@ export class OrderCreatePage {
   parkCurrentOrderAndContinue() {
     const current = this.order();
     if (current) {
-      const currentUserId = this.authorization.membershipId();
+      const currentUserId = this.authorization.subjectId();
       const persona = this.authorization.personaLabel();
       const parked: ParkedOrder = {
         id: current.id,
@@ -841,7 +841,7 @@ export class OrderCreatePage {
   }
 
   isOwnParkedOrder(order: ParkedOrder): boolean {
-    const currentUserId = this.authorization.membershipId();
+    const currentUserId = this.authorization.subjectId();
     return !!order.createdByUserId && !!currentUserId && order.createdByUserId === currentUserId;
   }
 

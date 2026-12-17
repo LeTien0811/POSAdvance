@@ -32,4 +32,16 @@ class ViewActionCatalogueCanonicalTest {
                         && v.action().equals("PRODUCT_MANAGEMENT")));
         assertTrue(ViewActionCatalogue.isMerchantBusinessPermission("ORDER_READ"));
     }
+    @Test
+    void ownReadAndPaymentDoNotProjectBroadReceiptOrDirectory() {
+        var views = ViewActionCatalogue.merchantBusinessPermissionViews();
+        assertTrue(views.stream().anyMatch(v -> v.permission().equals("ORDER_READ_OWN")
+                && v.action().equals("ORDER_READ_OWN")));
+        assertTrue(views.stream().anyMatch(v -> v.permission().equals("ORDER_READ_STORE")
+                && v.action().equals("ORDER_DIRECTORY")));
+        assertFalse(views.stream().anyMatch(v -> (v.permission().equals("ORDER_READ_OWN")
+                || v.permission().equals("ORDER_PAYMENT_CONFIRM_OWN"))
+                && (v.action().equals("ORDER_DIRECTORY") || v.action().equals("ORDER_RECEIPT")
+                || v.action().equals("REFUND_HISTORY"))));
+    }
 }

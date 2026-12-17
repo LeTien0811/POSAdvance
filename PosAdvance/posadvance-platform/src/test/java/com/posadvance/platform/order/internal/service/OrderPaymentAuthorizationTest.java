@@ -85,6 +85,7 @@ class OrderPaymentAuthorizationTest {
                                 mock(OrderIdempotencyService.class),
                                 mock(OrderLotAllocationRepository.class));
 
+                org.springframework.test.util.ReflectionTestUtils.setField(orderService, "actors", actors);
                 ownOrderReadService = new OwnOrderReadService(
                                 actors,
                                 authorizationApi,
@@ -298,10 +299,10 @@ class OrderPaymentAuthorizationTest {
                 when(authorizationApi.checkStoreAccess(CASHIER_SUB, STORE_ID))
                                 .thenReturn(AuthorizationDecisionDto.permit(MERCHANT_ID, MEMBERSHIP_UUID,
                                                 "STORE_STAFF"));
-                when(authorizationApi.authorize("ORDER_PAYMENT_CONFIRM_OWN", "STORE", STORE_ID, MERCHANT_ID, STORE_ID))
+                when(authorizationApi.authorize("ORDER_READ_OWN", "STORE", STORE_ID, MERCHANT_ID, STORE_ID))
                                 .thenReturn(AuthorizationDecisionDto.permit(MERCHANT_ID, MEMBERSHIP_UUID,
                                                 "STORE_STAFF"));
-                when(authorizationApi.authorize("ORDER_PAYMENT_CONFIRM_OWN", "ORDER", ownQrOrder.getId().toString(),
+                when(authorizationApi.authorize("ORDER_READ_OWN", "ORDER", ownQrOrder.getId().toString(),
                                 MERCHANT_ID, STORE_ID))
                                 .thenReturn(AuthorizationDecisionDto.permit(MERCHANT_ID, MEMBERSHIP_UUID,
                                                 "STORE_STAFF"));
@@ -327,11 +328,51 @@ class OrderPaymentAuthorizationTest {
                 assertThrows(StoreAccessDeniedException.class,
                                 () -> ownOrderReadService.detail(foreignStoreOrder.getId()));
 
-                when(authorizationApi.authorize("ORDER_PAYMENT_CONFIRM_OWN", "STORE", STORE_ID, MERCHANT_ID, STORE_ID))
+                when(authorizationApi.authorize("ORDER_READ_OWN", "STORE", STORE_ID, MERCHANT_ID, STORE_ID))
                                 .thenReturn(AuthorizationDecisionDto.deny("OPERATIONAL_SHIFT_REQUIRED"));
                 var shiftErr = assertThrows(com.posadvance.platform.common.exception.BusinessException.class,
                                 () -> ownOrderReadService.listOwnOrders(null, null, null, null, null,
                                                 org.springframework.data.domain.PageRequest.of(0, 20)));
                 assertEquals("OPERATIONAL_SHIFT_REQUIRED", shiftErr.getMessage());
+        }
+        @Test
+        void legacyOrderReadCannotSelectMerchantWideQueryFromStore() {
+                authenticateAs(CASHIER_SUB, MEMBERSHIP_UUID, "STORE_STAFF");
+                var permit = AuthorizationDecisionDto.permit(MERCHANT_ID, MEMBERSHIP_UUID, "STORE_STAFF");
+                when(authorizationApi.checkStoreAccess(CASHIER_SUB, STORE_ID)).thenReturn(permit);
+                when(authorizationApi.authorize("ORDER_READ", "STORE", STORE_ID, MERCHANT_ID, STORE_ID))
+                        .thenReturn(permit);
+                // Even a hypothetical broad decision cannot widen a Store membership.
+                when(authorizationApi.authorize("ORDER_READ", "MERCHANT", MERCHANT_ID, MERCHANT_ID, null))
+                        .thenReturn(permit);
+                Order own = sampleOrder(MERCHANT_ID, STORE_ID, CASHIER_SUB, PaymentMethod.CASH);
+                Order other = sampleOrder(MERCHANT_ID, STORE_ID, MANAGER_SUB, PaymentMethod.CASH);
+                when(orderRepository.findByMerchantIdAndStoreIdOrderByCreatedAtDesc(MERCHANT_ID, STORE_ID))
+                        .thenReturn(List.of(own, other));
+                assertEquals(List.of(own.getId()), orderService.getOrders(MERCHANT_ID).stream()
+                        .map(response -> response.getId()).toList());
+                verify(orderRepository, never()).findByMerchantIdOrderByCreatedAtDesc(MERCHANT_ID);
+                verify(authorizationApi, never()).authorize("ORDER_READ", "MERCHANT", MERCHANT_ID, MERCHANT_ID, null);
+                when(orderRepository.findById(other.getId())).thenReturn(Optional.of(other));
+                assertThrows(com.posadvance.platform.order.internal.exception.OrderNotFoundException.class,
+                        () -> orderService.getOrderByIdAndMerchantId(other.getId(), MERCHANT_ID));
+        }
+
+        @Test
+        void ownReceiptRequiresReadRatherThanPaymentAndRejectsOtherStaff() {
+                authenticateAs(CASHIER_SUB, MEMBERSHIP_UUID, "STORE_STAFF");
+                Order own = sampleOrder(MERCHANT_ID, STORE_ID, CASHIER_SUB, PaymentMethod.CASH);
+                own.setStatus(OrderStatus.PAID);
+                Order foreign = sampleOrder(MERCHANT_ID, STORE_ID, "other", PaymentMethod.CASH);
+                foreign.setStatus(OrderStatus.PAID);
+                when(orderRepository.findById(own.getId())).thenReturn(Optional.of(own));
+                when(orderRepository.findById(foreign.getId())).thenReturn(Optional.of(foreign));
+                var permit = AuthorizationDecisionDto.permit(MERCHANT_ID, MEMBERSHIP_UUID, "STORE_STAFF");
+                when(authorizationApi.checkStoreAccess(CASHIER_SUB, STORE_ID)).thenReturn(permit);
+                when(authorizationApi.checkPermission(MERCHANT_ID, CASHIER_SUB, "ORDER_PAYMENT_CONFIRM_OWN")).thenReturn(permit);
+                assertThrows(StoreAccessDeniedException.class, () -> ownOrderReadService.receipt(own.getId()));
+                when(authorizationApi.authorize("ORDER_READ_OWN", "ORDER", own.getId().toString(), MERCHANT_ID, STORE_ID)).thenReturn(permit);
+                org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> { ownOrderReadService.receipt(own.getId()); });
+                assertThrows(StoreAccessDeniedException.class, () -> ownOrderReadService.receipt(foreign.getId()));
         }
 }

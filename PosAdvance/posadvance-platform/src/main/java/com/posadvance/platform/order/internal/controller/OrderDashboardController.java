@@ -38,22 +38,36 @@ public class OrderDashboardController {
         }
         String merchantId = actor.merchantId();
         boolean storeScoped = actor.storeId() != null && !actor.storeId().isBlank();
-        var decision = authorizationApi.authorize(
-                "ORDER_DIRECTORY",
-                storeScoped ? "STORE" : "MERCHANT",
-                storeScoped ? actor.storeId() : merchantId,
-                merchantId,
-                actor.storeId());
-        if (decision == null || !decision.allowed()) {
-            if (decision != null && "OPERATIONAL_SHIFT_REQUIRED".equals(decision.reason())) {
-                throw new BusinessException("OPERATIONAL_SHIFT_REQUIRED", HttpStatus.FORBIDDEN);
-            }
-            throw new BusinessException("ORDER_DASHBOARD_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+        // Dashboard includes other cashiers' orders and aggregate amounts.
+        // Navigation/view permissions and own-order grants do not authorize it.
+        var merchantDecision = !actor.nativeStore()
+                && ("MERCHANT".equals(actor.membershipScope()) || "GROUP".equals(actor.membershipScope()))
+                ? authorizationApi.authorize("ORDER_READ", "MERCHANT", merchantId, merchantId, null) : null;
+        boolean merchantWide = allowed(merchantDecision, actor);
+        if (!merchantWide) {
+            if (!storeScoped) throw denied(merchantDecision);
+            var storeDecision = authorizationApi.authorize("ORDER_READ_STORE", "STORE", actor.storeId(),
+                    merchantId, actor.storeId());
+            if (!allowed(storeDecision, actor)) throw denied(storeDecision);
+        }
+        if (storeScoped && !allowed(authorizationApi.checkStoreAccess(actor.subject(), actor.storeId()), actor)) {
+            throw denied(null);
         }
         log.info("Nhận yêu cầu lấy Dashboard từ merchant: {}, store: {}", merchantId, actor.storeId());
-        DashboardResponse response = storeScoped && !actor.assignmentOwner()
-                ? dashboardService.getStoreDashboardData(merchantId, actor.storeId())
-                : dashboardService.getDashboardData(merchantId);
+        DashboardResponse response = merchantWide && (!storeScoped || actor.assignmentOwner())
+                ? dashboardService.getDashboardData(merchantId)
+                : dashboardService.getStoreDashboardData(merchantId, actor.storeId());
         return ResponseEntity.ok(response);
+    }
+
+    private static boolean allowed(com.posadvance.platform.authorization.api.dto.authorization.AuthorizationDecisionDto decision,
+            com.posadvance.platform.common.context.CurrentActorContext actor) {
+        return decision != null && decision.allowed() && actor.merchantId().equals(decision.merchantId())
+                && actor.membershipId().equals(decision.membershipId());
+    }
+
+    private static BusinessException denied(com.posadvance.platform.authorization.api.dto.authorization.AuthorizationDecisionDto decision) {
+        return new BusinessException(decision != null && "OPERATIONAL_SHIFT_REQUIRED".equals(decision.reason())
+                ? "OPERATIONAL_SHIFT_REQUIRED" : "ORDER_DASHBOARD_ACCESS_DENIED", HttpStatus.FORBIDDEN);
     }
 }

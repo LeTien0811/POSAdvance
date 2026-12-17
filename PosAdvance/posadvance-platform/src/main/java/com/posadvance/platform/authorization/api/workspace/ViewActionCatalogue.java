@@ -211,7 +211,7 @@ public final class ViewActionCatalogue {
         registerCanonicalView("ORDER_CANCEL", "ORDERS", "ORDER_CANCELLATION");
         registerCanonicalView("ORDER_READ", "ORDERS", "ORDER_DIRECTORY");
         registerCanonicalView("ORDER_READ", "ORDERS", "ORDER_RECEIPT");
-        registerCanonicalView("ORDER_PAYMENT_CONFIRM_OWN", "ORDERS", "ORDER_RECEIPT");
+        registerCanonicalView("ORDER_READ_STORE", "ORDERS", "ORDER_RECEIPT");
         registerCanonicalView("SALES_RETURN_INSPECT", "SALES_RETURNS", "ORDER_RETURN_INSPECTION");
         registerCanonicalView("SALES_RETURN_REQUEST_CREATE", "SALES_RETURNS", "ORDER_RETURN_REQUEST");
         registerCanonicalView("FINANCE_VIEW", "FINANCE", "PAYMENT_DIRECTORY");
@@ -242,7 +242,7 @@ public final class ViewActionCatalogue {
         registerCanonicalView("PROMOTION_DELETE", "PRICING", "PROMOTION_MANAGEMENT");
         registerCanonicalView("SALES_RETURN_REFUND_APPROVE", "SALES_RETURNS", "REFUND_APPROVAL");
         registerCanonicalView("SALES_REFUND_EXECUTE", "SALES_RETURNS", "REFUND_DISBURSEMENT");
-        registerCanonicalView("ORDER_READ", "SALES_RETURNS", "REFUND_HISTORY");
+        registerCanonicalView("ORDER_READ_STORE", "SALES_RETURNS", "REFUND_HISTORY");
         registerCanonicalView("FINANCE_VIEW", "SALES_RETURNS", "REFUND_HISTORY");
         registerCanonicalView("SALES_RETURN_REQUEST_CREATE", "SALES_RETURNS", "REFUND_REQUEST");
         registerCanonicalView("ORDER_REFUND", "SALES_RETURNS", "REFUND_REQUEST");

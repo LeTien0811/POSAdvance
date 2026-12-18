@@ -16,6 +16,11 @@ import { CommonModule } from '@angular/common';
   templateUrl: './app-modal.component.html',
   styles: [
     `
+      dialog {
+        /* Trên mọi lớp loading/splash toàn trang khi guard kẹt lúc F5;
+           showModal còn đưa dialog vào top layer của trình duyệt. */
+        z-index: 2147483647;
+      }
       dialog::backdrop {
         background-color: rgba(13, 13, 18, 0.5); /* greyScale-900 with opacity */
       }

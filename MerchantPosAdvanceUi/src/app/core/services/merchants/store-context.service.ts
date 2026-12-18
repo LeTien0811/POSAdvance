@@ -207,6 +207,21 @@ export class StoreContextService {
   }
   private syncRequestContext(type: string | null, id: string | null): void {
     this.auth.workspace?.setContext?.(type, id);
+    // WC-03 F5: lưu cặp type/id vào sessionStorage theo tab để nạp lại
+    // header trước request đầu tiên, không phụ thuộc biến RAM service.
+    try {
+      if (type && id) sessionStorage.setItem(`${this.storageKey()}:context`, `${type}:${id}`);
+      else sessionStorage.removeItem(`${this.storageKey()}:context`);
+    } catch { /* storage bị chặn thì bỏ qua */ }
+  }
+  /** Cặp ngữ cảnh đã lưu theo tab, đọc từ sessionStorage khi F5. */
+  savedContext(): { type: string; id: string } | null {
+    try {
+      const raw = sessionStorage.getItem(`${this.storageKey()}:context`);
+      const sep = raw?.indexOf(':') ?? -1;
+      if (!raw || sep <= 0) return null;
+      return { type: raw.slice(0, sep), id: raw.slice(sep + 1) };
+    } catch { return null; }
   }
   private storageKey() {
     const contextKey = this.auth.workspaceContextKey?.() || this.auth.sessionIdentity();
@@ -224,6 +239,7 @@ export class StoreContextService {
   clearSavedScope(): void {
     try {
       sessionStorage.removeItem(this.storageKey());
+      sessionStorage.removeItem(`${this.storageKey()}:context`);
       localStorage.removeItem(this.storageKey());
     } catch { /* trình duyệt chặn storage thì bỏ qua */ }
   }

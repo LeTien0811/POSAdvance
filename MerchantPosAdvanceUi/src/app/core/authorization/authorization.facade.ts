@@ -656,9 +656,12 @@ export class AuthorizationFacade {
     // từ lựa chọn đã lưu; thiếu id thì không gửi nửa vời.
     if (!options?.skipWorkspaceContext) {
       const savedKind = this.context.savedScopeKind();
+      const savedContext = this.context.savedContext();
       if (storeId) this.auth.workspace.setContext('STORE', storeId);
-      else if (savedKind === 'GROUP' && expectedGroupId) this.auth.workspace.setContext('GROUP', expectedGroupId);
-      else if (savedKind === 'MERCHANT' && merchantId) this.auth.workspace.setContext('MERCHANT', merchantId);
+      else if (savedKind === 'GROUP' && (expectedGroupId || savedContext?.type === 'GROUP'))
+        this.auth.workspace.setContext('GROUP', expectedGroupId ?? savedContext!.id);
+      else if (savedKind === 'MERCHANT' && (merchantId || savedContext?.type === 'MERCHANT'))
+        this.auth.workspace.setContext('MERCHANT', merchantId || savedContext!.id);
       else if (!merchantId && expectedGroupId) this.auth.workspace.setContext('GROUP', expectedGroupId);
     }
     const httpContext = options?.skipWorkspaceContext ? new HttpContext().set(SKIP_WORKSPACE_CONTEXT, true) : undefined;

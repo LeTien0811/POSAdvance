@@ -144,9 +144,16 @@ export class SidebarWorkspaceSwitcherComponent {
         // Tìm cả Merchant lẫn Store qua workspace-targets, không chỉ danh
         // sách merchantChoices cũ (có thể đã thu hẹp theo đích đang chọn).
         const empty = { items: [] as WorkspaceTarget[], page: 0, size: 20, totalElements: 0 };
+        // Actor cấp STORE gọi type=MERCHANT bị BE 403; chỉ gọi khi
+        // allowedContextTypes cho phép, catchError từng nhánh để một
+        // nhánh lỗi không làm mất danh sách nhánh còn lại.
+        const allowed = this.authorization.context.workingContext()?.allowedContextTypes
+          ?? (this.authorization.context.merchantViewAllowed() ? ['MERCHANT'] : []);
         return forkJoin({
           stores: this.authorization.workspaceTargets('STORE', keyword, 0, 20).pipe(catchError(() => of(empty))),
-          merchants: this.authorization.workspaceTargets('MERCHANT', keyword, 0, 20).pipe(catchError(() => of(empty))),
+          merchants: allowed.includes('MERCHANT')
+            ? this.authorization.workspaceTargets('MERCHANT', keyword, 0, 20).pipe(catchError(() => of(empty)))
+            : of(empty),
         }).pipe(finalize(() => this.targetLoading.set(false)));
       }),
       takeUntilDestroyed(this.destroyRef),

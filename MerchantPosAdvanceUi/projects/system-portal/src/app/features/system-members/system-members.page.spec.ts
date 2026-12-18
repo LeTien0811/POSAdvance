@@ -47,9 +47,9 @@ describe('SystemMembersApi', () => {
     expect(req.request.method).toBe('PATCH');
     expect(req.request.body).toEqual({status:'INACTIVE',expectedRevision:3,reason:'test'});
     req.flush(member);
-    api.role(actor,member,'SYSTEM_OPERATOR','test',true).subscribe();
-    const revoke = http.expectOne(base + '/' + target + '/roles');
-    expect(revoke.request.method).toBe('DELETE');
+    api.role(actor,member,'revoke','SYSTEM_OPERATOR','test').subscribe();
+    const revoke = http.expectOne(base + '/' + target + '/roles/revoke');
+    expect(revoke.request.method).toBe('POST');
     expect(revoke.request.body).toEqual({roleCode:'SYSTEM_OPERATOR',reason:'test'});
     revoke.flush(null);
   });

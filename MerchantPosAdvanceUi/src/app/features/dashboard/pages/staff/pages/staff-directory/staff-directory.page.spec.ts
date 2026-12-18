@@ -26,9 +26,13 @@ describe('StaffDirectoryPage', () => {
   const merchantId = signal<string | null>('merchant-1');
   const groupId = signal<string | null>('group-1');
   const currentStoreId = signal<string | null>(null);
+  const contextType = signal<'GROUP' | 'MERCHANT' | 'STORE'>('MERCHANT');
+  const membershipId = signal('actor');
   const membershipScope = signal('GROUP');
 
   beforeEach(async () => {
+    contextType.set('MERCHANT');
+    membershipId.set('actor');
     merchantId.set('merchant-1');
     groupId.set('group-1');
     currentStoreId.set(null);
@@ -42,8 +46,8 @@ describe('StaffDirectoryPage', () => {
     await TestBed.configureTestingModule({
       imports: [StaffDirectoryPage],
       providers: [provideRouter([]),
-        { provide: AuthorizationFacade, useValue: { ...presentationAuthorization, membershipId: signal("actor"), membershipScope,
-          context: { merchantId, groupId, currentStoreId, stores: signal([]) } } },
+        { provide: AuthorizationFacade, useValue: { ...presentationAuthorization, membershipId, membershipScope,
+          context: { contextType, merchantId, groupId, currentStoreId, stores: signal([]) } } },
         provideHttpClient(),
         provideIcons({ heroPlusCircleMini }),
         { provide: StaffManagementService, useValue: mockStaffService },
@@ -108,16 +112,18 @@ describe('StaffDirectoryPage', () => {
     stale.next(directory);
     expect(component.members()).toEqual([]);
     expect(mockStaffService.getDirectory).toHaveBeenLastCalledWith(
-      expect.objectContaining({ scope: 'MERCHANT', spaceId: 'merchant-2' }),
+      expect.objectContaining({ scope: 'ALL', contextType: 'MERCHANT', spaceId: 'merchant-2' }),
     );
   });
 
   it('ở GROUP merchantId null vẫn tải danh bạ theo cây con của Group', () => {
     vi.mocked(mockStaffService.getDirectory!).mockClear();
+    membershipId.set('');
+    contextType.set('GROUP');
     merchantId.set(null);
     fixture.detectChanges();
     expect(mockStaffService.getDirectory).toHaveBeenCalledWith(
-      expect.objectContaining({ scope: 'ALL', spaceId: 'group-1', page: 0 }),
+      expect.objectContaining({ scope: 'ALL', contextType: 'GROUP', spaceId: 'group-1', page: 0 }),
     );
     expect(component.totalRecords()).toBe(1);
   });

@@ -28,7 +28,7 @@ export interface BusinessRoleItem {
   readonly roleScope: string;
   readonly status: string;
   readonly version: number;
-  readonly permissions?: readonly { readonly code: string }[];
+  readonly permissions?: readonly Pick<PermissionItem, 'code' | 'status'>[];
 }
 
 /** Payload tạo/sửa role catalogue. */
@@ -116,7 +116,7 @@ export class SystemRolesApi {
   changePermissionStatus(permissionId: string, status: string, expectedVersion: number): Observable<PermissionItem> {
     return this.http.patch<PermissionItem>(
       this.catalogueUrl + '/permissions/' + encodeURIComponent(permissionId) + '/status',
-      { status, expectedVersion, replacementRoleId: replacementRoleId || undefined });
+      { status, expectedVersion });
   }
 
   private readonly catalogueUrl = environment.backendUrl + '/api/v1/system/catalogue';

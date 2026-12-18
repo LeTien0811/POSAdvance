@@ -55,7 +55,7 @@
       class="px-4 py-3 text-sm font-bold border-b-2 transition cursor-pointer"
       [ngClass]="activeTab() === 'DIRECTORY' ? 'border-primary-300 text-primary-300' : 'border-transparent text-greyScale-500 hover:text-greyScale-900'"
     >
-      Danh bạ nhân viên theo cơ sở
+      Danh bạ nhân viên
     </button>
     <button
  *hasPermission="actions.UNIMPLEMENTED"      type="button"
@@ -117,7 +117,7 @@
             class="h-9 px-3 rounded-xl border border-greyScale-200 text-xs font-semibold text-greyScale-700 bg-white focus:outline-none focus:border-primary-300 cursor-pointer"
             aria-label="Lọc theo chi nhánh"
           >
-            <option value="ALL">Phạm vi doanh nghiệp</option>
+            <option value="ALL">{{ authorization.context.contextType() === 'GROUP' ? 'Toàn hệ thống kinh doanh' : 'Toàn doanh nghiệp' }}</option>
             @for (store of availableStores(); track store.storeId) {
               <option [value]="store.storeId">{{ store.storeName }}</option>
             }
@@ -216,7 +216,7 @@
 
               <!-- Cơ sở phân công -->
               <td class="p-4 text-sm text-greyScale-800 whitespace-nowrap">
-                {{ member.work.scope === 'STORE' ? storeName(member.work.workingSpaceId) : 'Doanh nghiệp' }}
+                {{ member.work.scope === 'STORE' ? storeName(member.work.workingSpaceId) : member.work.scope === 'GROUP' ? 'Hệ thống kinh doanh' : 'Doanh nghiệp' }}
               </td>
 
               <!-- Vai trò / Chức vụ -->

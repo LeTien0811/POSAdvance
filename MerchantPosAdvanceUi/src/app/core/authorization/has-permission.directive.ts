@@ -18,6 +18,11 @@ export class HasPermissionDirective {
   private readonly authz = inject(AuthzContextService);
   private readonly template = inject(TemplateRef);
   private readonly container = inject(ViewContainerRef);
+  private isPermissionList(
+    value: string | readonly string[] | AuthorizationPolicy,
+  ): value is readonly string[] {
+    return Array.isArray(value);
+  }
   private hasView = false;
 
   constructor() {
@@ -25,12 +30,10 @@ export class HasPermissionDirective {
     effect(() => {
       const value = this.hasPermission();
       const codes = Array.isArray(value) ? (value as readonly string[]) : null;
-      const allowed = codes
-        ? this.hasPermissionMode() === 'any'
-          ? this.authz.canAny(codes)
-          : this.authz.canAll(codes)
-        : typeof value === 'string'
-          ? this.authz.can(value)
+      const allowed = typeof value === 'string'
+        ? this.authz.can(value)
+        : this.isPermissionList(value)
+          ? (this.hasPermissionMode() === 'any' ? this.authz.canAny(value) : this.authz.canAll(value))
           : this.authz.canAccess(value);
       if (allowed === this.hasView) return;
       this.hasView = allowed;

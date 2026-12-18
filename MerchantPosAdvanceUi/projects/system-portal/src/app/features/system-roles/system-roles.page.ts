@@ -2,13 +2,14 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { Subject, catchError, map, of, switchMap, tap } from 'rxjs';
+import { type Observable, Subject, catchError, map, of, switchMap, tap } from 'rxjs';
 import { TableLazyLoadEvent, TableModule } from 'primeng/table';
 import { DialogModule } from 'primeng/dialog';
 import { MultiSelectModule } from 'primeng/multiselect';
 import {
   BusinessRoleItem,
   CatalogueLevel,
+  CataloguePage,
   PermissionItem,
   SystemRolesApi,
 } from './system-roles.api';
@@ -118,7 +119,7 @@ export class SystemRolesPageComponent {
       switchMap(() => {
         // Chụp tab/cấp tại thời điểm phát request để ghi đúng danh sách.
         const tab = this.tab();
-        const request = tab === 'PERMISSION'
+        const request: Observable<CataloguePage<PermissionItem | BusinessRoleItem>> = tab === 'PERMISSION'
           ? this.api.listPermissions(this.level(), this.search(), this.page(), this.size())
           : this.api.listBusinessRoles(this.level(), this.search(), this.page(), this.size());
         return request.pipe(
@@ -219,22 +220,26 @@ export class SystemRolesPageComponent {
     this.error.set('');
     const role = this.editingRole();
     const permission = this.editingPermission();
-    const request = this.tab() === 'BUSINESS_ROLE'
+    const request: Observable<PermissionItem | BusinessRoleItem> = this.tab() === 'BUSINESS_ROLE'
       ? (role
         ? this.api.updateRole(role.roleId, {
-            name: this.formName, description: this.formDescription,
-            expectedVersion: role.version, permissionCodes: this.formPermissionCodes })
+          name: this.formName, description: this.formDescription,
+          expectedVersion: role.version, permissionCodes: this.formPermissionCodes
+        })
         : this.api.createRole({
-            code: this.formCode, name: this.formName, description: this.formDescription,
-            roleScope: this.formScope, permissionCodes: this.formPermissionCodes }))
+          code: this.formCode, name: this.formName, description: this.formDescription,
+          roleScope: this.formScope, permissionCodes: this.formPermissionCodes
+        }))
       : (permission
         ? this.api.updatePermission(permission.permissionId, {
-            resource: this.formResource, action: this.formAction, description: this.formDescription,
-            grantClassification: this.formGrantClassification, expectedVersion: permission.version })
+          resource: this.formResource, action: this.formAction, description: this.formDescription,
+          grantClassification: this.formGrantClassification, expectedVersion: permission.version
+        })
         : this.api.createPermission({
-            code: this.formCode, resource: this.formResource, action: this.formAction,
-            permissionScope: this.formScope, description: this.formDescription,
-            grantClassification: this.formGrantClassification }));
+          code: this.formCode, resource: this.formResource, action: this.formAction,
+          permissionScope: this.formScope, description: this.formDescription,
+          grantClassification: this.formGrantClassification
+        }));
     request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         this.saving.set(false);
@@ -251,7 +256,8 @@ export class SystemRolesPageComponent {
     this.editingRole.set(item);
     this.editingPermission.set(null);
     this.statusTarget.set({
-      code: item.code, nextStatus: item.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' });
+      code: item.code, nextStatus: item.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'
+    });
     this.replacementRoleId = '';
     this.replacementOptions.set([]);
     if (item.status === 'ACTIVE') this.loadReplacementOptions(item);
@@ -260,7 +266,7 @@ export class SystemRolesPageComponent {
 
   /** Nạp mọi trang role cùng cấp để chọn thay thế: ACTIVE, cùng scope, khác role nguồn. */
   private loadReplacementOptions(source: BusinessRoleItem, page = 0,
-      collected: BusinessRoleItem[] = []): void {
+    collected: BusinessRoleItem[] = []): void {
     this.api.listBusinessRoles(this.level(), '', page, 100)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -282,7 +288,8 @@ export class SystemRolesPageComponent {
     this.editingPermission.set(item);
     this.editingRole.set(null);
     this.statusTarget.set({
-      code: item.code, nextStatus: item.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' });
+      code: item.code, nextStatus: item.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'
+    });
     this.confirmOpen.set(true);
   }
 
@@ -294,9 +301,9 @@ export class SystemRolesPageComponent {
     this.error.set('');
     const role = this.editingRole();
     const permission = this.editingPermission();
-    const request = role
+    const request: Observable<PermissionItem | BusinessRoleItem> = role
       ? this.api.changeRoleStatus(role.roleId, target.nextStatus, role.version,
-          target.nextStatus === 'INACTIVE' ? this.replacementRoleId : undefined)
+        target.nextStatus === 'INACTIVE' ? this.replacementRoleId : undefined)
       : this.api.changePermissionStatus(permission!.permissionId, target.nextStatus, permission!.version);
     request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {

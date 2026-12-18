@@ -113,24 +113,33 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
   );
 
   readonly availableStores = computed(() => this.authorization.context.stores());
-  readonly storeScope = computed(() => this.authorization.membershipScope() === 'STORE');
+  readonly storeScope = computed(() => this.authorization.context.contextType() === 'STORE');
+
+  readonly directoryContext = computed(() => {
+    const context = this.authorization.context;
+    if (!this.authorization.ready()) return null;
+    const type = context.contextType();
+    if (type === 'UNRESOLVED') return null;
+    const id = type === 'GROUP' ? context.groupId()
+      : type === 'MERCHANT' ? context.merchantId() : context.currentStoreId();
+    return id ? { type, id } : null;
+  });
 
   constructor() {
     effect(() => {
-      const merchantId = this.authorization.context.merchantId();
-      const groupId = this.authorization.context.groupId();
-      const storeId = this.authorization.context.currentStoreId();
-      const identity = this.authorization.membershipId();
+      const workspace = this.directoryContext();
+      this.authorization.membershipId();
       untracked(() => {
         this.loadSubscription?.unsubscribe();
         this.members.set([]);
         this.totalRecords.set(0);
+        this.isLoading.set(false);
+        this.errorMessage.set(null);
         this.selectedStoreFilter.set('ALL');
+        this.levelFilter.set('ALL');
         this.closeMemberDetail();
         this.page.set(0);
-        // Ở GROUP merchantId null là đúng; backend ép scope theo header
-        // X-Context GROUP và mở cây con Merchant/Store trực thuộc.
-        if ((merchantId || groupId) && identity && (!this.storeScope() || storeId)) this.loadMemberships();
+        if (workspace) this.loadMemberships();
       });
     });
   }
@@ -162,18 +171,16 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
 
   loadMemberships(): void {
     this.loadSubscription?.unsubscribe();
-    const storeId = this.storeScope() ? this.authorization.context.currentStoreId()
-      : this.selectedStoreFilter() === 'ALL' ? null : this.selectedStoreFilter();
-    const spaceId = this.storeScope() ? storeId : storeId ?? this.authorization.context.merchantId() ?? this.authorization.context.groupId();
-    if (!spaceId || !this.authorization.membershipId()) {
-      this.isLoading.set(false);
-      return;
-    }
+    const workspace = this.directoryContext();
+    if (!workspace) return;
+    const selectedStore = this.selectedStoreFilter();
+    const target = selectedStore === 'ALL' ? workspace : { type: 'STORE' as const, id: selectedStore };
     this.isLoading.set(true);
     this.errorMessage.set(null);
     this.loadSubscription = this.staffService.getDirectory({
-      scope: storeId ? 'STORE' : this.levelFilter(),
-      spaceId,
+      scope: target.type === 'STORE' ? 'STORE' : this.levelFilter(),
+      contextType: target.type,
+      spaceId: target.id,
       keyword: this.searchKeyword(),
       page: this.page(),
       size: this.pageSize(),

@@ -1,3 +1,5 @@
+import { HttpContext } from '@angular/common/http';
+import { WORKSPACE_CONTEXT_TARGET } from '../../auth-http-context';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
@@ -62,6 +64,7 @@ export interface StaffDirectoryEntry {
 }
 
 export interface StaffDirectoryQuery {
+  contextType: 'GROUP' | 'MERCHANT' | 'STORE';
   scope: 'ALL' | 'GROUP' | 'MERCHANT' | 'STORE';
   spaceId: string;
   keyword: string;
@@ -167,7 +170,9 @@ export class StaffManagementService {
     // client không gửi spaceId. Ánh xạ hàng phẳng về StaffDirectoryEntry cũ.
     return this.apiService.get<unknown>('/api/v1/members/directory', {
       level: query.scope, keyword: query.keyword, page: query.page, size: query.size,
-    }).pipe(
+    }, undefined, { context: new HttpContext().set(WORKSPACE_CONTEXT_TARGET, {
+      type: query.contextType, id: query.spaceId,
+    }) }).pipe(
       map(response => {
         const page = PrimeTableAdapter.toPageResult<any>(response, query.page, query.size);
         return { ...page, items: page.items.map((row: any) => ({

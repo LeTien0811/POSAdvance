@@ -170,7 +170,7 @@ export class StaffManagementService {
     }).pipe(
       map(response => {
         const page = PrimeTableAdapter.toPageResult<any>(response, query.page, query.size);
-        return { ...page, content: page.content.map((row: any) => ({
+        return { ...page, items: page.items.map((row: any) => ({
           work: {
             workingId: row.memberId, memberId: row.memberId,
             workingSpaceId: row.workingSpaceId, scope: row.level,

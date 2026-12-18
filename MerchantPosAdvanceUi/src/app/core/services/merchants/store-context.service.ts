@@ -214,6 +214,13 @@ export class StoreContextService {
       else sessionStorage.removeItem(`${this.storageKey()}:context`);
     } catch { /* storage bị chặn thì bỏ qua */ }
   }
+  /** Tab hiện tại đã có lựa chọn workspace trong sessionStorage chưa (không tính localStorage fallback). */
+  hasSavedContextInTab(): boolean {
+    try {
+      return sessionStorage.getItem(this.storageKey()) !== null
+        || sessionStorage.getItem(`${this.storageKey()}:context`) !== null;
+    } catch { return false; }
+  }
   /** Cặp ngữ cảnh đã lưu theo tab, đọc từ sessionStorage khi F5. */
   savedContext(): { type: string; id: string } | null {
     try {

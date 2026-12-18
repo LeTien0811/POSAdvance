@@ -2,6 +2,7 @@ import { AuthorizationInvalidationService } from './authorization-invalidation.s
 import { HttpContext, HttpHeaders } from '@angular/common/http';
 import { SKIP_WORKSPACE_CONTEXT, WORKSPACE_CONTEXT_TARGET } from '../auth-http-context';
 import { Injectable, computed, effect, inject, signal, untracked, DestroyRef } from '@angular/core';
+import { Router } from '@angular/router';
 import { ApiService } from '../services/systems/api.service';
 import { AuthService, WorkspaceSelector } from '../services/merchants/auth.service';
 import { MembershipDomain } from '../services/merchants/workspace-request-context.service';
@@ -47,6 +48,9 @@ export class AuthorizationFacade {
   private loadedAt = 0;
   private loadedKey = '';
   private restoredIdentity = '';
+  private readonly router = inject(Router, { optional: true });
+  /** One-shot tự vào Store duy nhất: chỉ thử một lần cho mỗi identity trong vòng đời tab. */
+  private autoSelectSingleStoreTriedIdentity = '';
   /** B01: một coordinator duy nhất cho activation; effect chỉ là observer. */
   readonly activationState = signal<'idle' | 'activating' | 'failed'>('idle');
   private activatingKey = '';
@@ -588,10 +592,12 @@ export class AuthorizationFacade {
 
   /** WC-03: tải lại ngữ cảnh gốc từ modal, bỏ header cũ và lựa chọn đã lưu. */
   reloadWorkspaceContext(): Observable<WorkspaceAuthorization | null> {
+    // Modal reload không bao giờ tự đẩy vào Store, kể cả lần nạp sau.
+    this.autoSelectSingleStoreTriedIdentity = this.contextIdentity();
     this.context.clearSavedScope();
     this.auth.workspace.setContext(null, null);
     this.invalidate();
-    return this.ensureLoaded(null, { skipWorkspaceContext: true });
+    return this.ensureLoaded(null, { skipWorkspaceContext: true, skipAutoSelectSingleStore: true });
   }
 
   /** WC-03: đích chuyển workspace từ backend, chỉ MERCHANT/STORE. */
@@ -600,7 +606,55 @@ export class AuthorizationFacade {
       { type, keyword, page, size });
   }
 
-  ensureLoaded(requestedStoreId?: string | null, options?: { skipWorkspaceContext?: boolean; force?: boolean }): Observable<WorkspaceAuthorization | null> {
+  private isLandingUrl(): boolean {
+    const raw = this.router?.url ?? (typeof window !== 'undefined' ? window.location.pathname : '/');
+    const path = raw.split(/[?#]/)[0].replace(/\/+$/, '') || '/';
+    return path === '/' || path === '/dashboard' || path === '/dashboard/workspace';
+  }
+
+  /**
+   * Lần đầu tải tab, chưa có ngữ cảnh lưu, đang ở landing và chỉ có đúng
+   * một Store ACTIVE thì tự chuyển nguyên tử vào Store đó. Mọi trường hợp
+   * còn lại giữ nguyên ngữ cảnh mặc định, không báo lỗi gián đoạn.
+   */
+  private maybeAutoSelectSingleStore(
+    snapshot: WorkspaceAuthorization,
+    identity: string,
+    hadSavedContextInTab: boolean,
+    skipAutoSelectSingleStore: boolean,
+  ): void {
+    if (this.autoSelectSingleStoreTriedIdentity === identity) return;
+    this.autoSelectSingleStoreTriedIdentity = identity;
+    const wc = snapshot.workingContext;
+    if (skipAutoSelectSingleStore || hadSavedContextInTab || !this.isLandingUrl()
+      || !wc || wc.contextType === 'STORE'
+      || !(wc.allowedContextTypes ?? []).includes('STORE')) return;
+    this.workspaceTargets('STORE', '', 0, 2).pipe(
+      catchError(() => EMPTY),
+    ).subscribe((page) => {
+      const target = page?.totalElements === 1 ? page.items?.[0] : undefined;
+      if (!target?.id || !target.merchantId) return;
+      // Người dùng có thể đã rời landing hoặc tự chọn cấp khác trong lúc chờ.
+      if (!this.isLandingUrl() || this.context.contextType() === 'STORE'
+        || this.context.contextType() !== wc.contextType
+        || identity !== this.contextIdentity()) return;
+      const choice = this.auth.merchantChoices?.().find((c) => c.merchantId === target.merchantId);
+      this.activateWorkspace(target.merchantId, target.id, choice ? {
+        membershipId: choice.membershipId,
+        membershipDomain: choice.membershipDomain ?? null,
+        storeId: choice.storeId ?? null,
+      } : undefined).pipe(
+        defaultIfEmpty(null),
+        catchError(() => of(null)),
+      ).subscribe(() => {
+        if (this.context.contextType() === 'STORE' && this.isLandingUrl()) {
+          void this.router?.navigateByUrl(this.landingRoute(), { replaceUrl: true });
+        }
+      });
+    });
+  }
+
+  ensureLoaded(requestedStoreId?: string | null, options?: { skipWorkspaceContext?: boolean; force?: boolean; skipAutoSelectSingleStore?: boolean }): Observable<WorkspaceAuthorization | null> {
     const identity = this.contextIdentity();
     if (!identity) return of(null);
     // Route guards/default consumers must await the selected target, not start
@@ -639,6 +693,9 @@ export class AuthorizationFacade {
       this.auth.activeWorkspace?.()?.membershipId ??
       null;
     const expectedWorkspaceStoreId = this.auth.activeWorkspace?.()?.storeId ?? null;
+    // Chụp trước khi applyAuthorization ghi sessionStorage: tab mới chưa
+    // có ngữ cảnh lưu mới đủ điều kiện tự vào Store duy nhất.
+    const hadSavedContextInTab = this.context.hasSavedContextInTab();
     const key = `${identity}:${merchantId}:${storeId ?? ''}`;
     // WC-03 UAT: một request in-flight duy nhất cho cùng identity,
     // shareReplay ở dưới; caller khác (guard/effect/landing) dùng
@@ -809,6 +866,10 @@ export class AuthorizationFacade {
         if (snapshot && snapshot.storeId !== this.context.currentStoreId()) {
           // This is an intentional second resolution, not a guard joining the activation.
           return this.ensureLoaded(this.context.currentStoreId());
+        }
+        if (snapshot && requestedStoreId === undefined && !options?.force) {
+          this.maybeAutoSelectSingleStore(snapshot, identity, hadSavedContextInTab,
+            options?.skipAutoSelectSingleStore === true);
         }
         return of(snapshot);
       }),

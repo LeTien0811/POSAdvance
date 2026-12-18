@@ -110,6 +110,14 @@ class JdbcMemberNameChangeOutboxStore implements MemberNameChangeOutboxStore {
                     claim.newFirstName(), claim.newLastName(), fullName,
                     claim.newFirstName(), claim.newLastName(), claim.membershipId());
             insertAudit(claim, "NAME_SYNC", "SYNCED", member.get(0)[0], member.get(0)[1]);
+            // MB-05: enqueue làm mới JWT cùng transaction SYNCED, dedupe theo correlation.
+            jdbc.update("""
+                    INSERT INTO membership_schema.member_session_refresh_outbox (
+                        refresh_id, subject, correlation_id, name_change_seq, status,
+                        attempt_count, next_attempt_at)
+                    VALUES (gen_random_uuid(), ?, ?, ?, 'PENDING', 0, NULL)
+                    ON CONFLICT (correlation_id) DO NOTHING
+                    """, claim.subject(), claim.correlationId(), claim.nameChangeSeq());
             return true;
         });
         return Boolean.TRUE.equals(result);

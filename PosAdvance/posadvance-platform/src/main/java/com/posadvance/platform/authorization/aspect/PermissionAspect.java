@@ -1,6 +1,7 @@
 package com.posadvance.platform.authorization.aspect;
 
 import com.posadvance.platform.authorization.api.AuthorizationApi;
+import com.posadvance.platform.authorization.api.permission.PermissionQueryApi;
 import com.posadvance.platform.authorization.api.dto.authorization.AuthorizationDecisionDto;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
@@ -35,6 +36,7 @@ public class PermissionAspect {
 
     private final AuthorizationApi authorizationApi;
     private final CurrentActorContextProvider actors;
+    private final PermissionQueryApi permissionQuery;
 
     // tao annotation de check Permission
     @Around("@annotation(requirePermission)")
@@ -105,6 +107,24 @@ public class PermissionAspect {
                 action, resourceType, resourceId, merchantId, storeId);
 
         String[] actions = action.contains(",") ? action.split("\\s*,\\s*") : new String[] { action };
+
+        // Actor hệ thống không có Merchant/Store context: quyền được quyết
+        // định bởi permission scope SYSTEM đã cấp qua System Role (đã xác
+        // minh SystemMembership ACTIVE + Keycloak Role "System" khi phân
+        // giải actor), không qua AuthorizationApi nghiệp vụ.
+        if ("SYSTEM".equals(actor.membershipScope())) {
+            var granted = permissionQuery.findOwnActivePermissions(actor).stream()
+                    .map(com.posadvance.platform.authorization.api.dto.permission.PermissionsResponse::getCode)
+                    .collect(java.util.stream.Collectors.toSet());
+            for (String singleAction : actions) {
+                if (granted.contains(singleAction)) {
+                    return joinPoint.proceed();
+                }
+            }
+            throw new BusinessException(
+                    "Bạn không có quyền thực hiện hành động này (" + action + "). Quyết định: DENY [PERMISSION_DENIED]",
+                    HttpStatus.FORBIDDEN);
+        }
 
         AuthorizationDecisionDto response = null;
 

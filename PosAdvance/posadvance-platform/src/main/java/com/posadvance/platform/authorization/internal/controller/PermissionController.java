@@ -18,7 +18,7 @@ public class PermissionController {
     private final PermissionQueryApi permissions;
 
     @GetMapping
-    @RequirePermission(action = "ROLE_MANAGEMENT", resourceType = "PERMISSION")
+    @RequirePermission(action = "ROLE_MANAGEMENT,SYSTEM_ROLE_MANAGEMENT", resourceType = "PERMISSION")
     public Page<PermissionsResponse> search(@RequestParam(required = false) String keyword,
             @RequestParam(required = false) String roleScope,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {

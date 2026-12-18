@@ -720,7 +720,7 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         }
         java.util.List<String> scopes = switch (level == null ? "" : level.trim().toUpperCase(Locale.ROOT)) {
             case "ADMIN" -> java.util.List.of("SYSTEM");
-            case "CUSTOMER" -> java.util.List.of("GROUP", "MERCHANT", "STORE");
+            case "CUSTOMER" -> java.util.List.of("GROUP", "MERCHANT", "STORE", "BUSINESS");
             default -> throw new com.posadvance.platform.common.exception.BusinessException(
                     "ROLE_LEVEL_INVALID", org.springframework.http.HttpStatus.BAD_REQUEST);
         };

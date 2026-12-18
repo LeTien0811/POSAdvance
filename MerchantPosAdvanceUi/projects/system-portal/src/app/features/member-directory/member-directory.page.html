@@ -39,6 +39,9 @@
     <button type="button" class="search-button" (click)="applyFilters()">Tìm kiếm</button>
   </div>
 
+  <p class="hint">Cột Tài khoản hiện badge khi đã nạp chi tiết member; danh bạ hiện
+    chưa trả trạng thái tài khoản, dialog thao tác luôn nạp chi tiết mới nhất để kiểm tra.</p>
+
   @if (error()) {
     <p class="error">{{ error() }}</p>
   }
@@ -50,7 +53,7 @@
       <ng-template pTemplate="header">
         <tr>
           <th>Member</th><th>Email</th><th>Cấp</th><th>Group</th>
-          <th>Merchant</th><th>Store</th><th>Role</th><th>Trạng thái</th><th>Thao tác</th>
+          <th>Merchant</th><th>Store</th><th>Role</th><th>Trạng thái làm việc</th><th>Tài khoản</th><th>Thao tác</th>
         </tr>
       </ng-template>
       <ng-template pTemplate="body" let-row>
@@ -63,11 +66,28 @@
           <td>{{ row.storeName || '—' }}</td>
           <td>{{ row.roleNames.join(', ') }}</td>
           <td>{{ row.status }}</td>
-          <td><button type="button" class="edit-button" (click)="editingMemberId.set(row.memberId)">Sửa</button></td>
+          <td>
+            @if (accountBadge(row); as badge) {
+              <span class="badge {{ badge.cssClass }}">{{ badge.label }}</span>
+            } @else {
+              <span class="badge-unknown" title="Danh bạ chưa trả trạng thái tài khoản">—</span>
+            }
+          </td>
+          <td class="actions">
+            <button type="button" class="edit-button" (click)="editingMemberId.set(row.memberId)">Sửa</button>
+            <button type="button" class="edit-button"
+              (click)="openAccountStatusMenu(row); accountMenu.toggle($event)">
+              Khóa/Đình chỉ
+            </button>
+          </td>
         </tr>
       </ng-template>
     </p-table>
   }
+  <p-menu #accountMenu [model]="accountStatusMenuItems()" [popup]="true" appendTo="body"></p-menu>
   <app-basic-info-dialog [membershipId]="editingMemberId()"
     (closed)="editingMemberId.set(null)" (saved)="load()"></app-basic-info-dialog>
+  <app-account-status-dialog [request]="accountStatusRequest()"
+    (closed)="accountStatusRequest.set(null)" (changed)="load()"
+    (statusKnown)="onAccountStatusKnown($event)"></app-account-status-dialog>
 </section>

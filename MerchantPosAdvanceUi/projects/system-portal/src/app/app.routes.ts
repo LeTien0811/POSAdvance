@@ -61,6 +61,20 @@ export const routes: Routes = [
       'Backend chưa công bố catalogue View/Action hệ thống hoặc bằng chứng System membership đủ để mở layout quản trị.',
     code: 'BLOCKED_AUTHORIZATION_CATALOGUE',
   }),
+  accessState('account-locked', {
+    kind: 'error',
+    title: 'Tài khoản đang bị khóa',
+    description:
+      'Tài khoản của bạn đã bị quản trị viên hệ thống khóa. Vui lòng đăng xuất và liên hệ quản trị viên POS Advance để được mở khóa.',
+    code: 'ACCOUNT_LOCKED',
+  }),
+  accessState('account-suspended', {
+    kind: 'error',
+    title: 'Tài khoản đang bị đình chỉ',
+    description:
+      'Tài khoản của bạn đang bị đình chỉ tạm thời. Vui lòng đăng xuất và đăng nhập lại sau khi hết thời hạn đình chỉ, hoặc liên hệ quản trị viên POS Advance.',
+    code: 'ACCOUNT_SUSPENDED',
+  }),
   accessState('server-error', {
     kind: 'error',
     title: 'Lỗi hệ thống',

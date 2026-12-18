@@ -54,6 +54,20 @@ describe('systemAuthGuard', () => {
     expect(resolvedPath()).toBe('/blocked-authorization');
   });
 
+  it('tài khoản khóa/đình chỉ sang trang thông báo riêng, kèm mốc hết hạn', () => {
+    evidence = throwError(() => ({ status: 403, error: { status: 'ACCOUNT_LOCKED' } }));
+    expect(resolvedPath()).toBe('/account-locked');
+    evidence = throwError(() => ({
+      status: 403,
+      error: {
+        status: 'ACCOUNT_SUSPENDED',
+        details: { suspendedUntil: '2026-12-26T02:00:00Z' },
+      },
+    }));
+    expect(resolvedPath()).toContain('/account-suspended');
+    expect(resolvedPath()).toContain('until=');
+  });
+
   it('tách biệt 401 sang login-required, 403 sang ACCESS_DENIED và 500 sang server-error', () => {
     evidence = throwError(() => ({ status: 401 }));
     expect(resolvedPath()).toBe('/login-required');

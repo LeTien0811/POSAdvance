@@ -8,7 +8,8 @@ function detail(overrides: Partial<MemberDetail> = {}): MemberDetail {
   return {
     membershipId: 'm1', subject: 's1', firstName: 'An', lastName: 'Nguyen',
     fullName: 'Nguyen An', email: 'an@example.com', phone: '0912345678',
-    status: 'WORKING', version: 3, nameSyncedAt: null,
+    status: 'ACTIVE', statusOrigin: null, suspendedUntil: null,
+    statusReason: null, version: 3, nameSyncedAt: null,
     nameSync: {
       status: 'NONE', nameChangeSeq: null, attemptCount: 0, lastError: null,
       updatedAt: null, newFirstName: null, newLastName: null,
@@ -23,7 +24,7 @@ describe('BasicInfoDialogComponent (MB-04)', () => {
 
   beforeEach(() => {
     api = jasmine.createSpyObj<MemberDirectoryApi>('MemberDirectoryApi',
-      ['list', 'detail', 'updateBasicInfo', 'retryNameSync']);
+      ['list', 'detail', 'updateBasicInfo', 'retryNameSync', 'changeAccountStatus']);
     TestBed.configureTestingModule({
       imports: [BasicInfoDialogComponent],
       providers: [{ provide: MemberDirectoryApi, useValue: api }],

@@ -12,7 +12,15 @@ export interface MemberDirectoryItem {
   readonly merchantName: string | null;
   readonly storeName: string | null;
   readonly roleNames: readonly string[];
+  /** Trạng thái làm việc tại tổ chức (WorkingStatus), không phải trạng thái tài khoản. */
   readonly status: string;
+  /**
+   * Trạng thái tài khoản: danh bạ hiện chưa trả các trường này (chỉ GET
+   * chi tiết có), khai báo optional để badge tự hiện khi Backend bổ sung.
+   */
+  readonly accountStatus?: string | null;
+  readonly statusOrigin?: string | null;
+  readonly suspendedUntil?: string | null;
 }
 
 export interface MemberDirectoryPage {
@@ -38,7 +46,12 @@ export interface MemberDetail {
   readonly fullName: string;
   readonly email: string;
   readonly phone: string | null;
+  /** Trạng thái tài khoản ACTIVE/INACTIVE/SUSPENDED. */
   readonly status: string;
+  /** ADMIN_LOCK = khóa bởi admin; LIFECYCLE = INACTIVE vòng đời thường. */
+  readonly statusOrigin: string | null;
+  readonly suspendedUntil: string | null;
+  readonly statusReason: string | null;
   readonly version: number;
   readonly nameSyncedAt: string | null;
   readonly nameSync: MemberNameSync;
@@ -50,6 +63,16 @@ export interface UpdateBasicInfoResult {
   readonly phoneStatus: 'UPDATED' | 'UNCHANGED';
   readonly nameSyncStatus: 'PENDING' | 'UNCHANGED';
   readonly nameChangeSeq: number | null;
+}
+
+export interface AccountStatusResult {
+  readonly membershipId: string;
+  /** UPDATED khi chuyển đổi thật, UNCHANGED khi no-op trùng trạng thái. */
+  readonly outcome: 'UPDATED' | 'UNCHANGED';
+  readonly status: string;
+  readonly statusOrigin: string | null;
+  readonly suspendedUntil: string | null;
+  readonly version: number;
 }
 
 export interface RetryNameSyncResult {
@@ -90,6 +113,25 @@ export class MemberDirectoryApi {
   }): Observable<UpdateBasicInfoResult> {
     return this.http.put<UpdateBasicInfoResult>(
       environment.backendUrl + '/api/v1/system/members/' + encodeURIComponent(membershipId) + '/basic-info',
+      body);
+  }
+
+  /**
+   * Khóa/mở khóa/đình chỉ/gỡ đình chỉ (commit 2/4 Backend). expectedVersion
+   * lấy từ GET chi tiết nạp mới; đình chỉ kèm suspendedUntil ISO tương lai
+   * tối đa 90 ngày. Quyền do Backend ép (SYSTEM_MEMBER_MANAGE cho khóa/mở,
+   * SYSTEM_MEMBER_SUSPEND cho đình chỉ/gỡ), lỗi 403 hiện banner ở dialog.
+   */
+  changeAccountStatus(membershipId: string,
+      action: 'LOCK' | 'UNLOCK' | 'SUSPEND' | 'UNSUSPEND',
+      body: { reason: string; expectedVersion: number; suspendedUntil?: string })
+      : Observable<AccountStatusResult> {
+    const segment = {
+      LOCK: 'lock', UNLOCK: 'unlock', SUSPEND: 'suspend', UNSUSPEND: 'unsuspend',
+    }[action];
+    return this.http.post<AccountStatusResult>(
+      environment.backendUrl + '/api/v1/system/members/'
+        + encodeURIComponent(membershipId) + '/' + segment,
       body);
   }
 

@@ -1,0 +1,40 @@
+.access-state {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background: var(--surface-ground, var(--color-canvas));
+  color: var(--text-primary, var(--color-text-primary));
+}
+.access-state__card {
+  width: 100%;
+  max-width: 36rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.access-state__brand {
+  margin: 0;
+  font-size: var(--text-small, 0.875rem);
+  font-weight: 600;
+  color: var(--text-muted, var(--color-text-secondary));
+}
+.access-state__until {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border-subtle, var(--color-border-subtle));
+  border-radius: 0.6rem;
+  background: var(--surface-card, var(--color-surface));
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.bootstrap-guide { padding:1rem; border:1px solid var(--border-subtle,var(--color-border-subtle)); border-radius:.6rem; background:var(--surface-card,var(--color-surface)); font-size:.875rem; line-height:1.6; }
+.bootstrap-guide summary { cursor:pointer; font-weight:600; }
+.bootstrap-guide p { margin:.65rem 0; }
+.bootstrap-guide li { margin:.3rem 0; }
+.access-state__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}

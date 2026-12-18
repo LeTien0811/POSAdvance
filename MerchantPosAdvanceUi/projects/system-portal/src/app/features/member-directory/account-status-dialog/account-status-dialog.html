@@ -1,0 +1,87 @@
+<p-dialog [header]="actionLabel()" [visible]="visible()" (visibleChange)="!$event && close()"
+  [modal]="true" [closable]="!saving()" [closeOnEscape]="!saving()" appendTo="body"
+  [style]="{ width: '34rem', maxWidth: '95vw' }">
+  @if (banner()) {
+    <p class="banner banner-error" role="alert">{{ banner() }}</p>
+  }
+  @if (resultMessage()) {
+    <p class="banner banner-ok" role="status">{{ resultMessage() }}</p>
+  }
+  @if (detailLoading()) {
+    <p>Đang nạp trạng thái tài khoản mới nhất…</p>
+  }
+  @if (detail(); as d) {
+    <p class="readonly">
+      {{ d.fullName }} · {{ d.email }}
+      @if (badge(); as b) {
+        <span class="badge {{ b.cssClass }}">{{ b.label }}</span>
+      }
+    </p>
+    @if (d.statusReason) {
+      <p class="hint">Lý do trạng thái hiện tại: {{ d.statusReason }}</p>
+    }
+
+    @if (actionStale()) {
+      <div class="banner banner-info" role="alert">
+        Hành động đã chọn không còn hợp lệ với trạng thái hiện tại
+        @if (badge(); as b) { ({{ b.label }}) }.
+        Hãy chọn hành động hợp lệ bên dưới.
+      </div>
+    }
+
+    <div class="form">
+      <label>Hành động
+        <select [ngModel]="action()" (ngModelChange)="selectAction($event)"
+          [disabled]="saving() || detailLoading()">
+          @for (valid of validActions(); track valid) {
+            <option [value]="valid">{{ actionLabelOf(valid) }}</option>
+          }
+          @if (actionStale()) {
+            <option [value]="action()">{{ actionLabel() }} (không còn hợp lệ)</option>
+          }
+        </select>
+      </label>
+
+      @if (isSuspend()) {
+        <label>Kết thúc đình chỉ
+          <input type="datetime-local" [ngModel]="suspendedUntilLocal()"
+            (ngModelChange)="suspendedUntilLocal.set($event)"
+            [min]="minUntilLocal()" [max]="maxUntilLocal()"
+            [disabled]="saving() || detailLoading()">
+        </label>
+        <p class="hint">
+          Mặc định +7 ngày, không chọn quá khứ, tối đa 90 ngày.
+          @if (suspendedUntil(); as until) {
+            Tài khoản tự mở lại lúc {{ formatUntil(until.toISOString()) }}.
+          }
+        </p>
+        @if (untilError()) { <p class="field-error">{{ untilError() }}</p> }
+        @if (fieldErrors()['until']) { <p class="field-error">{{ fieldErrors()['until'] }}</p> }
+      }
+
+      @if (revokeWarning()) {
+        <p class="banner banner-info" role="alert">
+          Phiên đăng nhập hiện tại của member sẽ bị thu hồi ngay sau khi xác nhận;
+          member không đăng nhập lại được cho tới khi mở khóa/gỡ đình chỉ
+          @if (isSuspend()) { hoặc hết hạn đình chỉ }.
+        </p>
+      }
+
+      <label>Lý do (bắt buộc, {{ reason().trim().length }}/500)
+        <textarea [ngModel]="reason()" (ngModelChange)="reason.set($event)"
+          [disabled]="saving() || detailLoading()" maxlength="500" rows="3"></textarea>
+      </label>
+      @if (fieldErrors()['reason']) { <p class="field-error">{{ fieldErrors()['reason'] }}</p> }
+    </div>
+  } @else if (!detailLoading()) {
+    <button type="button" class="btn" (click)="reloadDetail()">Thử nạp lại</button>
+  }
+
+  <ng-template pTemplate="footer">
+    <button type="button" class="btn" [disabled]="saving()" (click)="close()">Đóng</button>
+    <button type="button" class="btn btn-primary" [disabled]="confirmDisabled()"
+      (click)="confirm()">
+      Xác nhận
+    </button>
+  </ng-template>
+</p-dialog>

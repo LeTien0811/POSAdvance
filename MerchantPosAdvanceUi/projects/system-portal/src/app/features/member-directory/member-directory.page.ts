@@ -3,7 +3,16 @@ import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Subject, catchError, map, of, switchMap, tap } from 'rxjs';
+import { MenuItem } from 'primeng/api';
+import { MenuModule } from 'primeng/menu';
 import { TableLazyLoadEvent, TableModule } from 'primeng/table';
+import {
+  AccountStatusAction, AccountStatusBadge, AccountStatusSnapshot,
+  ACCOUNT_STATUS_ACTION_LABEL, accountStatusBadge, validAccountStatusActions,
+} from './account-status.util';
+import {
+  AccountStatusDialogComponent, AccountStatusDialogRequest,
+} from './account-status-dialog/account-status-dialog';
 import { MemberDirectoryApi, MemberDirectoryItem } from './member-directory.api';
 import { BasicInfoDialogComponent } from './basic-info-dialog/basic-info-dialog';
 
@@ -15,7 +24,8 @@ import { BasicInfoDialogComponent } from './basic-info-dialog/basic-info-dialog'
 @Component({
   selector: 'app-member-directory-page',
   standalone: true,
-  imports: [FormsModule, TableModule, BasicInfoDialogComponent],
+  imports: [FormsModule, TableModule, MenuModule, BasicInfoDialogComponent,
+    AccountStatusDialogComponent],
   templateUrl: './member-directory.page.html',
   styleUrls: ['./member-directory.page.css'],
 })
@@ -37,6 +47,16 @@ export class MemberDirectoryPageComponent {
   readonly error = signal('');
   /** memberId danh bạ chính là membershipId cho endpoint chi tiết MB-03. */
   readonly editingMemberId = signal<string | null>(null);
+  readonly accountStatusRequest = signal<AccountStatusDialogRequest | null>(null);
+  readonly accountStatusMenuItems = signal<MenuItem[]>([]);
+  /**
+   * Trạng thái tài khoản đã biết theo membershipId. Danh bạ hiện chỉ trả
+   * WorkingStatus, chưa trả status/statusOrigin/suspendedUntil của tài
+   * khoản, nên badge/menu chỉ chính xác sau khi dialog nạp GET chi tiết
+   * (hoặc khi Backend bổ sung các trường optional vào danh bạ).
+   */
+  private readonly knownAccountStatus =
+    signal<Readonly<Record<string, AccountStatusSnapshot>>>({});
 
   private readonly loadRequests = new Subject<void>();
 
@@ -87,6 +107,54 @@ export class MemberDirectoryPageComponent {
     this.page.set(page);
     this.size.set(size);
     this.load();
+  }
+
+  /** Snapshot tài khoản của dòng: ưu tiên dữ liệu danh bạ nếu Backend trả. */
+  accountSnapshot(row: MemberDirectoryItem): AccountStatusSnapshot | null {
+    if (row.accountStatus) {
+      return {
+        status: row.accountStatus,
+        statusOrigin: row.statusOrigin ?? null,
+        suspendedUntil: row.suspendedUntil ?? null,
+      };
+    }
+    if (row.statusOrigin === 'ADMIN_LOCK') {
+      return { status: 'INACTIVE', statusOrigin: row.statusOrigin, suspendedUntil: null };
+    }
+    if (row.suspendedUntil) {
+      return { status: 'SUSPENDED', statusOrigin: row.statusOrigin ?? null,
+        suspendedUntil: row.suspendedUntil };
+    }
+    return this.knownAccountStatus()[row.memberId] ?? null;
+  }
+
+  accountBadge(row: MemberDirectoryItem): AccountStatusBadge | null {
+    return accountStatusBadge(this.accountSnapshot(row));
+  }
+
+  /**
+   * Menu thao tác trạng thái tài khoản: đã biết trạng thái thì chỉ hiện
+   * hành động hợp lệ; chưa biết thì hiện đủ bốn và dialog kiểm tra lại
+   * theo GET chi tiết mới nạp trước khi cho xác nhận.
+   */
+  openAccountStatusMenu(row: MemberDirectoryItem): void {
+    const snapshot = this.accountSnapshot(row);
+    const actions: readonly AccountStatusAction[] = snapshot === null
+      ? ['LOCK', 'UNLOCK', 'SUSPEND', 'UNSUSPEND']
+      : validAccountStatusActions(snapshot);
+    this.accountStatusMenuItems.set(actions.map(action => ({
+      label: ACCOUNT_STATUS_ACTION_LABEL[action],
+      command: () => this.accountStatusRequest.set(
+        { membershipId: row.memberId, action }),
+    })));
+  }
+
+  onAccountStatusKnown(event: {
+    membershipId: string; snapshot: AccountStatusSnapshot;
+  }): void {
+    this.knownAccountStatus.update(current => ({
+      ...current, [event.membershipId]: event.snapshot,
+    }));
   }
 
   private describeError(error: unknown): string {

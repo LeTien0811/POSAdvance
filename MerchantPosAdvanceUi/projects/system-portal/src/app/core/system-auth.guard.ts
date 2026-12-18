@@ -98,7 +98,7 @@ export const systemAuthGuard: CanActivateFn = (): Observable<boolean | UrlTree> 
         if (decision === true) session.setViews(evidence); else session.clear();
         return decision;
       }),
-      catchError((error: { status?: number }) => {
+      catchError((error: { status?: number; error?: unknown }) => {
         session.clear();
         return of(decideError(error, router));
       }),

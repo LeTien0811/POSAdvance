@@ -1,0 +1,45 @@
+<main class="access-state">
+  <div class="access-state__card">
+    <p class="access-state__brand">POS Advance - System Portal</p>
+    <pos-portal-state
+      [kind]="state.kind"
+      [title]="state.title"
+      [description]="state.description"
+      [code]="state.code"
+    />
+    @if (state.code === 'ACCOUNT_SUSPENDED' && suspendedUntilText) {
+      <p class="access-state__until" role="status">
+        Đình chỉ tới {{ suspendedUntilText }}. Tài khoản tự mở lại sau mốc này.
+      </p>
+    }
+    @if (showBootstrapGuide) {
+      <details class="bootstrap-guide">
+        <summary>Chưa có System Admin? Hướng dẫn khởi tạo</summary>
+        <p>System Portal chỉ dành cho danh tính đã xác minh và có SystemMembership ACTIVE. Admin đầu tiên được cấp qua CLI bootstrap được phê duyệt, không phải form đăng ký web.</p>
+        <ol>
+          <li>Người vận hành xác minh cấu hình QA, trạng thái slot và vai trò chuẩn.</li>
+          <li>Thực hiện quy trình verify/claim với bằng chứng phê duyệt Owner hợp lệ và danh tính Keycloak đã xác minh.</li>
+          <li>Sau khi bootstrap thành công, đăng nhập System Portal và sử dụng mục Nhân viên hệ thống để cấp membership, gán role riêng cho các tài khoản tiếp theo.</li>
+        </ol>
+        <p>Xem runbook System Portal trong repository. Không gửi khóa riêng, mật khẩu hay token lên giao diện này.</p>
+      </details>
+    }
+    @if (logoutFailed()) {
+      <p class="access-state__until" role="alert">
+        Chưa đăng xuất được vì không tìm thấy phiên đăng nhập hiện tại.
+        Hãy đóng trình duyệt hoặc thử kiểm tra lại.
+      </p>
+    }
+    <div class="access-state__actions">
+      @if (isAccountBlocked) {
+        <button type="button" class="btn-md btn-primary" (click)="logout()">Đăng xuất</button>
+        <button type="button" class="btn-md btn-secondary" (click)="reload()">Kiểm tra lại</button>
+      } @else if (state.code === 'UNAUTHENTICATED') {
+        <button type="button" class="btn-md btn-primary" (click)="login()">Đăng nhập System Portal</button>
+        <button type="button" class="btn-md btn-secondary" (click)="reload()">Kiểm tra lại</button>
+      } @else {
+        <button type="button" class="btn-md btn-primary" (click)="reload()">Kiểm tra lại</button>
+      }
+    </div>
+  </div>
+</main>

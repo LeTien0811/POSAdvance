@@ -3,6 +3,7 @@ import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Subject, catchError, map, of, switchMap, tap } from 'rxjs';
+import { TableLazyLoadEvent, TableModule } from 'primeng/table';
 import {
   BusinessRoleItem,
   CatalogueLevel,
@@ -24,7 +25,7 @@ type CatalogueTab = 'PERMISSION' | 'BUSINESS_ROLE';
 @Component({
   selector: 'app-system-roles-page',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, TableModule],
   templateUrl: './system-roles.page.html',
   styleUrls: ['./system-roles.page.css'],
 })
@@ -42,6 +43,8 @@ export class SystemRolesPageComponent {
   readonly permissions = signal<readonly PermissionItem[]>([]);
   readonly businessRoles = signal<readonly BusinessRoleItem[]>([]);
   readonly total = signal(0);
+  readonly page = signal(0);
+  readonly size = signal(20);
 
   readonly levelLabel = computed(() =>
     this.level() === 'ADMIN' ? 'System Admin' : 'System Customer');
@@ -52,6 +55,7 @@ export class SystemRolesPageComponent {
   selectTab(tab: CatalogueTab): void {
     if (this.tab() === tab) return;
     this.tab.set(tab);
+    this.page.set(0);
     this.load();
   }
 
@@ -59,6 +63,7 @@ export class SystemRolesPageComponent {
   selectLevel(level: CatalogueLevel): void {
     if (this.level() === level) return;
     this.level.set(level);
+    this.page.set(0);
     this.load();
   }
 
@@ -87,8 +92,8 @@ export class SystemRolesPageComponent {
         // Chụp tab/cấp tại thời điểm phát request để ghi đúng danh sách.
         const tab = this.tab();
         const request = tab === 'PERMISSION'
-          ? this.api.listPermissions(this.level(), this.search())
-          : this.api.listBusinessRoles(this.level(), this.search());
+          ? this.api.listPermissions(this.level(), this.search(), this.page(), this.size())
+          : this.api.listBusinessRoles(this.level(), this.search(), this.page(), this.size());
         return request.pipe(
           map(page => ({ tab, page, error: null as unknown })),
           catchError(error => of({ tab, page: null, error })),
@@ -109,6 +114,22 @@ export class SystemRolesPageComponent {
       this.total.set(page.total);
       this.loaded.set(true);
     });
+  }
+
+  /** Tìm kiếm từ trang đầu để không kẹt ở trang vượt quá kết quả mới. */
+  submitSearch(): void {
+    this.page.set(0);
+    this.load();
+  }
+
+  /** p-table lazy load: đổi trang/cỡ trang phía Backend như Merchant Portal. */
+  onLazyLoad(event: TableLazyLoadEvent): void {
+    const size = event.rows ?? this.size();
+    const page = Math.floor((event.first ?? 0) / size);
+    if (page === this.page() && size === this.size() && this.loaded()) return;
+    this.page.set(page);
+    this.size.set(size);
+    this.load();
   }
 
   /** Nút Sửa/Xóa: giao diện chờ chức năng, chưa gọi API ghi. */

@@ -47,24 +47,24 @@ export class SystemRolesApi {
   private readonly http = inject(HttpClient);
 
   /** Danh sách permission theo cấp ADMIN/CUSTOMER, tìm theo từ khóa. */
-  listPermissions(level: CatalogueLevel, keyword: string): Observable<CataloguePage<PermissionItem>> {
-    const params = this.params(level, keyword);
+  listPermissions(level: CatalogueLevel, keyword: string, page: number, size: number): Observable<CataloguePage<PermissionItem>> {
+    const params = this.params(level, keyword, page, size);
     return this.http
       .get<PageResponse<PermissionItem>>(environment.backendUrl + '/api/v1/permissions', { params })
       .pipe(map(page => this.toPage(page)));
   }
 
   /** Danh sách business role mẫu theo cấp ADMIN/CUSTOMER, tìm theo từ khóa. */
-  listBusinessRoles(level: CatalogueLevel, keyword: string): Observable<CataloguePage<BusinessRoleItem>> {
-    const params = this.params(level, keyword);
+  listBusinessRoles(level: CatalogueLevel, keyword: string, page: number, size: number): Observable<CataloguePage<BusinessRoleItem>> {
+    const params = this.params(level, keyword, page, size);
     return this.http
       .get<PageResponse<BusinessRoleItem>>(
         environment.backendUrl + '/api/v1/business-roles/system-catalogue', { params })
       .pipe(map(page => this.toPage(page)));
   }
 
-  private params(level: CatalogueLevel, keyword: string): HttpParams {
-    let params = new HttpParams().set('level', level).set('page', '0').set('size', '100');
+  private params(level: CatalogueLevel, keyword: string, page: number, size: number): HttpParams {
+    let params = new HttpParams().set('level', level).set('page', String(page)).set('size', String(size));
     if (keyword.trim()) params = params.set('keyword', keyword.trim());
     return params;
   }

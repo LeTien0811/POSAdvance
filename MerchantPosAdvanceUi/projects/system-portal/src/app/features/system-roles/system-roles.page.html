@@ -22,7 +22,7 @@
       <button type="button" [class.active]="level() === 'ADMIN'" (click)="selectLevel('ADMIN')">System Admin</button>
       <button type="button" [class.active]="level() === 'CUSTOMER'" (click)="selectLevel('CUSTOMER')">System Customer</button>
     </div>
-    <form class="search" (ngSubmit)="load()">
+    <form class="search" (ngSubmit)="submitSearch()">
       <input aria-label="Tìm kiếm" placeholder="Tìm theo mã, tên, mô tả"
         [ngModel]="search()" (ngModelChange)="search.set($event)" name="search">
       <button class="btn-md btn-primary" type="submit" [disabled]="loading()">Tìm kiếm</button>
@@ -39,48 +39,48 @@
     @if (!permissions().length) {
       <p class="muted" role="status">Không có permission phù hợp.</p>
     } @else {
-      <div class="scroll"><table>
-        <thead><tr><th>Mã permission</th><th>Tài nguyên</th><th>Hành động</th><th>Phạm vi</th><th>Mô tả</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
-        <tbody>
-          @for (item of permissions(); track item.code) {
-            <tr>
-              <td><span class="subject">{{ item.code }}</span></td>
-              <td>{{ item.resource }}</td>
-              <td>{{ item.action }}</td>
-              <td>{{ item.permissionScope }}</td>
-              <td>{{ item.description }}</td>
-              <td><span class="state" [class.active]="item.status === 'ACTIVE'">{{ item.status }}</span></td>
-              <td><div class="actions">
-                <button class="btn-sm btn-secondary" type="button" (click)="pendingAction('Sửa', item.code)">Sửa</button>
-                <button class="btn-sm btn-secondary" type="button" (click)="pendingAction('Xóa', item.code)">Xóa</button>
-              </div></td>
-            </tr>
-          }
-        </tbody>
-      </table></div>
+      <p-table [value]="permissions()" [lazy]="true" (onLazyLoad)="onLazyLoad($event)"
+        [paginator]="true" [rows]="size()" [first]="page() * size()" [totalRecords]="total()"
+        [rowsPerPageOptions]="[10, 20, 50]" [rowHover]="true" [scrollable]="true"
+        [loading]="loading()" [tableStyle]="{ 'min-width': '65rem' }">
+        <ng-template pTemplate="header"><tr><th>Mã permission</th><th>Tài nguyên</th><th>Hành động</th><th>Phạm vi</th><th>Mô tả</th><th>Trạng thái</th><th>Thao tác</th></tr></ng-template>
+        <ng-template pTemplate="body" let-item><tr>
+          <td><span class="subject">{{ item.code }}</span></td>
+          <td>{{ item.resource }}</td>
+          <td>{{ item.action }}</td>
+          <td>{{ item.permissionScope }}</td>
+          <td>{{ item.description }}</td>
+          <td><span class="state" [class.active]="item.status === 'ACTIVE'">{{ item.status }}</span></td>
+          <td><div class="actions">
+            <button class="btn-sm btn-secondary" type="button" (click)="pendingAction('Sửa', item.code)">Sửa</button>
+            <button class="btn-sm btn-secondary" type="button" (click)="pendingAction('Xóa', item.code)">Xóa</button>
+          </div></td>
+        </tr></ng-template>
+        <ng-template pTemplate="emptymessage"><tr><td colspan="7">Không có permission phù hợp.</td></tr></ng-template>
+      </p-table>
     }
   } @else if (loaded() && tab() === 'BUSINESS_ROLE') {
     @if (!businessRoles().length) {
       <p class="muted" role="status">Không có business role phù hợp.</p>
     } @else {
-      <div class="scroll"><table>
-        <thead><tr><th>Mã role</th><th>Tên</th><th>Phạm vi</th><th>Mô tả</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
-        <tbody>
-          @for (item of businessRoles(); track item.roleId) {
-            <tr>
-              <td><span class="subject">{{ item.code }}</span></td>
-              <td>{{ item.name }}</td>
-              <td>{{ item.roleScope }}</td>
-              <td>{{ item.description }}</td>
-              <td><span class="state" [class.active]="item.status === 'ACTIVE'">{{ item.status }}</span></td>
-              <td><div class="actions">
-                <button class="btn-sm btn-secondary" type="button" (click)="pendingAction('Sửa', item.code)">Sửa</button>
-                <button class="btn-sm btn-secondary" type="button" (click)="pendingAction('Xóa', item.code)">Xóa</button>
-              </div></td>
-            </tr>
-          }
-        </tbody>
-      </table></div>
+      <p-table [value]="businessRoles()" [lazy]="true" (onLazyLoad)="onLazyLoad($event)"
+        [paginator]="true" [rows]="size()" [first]="page() * size()" [totalRecords]="total()"
+        [rowsPerPageOptions]="[10, 20, 50]" [rowHover]="true" [scrollable]="true"
+        [loading]="loading()" [tableStyle]="{ 'min-width': '60rem' }">
+        <ng-template pTemplate="header"><tr><th>Mã role</th><th>Tên</th><th>Phạm vi</th><th>Mô tả</th><th>Trạng thái</th><th>Thao tác</th></tr></ng-template>
+        <ng-template pTemplate="body" let-item><tr>
+          <td><span class="subject">{{ item.code }}</span></td>
+          <td>{{ item.name }}</td>
+          <td>{{ item.roleScope }}</td>
+          <td>{{ item.description }}</td>
+          <td><span class="state" [class.active]="item.status === 'ACTIVE'">{{ item.status }}</span></td>
+          <td><div class="actions">
+            <button class="btn-sm btn-secondary" type="button" (click)="pendingAction('Sửa', item.code)">Sửa</button>
+            <button class="btn-sm btn-secondary" type="button" (click)="pendingAction('Xóa', item.code)">Xóa</button>
+          </div></td>
+        </tr></ng-template>
+        <ng-template pTemplate="emptymessage"><tr><td colspan="6">Không có business role phù hợp.</td></tr></ng-template>
+      </p-table>
     }
   }
 </section>

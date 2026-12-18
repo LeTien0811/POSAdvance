@@ -56,6 +56,10 @@ public class Membership {
     @Column(name = "phone", columnDefinition = "text")
     private String phone;
 
+    // Mốc đồng bộ tên gần nhất từ Keycloak (MB-02 ghi khi SYNCED); NULL = chưa từng đồng bộ.
+    @Column(name = "name_synced_at")
+    private Instant nameSyncedAt;
+
     @Column(name = "status", nullable = false, length = 30)
     private String status;
 

@@ -82,7 +82,8 @@ class MemberWriteApiImpl implements MemberWriteApi {
                         verifiedLastName,
                         fullName,
                         email,
-                        allowInactiveOwner));
+                        allowInactiveOwner,
+                        jwt.getIssuedAt()));
     }
 
     @Override

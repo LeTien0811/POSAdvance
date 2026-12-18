@@ -1,0 +1,902 @@
+[
+  {
+    "code": "ACCOUNTING_LEDGER_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ACCOUNTING_POSTING_RETRY",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ACCOUNTING_RECONCILIATION",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ACCOUNTING_REPORT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ADJUST",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "APPROVE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ASSIGN",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "BULK_PRICE_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "BUSINESS_REPORT_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CANCEL",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CASH_SHIFT_FLOAT_CONFIGURE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CASH_SHIFT_FUND",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CASH_SHIFT_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CASH_SHIFT_OPERATION",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CASH_SHIFT_RECONCILIATION",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CATALOG_CREATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CATALOG_DELETE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CATALOG_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CATALOG_UPDATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CATEGORY_ADOPTION",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CATEGORY_CREATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CATEGORY_DELETE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CATEGORY_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CATEGORY_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CATEGORY_UPDATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CREATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CREATE_REQUEST",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CUSTOMER_DIRECTORY",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "CUSTOMER_OPERATION",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "DELETE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "FINANCE_BANK_MANAGE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "FINANCE_BANK_VIEW",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "FINANCE_BANK_VIEW_FULL",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "FINANCE_EXPORT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "FINANCE_RECONCILE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "FINANCE_STORE_VIEW",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "FINANCE_VIEW",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "FINANCIAL_REPORT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "GROUP_DIRECTORY",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "GROUP_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "INVENTORY_ADJUST",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "INVENTORY_COST_VIEW",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "INVENTORY_LOT_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "INVENTORY_MOVEMENT_HISTORY",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "INVENTORY_OVERVIEW",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "INVENTORY_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "INVENTORY_RECEIVE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "INVENTORY_RECONCILE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "INVENTORY_REPORT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "INVENTORY_TRANSFER",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "LOYALTY_DIRECTORY",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "LOYALTY_OPERATION",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "MACHINE_DATA_POLICY",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "MANAGE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "MEMBER_MANAGE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "MEMBER_PASSWORD_RESET",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "MEMBER_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "MEMBER_SUSPEND",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "MEMBERSHIP_DIRECTORY",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "MEMBERSHIP_INVITATION",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "MERCHANT_DIRECTORY",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "MERCHANT_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "MERCHANT_OVERVIEW",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "MERCHANT_STATUS_MANAGE",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "MERCHANT_VIEW_ALL",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "OPERATIONAL_SHIFT_EXEMPT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ORDER_CANCEL",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ORDER_CREATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ORDER_PAYMENT_CONFIRM",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ORDER_PAYMENT_CONFIRM_OWN",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ORDER_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ORDER_READ_OWN",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ORDER_READ_STORE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ORDER_REFUND",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ORDER_UPDATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PAYMENT_CONFIGURATION",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PAYMENT_DIRECTORY",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PAYMENT_OPERATION",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PAYMENT_RECONCILIATION",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PLATFORM_AUDIT_VIEW",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PLATFORM_CONFIG_MANAGE",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PLATFORM_DASHBOARD_VIEW",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "POLICY_APPROVE",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "POLICY_MANAGE",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "POLICY_PUBLISH",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "POS_OPERATION",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRICE_CATALOG",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRICE_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRICE_SCHEDULING",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRICING_CREATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRICING_DELETE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRICING_MERCHANT_UPDATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRICING_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRICING_STORE_UPDATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRICING_SYSTEM_UPDATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRICING_UPDATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRODUCT_ADOPTION",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRODUCT_CREATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRODUCT_DELETE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRODUCT_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRODUCT_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRODUCT_TEMPLATE_CREATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRODUCT_TEMPLATE_DELETE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRODUCT_TEMPLATE_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRODUCT_TEMPLATE_UPDATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PRODUCT_UPDATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PROMOTION_CATALOG",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PROMOTION_CREATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PROMOTION_DELETE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PROMOTION_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PROMOTION_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "PROMOTION_UPDATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "RECEIVE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "REFUND",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "REQUEST",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ROLE_ASSIGN",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ROLE_AUDIT_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ROLE_CREATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ROLE_DELEGATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ROLE_DIRECTORY",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ROLE_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ROLE_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ROLE_STATUS_UPDATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ROLE_STEWARDSHIP_TRANSFER",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "ROLE_UPDATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SALES_REFUND_EXECUTE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SALES_RETURN_INSPECT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SALES_RETURN_REFUND_APPROVE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SALES_RETURN_REQUEST_CREATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STAFF_CREATE_REQUEST",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STAFF_DISCIPLINE_APPROVE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STAFF_DISCIPLINE_CREATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STAFF_MANAGE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STAFF_PROMOTION_APPROVE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STAFF_PROMOTION_REQUEST",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STAFF_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STAFF_TRANSFER_APPROVE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STAFF_TRANSFER_REQUEST",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STOCK_DISPOSAL_APPROVE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STOCK_DOCUMENT_HISTORY",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STOCK_ISSUE_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STOCK_RECEIPT_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STOCKTAKE_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STORE_DIRECTORY",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STORE_LIFECYCLE_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STORE_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STORE_OVERVIEW",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STORE_PRODUCT_CREATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STORE_PRODUCT_DELETE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STORE_PRODUCT_OVERRIDE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STORE_PRODUCT_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STORE_PRODUCT_UPDATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STORE_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "STORE_UPDATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SUPPLIER_DIRECTORY",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SUPPLIER_OPERATION",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_ACCESS_MANAGE",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_AUDIT_READ",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_CATEGORY_MANAGEMENT",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_GROUP_MANAGEMENT",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_MEMBER_MANAGE",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_MEMBER_PASSWORD_RESET",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_MEMBER_READ",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_MEMBER_SUSPEND",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_MERCHANT_MANAGEMENT",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_ROLE_MANAGEMENT",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_SUPPORT_ACCESS",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_SUPPORT_APPROVE",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_UNIT_MANAGEMENT",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "TAX_APPROVE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "TAX_CREATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "TAX_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "TAX_REPORT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "TAX_REVOKE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "TAX_UPDATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "TRANSFER",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "TRANSFER_APPROVE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "TRANSFER_REQUEST",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "UPDATE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  }
+]

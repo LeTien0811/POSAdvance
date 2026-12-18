@@ -24,10 +24,11 @@ export class HasPermissionDirective {
     void this.facade;
     effect(() => {
       const value = this.hasPermission();
-      const allowed = Array.isArray(value)
+      const codes = Array.isArray(value) ? (value as readonly string[]) : null;
+      const allowed = codes
         ? this.hasPermissionMode() === 'any'
-          ? this.authz.canAny(value)
-          : this.authz.canAll(value)
+          ? this.authz.canAny(codes)
+          : this.authz.canAll(codes)
         : typeof value === 'string'
           ? this.authz.can(value)
           : this.authz.canAccess(value);

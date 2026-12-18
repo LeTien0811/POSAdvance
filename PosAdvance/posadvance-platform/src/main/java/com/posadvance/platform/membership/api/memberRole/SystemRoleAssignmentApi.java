@@ -23,4 +23,7 @@ public interface SystemRoleAssignmentApi {
 
     /** Thu hồi liên kết ACTIVE nếu có; không có thì coi như đã thu hồi. */
     void revoke(String systemMembershipId, String roleId, String revokedBy);
+
+    /** Số System Member đang được gán role này (liên kết ACTIVE miền SYSTEM). */
+    long countActiveAssignments(String roleId);
 }

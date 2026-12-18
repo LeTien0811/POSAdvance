@@ -88,4 +88,15 @@ public class SystemRoleAssignmentApiImpl implements SystemRoleAssignmentApi {
         }
         // Không có liên kết ACTIVE: coi như đã thu hồi (idempotent).
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countActiveAssignments(String roleId) {
+        String targetRoleId = required(roleId);
+        return assignments.findActiveByRole(targetRoleId).stream()
+                .filter(link -> DOMAIN.equals(link.getWorkAssignmentDomain()))
+                .map(MembershipRolesAssignment::getMemberId)
+                .distinct()
+                .count();
+    }
 }

@@ -95,6 +95,21 @@
 
         <!-- Filter Selectors -->
         <div class="flex flex-wrap items-center gap-2">
+          <select
+            [ngModel]="levelFilter()"
+            (ngModelChange)="onLevelChange($event)"
+            class="h-9 px-3 rounded-xl border border-greyScale-200 text-xs font-semibold text-greyScale-700 bg-white focus:outline-none focus:border-primary-300 cursor-pointer"
+            aria-label="Lọc theo phạm vi"
+          >
+            <option value="ALL">Tất cả nhân viên</option>
+            @if (authorization.groupViewAllowed()) {
+              <option value="GROUP">Hệ thống kinh doanh</option>
+            }
+            @if (authorization.merchantViewAllowed()) {
+              <option value="MERCHANT">Doanh nghiệp</option>
+            }
+            <option value="STORE">Điểm kinh doanh</option>
+          </select>
           @if (!storeScope()) {
           <select
             [ngModel]="selectedStoreFilter()"

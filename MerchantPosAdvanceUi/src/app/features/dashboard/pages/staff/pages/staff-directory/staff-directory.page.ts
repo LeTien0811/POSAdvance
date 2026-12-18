@@ -77,6 +77,8 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
   // Search & Filter State
   readonly searchKeyword = signal<string>('');
   readonly selectedStoreFilter = signal<string>('ALL');
+  // Bộ lọc phạm vi: ALL/GROUP/MERCHANT/STORE, backend ép scope actor.
+  readonly levelFilter = signal<'ALL' | 'GROUP' | 'MERCHANT' | 'STORE'>('ALL');
 
   // Phân trang theo Spring Pageable.
   readonly members = signal<StaffDirectoryEntry[]>([]);
@@ -167,7 +169,7 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
     this.isLoading.set(true);
     this.errorMessage.set(null);
     this.loadSubscription = this.staffService.getDirectory({
-      scope: storeId ? 'STORE' : 'MERCHANT',
+      scope: storeId ? 'STORE' : this.levelFilter(),
       spaceId,
       keyword: this.searchKeyword(),
       page: this.page(),
@@ -215,6 +217,12 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
   /**
    * Thay đổi bộ lọc cơ sở / chi nhánh
    */
+  onLevelChange(level: 'ALL' | 'GROUP' | 'MERCHANT' | 'STORE'): void {
+    this.levelFilter.set(level);
+    this.page.set(0);
+    this.loadMemberships();
+  }
+
   onStoreChange(storeId: string): void {
     this.selectedStoreFilter.set(storeId);
     this.page.set(0);

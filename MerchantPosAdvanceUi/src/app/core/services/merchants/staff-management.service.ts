@@ -51,7 +51,7 @@ export interface StaffDirectoryEntry {
     workingId: string;
     memberId: string;
     workingSpaceId: string;
-    scope: 'MERCHANT' | 'STORE';
+    scope: 'ALL' | 'GROUP' | 'MERCHANT' | 'STORE';
     memberType: string;
     roleId: string;
     workingStart: string;
@@ -62,7 +62,7 @@ export interface StaffDirectoryEntry {
 }
 
 export interface StaffDirectoryQuery {
-  scope: 'MERCHANT' | 'STORE';
+  scope: 'ALL' | 'GROUP' | 'MERCHANT' | 'STORE';
   spaceId: string;
   keyword: string;
   page: number;

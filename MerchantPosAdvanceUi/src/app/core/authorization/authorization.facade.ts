@@ -39,7 +39,9 @@ export class AuthorizationFacade {
   private readonly identity = signal('');
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
-  private pending?: { key: string; request: Observable<WorkspaceAuthorization | null> };
+  private pending?: { key: string; identity: string; request: Observable<WorkspaceAuthorization | null> };
+  private lastEffectIdentity = '';
+  private lastEffectStoreId: string | null | undefined = undefined;
   // Không mở SSE /api/v1/authorization/changes (không tồn tại trên Core RC3); đồng bộ quyền bằng refresh định kỳ & sự kiện đổi ngữ cảnh.
   private generation = 0;
   private loadedAt = 0;
@@ -172,6 +174,12 @@ export class AuthorizationFacade {
       const identity = this.contextIdentity();
       const storeId = this.context.currentStoreId();
       untracked(() => {
+        // WC-03 UAT: effect không phát lại ensureLoaded cho cùng
+        // identity+store; applyAuthorization ghi state không tự kích
+        // hoạt vòng lặp gọi /authorization/views.
+        if (identity && identity === this.lastEffectIdentity && storeId === this.lastEffectStoreId) return;
+        this.lastEffectIdentity = identity;
+        this.lastEffectStoreId = storeId;
         if (!identity) {
           this.invalidate();
           this.context.reset();
@@ -336,7 +344,7 @@ export class AuthorizationFacade {
     if (this.activationState() === 'activating') return of(this.snapshot());
     this.loadedAt = 0;
     this.loadedKey = '';
-    return this.ensureLoaded();
+    return this.ensureLoaded(undefined, { force: true });
   }
   /** View vận hành nghiệp vụ công bố actions được Backend AuthorizationApi kiểm chứng theo phạm vi. */
   private static readonly OPERATIONAL_VIEW_IDS = new Set<string>([
@@ -592,7 +600,7 @@ export class AuthorizationFacade {
       { type, keyword, page, size });
   }
 
-  ensureLoaded(requestedStoreId?: string | null, options?: { skipWorkspaceContext?: boolean }): Observable<WorkspaceAuthorization | null> {
+  ensureLoaded(requestedStoreId?: string | null, options?: { skipWorkspaceContext?: boolean; force?: boolean }): Observable<WorkspaceAuthorization | null> {
     const identity = this.contextIdentity();
     if (!identity) return of(null);
     // Route guards/default consumers must await the selected target, not start
@@ -632,12 +640,29 @@ export class AuthorizationFacade {
       null;
     const expectedWorkspaceStoreId = this.auth.activeWorkspace?.()?.storeId ?? null;
     const key = `${identity}:${merchantId}:${storeId ?? ''}`;
+    // WC-03 UAT: một request in-flight duy nhất cho cùng identity,
+    // shareReplay ở dưới; caller khác (guard/effect/landing) dùng
+    // chung thay vì bắn thêm /authorization/views.
+    if (!options?.force && this.pending?.key === key) return this.pending.request;
+    // Snapshot đã resolve cho đúng identity+merchant thì dùng cache,
+    // chỉ tải lại khi force (refresh) hoặc đổi store thật. Trường hợp
+    // store đã lưu không còn trong danh sách (snapshot.storeId=null,
+    // stores rỗng hợp lệ ở cấp GROUP) cũng là đã resolve, không lặp.
+    const cached = this.snapshot();
+    if (!options?.force && cached && this.identity() === identity
+      && (cached.merchantId ?? '') === merchantId
+      && (requestedStoreId === undefined
+        ? cached.storeId === this.context.currentStoreId()
+          || (cached.storeId === null && !cached.stores.some((s) => s.storeId === storeId))
+        : requestedStoreId === cached.storeId
+          || (cached.storeId === null && requestedStoreId !== null
+            && !cached.stores.some((s) => s.storeId === requestedStoreId)))) {
+      return of(cached);
+    }
     if (this.loadedKey && this.loadedKey !== key) {
       this.snapshot.set(null);
       this.loadedAt = 0;
     }
-    if (this.pending?.key === key) return this.pending.request;
-    if (this.ready() && this.loadedKey === key && Date.now() - this.loadedAt < 15000) return of(this.snapshot());
     const generation = ++this.generation;
     this.loading.set(true);
     this.errorMessage.set(null);
@@ -763,6 +788,7 @@ export class AuthorizationFacade {
             const preferred = this.context.preferredStoreId();
             if (preferred && snapshot.stores.some((s) => s.storeId === preferred))
               this.context.setCurrentStore(preferred);
+            else if (preferred) this.context.clearSavedScope();
           }
         }
 
@@ -803,7 +829,7 @@ export class AuthorizationFacade {
       }),
       shareReplay({ bufferSize: 1, refCount: false }),
     );
-    this.pending = { key, request };
+    this.pending = { key, identity, request };
     return request;
   }
 }

@@ -12,7 +12,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subject, catchError, debounceTime, distinctUntilChanged, finalize, forkJoin, of, switchMap } from 'rxjs';
+import { Subject, catchError, debounceTime, finalize, forkJoin, of, switchMap } from 'rxjs';
 import { SkeletonModule } from 'primeng/skeleton';
 import { AuthService, MerchantWorkspace } from '../../../../core/services/merchants/auth.service';
 import { AuthorizationFacade } from '../../../../core/authorization/authorization.facade';
@@ -114,6 +114,15 @@ export class SidebarWorkspaceSwitcherComponent {
     });
   });
 
+  /** WC-03 UAT: hiện tìm kiếm theo allowedContextTypes backend trả,
+      không theo merchantViewAllowed/stores (GROUP_OWNER ở cấp GROUP có
+      merchantViewAllowed=false, stores=[] nhưng vẫn chuyển được). */
+  readonly canSearchTargets = computed(() => {
+    const allowed = this.authorization.context.workingContext()?.allowedContextTypes;
+    if (allowed) return allowed.includes('MERCHANT') || allowed.includes('STORE');
+    return this.auth.merchantChoices().length > 1 || this.authorization.context.stores().length > 2;
+  });
+
   readonly currentLocationLabel = computed(() => {
     if (this.authorization.context.contextType() === 'GROUP') {
       return this.auth.groupInfo()?.name || 'Tổng quan hệ thống kinh doanh';
@@ -138,7 +147,6 @@ export class SidebarWorkspaceSwitcherComponent {
     // WC-03: tìm kiếm đích debounce + switchMap, kết quả cũ không ghi đè mới.
     this.targetSearch.pipe(
       debounceTime(300),
-      distinctUntilChanged(),
       switchMap((keyword) => {
         this.targetLoading.set(true);
         // Tìm cả Merchant lẫn Store qua workspace-targets, không chỉ danh
@@ -168,8 +176,8 @@ export class SidebarWorkspaceSwitcherComponent {
 
   onQueryChange(value: string): void {
     this.query.set(value);
-    if (value.trim()) this.targetSearch.next(value.trim());
-    else { this.targetResults.set([]); this.merchantTargetResults.set([]); }
+    // Kể cả keyword rỗng cũng tải trang đầu workspace-targets.
+    this.targetSearch.next(value.trim());
   }
 
   chooseTarget(target: WorkspaceTarget): void {
@@ -220,6 +228,8 @@ export class SidebarWorkspaceSwitcherComponent {
     const next = !this.expanded();
     this.expanded.set(next);
     if (next) {
+      // Mở dropdown là kích hoạt workspace-targets ngay, không chờ gõ.
+      if (this.canSearchTargets()) this.targetSearch.next(this.query().trim());
       const currentKey = this.activeKey();
       if (currentKey) {
         this.expandedKeys.update((state) => ({ ...state, [currentKey]: true }));
@@ -294,15 +304,18 @@ export class SidebarWorkspaceSwitcherComponent {
       .subscribe({
         next: (value) => {
           if (reqGen !== this.directoryRequestGen) return;
-          if (
-            value.merchantId !== choice.merchantId ||
-            value.membershipId !== choice.membershipId ||
-            !Array.isArray(value.stores)
-          ) {
+          // Stores rỗng là hợp lệ (Merchant chưa có điểm kinh doanh,
+          // hoặc GROUP_OWNER xem từ cấp GROUP): không báo lỗi đỏ.
+          // Chỉ chặn khi có dữ liệu store nhưng thuộc merchant khác.
+          if (!Array.isArray(value.stores)
+            || (value.stores.length > 0 && value.merchantId !== choice.merchantId)) {
             this.error.set('Không thể xác minh danh sách điểm kinh doanh.');
             return;
           }
-          this.directoryByKey.update((current) => ({ ...current, [key]: value }));
+          this.directoryByKey.update((current) => ({
+            ...current,
+            [key]: { ...value, merchantId: choice.merchantId, membershipId: choice.membershipId },
+          }));
         },
         error: () => {
           if (reqGen !== this.directoryRequestGen) return;

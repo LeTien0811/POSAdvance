@@ -47,7 +47,7 @@
         id="sidebar-workspace-tree"
         class="mt-2 rounded-lg border border-greyScale-200 bg-greyScale-0 p-2 space-y-2"
       >
-        @if (auth.merchantChoices().length > 1 || authorization.context.stores().length > 2) {
+        @if (canSearchTargets()) {
           <label class="block">
             <span class="sr-only">Tìm đơn vị hoặc điểm kinh doanh</span>
             <input
@@ -93,7 +93,7 @@
           </div>
         }
 
-        @if (query().trim()) {
+        @if (canSearchTargets() && (query().trim() || targetLoading() || merchantTargetResults().length || targetResults().length)) {
           <div class="border-b border-greyScale-100 pb-2">
             <div class="px-1.5 pb-1 text-[11px] font-semibold text-greyScale-500">Doanh nghiệp tìm thấy</div>
             @for (target of merchantTargetResults(); track target.id) {

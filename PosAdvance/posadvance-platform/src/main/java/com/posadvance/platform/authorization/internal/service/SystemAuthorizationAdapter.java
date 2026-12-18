@@ -108,6 +108,18 @@ public class SystemAuthorizationAdapter implements AdminPorts.AuthorizationPort 
         return role;
     }
 
+    /** Role cao nhất SYSTEM_ADMIN chỉ người đang giữ role này mới gán/thu hồi. */
+    private void requireSystemAdminForProtectedRole(UUID actorMembershipId, BusinessRoles targetRole) {
+        if (!"SYSTEM_ADMIN".equals(targetRole.getCode())) {
+            return;
+        }
+        boolean holds = roles.findAllById(assignments.activeRoleIds(actorMembershipId.toString())).stream()
+                .anyMatch(role -> "SYSTEM_ADMIN".equals(role.getCode()) && "ACTIVE".equals(role.getStatus()));
+        if (!holds) {
+            throw denied();
+        }
+    }
+
     private void requireRoleAdministration(String actorUserId, UUID actorMembershipId) {
         List<String> granted = effectiveSystemPermissions(actorUserId, actorMembershipId);
         if (!granted.contains("SYSTEM_ROLE_MANAGEMENT") && !granted.contains("ROLE_MANAGEMENT")) {
@@ -126,6 +138,7 @@ public class SystemAuthorizationAdapter implements AdminPorts.AuthorizationPort 
         systemMemberships.activeByMembershipId(targetMembershipId)
                 .orElseThrow(SystemAuthorizationAdapter::denied);
         BusinessRoles role = requireSystemRole(roleCode);
+        requireSystemAdminForProtectedRole(actorMembership.id(), role);
         assignments.assign(targetMembershipId.toString(), role.getRoleId(), actorUserId);
     }
 
@@ -136,6 +149,7 @@ public class SystemAuthorizationAdapter implements AdminPorts.AuthorizationPort 
                 .orElseThrow(SystemAuthorizationAdapter::denied);
         requireRoleAdministration(actorUserId, actorMembership.id());
         BusinessRoles role = requireSystemRole(roleCode);
+        requireSystemAdminForProtectedRole(actorMembership.id(), role);
         assignments.revoke(targetMembershipId.toString(), role.getRoleId(), actorUserId);
     }
 

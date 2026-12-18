@@ -8,8 +8,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,14 @@ import org.junit.jupiter.api.Test;
  * permission-catalogue.json (đồng bộ sang Merchant Portal bằng
  * scripts/export-permission-catalogue.mjs). Sửa seed mà quên xuất snapshot
  * sẽ làm test này đỏ.
+ *
+ * <p>Giới hạn parse SQL (ghi rõ sau phản biện WC-04): test đọc INSERT seed
+ * (kể cả bảng tạm), UPDATE status/code và DELETE theo code tường minh
+ * (= hoặc IN). Migration dùng biểu thức động (biến, JOIN, subquery) sẽ
+ * không được nhận diện ở cả test này lẫn script xuất snapshot. Đối chiếu
+ * tuyệt đối cần CI có PostgreSQL đọc bảng permissions sau Flyway; khi thêm
+ * migration dạng động phải bổ sung quy tắc ở cả hai nơi hoặc chuyển sang
+ * đối chiếu DB.
  */
 class PermissionCatalogueSnapshotTest {
 
@@ -27,41 +37,81 @@ class PermissionCatalogueSnapshotTest {
     private static final Pattern TUPLE =
             Pattern.compile("\\(\\s*'([^']*)'\\s*,\\s*'([^']*)'");
     private static final Pattern CODE = Pattern.compile("^[A-Z][A-Z0-9_]+$");
-    private static final Pattern SNAPSHOT_CODE =
-            Pattern.compile("\"code\":\\s*\"([^\"]+)\"");
+    private static final Pattern SNAPSHOT_ENTRY = Pattern.compile(
+            "\\\"code\\\":\\s*\\\"([^\\\"]+)\\\",\\s*\\\"domain\\\":\\s*\\\"[^\\\"]+\\\","
+                    + "\\s*\\\"status\\\":\\s*\\\"([^\\\"]+)\\\"");
+    private static final Pattern UPDATE_STATUS = Pattern.compile(
+            "UPDATE authorization_schema\\.permissions\\s+SET status\\s*=\\s*'(ACTIVE|INACTIVE)'"
+                    + "[^;]*?WHERE code\\s*(?:=\\s*'([A-Z0-9_]+)'|IN\\s*\\(([^)]*)\\))",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final Pattern UPDATE_CODE = Pattern.compile(
+            "UPDATE authorization_schema\\.permissions\\s+SET code\\s*=\\s*'([A-Z][A-Z0-9_]+)'"
+                    + "[^;]*?WHERE code\\s*=\\s*'([A-Z][A-Z0-9_]+)'",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final Pattern DELETE_CODE = Pattern.compile(
+            "DELETE FROM authorization_schema\\.permissions[^;]*?WHERE code\\s*"
+                    + "(?:=\\s*'([A-Z0-9_]+)'|IN\\s*\\(([^)]*)\\))",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final Pattern QUOTED_CODE = Pattern.compile("'([A-Z][A-Z0-9_]+)'");
 
     @Test
     void snapshotMatchesMigrationSeed() throws IOException {
-        Set<String> seed = seedCodes();
-        List<String> snapshot = new ArrayList<>();
-        var matcher = SNAPSHOT_CODE.matcher(Files.readString(Path.of("permission-catalogue.json")));
+        Map<String, String> seed = seedStatusByCode();
+        Map<String, String> snapshot = new LinkedHashMap<>();
+        List<String> snapshotCodes = new ArrayList<>();
+        var matcher = SNAPSHOT_ENTRY.matcher(Files.readString(Path.of("permission-catalogue.json")));
         while (matcher.find()) {
-            snapshot.add(matcher.group(1));
+            snapshot.put(matcher.group(1), matcher.group(2));
+            snapshotCodes.add(matcher.group(1));
         }
 
-        List<String> sorted = new ArrayList<>(snapshot);
+        List<String> sorted = new ArrayList<>(snapshotCodes);
         sorted.sort(Comparator.naturalOrder());
-        assertEquals(sorted, snapshot, "snapshot phải sắp xếp alphabetical");
-        assertEquals(snapshot.size(), new LinkedHashSet<>(snapshot).size(), "snapshot trùng mã");
-        assertTrue(seed.containsAll(snapshot),
-                () -> "snapshot có mã không còn trong seed: " + diff(snapshot, seed));
-        assertTrue(snapshot.containsAll(seed),
+        assertEquals(sorted, snapshotCodes, "snapshot phải sắp xếp alphabetical");
+        assertEquals(snapshotCodes.size(), new LinkedHashSet<>(snapshotCodes).size(),
+                "snapshot trùng mã");
+        assertTrue(seed.keySet().containsAll(snapshot.keySet()),
+                () -> "snapshot có mã không còn trong seed: "
+                        + diff(snapshotCodes, seed.keySet()));
+        assertTrue(snapshot.keySet().containsAll(seed.keySet()),
                 () -> "seed có mã chưa xuất snapshot, chạy export-permission-catalogue.mjs: "
-                        + diff(new ArrayList<>(seed), new LinkedHashSet<>(snapshot)));
+                        + diff(new ArrayList<>(seed.keySet()), snapshot.keySet()));
+        // Trạng thái cũng phải khớp: UPDATE ... SET status='INACTIVE' mà quên
+        // xuất lại snapshot sẽ đỏ ở đây, không chỉ lệch danh sách mã.
+        List<String> statusMismatch = seed.entrySet().stream()
+                .filter(e -> !e.getValue().equals(snapshot.get(e.getKey())))
+                .map(e -> e.getKey() + " seed=" + e.getValue()
+                        + " snapshot=" + snapshot.get(e.getKey()))
+                .sorted().toList();
+        assertTrue(statusMismatch.isEmpty(),
+                () -> "status lệch seed/snapshot, chạy export-permission-catalogue.mjs: "
+                        + statusMismatch);
     }
 
     private static List<String> diff(List<String> left, Set<String> right) {
         return left.stream().filter(code -> !right.contains(code)).sorted().toList();
     }
 
+    private static List<String> whereCodes(String single, String inList) {
+        if (single != null) {
+            return List.of(single);
+        }
+        List<String> codes = new ArrayList<>();
+        var matcher = QUOTED_CODE.matcher(inList == null ? "" : inList);
+        while (matcher.find()) {
+            codes.add(matcher.group(1));
+        }
+        return codes;
+    }
+
     /** Cùng quy tắc trích xuất với scripts/export-permission-catalogue.mjs. */
-    private static Set<String> seedCodes() throws IOException {
+    private static Map<String, String> seedStatusByCode() throws IOException {
         Path dir = Path.of("src/main/resources/db/migration");
         List<Path> files;
         try (var stream = Files.list(dir)) {
             files = stream.filter(p -> p.toString().endsWith(".sql")).sorted().toList();
         }
-        Set<String> codes = new LinkedHashSet<>();
+        Map<String, String> statusByCode = new LinkedHashMap<>();
         for (Path file : files) {
             String sql = Files.readString(file);
             List<String> tempTables = new ArrayList<>();
@@ -87,11 +137,30 @@ class PermissionCatalogueSnapshotTest {
                     String code = CODE.matcher(tuple.group(1)).matches()
                             ? tuple.group(1) : tuple.group(2);
                     if (CODE.matcher(code).matches()) {
-                        codes.add(code);
+                        statusByCode.putIfAbsent(code, "ACTIVE");
                     }
                 }
             }
+            var updateStatus = UPDATE_STATUS.matcher(sql);
+            while (updateStatus.find()) {
+                for (String code : whereCodes(updateStatus.group(2), updateStatus.group(3))) {
+                    statusByCode.computeIfPresent(code, (k, v) -> updateStatus.group(1));
+                }
+            }
+            var updateCode = UPDATE_CODE.matcher(sql);
+            while (updateCode.find()) {
+                String status = statusByCode.remove(updateCode.group(2));
+                if (status != null) {
+                    statusByCode.put(updateCode.group(1), status);
+                }
+            }
+            var delete = DELETE_CODE.matcher(sql);
+            while (delete.find()) {
+                for (String code : whereCodes(delete.group(1), delete.group(2))) {
+                    statusByCode.remove(code);
+                }
+            }
         }
-        return codes;
+        return statusByCode;
     }
 }

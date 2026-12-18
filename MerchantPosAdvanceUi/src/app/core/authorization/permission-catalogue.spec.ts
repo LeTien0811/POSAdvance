@@ -12,7 +12,7 @@ const byCode = new Map(entries.map((e) => [e.code, e]));
 
 // Mã legacy menu/route đang dùng nhưng chưa có trong seed catalogue BE.
 // Xóa dần khi migrate sang mã canonical đã seed (WC-04 cuốn chiếu);
-// test bên dưới bắt allowlist thừa để danh sách chỉ được thu hẹp.
+// hai test cuối bắt allowlist thừa cả hai chiều để danh sách chỉ thu hẹp.
 const LEGACY_ALLOWLIST = new Set([
   'BUSINESS_OVERVIEW', 'CASH_FLOW_REPORT', 'CASH_SHIFT_APPROVAL',
   'CATEGORY_CATALOG', 'FINANCE_EXCEL_RECONCILIATION', 'KPI_ASSIGNMENT',
@@ -66,9 +66,14 @@ describe('permission catalogue cross-check (WC-04)', () => {
     expect(invalid).toEqual([]);
   });
 
-  it('allowlist không thừa: mọi mã đều đang dùng và chưa vào catalogue', () => {
+  it('allowlist không thừa chiều 1: mã không còn dùng ở menu/route phải xóa', () => {
     const used = collectCodes();
-    const stale = [...LEGACY_ALLOWLIST].filter((code) => !used.has(code) || byCode.has(code));
-    expect(stale).toEqual([]);
+    const unused = [...LEGACY_ALLOWLIST].filter((code) => !used.has(code));
+    expect(unused).toEqual([]);
+  });
+
+  it('allowlist không thừa chiều 2: mã đã seed vào catalogue phải gỡ khỏi allowlist', () => {
+    const seeded = [...LEGACY_ALLOWLIST].filter((code) => byCode.has(code));
+    expect(seeded).toEqual([]);
   });
 });

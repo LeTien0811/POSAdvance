@@ -1,6 +1,15 @@
 // Trích permission seed từ Flyway migration, xuất snapshot JSON sắp xếp
 // alphabetical cho BE và đồng bộ sang Merchant Portal (WC-04 commit 2).
 // Chạy: node PosAdvance/posadvance-platform/scripts/export-permission-catalogue.mjs
+//
+// Giới hạn parse SQL (ghi rõ sau phản biện WC-04): script đọc INSERT seed
+// (kể cả bảng tạm), UPDATE status/code theo code tường minh (= hoặc IN),
+// DELETE theo code tường minh (= hoặc IN). Migration dùng biểu thức động
+// (biến, JOIN, subquery) để đổi mã/trạng thái sẽ không được nhận diện;
+// PermissionCatalogueSnapshotTest dùng cùng quy tắc nên cũng không bắt
+// được dạng đó. Muốn chắc chắn tuyệt đối cần đối chiếu DB permissions sau
+// Flyway trong CI có PostgreSQL; khi thêm migration dạng động phải bổ sung
+// quy tắc ở cả script này và test BE, hoặc chuyển sang đối chiếu DB.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +19,8 @@ const migrationDir = join(root, 'PosAdvance/posadvance-platform/src/main/resourc
 const files = readdirSync(migrationDir)
   .filter((f) => f.endsWith('.sql'))
   .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+const codesIn = (text) => [...text.matchAll(/'([A-Z][A-Z0-9_]+)'/g)].map((m) => m[1]);
 
 const catalogue = new Map();
 for (const file of files) {
@@ -41,10 +52,24 @@ for (const file of files) {
       }
     });
   }
-  // Cập nhật trạng thái tường minh theo code.
-  for (const m of sql.matchAll(/UPDATE authorization_schema\.permissions\s+SET status\s*=\s*'(ACTIVE|INACTIVE)'[^;]*?WHERE code\s*=\s*'([A-Z0-9_]+)'/gis)) {
+  // Cập nhật trạng thái tường minh theo code (= hoặc IN (...)).
+  for (const m of sql.matchAll(/UPDATE authorization_schema\.permissions\s+SET status\s*=\s*'(ACTIVE|INACTIVE)'[^;]*?WHERE code\s*(?:=\s*'([A-Z0-9_]+)'|IN\s*\(([^)]*)\))/gis)) {
+    for (const code of m[2] ? [m[2]] : codesIn(m[3] ?? '')) {
+      const entry = catalogue.get(code);
+      if (entry) entry.status = m[1];
+    }
+  }
+  // Đổi tên mã tường minh: UPDATE ... SET code = 'NEW' WHERE code = 'OLD'.
+  for (const m of sql.matchAll(/UPDATE authorization_schema\.permissions\s+SET code\s*=\s*'([A-Z][A-Z0-9_]+)'[^;]*?WHERE code\s*=\s*'([A-Z][A-Z0-9_]+)'/gis)) {
     const entry = catalogue.get(m[2]);
-    if (entry) entry.status = m[1];
+    if (entry) {
+      catalogue.delete(m[2]);
+      catalogue.set(m[1], { ...entry, code: m[1] });
+    }
+  }
+  // Xóa mã tường minh theo code (= hoặc IN (...)).
+  for (const m of sql.matchAll(/DELETE FROM authorization_schema\.permissions[^;]*?WHERE code\s*(?:=\s*'([A-Z0-9_]+)'|IN\s*\(([^)]*)\))/gis)) {
+    for (const code of m[1] ? [m[1]] : codesIn(m[2] ?? '')) catalogue.delete(code);
   }
 }
 

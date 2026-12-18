@@ -33,7 +33,7 @@ public class CustomerMemberDirectoryController {
     private final CurrentActorContextProvider actors;
 
     @GetMapping
-    @RequirePermission(action = "MEMBER_READ,MEMBER_MANAGE,MEMBERSHIP_DIRECTORY", resourceType = "MEMBER")
+    @RequirePermission(action = "MEMBER_READ,MEMBER_MANAGE,MEMBERSHIP_DIRECTORY", resourceType = "MEMBERSHIP")
     public Page<SystemMemberDirectoryRow> search(
             @RequestParam(defaultValue = "ALL") String level,
             @RequestParam(required = false) String keyword,

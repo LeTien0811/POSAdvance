@@ -41,6 +41,14 @@ interface PendingSwitch {
   storeId?: string;
 }
 
+/** Node doanh nghiệp trong cây 3 tầng, hợp nhất merchantChoices và workspace-targets. */
+export interface TreeMerchant {
+  id: string;
+  name: string;
+  choice?: MerchantWorkspace;
+  domain?: string | null;
+}
+
 @Component({
   selector: 'app-sidebar-workspace-switcher',
   standalone: true,
@@ -70,7 +78,35 @@ export class SidebarWorkspaceSwitcherComponent {
   readonly targetLoading = signal(false);
   readonly targetError = signal<string | null>(null);
   readonly targetLoaded = signal(false);
+  // Cây 3 tầng: trạng thái xổ/thu tách khỏi hành động chuyển workspace.
+  readonly groupExpanded = signal(true);
+  readonly expandedMerchantIds = signal<Record<string, boolean>>({});
   private readonly targetSearch = new Subject<string>();
+
+  readonly isSearching = computed(() => this.query().trim().length > 0);
+
+  /** Doanh nghiệp của cây: merchantChoices trước, bổ sung đích từ
+      workspace-targets chưa có trong choices (GROUP_OWNER nhiều doanh nghiệp). */
+  readonly treeMerchants = computed<TreeMerchant[]>(() => {
+    const merchants: TreeMerchant[] = [];
+    const seen = new Set<string>();
+    for (const choice of this.auth.merchantChoices()) {
+      if (seen.has(choice.merchantId)) continue;
+      seen.add(choice.merchantId);
+      merchants.push({
+        id: choice.merchantId,
+        name: choice.displayName,
+        choice,
+        domain: choice.membershipDomain ?? null,
+      });
+    }
+    for (const target of this.merchantTargetResults()) {
+      if (seen.has(target.id)) continue;
+      seen.add(target.id);
+      merchants.push({ id: target.id, name: target.name });
+    }
+    return merchants;
+  });
 
   private directoryRequestGen = 0;
 
@@ -251,11 +287,92 @@ export class SidebarWorkspaceSwitcherComponent {
       // không gọi ensureLoaded/refresh (/views chỉ lúc khởi động, chọn
       // đích, reload modal) để tránh vòng lặp qua Signal.
       if (this.canSearchTargets()) this.targetSearch.next('');
+      // Tự mở sẵn nhánh chứa workspace đang active.
+      this.groupExpanded.set(true);
       const currentKey = this.activeKey();
       if (currentKey) {
         this.expandedKeys.update((state) => ({ ...state, [currentKey]: true }));
       }
+      const activeMerchantId =
+        this.authorization.context.workingContext()?.merchantId
+        ?? this.auth.activeWorkspace()?.merchantId;
+      if (activeMerchantId) {
+        this.expandedMerchantIds.update((state) => ({ ...state, [activeMerchantId]: true }));
+      }
     }
+  }
+
+  // ---- Cây 3 tầng Split-Action: chevron chỉ xổ/thu, tên mới chuyển. ----
+  toggleGroupNode(event: Event): void {
+    event.stopPropagation();
+    this.groupExpanded.update((value) => !value);
+  }
+
+  toggleMerchantNode(event: Event, merchant: TreeMerchant): void {
+    event.stopPropagation();
+    const next = !this.isMerchantNodeExpanded(merchant);
+    this.expandedMerchantIds.update((state) => ({ ...state, [merchant.id]: next }));
+    if (merchant.choice) {
+      const key = workspaceCompositeKey(merchant.choice);
+      this.expandedKeys.update((state) => ({ ...state, [key]: next }));
+    }
+  }
+
+  isMerchantNodeExpanded(merchant: TreeMerchant): boolean {
+    return !!this.expandedMerchantIds()[merchant.id];
+  }
+
+  isGroupActive(): boolean {
+    return this.authorization.context.contextType() === 'GROUP';
+  }
+
+  canAccessMerchantLevel(): boolean {
+    const allowed = this.authorization.context.workingContext()?.allowedContextTypes;
+    if (allowed) return allowed.includes('MERCHANT');
+    return this.authorization.context.merchantViewAllowed();
+  }
+
+  isTreeMerchantActive(merchant: TreeMerchant): boolean {
+    if (!this.authorization.context.isMerchantScope()) return false;
+    const activeMerchantId =
+      this.authorization.context.workingContext()?.merchantId
+      ?? this.auth.activeWorkspace()?.merchantId;
+    return activeMerchantId === merchant.id;
+  }
+
+  isTreeStoreActive(storeId: string): boolean {
+    return this.authorization.context.currentStoreId() === storeId;
+  }
+
+  treeStores(merchant: TreeMerchant): ReadonlyArray<{ storeId: string; storeName: string }> {
+    const stores = new Map<string, string>();
+    if (merchant.choice) {
+      for (const store of this.storesFor(merchant.choice)) stores.set(store.storeId, store.storeName);
+    }
+    for (const target of this.targetResults()) {
+      if (target.merchantId === merchant.id && !stores.has(target.id)) {
+        stores.set(target.id, target.name);
+      }
+    }
+    return [...stores].map(([storeId, storeName]) => ({ storeId, storeName }));
+  }
+
+  chooseTreeMerchant(merchant: TreeMerchant): void {
+    if (merchant.choice) {
+      this.chooseMerchantScope(merchant.choice);
+      return;
+    }
+    const target = this.merchantTargetResults().find((item) => item.id === merchant.id);
+    if (target) this.chooseTarget(target);
+  }
+
+  chooseTreeStore(merchant: TreeMerchant, storeId: string): void {
+    if (merchant.choice) {
+      this.chooseStore(merchant.choice, storeId);
+      return;
+    }
+    const target = this.targetResults().find((item) => item.id === storeId);
+    if (target) this.chooseTarget(target);
   }
 
   isChoiceActive(choice: MerchantWorkspace): boolean {
@@ -319,7 +436,9 @@ export class SidebarWorkspaceSwitcherComponent {
     }
 
     if (this.isChoiceActive(choice)) {
-      if (!this.authorization.context.merchantViewAllowed()) return;
+      // Đang ở cấp GROUP, merchantViewAllowed có thể false nhưng bấm tên
+      // doanh nghiệp vẫn phải chuyển nguyên tử xuống cấp MERCHANT.
+      if (!this.authorization.context.merchantViewAllowed() && !this.canAccessMerchantLevel()) return;
       this.activateTarget({ choice });
       return;
     }
@@ -335,9 +454,9 @@ export class SidebarWorkspaceSwitcherComponent {
     }
 
     if (this.isChoiceActive(choice)) {
-      if (this.authorization.context.stores().some(store => store.storeId === storeId)) {
-        this.activateTarget({ choice, storeId });
-      }
+      // Cấp GROUP có stores=[] trong ngữ cảnh hiện tại; đích lấy từ
+      // workspace-targets và được backend xác minh nguyên tử khi chuyển.
+      this.activateTarget({ choice, storeId });
       return;
     }
 

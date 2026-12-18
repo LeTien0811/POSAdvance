@@ -53,6 +53,20 @@ class InvitationRecipientEligibilityPolicyTest {
     @Test void restrictedRejected() { member("INACTIVE", "SUSPENDED");
         assertEquals("MEMBER_RESTRICTED", assertThrows(BusinessException.class,
             () -> policy.requireEligibleByEmail("a@example.com", "issuer")).getMessage()); }
+    @Test void adminLockedRejectedEvenWithWorkEndedReason() {
+        Membership m = member("INACTIVE", "WORK_ENDED");
+        when(m.statusOrigin()).thenReturn("ADMIN_LOCK");
+        assertEquals("ACCOUNT_LOCKED", assertThrows(BusinessException.class,
+            () -> policy.requireEligibleByEmail("a@example.com", "issuer")).getMessage());
+    }
+    @Test void suspendedRejectedWithUntil() {
+        Membership m = member("SUSPENDED", null);
+        when(m.suspendedUntil()).thenReturn(java.time.Instant.parse("2026-12-25T00:00:00Z"));
+        var ex = assertThrows(BusinessException.class,
+            () -> policy.requireEligibleByEmail("a@example.com", "issuer"));
+        assertEquals("ACCOUNT_SUSPENDED", ex.getMessage());
+        assertEquals("2026-12-25T00:00:00Z", ex.getDetails().get("suspendedUntil"));
+    }
     @Test void selfRejected() { member("ACTIVE", null);
         assertEquals("INVITATION_SELF_NOT_ALLOWED", assertThrows(BusinessException.class,
             () -> policy.requireEligibleByEmail("a@example.com", "other")).getMessage()); }

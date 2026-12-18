@@ -4,6 +4,7 @@ import com.posadvance.platform.membership.api.dto.MemberSearchRequest;
 import com.posadvance.platform.membership.api.dto.MemberWorkHistory;
 import com.posadvance.platform.membership.api.dto.WorkTermResponse;
 import com.posadvance.platform.membership.api.dto.memberRole.MemberHistoricalRole;
+import com.posadvance.platform.membership.internal.accountstatus.AccountStatusGuard;
 import com.posadvance.platform.membership.internal.repository.MemberContextRepository;
 import com.posadvance.platform.membership.internal.repository.role.MemberRoleRepository;
 import com.posadvance.platform.membership.internal.repository.term.WorkTermRepository;
@@ -54,6 +55,7 @@ class MemberQueryApiImpl implements MemberQueryApi {
         Membership member = memberships.findLockedBySubject(subject)
                 .orElseThrow(() -> new BusinessException("MEMBER_NOT_FOUND", HttpStatus.FORBIDDEN));
         entityManager.refresh(member, LockModeType.PESSIMISTIC_WRITE);
+        AccountStatusGuard.requireNotLockedOrSuspended(member);
         if (!"ACTIVE".equals(member.status())) {
             throw new BusinessException("MEMBER_INACTIVE", HttpStatus.FORBIDDEN);
         }

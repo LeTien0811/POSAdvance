@@ -7,6 +7,8 @@ import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.security.SecurityUtils;
 import com.posadvance.platform.membership.api.MemberContextApi;
 import com.posadvance.platform.membership.api.dto.MemberWorkingSpaceDto;
+import com.posadvance.platform.membership.internal.accountstatus.AccountStatusGuard;
+import com.posadvance.platform.membership.internal.accountstatus.SuspensionExpiryService;
 import com.posadvance.platform.membership.internal.entity.Membership;
 import com.posadvance.platform.membership.internal.enums.AccountStatus;
 import com.posadvance.platform.membership.internal.repository.MemberContextRepository;
@@ -50,6 +52,7 @@ public class MemberContextApiImpl implements MemberContextApi {
     private final StoreQueryApi stores;
     private final EntityManager entityManager;
     private final ObjectProvider<ApprovedExecutionActorApi> approvedActors;
+    private final SuspensionExpiryService suspensionExpiry;
 
     @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}")
     private String memberIssuer;
@@ -332,6 +335,13 @@ public class MemberContextApiImpl implements MemberContextApi {
 
     private CurrentActorContext resolveWorkingContext(Membership member, MembershipDomain selector,
             String merchantId, String storeId, String issuer) {
+        // Lazy expiry: đình chỉ đã qua mốc thì mở lại (REQUIRES_NEW, khóa
+        // dòng + kiểm tra lại) rồi nạp lại entity trước khi xét trạng thái.
+        if (AccountStatusGuard.suspensionDue(member, Instant.now())
+                && suspensionExpiry.expireSuspensionIfNeeded(member.membershipId())) {
+            entityManager.refresh(member);
+        }
+        AccountStatusGuard.requireNotLockedOrSuspended(member);
         if (!"ACTIVE".equals(member.status()))
             throw denied();
         var candidates = workingContexts.findByMemberIdAndWorkingStatusIn(member.membershipId(),

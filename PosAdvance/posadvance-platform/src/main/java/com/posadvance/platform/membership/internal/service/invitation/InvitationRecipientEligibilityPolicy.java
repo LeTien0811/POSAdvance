@@ -2,6 +2,7 @@ package com.posadvance.platform.membership.internal.service.invitation;
 
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.membership.api.invitation.InvitationIdentityRules;
+import com.posadvance.platform.membership.internal.accountstatus.AccountStatusGuard;
 import com.posadvance.platform.membership.internal.entity.Membership;
 import com.posadvance.platform.membership.internal.repository.MemberContextRepository;
 import com.posadvance.platform.membership.internal.repository.working.MemberWorkingContextRepository;
@@ -51,6 +52,13 @@ public class InvitationRecipientEligibilityPolicy {
             throw conflict("MEMBER_ALREADY_WORKING");
         if (members.hasUnreconciledLegacyWork(member.membershipId()))
             throw conflict("LEGACY_WORK_RECONCILIATION_REQUIRED");
+        if (AccountStatusGuard.isAdminLocked(member)) {
+            // Khóa bởi admin: lời mời không bao giờ tự mở khóa được.
+            throw AccountStatusGuard.accountLocked();
+        }
+        if ("SUSPENDED".equals(member.status())) {
+            throw AccountStatusGuard.accountSuspended(member.suspendedUntil());
+        }
         if ("INACTIVE".equals(member.status())) {
             if (!"WORK_ENDED".equals(member.statusReason())) throw conflict("MEMBER_RESTRICTED");
         } else if (!"ACTIVE".equals(member.status())) {

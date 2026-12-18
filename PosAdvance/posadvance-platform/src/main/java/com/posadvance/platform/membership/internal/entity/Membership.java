@@ -66,6 +66,15 @@ public class Membership {
     @Column(name = "status_reason", length = 64)
     private String statusReason;
 
+    // Mốc hết hạn đình chỉ; chỉ có giá trị khi status = SUSPENDED.
+    @Column(name = "suspended_until")
+    private Instant suspendedUntil;
+
+    // ADMIN_LOCK = khóa bởi admin (INACTIVE), LIFECYCLE = INACTIVE vòng đời
+    // thường, NULL khi ACTIVE/SUSPENDED. Chặn tự kích hoạt lại ADMIN_LOCK.
+    @Column(name = "status_origin", length = 30)
+    private String statusOrigin;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;

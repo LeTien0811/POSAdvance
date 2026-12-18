@@ -13,6 +13,7 @@ import com.posadvance.platform.membership.internal.dto.session.MerchantSessionRe
 import com.posadvance.platform.membership.internal.dto.session.MerchantSessionResponse.PendingInvitation;
 import com.posadvance.platform.membership.internal.dto.workspace.MerchantWorkspaceResponse;
 import com.posadvance.platform.membership.internal.repository.invitation.InvitationQueryRepository;
+import com.posadvance.platform.membership.internal.accountstatus.SuspensionExpiryService;
 import com.posadvance.platform.membership.internal.repository.MemberContextRepository;
 import com.posadvance.platform.membership.internal.repository.working.MemberWorkingContextRepository;
 import com.posadvance.platform.group.api.GroupQueryApi;
@@ -40,6 +41,7 @@ public class MemberOnboardingService implements MemberOnboardingApi {
     private final com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi branches;
     private final PermissionQueryApi permissions;
     private final AuthorizationApi authorization;
+    private final SuspensionExpiryService suspensionExpiry;
 
     private MerchantSessionResponse noWorkspace(MerchantSessionResponse.UserInfoDto user,
             List<PendingInvitation> pending) {
@@ -66,11 +68,19 @@ public class MemberOnboardingService implements MemberOnboardingApi {
 
         if (member.isEmpty())
             return noWorkspace(user, pending);
+        // Lazy expiry trước khi xét trạng thái: đình chỉ hết hạn mở lại ngay.
+        if (suspensionExpiry.expireSuspensionIfNeeded(memberId)) {
+            member = members.findBySubject(identity.subject());
+            if (member.isEmpty())
+                return noWorkspace(user, pending);
+        }
         var identityMember = member.get();
         var currentWork = workings.findByMemberIdAndWorkingStatusIn(memberId, List.of("PENDING", "WORKING"));
         if (currentWork.size() > 1 || (!"ACTIVE".equals(identityMember.status())
                 && !("INACTIVE".equals(identityMember.status()) && currentWork.isEmpty()
-                        && memberContexts.findById(memberId).filter(item -> "WORK_ENDED".equals(item.statusReason()))
+                        && memberContexts.findById(memberId)
+                                .filter(item -> "WORK_ENDED".equals(item.statusReason())
+                                        && !"ADMIN_LOCK".equals(item.statusOrigin()))
                                 .isPresent()))) {
             return response("ACCOUNT_RESTRICTED", "Không thể xác nhận công việc hiện tại", user, List.of());
         }

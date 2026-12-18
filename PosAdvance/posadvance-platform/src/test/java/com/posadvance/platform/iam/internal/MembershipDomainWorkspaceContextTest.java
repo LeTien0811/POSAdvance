@@ -103,7 +103,8 @@ class MembershipDomainWorkspaceContextTest {
         when(approvedActors.getIfAvailable()).thenReturn(null);
 
         memberContext = new MemberContextApiImpl(
-                memberRepo, workingRepo, groups, branches, merchants, bindings, stores, em, approvedActors);
+                memberRepo, workingRepo, groups, branches, merchants, bindings, stores, em, approvedActors,
+                mock(com.posadvance.platform.membership.internal.accountstatus.SuspensionExpiryService.class));
         Field issuerField = MemberContextApiImpl.class.getDeclaredField("memberIssuer");
         issuerField.setAccessible(true);
         issuerField.set(memberContext, ISSUER);
@@ -296,7 +297,7 @@ class MembershipDomainWorkspaceContextTest {
     private void stubMember(String membershipId, String subject, String email, String status,
             MemberWorkingContext work) {
         var member = new Membership(membershipId, subject, "Staff", "QA", "Staff QA", email,
-                null, null, status, null, Instant.now(), null, 1L);
+                null, null, status, null, null, null, Instant.now(), null, 1L);
         when(memberRepo.findBySubject(subject)).thenReturn(Optional.of(member));
         when(memberRepo.findById(membershipId)).thenReturn(Optional.of(member));
         when(workingRepo.findByMemberIdAndWorkingStatusIn(eq(membershipId), any()))
@@ -347,7 +348,8 @@ class MembershipDomainWorkspaceContextTest {
                 new MerchantSummaryDto(actor.merchantId(), "Cửa Hàng Test E2E", "0101010101", MerchantStatus.ACTIVE)));
 
         return new MemberOnboardingService(memberQuery, contexts, invitations, merchantQuery, roleQuery,
-                memberRepo, identityProvider, workingRepo, groups, branches, permQuery, authApi);
+                memberRepo, identityProvider, workingRepo, groups, branches, permQuery, authApi,
+                mock(com.posadvance.platform.membership.internal.accountstatus.SuspensionExpiryService.class));
     }
 
     private WorkspaceViewController workspaceViewControllerFor(CurrentActorContext actor) {

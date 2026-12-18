@@ -12,6 +12,7 @@ import com.posadvance.platform.common.spi.NativeIdentityFenceApi;
 import com.posadvance.platform.common.spi.ScopedPermissionApi;
 
 import com.posadvance.platform.membership.api.MemberContextApi;
+import com.posadvance.platform.membership.internal.accountstatus.AccountStatusGuard;
 import com.posadvance.platform.membership.api.invitation.InvitationTokens;
 import com.posadvance.platform.membership.api.membership.MemberWriteApi;
 import com.posadvance.platform.membership.api.identity.NativeStoreIdentityApi;
@@ -148,13 +149,22 @@ public class InvitationLifecycleService {
         Membership existing = members.findBySubject(recipient.userId()).orElse(null);
         if (existing != null) {
             requireNoWork(existing.membershipId());
+            if (AccountStatusGuard.isAdminLocked(existing)) {
+                // Khóa bởi admin: nhận lời mời không tự mở khóa được.
+                throw AccountStatusGuard.accountLocked();
+            }
+            if ("SUSPENDED".equals(existing.status())) {
+                throw AccountStatusGuard.accountSuspended(existing.suspendedUntil());
+            }
             if ("INACTIVE".equals(existing.status())) {
                 if (!"WORK_ENDED".equals(existing.statusReason())) {
                     throw conflict("MEMBER_RESTRICTED");
                 }
-                // Lời mời hợp lệ cho phép kích hoạt lại, nhưng chỉ commit cùng phân công và Role mới.
+                // Lời mời hợp lệ cho phép kích hoạt lại INACTIVE vòng đời,
+                // nhưng chỉ commit cùng phân công và Role mới.
                 existing.status("ACTIVE");
                 existing.statusReason(null);
+                existing.statusOrigin(null);
                 members.saveAndFlush(existing);
             } else if (!"ACTIVE".equals(existing.status())) {
                 throw conflict("MEMBER_RESTRICTED");

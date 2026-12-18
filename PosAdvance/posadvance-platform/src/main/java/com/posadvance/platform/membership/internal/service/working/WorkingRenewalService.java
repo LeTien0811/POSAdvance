@@ -302,7 +302,8 @@ public class WorkingRenewalService {
             var member = members.lockMember(memberId, subject).orElseThrow(this::denied);
             entityManager.refresh(member, LockModeType.PESSIMISTIC_WRITE);
             if (!"ACTIVE".equals(member.status()) && !("INACTIVE".equals(member.status())
-                    && "WORK_ENDED".equals(member.statusReason())))
+                    && "WORK_ENDED".equals(member.statusReason())
+                    && !"ADMIN_LOCK".equals(member.statusOrigin())))
                 throw denied();
             writer.lockWorking(observed.getWorkingId(), memberId);
             var renewal = lock(id);
@@ -408,7 +409,8 @@ public class WorkingRenewalService {
                     .stream().anyMatch(work -> !oldWork.getWorkingId().equals(work.getWorkingId())))
                 throw conflict();
             if (!"ACTIVE".equals(member.status()) && !("INACTIVE".equals(member.status())
-                    && "WORK_ENDED".equals(member.statusReason())))
+                    && "WORK_ENDED".equals(member.statusReason())
+                    && !"ADMIN_LOCK".equals(member.statusOrigin())))
                 throw conflict();
             roles.lockRoleForScheduledActivation(renewal.getRoleId(), renewal.getWorkingScope(), branch.merchantId(),
                     branch.groupId());
@@ -424,7 +426,7 @@ public class WorkingRenewalService {
                     .workingSpaceId(oldWork.getWorkingSpaceId()).invitationDomain(oldWork.getInvitationDomain())
                     .roleId(renewal.getRoleId()).workingStart(today).workingEnd(renewal.getWorkingEnd())
                     .timeZoneId(renewal.getTimeZoneId()).workingStatus("WORKING").createdBy(system).build());
-            member.status("ACTIVE").statusReason(null);
+            member.status("ACTIVE").statusReason(null).statusOrigin(null);
             entityManager.flush();
             writer.writeHistory(next, member, branch, system, "RENEW_OPEN", null, id);
             renewal.apply(next.getWorkingId(), asOf);
@@ -477,7 +479,8 @@ public class WorkingRenewalService {
     private void requireOwnReadAccess(String memberId) {
         var member = members.findById(memberId).orElseThrow(this::denied);
         if (!"ACTIVE".equals(member.status()) && !("INACTIVE".equals(member.status())
-                && "WORK_ENDED".equals(member.statusReason())))
+                && "WORK_ENDED".equals(member.statusReason())
+                && !"ADMIN_LOCK".equals(member.statusOrigin())))
             throw denied();
         var current = workings.findByMemberIdAndWorkingStatusIn(memberId, List.of("PENDING", "WORKING"));
         if (current.size() > 1)

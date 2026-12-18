@@ -62,6 +62,9 @@ class MemberProfileMailWorker {
     }
 
     static Rendered render(ClaimedMail mail) {
+        if ("ACCOUNT_STATUS".equals(mail.fieldKind())) {
+            return renderAccountStatus(mail);
+        }
         String fieldLabel = "PHONE".equals(mail.fieldKind()) ? "Số điện thoại" : "Họ tên";
         String subject = "Thông tin tài khoản của bạn vừa được cập nhật";
         String plain = """
@@ -77,6 +80,23 @@ class MemberProfileMailWorker {
                 TIME_FORMAT.format(mail.createdAt()), fieldLabel,
                 mail.beforeValue(), mail.afterValue(),
                 mail.reason() == null ? "" : mail.reason());
+        String html = "<p>" + escapeHtml(plain).replace("\n", "<br>") + "</p>";
+        return new Rendered(subject, html, plain);
+    }
+
+    // Mail trạng thái tài khoản: không chứa lý do khóa/đình chỉ.
+    private static Rendered renderAccountStatus(ClaimedMail mail) {
+        String subject = "Trạng thái tài khoản POSAdvance của bạn vừa thay đổi";
+        String plain = """
+                Xin chào %s,
+
+                %s vừa cập nhật trạng thái tài khoản của bạn lúc %s.
+
+                Trạng thái: %s -> %s
+
+                Nếu đây không phải yêu cầu của bạn, vui lòng liên hệ quản lý hoặc quản trị hệ thống POSAdvance.
+                """.formatted(mail.memberName(), mail.actorDisplay(),
+                TIME_FORMAT.format(mail.createdAt()), mail.beforeValue(), mail.afterValue());
         String html = "<p>" + escapeHtml(plain).replace("\n", "<br>") + "</p>";
         return new Rendered(subject, html, plain);
     }

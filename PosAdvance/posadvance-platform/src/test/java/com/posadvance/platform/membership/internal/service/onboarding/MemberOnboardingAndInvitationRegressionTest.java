@@ -83,7 +83,8 @@ class MemberOnboardingAndInvitationRegressionTest {
 
         service = new MemberOnboardingService(
                 members, contexts, invitations, merchants, roles, memberContexts,
-                identities, workings, groups, branches, permissions, authorization);
+                identities, workings, groups, branches, permissions, authorization,
+                mock(com.posadvance.platform.membership.internal.accountstatus.SuspensionExpiryService.class));
 
         Jwt jwt = new Jwt("token-value", Instant.now().minusSeconds(60), Instant.now().plusSeconds(300),
                 Map.of("alg", "RS256"),

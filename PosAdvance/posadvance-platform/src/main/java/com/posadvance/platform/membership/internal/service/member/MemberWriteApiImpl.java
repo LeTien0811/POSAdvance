@@ -5,6 +5,7 @@ import com.posadvance.platform.common.security.SecurityUtils;
 import com.posadvance.platform.common.spi.NativeIdentityFenceApi;
 import com.posadvance.platform.membership.api.membership.MemberWriteApi;
 import com.posadvance.platform.membership.api.MemberOnboardingApi;
+import com.posadvance.platform.membership.internal.accountstatus.SuspensionExpiryService;
 import com.posadvance.platform.membership.internal.repository.membership.MembershipIdentityJdbcRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -28,6 +29,7 @@ class MemberWriteApiImpl implements MemberWriteApi {
     private final Keycloak keycloak;
     private final MemberOnboardingApi onboarding;
     private final NativeIdentityFenceApi identities;
+    private final SuspensionExpiryService suspensionExpiry;
 
     @Value("${keycloak.realm}")
     private String realm;
@@ -76,14 +78,19 @@ class MemberWriteApiImpl implements MemberWriteApi {
         String verifiedLastName = lastName;
         return identities.withinUsers(
                 List.of(subject),
-                () -> memberships.upsertVerifiedIdentity(
-                        subject,
-                        verifiedFirstName,
-                        verifiedLastName,
-                        fullName,
-                        email,
-                        allowInactiveOwner,
-                        jwt.getIssuedAt()));
+                () -> {
+                    // Đình chỉ đã hết hạn thì mở lại trước khi resolve; còn
+                    // hạn/khóa admin sẽ bị upsert chặn với mã lỗi riêng.
+                    suspensionExpiry.expireSuspensionIfNeededBySubject(subject);
+                    return memberships.upsertVerifiedIdentity(
+                            subject,
+                            verifiedFirstName,
+                            verifiedLastName,
+                            fullName,
+                            email,
+                            allowInactiveOwner,
+                            jwt.getIssuedAt());
+                });
     }
 
     @Override

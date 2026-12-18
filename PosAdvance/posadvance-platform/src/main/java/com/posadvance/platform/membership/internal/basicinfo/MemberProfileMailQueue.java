@@ -54,6 +54,17 @@ public final class MemberProfileMailQueue {
                 actorDisplay, beforeFullName, afterFullName, reason);
     }
 
+    /**
+     * Mail trạng thái tài khoản (khóa/mở khóa/đình chỉ/gỡ/hết hạn): chỉ ghi
+     * trạng thái trước/sau, không bao giờ chứa lý do (lý do nằm trong audit).
+     */
+    public static void enqueueAccountStatus(JdbcTemplate jdbc, String correlationId, String membershipId,
+            String recipientEmail, String memberName, String actorDisplay,
+            String beforeStatus, String afterStatus) {
+        enqueue(jdbc, correlationId, "ACCOUNT_STATUS", membershipId, recipientEmail, memberName,
+                actorDisplay, beforeStatus, afterStatus, null);
+    }
+
     private static void enqueue(JdbcTemplate jdbc, String correlationId, String fieldKind,
             String membershipId, String recipientEmail, String memberName, String actorDisplay,
             String beforeValue, String afterValue, String reason) {

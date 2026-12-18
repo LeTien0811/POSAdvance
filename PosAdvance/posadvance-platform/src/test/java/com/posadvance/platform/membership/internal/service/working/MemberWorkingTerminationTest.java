@@ -62,7 +62,7 @@ class MemberWorkingTerminationTest {
                 "MERCHANT_OWNER", MembershipDomain.MERCHANT, null, null, null, 1L, "assignment", 1L,
                 "realm", "ACTIVE", null, null);
         member = new Membership("member", "staff-subject", null, null, null, null, null, null,
-                "ACTIVE", null, null, null, 0L);
+                "ACTIVE", null, null, null, null, null, 0L);
         work = MemberWorkingContext.builder().workingId("work").memberId("member").workingSpaceId("merchant")
                 .workingScope("MERCHANT").memberType("STAFF").roleId("role")
                 .workingStart(LocalDate.of(2026, 1, 1)).timeZoneId("Asia/Ho_Chi_Minh")
@@ -72,7 +72,8 @@ class MemberWorkingTerminationTest {
         when(members.findById("member")).thenReturn(Optional.of(member));
         when(members.lockMember("member", "staff-subject")).thenReturn(Optional.of(member));
         when(members.lockMember("manager", "manager-subject")).thenReturn(Optional.of(new Membership(
-                "manager", "manager-subject", null, null, null, null, null, null, "ACTIVE", null, null, null, 1L)));
+                "manager", "manager-subject", null, null, null, null, null, null, "ACTIVE", null, null, null,
+                null, null, 1L)));
         when(workings.lockById("work")).thenReturn(Optional.of(work));
         when(branches.findActiveMerchantBranch("merchant"))
                 .thenReturn(Optional.of(new OrganizationBranchApi.Branch(null, "merchant", null)));

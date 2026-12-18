@@ -192,7 +192,12 @@ class StoreAssignmentApiImpl implements StoreAssignmentQueryApi, StoreAssignment
                 active.setRevokedBy(actor.membershipId());
                 roleAudit.recordMemberRoleChange(current.membershipId(), active.getRoleId(), "ROLE_TERMINATION", active.getRoleId(), null);
             }
-            member.status("INACTIVE");
+            // Chỉ ACTIVE mới xuống INACTIVE vòng đời; khóa admin/đình chỉ
+            // không bị chấm dứt phân công ghi đè mất origin/mốc hết hạn.
+            if ("ACTIVE".equals(member.status())) {
+                member.status("INACTIVE");
+                member.statusOrigin("LIFECYCLE");
+            }
             nativeIdentity.recompute(current.subject());
             var audit = new StoreAuditApi.Entry();
             audit.setStoreId(storeId);

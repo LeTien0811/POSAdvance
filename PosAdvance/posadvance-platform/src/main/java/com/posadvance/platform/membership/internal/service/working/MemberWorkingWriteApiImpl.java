@@ -450,9 +450,12 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
     }
 
     private void markMemberWithoutWork(Membership member) {
+        // Chỉ ACTIVE mới xuống INACTIVE vòng đời; khóa admin/đình chỉ giữ
+        // nguyên trạng thái và origin, không bị chấm dứt công việc ghi đè.
         if ("ACTIVE".equals(member.status())) {
             member.status("INACTIVE");
             member.statusReason("WORK_ENDED");
+            member.statusOrigin("LIFECYCLE");
         }
     }
 
@@ -479,6 +482,7 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
             }
             member.status("INACTIVE");
             member.statusReason("MANAGER_SUSPENSION");
+            member.statusOrigin("LIFECYCLE");
         });
     }
 
@@ -487,6 +491,7 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
     public WorkingContextView activateMember(String workingId, String reason) {
         return modify(workingId, "MEMBERSHIP_MANAGEMENT", reason, (work, member) -> {
             if (!"INACTIVE".equals(member.status()) || !"MANAGER_SUSPENSION".equals(member.statusReason())
+                    || "ADMIN_LOCK".equals(member.statusOrigin())
                     || !"WORKING".equals(work.getWorkingStatus())) {
                 throw new BusinessException("MEMBER_ACTIVATION_NOT_ALLOWED", HttpStatus.CONFLICT);
             }
@@ -497,6 +502,7 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
             roles.lockAssignableRole(work.getRoleId(), member.membershipId(), work.getWorkingScope(), work.getWorkingSpaceId());
             member.status("ACTIVE");
             member.statusReason(null);
+            member.statusOrigin(null);
         });
     }
 

@@ -32,8 +32,25 @@ public class WorkspaceViewController {
     private final com.posadvance.platform.authorization.api.workspace.WorkspaceAccessApi workspace;
     private final com.posadvance.platform.store.api.StoreQueryApi stores;
     private final com.posadvance.platform.authorization.api.permission.PermissionQueryApi permissionQuery;
+    private final com.posadvance.platform.group.api.GroupQueryApi groups;
+    private final com.posadvance.platform.merchant.api.merchant.MerchantQueryApi merchants;
+    private final com.posadvance.platform.authorization.api.role.BusinessRoleQueryApi roleQuery;
 
     public record View(String id, List<String> actions) {
+    }
+
+    /** Một mắt xích breadcrumb ngữ cảnh: cấp, mã và tên hiển thị. */
+    public record BreadcrumbItem(String type, String id, String name) {
+    }
+
+    /**
+     * WorkingContext WC-03: nguồn sự thật ngữ cảnh cho UI theo tab.
+     * permissions là quyền hiệu lực đã expand MANAGE gồm READ bằng cùng
+     * EffectivePermissions với lớp enforce; cờ view cũ vẫn giữ chuyển tiếp.
+     */
+    public record WorkingContext(String contextType, String groupId, String merchantId, String storeId,
+            List<BreadcrumbItem> breadcrumb, List<String> allowedContextTypes, List<String> roleCodes,
+            List<String> permissions) {
     }
 
     public record StoreChoice(String storeId, String storeName) {
@@ -42,7 +59,7 @@ public class WorkspaceViewController {
     public record WorkspaceViews(String merchantId, String storeId, String groupId, String membershipId,
             String membershipType, String membershipScope, boolean merchantViewAllowed, boolean groupViewAllowed,
             boolean owner, List<StoreChoice> stores, List<View> views, MembershipDomain membershipDomain,
-            String subjectId) {
+            String subjectId, WorkingContext workingContext) {
 
         /**
          * Giữ tương thích cho các caller/test cũ chưa truyền membershipDomain hoặc
@@ -52,7 +69,7 @@ public class WorkspaceViewController {
                 String membershipType, String membershipScope, boolean merchantViewAllowed, boolean groupViewAllowed,
                 boolean owner, List<StoreChoice> stores, List<View> views) {
             this(merchantId, storeId, groupId, membershipId, membershipType, membershipScope,
-                    merchantViewAllowed, groupViewAllowed, owner, stores, views, null, null);
+                    merchantViewAllowed, groupViewAllowed, owner, stores, views, null, null, null);
         }
 
         /**
@@ -63,7 +80,19 @@ public class WorkspaceViewController {
                 String membershipType, String membershipScope, boolean merchantViewAllowed, boolean groupViewAllowed,
                 boolean owner, List<StoreChoice> stores, List<View> views, MembershipDomain membershipDomain) {
             this(merchantId, storeId, groupId, membershipId, membershipType, membershipScope,
-                    merchantViewAllowed, groupViewAllowed, owner, stores, views, membershipDomain, null);
+                    merchantViewAllowed, groupViewAllowed, owner, stores, views, membershipDomain, null, null);
+        }
+
+        /**
+         * Giữ tương thích cho caller/test đã truyền subjectId nhưng chưa truyền
+         * workingContext WC-03.
+         */
+        public WorkspaceViews(String merchantId, String storeId, String groupId, String membershipId,
+                String membershipType, String membershipScope, boolean merchantViewAllowed, boolean groupViewAllowed,
+                boolean owner, List<StoreChoice> stores, List<View> views, MembershipDomain membershipDomain,
+                String subjectId) {
+            this(merchantId, storeId, groupId, membershipId, membershipType, membershipScope,
+                    merchantViewAllowed, groupViewAllowed, owner, stores, views, membershipDomain, subjectId, null);
         }
     }
 
@@ -87,9 +116,13 @@ public class WorkspaceViewController {
                     .systemViews(granted).stream()
                     .map(view -> new View(view.id(), view.actions()))
                     .toList();
+            var systemContext = new WorkingContext("SYSTEM", null, null, null, List.of(),
+                    List.of("SYSTEM"), ownRoleCodes(),
+                    com.posadvance.platform.authorization.api.permission.EffectivePermissions
+                            .expand(granted));
             return new WorkspaceViews(null, null, null, actor.membershipId(), actor.membershipType(),
                     "SYSTEM", false, false, false, List.of(), systemViews, actor.membershipDomain(),
-                    actor.subject());
+                    actor.subject(), systemContext);
         }
         String selectedStore = storeId == null ? actor.storeId() : storeId;
         if (selectedStore != null) {
@@ -230,10 +263,57 @@ public class WorkspaceViewController {
         String presentationScope = "GROUP".equals(actor.membershipScope()) && actor.merchantId() != null
                 ? "MERCHANT"
                 : actor.membershipScope();
+        var workingContext = buildWorkingContext(actor, selectedStore, presentationScope,
+                groupWorkspaceAllowed, choices);
         return new WorkspaceViews(actor.merchantId(), selectedStore, actor.groupId(), actor.membershipId(),
                 actor.membershipType(), presentationScope, "MERCHANT".equals(presentationScope),
                 groupWorkspaceAllowed, actor.assignmentOwner(), List.copyOf(choices), List.copyOf(views),
-                actor.membershipDomain(), actor.subject());
+                actor.membershipDomain(), actor.subject(), workingContext);
+    }
+
+    /**
+     * Dựng WorkingContext WC-03 từ actor đã xác minh: breadcrumb lấy tên qua
+     * Query API của module sở hữu, permissions expand MANAGE gồm READ bằng
+     * cùng EffectivePermissions với lớp enforce.
+     */
+    private WorkingContext buildWorkingContext(CurrentActorContext actor, String selectedStore,
+            String presentationScope, boolean groupWorkspaceAllowed, List<StoreChoice> choices) {
+        String contextType = selectedStore != null ? "STORE" : presentationScope;
+        var breadcrumb = new ArrayList<BreadcrumbItem>();
+        if (actor.groupId() != null) {
+            groups.findById(actor.groupId())
+                    .ifPresent(group -> breadcrumb.add(new BreadcrumbItem("GROUP", group.groupId(), group.name())));
+        }
+        if (actor.merchantId() != null) {
+            merchants.findById(actor.merchantId()).ifPresent(merchant -> breadcrumb
+                    .add(new BreadcrumbItem("MERCHANT", merchant.merchantId(), merchant.displayName())));
+        }
+        if (selectedStore != null) {
+            stores.findStoreById(selectedStore).ifPresent(store -> breadcrumb
+                    .add(new BreadcrumbItem("STORE", store.storeId(), store.storeName())));
+        }
+        var allowed = new ArrayList<String>();
+        if (groupWorkspaceAllowed) {
+            allowed.add("GROUP");
+        }
+        if (!"STORE".equals(actor.membershipScope())
+                && (actor.merchantId() != null || "GROUP".equals(actor.membershipScope()))) {
+            allowed.add("MERCHANT");
+        }
+        if (selectedStore != null || !choices.isEmpty() || "GROUP".equals(actor.membershipScope())) {
+            allowed.add("STORE");
+        }
+        var grantedCodes = permissionQuery.findOwnActivePermissions(actor).stream()
+                .map(PermissionsResponse::getCode).toList();
+        return new WorkingContext(contextType, actor.groupId(), actor.merchantId(), selectedStore,
+                List.copyOf(breadcrumb), List.copyOf(allowed), ownRoleCodes(),
+                com.posadvance.platform.authorization.api.permission.EffectivePermissions.expand(grantedCodes));
+    }
+
+    private List<String> ownRoleCodes() {
+        return roleQuery.findOwnActiveRole()
+                .map(role -> role.getCode() == null ? List.<String>of() : List.of(role.getCode()))
+                .orElse(List.of());
     }
 
     private boolean allows(CurrentActorContext actor, String permission, String type, String id, String storeId) {

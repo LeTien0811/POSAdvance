@@ -1,0 +1,52 @@
+package com.posadvance.platform.authorization.api.permission;
+
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Expand quyền hiệu lực dùng chung cho DTO WorkingContext và lớp enforce API
+ * (WC-03): MANAGE bao gồm READ theo chuẩn Owner 2026-12-18.
+ *
+ * Chỉ áp dụng cho cặp mã chuẩn mới đã có cả hai mã trong catalogue
+ * (MEMBER, SYSTEM_MEMBER). Không cắt chuỗi mù quáng với mã legacy
+ * (ví dụ STAFF_MANAGE/STAFF_READ chưa được Owner chốt ngữ nghĩa bao gồm),
+ * tránh tự cấp quyền đọc ngoài quyết định.
+ */
+public final class EffectivePermissions {
+
+    private static final Map<String, String> MANAGE_INCLUDES_READ = Map.of(
+            "MEMBER_MANAGE", "MEMBER_READ",
+            "SYSTEM_MEMBER_MANAGE", "SYSTEM_MEMBER_READ");
+
+    private EffectivePermissions() {
+    }
+
+    /** Tập mã hiệu lực: mã được cấp thật cộng mã READ suy ra từ MANAGE chuẩn. */
+    public static List<String> expand(Collection<String> grantedCodes) {
+        var effective = new LinkedHashSet<String>();
+        if (grantedCodes != null) {
+            for (String code : grantedCodes) {
+                if (code != null && !code.isBlank()) {
+                    effective.add(code);
+                }
+            }
+        }
+        for (String code : List.copyOf(effective)) {
+            String read = MANAGE_INCLUDES_READ.get(code);
+            if (read != null) {
+                effective.add(read);
+            }
+        }
+        return List.copyOf(effective);
+    }
+
+    /** Enforce: action được thỏa nếu cấp trực tiếp hoặc suy ra từ MANAGE chuẩn. */
+    public static boolean satisfies(Collection<String> grantedCodes, String action) {
+        if (action == null || grantedCodes == null) {
+            return false;
+        }
+        return expand(grantedCodes).contains(action);
+    }
+}

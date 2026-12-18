@@ -4,6 +4,7 @@ import com.posadvance.platform.authorization.api.AuthorizationApi;
 import com.posadvance.platform.authorization.api.dto.authorization.AuthorizationDecisionDto;
 import com.posadvance.platform.authorization.api.dto.authorization.LocalAuthorizationDecisionDto;
 import com.posadvance.platform.authorization.api.dto.permission.PermissionsResponse;
+import com.posadvance.platform.authorization.api.permission.EffectivePermissions;
 import com.posadvance.platform.authorization.api.permission.PermissionQueryApi;
 import com.posadvance.platform.authorization.internal.entity.BusinessRoles;
 import com.posadvance.platform.authorization.internal.entity.Permissions;
@@ -227,7 +228,10 @@ public class AuthorizationApiImpl implements AuthorizationApi {
         boolean baseline = StoreStaffBaseline.ACTIONS.contains(action)
                 && StoreStaffBaseline.eligible(actor, working.get(), selectedStore)
                 && permissionRepository.findByCode(action).filter(StoreStaffBaseline::configured).isPresent();
-        if (!baseline && activePermissions.stream().noneMatch(permission -> action.equals(permission.getCode()))) {
+        // WC-03: MANAGE chuẩn bao gồm READ ở chính lớp enforce, dùng chung
+        // EffectivePermissions với DTO WorkingContext để UI và API không lệch.
+        if (!baseline && !EffectivePermissions.satisfies(
+                activePermissions.stream().map(PermissionsResponse::getCode).toList(), action)) {
             return AuthorizationDecisionDto.deny("PERMISSION_DENIED");
         }
         if (!shiftAllows(actor, action, selectedStore, activePermissions)) {
@@ -308,10 +312,12 @@ public class AuthorizationApiImpl implements AuthorizationApi {
                         com.posadvance.platform.common.security.SecurityUtils.SYSTEM_KEYCLOAK_ROLE)) {
             return AuthorizationDecisionDto.deny("SYSTEM_MEMBERSHIP_INVALID");
         }
-        for (PermissionsResponse permission : permissions.findOwnActivePermissions(actor)) {
-            if (action.equals(permission.getCode())) {
-                return AuthorizationDecisionDto.permit(null, actor.membershipId(), actor.membershipType());
-            }
+        // WC-03: SYSTEM_MEMBER_MANAGE bao gồm SYSTEM_MEMBER_READ khi enforce,
+        // cùng quy tắc expand với DTO WorkingContext.
+        var grantedCodes = permissions.findOwnActivePermissions(actor).stream()
+                .map(PermissionsResponse::getCode).toList();
+        if (EffectivePermissions.satisfies(grantedCodes, action)) {
+            return AuthorizationDecisionDto.permit(null, actor.membershipId(), actor.membershipType());
         }
         return AuthorizationDecisionDto.deny("PERMISSION_DENIED");
     }

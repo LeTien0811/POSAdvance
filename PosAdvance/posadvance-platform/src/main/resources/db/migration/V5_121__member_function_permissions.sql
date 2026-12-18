@@ -13,7 +13,7 @@ VALUES
  ('v5-121-member-read','MEMBER_READ','MEMBER','READ','POSADVANCE',
   'Xem danh sách member trong phạm vi Group/Merchant/Store của actor','ACTIVE','BUSINESS',true,'REDELEGABLE',now(),now()),
  ('v5-121-member-manage','MEMBER_MANAGE','MEMBER','MANAGE','POSADVANCE',
-  'Quản lý member trong phạm vi Group/Merchant/Store của actor','ACTIVE','BUSINESS',true,'PROTECTED',now(),now())
+  'Quản lý member trong phạm vi Group/Merchant/Store của actor','ACTIVE','BUSINESS',false,'PROTECTED',now(),now())
 ON CONFLICT (code) DO NOTHING;
 
 INSERT INTO authorization_schema.role_permissions_assignment

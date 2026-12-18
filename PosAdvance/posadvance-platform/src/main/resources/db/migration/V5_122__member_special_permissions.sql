@@ -10,9 +10,9 @@ VALUES
  ('v5-122-system-member-password-reset','SYSTEM_MEMBER_PASSWORD_RESET','SYSTEM_MEMBER','PASSWORD_RESET','POSADVANCE',
   'Cấp lại mật khẩu member toàn hệ thống qua email xác thực','ACTIVE','SYSTEM',false,'SYSTEM_ONLY',now(),now()),
  ('v5-122-member-suspend','MEMBER_SUSPEND','MEMBER','SUSPEND','POSADVANCE',
-  'Đình chỉ member trong phạm vi Group/Merchant/Store của actor','ACTIVE','BUSINESS',true,'PROTECTED',now(),now()),
+  'Đình chỉ member trong phạm vi Group/Merchant/Store của actor','ACTIVE','BUSINESS',false,'PROTECTED',now(),now()),
  ('v5-122-member-password-reset','MEMBER_PASSWORD_RESET','MEMBER','PASSWORD_RESET','POSADVANCE',
-  'Cấp lại mật khẩu member trong phạm vi của actor qua email xác thực','ACTIVE','BUSINESS',true,'PROTECTED',now(),now())
+  'Cấp lại mật khẩu member trong phạm vi của actor qua email xác thực','ACTIVE','BUSINESS',false,'PROTECTED',now(),now())
 ON CONFLICT (code) DO NOTHING;
 
 INSERT INTO authorization_schema.role_permissions_assignment

@@ -6,6 +6,7 @@ import { WorkspaceAuthorization } from '../../authorization/authorization.model'
 import { StoreResponse } from './store-management.service';
 export const STORE_STORAGE_KEY = 'finpos_current_store_id';
 export const MERCHANT_SCOPE_STORAGE_VALUE = 'ALL';
+export const GROUP_SCOPE_STORAGE_VALUE = 'GROUP';
 
 @Injectable({ providedIn: 'root' })
 export class StoreContextService {
@@ -23,6 +24,10 @@ export class StoreContextService {
   readonly currentStoreId = computed(() => this.active()?.storeId ?? null);
   readonly isStoreSelected = computed(() => !!this.currentStoreId());
   readonly isMerchantScope = computed(() => this.scopeMode() === 'MERCHANT');
+  readonly isGroupScope = computed(() => this.scopeMode() === 'GROUP');
+  // WC-02: merchant đang chọn chỉ có nghĩa ngoài cấp GROUP; lên GROUP xóa sạch.
+  readonly activeMerchantId = computed(() =>
+    this.scopeMode() === 'GROUP' ? null : this.merchantId());
 
   readonly contextType = this.scopeMode.asReadonly();
 
@@ -83,6 +88,14 @@ export class StoreContextService {
     );
     const active = context.stores.find((s) => s.storeId === context.storeId);
     this.active.set(active ? this.choices().find((s) => s.storeId === active.storeId)! : null);
+    // WC-02: F5 giữ cấp GROUP đã chọn theo tab, chỉ khi actor thật sự có
+    // quyền Group; lựa chọn cũ của tài khoản khác bị bỏ qua.
+    if (this.savedScope() === GROUP_SCOPE_STORAGE_VALUE
+        && context.membershipScope === 'GROUP' && context.groupViewAllowed) {
+      this.active.set(null);
+      this.scopeMode.set('GROUP');
+      return;
+    }
     this.scopeMode.set(
       this.getScope(
         context.membershipScope,
@@ -93,9 +106,14 @@ export class StoreContextService {
   }
 
   preferredStoreId(): string | null {
+    const value = this.savedScope();
+    return value && value !== 'ALL' && value !== GROUP_SCOPE_STORAGE_VALUE ? value : null;
+  }
+  // WC-02: sessionStorage theo tab, localStorage chỉ fallback tab mới.
+  private savedScope(): string | null {
     try {
-      const value = localStorage.getItem(this.storageKey());
-      return value && value !== 'ALL' ? value : null;
+      return sessionStorage.getItem(this.storageKey())
+        ?? localStorage.getItem(this.storageKey());
     } catch {
       return null;
     }
@@ -134,8 +152,18 @@ export class StoreContextService {
   clearStoreSelection() {
     return this.selectMerchantScope();
   }
+  // WC-02: đối xứng setCurrentStore/selectMerchantScope cho cấp GROUP.
+  selectGroupScope(): boolean {
+    if (!this.groupViewAllowed()) return false;
+    this.auth.workspace.invalidateRequests();
+    this.active.set(null);
+    this.scopeMode.set('GROUP');
+    this.save(GROUP_SCOPE_STORAGE_VALUE);
+    return true;
+  }
 
   reset(clearRequestStore = true): void {
+    this.clearSavedScope();
     this.active.set(null);
     this.choices.set([]);
     this.merchantId.set(null);
@@ -157,9 +185,17 @@ export class StoreContextService {
   }
   private save(value: string) {
     try {
+      sessionStorage.setItem(this.storageKey(), value);
       localStorage.setItem(this.storageKey(), value);
     } catch {
       this.errorMessage.set('Không thể lưu lựa chọn cửa hàng trong trình duyệt.');
     }
+  }
+  // WC-02: xóa lựa chọn workspace khi đăng xuất, tránh tài khoản sau thừa hưởng.
+  clearSavedScope(): void {
+    try {
+      sessionStorage.removeItem(this.storageKey());
+      localStorage.removeItem(this.storageKey());
+    } catch { /* trình duyệt chặn storage thì bỏ qua */ }
   }
 }

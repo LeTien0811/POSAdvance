@@ -290,8 +290,9 @@ export class DashboardNavComponent implements OnInit {
     this.showWorkspaceModal.set(false);
     this.showStoreDropdown.set(false);
     this.authService.enterGroupSpace?.();
+    this.storeContext.selectGroupScope();
     this.authorization.invalidate();
-    void this.router.navigateByUrl('/workspace-start');
+    void this.router.navigateByUrl('/dashboard/business');
   }
 
   switchMerchant(merchantId: string | null): void {

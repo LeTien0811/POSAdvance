@@ -82,7 +82,10 @@ public class SecurityConfig {
                 || method == HttpMethod.OPTIONS || method == HttpMethod.TRACE;
         boolean mobileExchange = method == HttpMethod.POST
                 && "/api/v1/auth/mobile/exchange".equals(path);
-        return !safeMethod && !mobileExchange;
+        // Endpoint nội bộ Core -> Gateway xác thực bằng shared secret riêng, không cookie/CSRF.
+        boolean internalRefresh = method == HttpMethod.POST
+                && "/internal/session-refresh".equals(path);
+        return !safeMethod && !mobileExchange && !internalRefresh;
     }
 
     // Contract Spring Security: ServerWebExchangeMatcher.matches trả
@@ -242,6 +245,7 @@ public class SecurityConfig {
                         .pathMatchers("/actuator/**").denyAll()
                         .pathMatchers("/api/v1/public/**").permitAll()
                         .pathMatchers("/api/v1/auth/mobile/start", "/api/v1/auth/mobile/exchange").permitAll()
+                        .pathMatchers(HttpMethod.POST, "/internal/session-refresh").permitAll()
                         .anyExchange().authenticated())
                 .requestCache(cache -> cache.requestCache(NoOpServerRequestCache.getInstance()))
                 // Lưu Portal đích vào session nếu người dùng đi thẳng tới

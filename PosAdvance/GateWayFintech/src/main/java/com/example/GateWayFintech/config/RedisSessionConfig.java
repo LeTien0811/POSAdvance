@@ -3,13 +3,13 @@ package com.example.GateWayFintech.config;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.session.data.redis.config.annotation.web.server.EnableRedisWebSession;
+import org.springframework.session.data.redis.config.annotation.web.server.EnableRedisIndexedWebSession;
 import org.springframework.web.server.session.CookieWebSessionIdResolver;
 import org.springframework.web.server.session.WebSessionIdResolver;
 
 /** Kích hoạt lưu WebSession của BFF Gateway vào Redis thay cho bộ nhớ cục bộ (Spring Boot 4.1). */
 @Configuration
-@EnableRedisWebSession
+@EnableRedisIndexedWebSession
 public class RedisSessionConfig {
 
     @Bean

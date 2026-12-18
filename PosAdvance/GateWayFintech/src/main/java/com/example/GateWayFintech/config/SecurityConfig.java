@@ -8,7 +8,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.cloud.gateway.filter.GlobalFilter;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
@@ -348,6 +351,27 @@ public class SecurityConfig {
                         .logoutSuccessHandler(oidcLogoutSuccessHandler()));
 
         return http.build();
+    }
+
+    /**
+     * CORS kết thúc tại BFF: sau khi Gateway đã xét Origin/CSRF, gỡ header
+     * CORS của trình duyệt trước khi chuyển xuống Core/Machine. Nếu giữ
+     * Origin (vd http://localhost:4201), Core xét CORS lần hai theo
+     * app.cors-allowed-origins (mặc định rỗng) và trả 403
+     * "Invalid CORS request" dù Gateway đã cho qua.
+     */
+    @Bean
+    public GlobalFilter stripBrowserCorsHeadersForDownstream() {
+        return (exchange, chain) -> {
+            ServerHttpRequest downstreamRequest = exchange.getRequest().mutate()
+                    .headers(headers -> {
+                        headers.remove(HttpHeaders.ORIGIN);
+                        headers.remove(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD);
+                        headers.remove(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS);
+                    })
+                    .build();
+            return chain.filter(exchange.mutate().request(downstreamRequest).build());
+        };
     }
 
     @Bean

@@ -38,6 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
         "keycloak.realm=posadvance-qa",
         "keycloak.client-id=qa",
         "keycloak.client-secret=qa",
+        "identity.keycloak.client-id=qa-identity-client",
+        "identity.keycloak.client-secret=qa-identity-secret-not-real",
         "staff.invitation.token-key=qa-ephemeral-invitation-key-longer-than-32-chars",
         "finance.security.aes-secret-key=0123456789abcdef0123456789abcdef"
 })

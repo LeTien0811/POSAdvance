@@ -67,6 +67,8 @@ import static org.mockito.Mockito.when;
         "keycloak.realm=posadvance-qa",
         "keycloak.client-id=qa",
         "keycloak.client-secret=qa",
+        "identity.keycloak.client-id=qa-identity-client",
+        "identity.keycloak.client-secret=qa-identity-secret-not-real",
         "inventory.reservation.checkout-admission-enabled=true",
         "inventory.reservation.payment-ttl-minutes=30"
 })

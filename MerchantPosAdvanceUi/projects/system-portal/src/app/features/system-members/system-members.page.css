@@ -1,0 +1,20 @@
+:host { display:block; color:var(--text-primary,var(--color-text-primary)); }
+    h1,h2,p { margin:0; } h1 { font-size:1.65rem; } h2 { font-size:1.05rem; }
+    .heading { display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; flex-wrap:wrap; }
+    .eyebrow { font-size:.72rem; letter-spacing:.08em; font-weight:600; color:var(--text-muted,var(--color-text-secondary)); margin-bottom:.5rem; }
+    .muted { color:var(--text-muted,var(--color-text-secondary)); font-size:.85rem; line-height:1.5; margin-top:.35rem; }
+    .surface { margin-top:1rem; border:1px solid var(--border-subtle,var(--color-border-subtle)); background:var(--surface-card,var(--color-surface)); border-radius:.75rem; padding:1.2rem; }
+    .guide summary { cursor:pointer; font-weight:600; } .guide li { margin:.55rem 0; line-height:1.5; }
+    .actions { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; }
+    .editor form { display:grid; gap:.65rem; max-width:40rem; margin-top:1rem; }
+    .editor label { font-weight:600; font-size:.85rem; }
+    input,select,textarea { border:1px solid var(--border-default,var(--color-border-subtle)); border-radius:.4rem; padding:.65rem .75rem; color:inherit; background:var(--surface-ground,var(--color-canvas)); font:inherit; min-width:0; }
+    .table-heading input { width:min(100%,23rem); } .scroll { overflow:auto; margin-top:1rem; }
+    table { width:100%; border-collapse:collapse; text-align:left; font-size:.875rem; }
+    th,td { padding:.8rem .65rem; border-bottom:1px solid var(--border-subtle,var(--color-border-subtle)); vertical-align:middle; }
+    th { color:var(--text-muted,var(--color-text-secondary)); font-size:.78rem; }
+    .subject { display:block; font-family:var(--font-mono,monospace); overflow-wrap:anywhere; }
+    .state { font-weight:600; } .state.active { color:var(--color-brand-primary); }
+    .error { border-left:3px solid var(--color-danger,#b42318); } .notice { border-left:3px solid var(--color-brand-primary); }
+    button:disabled { opacity:.55; cursor:not-allowed; }
+    @media(max-width:700px){ .surface { padding:.85rem; } th,td { min-width:8rem; } }

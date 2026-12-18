@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { SystemMembersApi } from './system-members.page';
+import { SystemMembersApi } from './system-members.api';
 import { environment } from '../../core/environment';
 
 describe('SystemMembersApi', () => {

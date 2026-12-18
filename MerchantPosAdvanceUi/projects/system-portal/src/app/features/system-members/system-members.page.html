@@ -1,0 +1,96 @@
+<header class="heading">
+      <div><p class="eyebrow">QUẢN TRỊ HỆ THỐNG / NHÂN SỰ</p>
+        <h1>Nhân viên hệ thống</h1>
+        <p class="muted">Quản lý membership và vai trò của danh tính Keycloak đã được cấp hợp lệ.</p>
+      </div>
+      @if (canAccess()) {
+        <div class="actions">
+          <button class="btn-md btn-secondary" type="button" (click)="load()" [disabled]="loading() || busy()">Làm mới</button>
+          <button class="btn-md btn-primary" type="button" (click)="open('create')" [disabled]="!actor() || loading() || busy()">Thêm nhân viên</button>
+        </div>
+      }
+    </header>
+    <details class="surface guide">
+      <summary>Hướng dẫn khởi tạo và cấp quyền nhân viên hệ thống</summary>
+      <ol>
+        <li>Admin đầu tiên phải được khởi tạo bằng CLI bootstrap có phê duyệt và xác minh Keycloak, ngoài System Portal.</li>
+        <li>Tạo danh tính thử nghiệm trong realm đã cấu hình, xác minh email và cấp realm role phù hợp qua quy trình IAM được phê duyệt. Không cấp quyền realm-admin cho tài khoản thử nghiệm.</li>
+        <li>Đăng nhập bằng System Admin đã có membership; nhập UUID của danh tính mục tiêu để tạo membership. Tạo membership không tự gán System Role.</li>
+        <li>Gán vai trò hệ thống hợp lệ bằng thao tác riêng, có lý do. Kiểm tra đăng nhập và quyền thực tế trong phiên riêng của nhân viên.</li>
+      </ol>
+      <p class="muted">Trang này không tạo mật khẩu, không tạo Keycloak user và không mở lại slot bootstrap đã đóng.</p>
+    </details>
+    @if (!canAccess()) {
+      <div class="surface notice" role="status">Backend chưa cấp View/Action quản lý System Membership. Không thể thực hiện thao tác tại đây.</div>
+    } @else {
+      @if (error()) { <div class="surface error" role="alert">{{ error() }}</div> }
+      @if (notice()) { <div class="surface notice" role="status">{{ notice() }}</div> }
+      @if (operation(); as op) {
+        <section class="surface editor" aria-labelledby="editor-title">
+          <div class="heading">
+            <div><h2 id="editor-title">{{ operationTitle() }}</h2>
+              @if (selected(); as member) { <p class="muted">Danh tính: {{ member.keycloakUserId }}</p> }
+            </div>
+            <button type="button" class="btn-sm btn-secondary" (click)="close()" [disabled]="busy()">Đóng</button>
+          </div>
+          <form (ngSubmit)="submit()">
+            @if (op === 'create') {
+              <label for="kc-user">Keycloak User ID (UUID)</label>
+              <input id="kc-user" name="keycloakUserId" [(ngModel)]="keycloakUserId" required autocomplete="off" placeholder="UUID của danh tính đã tạo">
+              <label for="member-type">Loại membership</label>
+              <select id="member-type" name="membershipType" [(ngModel)]="membershipType">
+                @for (type of memberTypes; track type) { <option [value]="type">{{ type }}</option> }
+              </select>
+              <p class="muted">Không tự gán vai trò hay quyền. Backend kiểm tra việc cấp membership.</p>
+            } @else {
+              @if (op === 'status') {
+                <p>Trạng thái mới: <strong>{{ nextStatus() }}</strong></p>
+              } @else {
+                <label for="role-code">Mã System Role đang có trong catalogue</label>
+                <input id="role-code" name="roleCode" [(ngModel)]="roleCode" required autocomplete="off">
+                <p class="muted">Chỉ nhập mã đã được xác minh trong catalogue thực tế. API hiện chưa trả danh sách vai trò gắn với từng membership.</p>
+              }
+              <label for="reason">Lý do thực hiện</label>
+              <textarea id="reason" name="reason" [(ngModel)]="reason" required rows="3"></textarea>
+            }
+            <div class="actions">
+              <button class="btn-md btn-secondary" type="button" (click)="close()" [disabled]="busy()">Hủy</button>
+              <button class="btn-md btn-primary" type="submit" [disabled]="busy() || loading() || !actor()">{{ busy() ? 'Đang xử lý…' : 'Xác nhận' }}</button>
+            </div>
+          </form>
+        </section>
+      }
+      <section class="surface">
+        <div class="heading table-heading"><div><h2>Danh sách membership</h2>
+          <p class="muted">{{ loading() ? 'Đang tải từ Backend' : (loaded() ? rows().length + ' bản ghi' : 'Chưa xác minh dữ liệu') }}</p></div>
+          <input aria-label="Tìm kiếm membership" placeholder="Tìm theo danh tính, loại, trạng thái" [ngModel]="search()" (ngModelChange)="search.set($event)">
+        </div>
+        @if (loading()) {
+          <p class="muted" role="status">Đang tải…</p>
+        } @else if (loaded() && !filtered().length) {
+          <p class="muted" role="status">Không có membership phù hợp.</p>
+        } @else if (loaded()) {
+          <div class="scroll"><table>
+            <thead><tr><th>Danh tính Keycloak</th><th>Loại membership</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <tbody>
+              @for (member of filtered(); track member.id) {
+                <tr>
+                  <td><span class="subject">{{ member.keycloakUserId }}</span>
+                    @if (member.id === actor()) { <small class="muted">Tài khoản hiện tại</small> }
+                  </td>
+                  <td>{{ member.membershipType }}</td>
+                  <td><span class="state" [class.active]="member.status === 'ACTIVE'">{{ member.status }}</span></td>
+                  <td><div class="actions">
+                    <button class="btn-sm btn-secondary" type="button" (click)="open('status', member)" [disabled]="busy() || member.id === actor()">{{ member.status === 'ACTIVE' ? 'Ngưng hoạt động' : 'Kích hoạt' }}</button>
+                    @if (canManageRoles()) {
+                      <button class="btn-sm btn-secondary" type="button" (click)="open('assign', member)" [disabled]="busy() || member.id === actor() || member.status !== 'ACTIVE'">Gán vai trò</button>
+                      <button class="btn-sm btn-secondary" type="button" (click)="open('revoke', member)" [disabled]="busy() || member.id === actor()">Thu hồi vai trò</button>
+                    }
+                  </div></td>
+                </tr>
+              }
+            </tbody>
+          </table></div>
+        }
+      </section>
+    }

@@ -78,6 +78,9 @@ public interface BusinessRoleQueryApi {
 
     Page<BusinessRolesResponse> search(Pageable page, String merchantId, String keyword);
 
+    /** Catalogue role cấp hệ thống (System Portal), lọc theo cấp ADMIN/CUSTOMER. */
+    Page<BusinessRolesResponse> searchSystemCatalogue(Pageable page, String level, String keyword);
+
     BusinessRolesResponse detail(String roleId);
 
     Page<RoleAuditResponse> history(String roleId, Pageable page);

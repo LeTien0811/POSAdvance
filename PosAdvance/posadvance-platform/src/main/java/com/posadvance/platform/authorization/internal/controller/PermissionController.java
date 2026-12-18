@@ -21,8 +21,12 @@ public class PermissionController {
     @RequirePermission(action = "ROLE_MANAGEMENT,SYSTEM_ROLE_MANAGEMENT", resourceType = "PERMISSION")
     public Page<PermissionsResponse> search(@RequestParam(required = false) String keyword,
             @RequestParam(required = false) String roleScope,
+            @RequestParam(required = false) String level,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return permissions.search(keyword, roleScope,
-                PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 100))));
+        var pageable = PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 100)));
+        // System Portal lọc theo cấp ADMIN/CUSTOMER; luồng nghiệp vụ giữ roleScope cũ.
+        return level == null || level.isBlank()
+                ? permissions.search(keyword, roleScope, pageable)
+                : permissions.searchByLevel(keyword, level, pageable);
     }
 }

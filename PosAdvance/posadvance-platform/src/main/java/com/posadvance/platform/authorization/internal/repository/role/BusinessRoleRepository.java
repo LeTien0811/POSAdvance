@@ -35,6 +35,19 @@ public interface BusinessRoleRepository extends JpaRepository<BusinessRoles, Str
               and (cast(:keyword as string) is null or lower(role.name) like cast(:keyword as string) or lower(role.code) like cast(:keyword as string))
             order by role.initialRole desc, role.name asc, role.roleId asc
             """)
+    /** Catalogue role cấp hệ thống cho System Portal: role mẫu owner SYSTEM theo scope. */
+    @Query("""
+            select role from BusinessRoles role
+            where role.ownerScope = 'SYSTEM' and role.ownerId is null
+              and role.roleScope in :scopes
+              and (cast(:keyword as string) is null or lower(role.name) like cast(:keyword as string)
+                   or lower(role.code) like cast(:keyword as string)
+                   or lower(role.description) like cast(:keyword as string))
+            order by role.roleScope asc, role.name asc, role.roleId asc
+            """)
+    Page<BusinessRoles> searchSystemCatalogue(@Param("scopes") Collection<String> scopes,
+            @Param("keyword") String keyword, Pageable page);
+
     Page<BusinessRoles> searchManageable(@Param("merchantId") String merchantId, @Param("groupId") String groupId,
             @Param("scopes") Collection<String> scopes, @Param("keyword") String keyword, Pageable page);
 

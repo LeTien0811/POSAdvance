@@ -1,0 +1,86 @@
+<header class="heading">
+  <div>
+    <p class="eyebrow">QUẢN TRỊ HỆ THỐNG / PHÂN QUYỀN</p>
+    <h1>System Roles &amp; Permissions</h1>
+    <p class="muted">Catalogue permission và business role mẫu cấp hệ thống, lọc theo cấp System Admin và System Customer.</p>
+  </div>
+  <div class="actions">
+    <button class="btn-md btn-secondary" type="button" (click)="load()" [disabled]="loading()">Làm mới</button>
+  </div>
+</header>
+
+<section class="surface">
+  <div class="tabs" role="tablist" aria-label="Loại catalogue">
+    <button type="button" role="tab" [class.active]="tab() === 'PERMISSION'"
+      [attr.aria-selected]="tab() === 'PERMISSION'" (click)="selectTab('PERMISSION')">Permission</button>
+    <button type="button" role="tab" [class.active]="tab() === 'BUSINESS_ROLE'"
+      [attr.aria-selected]="tab() === 'BUSINESS_ROLE'" (click)="selectTab('BUSINESS_ROLE')">Business Role</button>
+  </div>
+
+  <div class="toolbar">
+    <div class="levels" role="group" aria-label="Cấp hiển thị">
+      <button type="button" [class.active]="level() === 'ADMIN'" (click)="selectLevel('ADMIN')">System Admin</button>
+      <button type="button" [class.active]="level() === 'CUSTOMER'" (click)="selectLevel('CUSTOMER')">System Customer</button>
+    </div>
+    <form class="search" (ngSubmit)="load()">
+      <input aria-label="Tìm kiếm" placeholder="Tìm theo mã, tên, mô tả"
+        [ngModel]="search()" (ngModelChange)="search.set($event)" name="search">
+      <button class="btn-md btn-primary" type="submit" [disabled]="loading()">Tìm kiếm</button>
+    </form>
+  </div>
+
+  <p class="muted">{{ loading() ? 'Đang tải từ Backend' : (loaded() ? total() + ' bản ghi cấp ' + levelLabel() : 'Chưa xác minh dữ liệu') }}</p>
+  @if (error()) { <div class="notice error" role="alert">{{ error() }}</div> }
+  @if (notice()) { <div class="notice" role="status">{{ notice() }}</div> }
+
+  @if (loading()) {
+    <p class="muted" role="status">Đang tải…</p>
+  } @else if (loaded() && tab() === 'PERMISSION') {
+    @if (!permissions().length) {
+      <p class="muted" role="status">Không có permission phù hợp.</p>
+    } @else {
+      <div class="scroll"><table>
+        <thead><tr><th>Mã permission</th><th>Tài nguyên</th><th>Hành động</th><th>Phạm vi</th><th>Mô tả</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+        <tbody>
+          @for (item of permissions(); track item.code) {
+            <tr>
+              <td><span class="subject">{{ item.code }}</span></td>
+              <td>{{ item.resource }}</td>
+              <td>{{ item.action }}</td>
+              <td>{{ item.permissionScope }}</td>
+              <td>{{ item.description }}</td>
+              <td><span class="state" [class.active]="item.status === 'ACTIVE'">{{ item.status }}</span></td>
+              <td><div class="actions">
+                <button class="btn-sm btn-secondary" type="button" (click)="pendingAction('Sửa', item.code)">Sửa</button>
+                <button class="btn-sm btn-secondary" type="button" (click)="pendingAction('Xóa', item.code)">Xóa</button>
+              </div></td>
+            </tr>
+          }
+        </tbody>
+      </table></div>
+    }
+  } @else if (loaded() && tab() === 'BUSINESS_ROLE') {
+    @if (!businessRoles().length) {
+      <p class="muted" role="status">Không có business role phù hợp.</p>
+    } @else {
+      <div class="scroll"><table>
+        <thead><tr><th>Mã role</th><th>Tên</th><th>Phạm vi</th><th>Mô tả</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+        <tbody>
+          @for (item of businessRoles(); track item.roleId) {
+            <tr>
+              <td><span class="subject">{{ item.code }}</span></td>
+              <td>{{ item.name }}</td>
+              <td>{{ item.roleScope }}</td>
+              <td>{{ item.description }}</td>
+              <td><span class="state" [class.active]="item.status === 'ACTIVE'">{{ item.status }}</span></td>
+              <td><div class="actions">
+                <button class="btn-sm btn-secondary" type="button" (click)="pendingAction('Sửa', item.code)">Sửa</button>
+                <button class="btn-sm btn-secondary" type="button" (click)="pendingAction('Xóa', item.code)">Xóa</button>
+              </div></td>
+            </tr>
+          }
+        </tbody>
+      </table></div>
+    }
+  }
+</section>

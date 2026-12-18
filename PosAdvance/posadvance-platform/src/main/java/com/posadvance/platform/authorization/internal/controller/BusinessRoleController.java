@@ -61,6 +61,16 @@ public class BusinessRoleController {
         return roles.search(pageable, actors.current().merchantId(), keyword);
     }
 
+    /** Catalogue role cấp hệ thống cho System Portal, lọc ADMIN/CUSTOMER. */
+    @GetMapping("/system-catalogue")
+    @RequirePermission(action = "SYSTEM_ROLE_MANAGEMENT", resourceType = "ROLE")
+    public Page<BusinessRolesResponse> systemCatalogue(@RequestParam String level,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        Pageable pageable = PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 100)));
+        return roles.searchSystemCatalogue(pageable, level, keyword);
+    }
+
     @GetMapping("/{roleId}")
     @RequirePermission(action = "ROLE_DIRECTORY", resourceType = "ROLE", resourceIdParam = "roleId")
     public BusinessRolesResponse detail(@PathVariable String roleId) {

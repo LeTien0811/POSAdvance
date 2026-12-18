@@ -712,6 +712,36 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         return found.map(role -> toResponse(role, actor, rolePermissions, ownRoleId));
     }
 
+    @Override
+    public Page<BusinessRolesResponse> searchSystemCatalogue(Pageable page, String level, String keyword) {
+        CurrentActorContext actor = currentActor();
+        if (!"SYSTEM".equals(actor.membershipScope())) {
+            throw denied();
+        }
+        java.util.List<String> scopes = switch (level == null ? "" : level.trim().toUpperCase(Locale.ROOT)) {
+            case "ADMIN" -> java.util.List.of("SYSTEM");
+            case "CUSTOMER" -> java.util.List.of("GROUP", "MERCHANT", "STORE");
+            default -> throw new com.posadvance.platform.common.exception.BusinessException(
+                    "ROLE_LEVEL_INVALID", org.springframework.http.HttpStatus.BAD_REQUEST);
+        };
+        String pattern = null;
+        if (keyword != null && !keyword.isBlank()) {
+            pattern = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
+        }
+        return roles.searchSystemCatalogue(scopes, pattern, page).map(role -> {
+            BusinessRolesResponse response = new BusinessRolesResponse();
+            response.setRoleId(role.getRoleId());
+            response.setCode(role.getCode());
+            response.setName(role.getName());
+            response.setDescription(role.getDescription());
+            response.setRoleScope(role.getRoleScope());
+            response.setStatus(com.posadvance.platform.authorization.internal.enums.RoleStatus.valueOf(role.getStatus()));
+            response.setVersion(role.getVersion());
+            response.setPermissions(java.util.List.of());
+            return response;
+        });
+    }
+
     private BusinessRoles findVisibleRole(CurrentActorContext actor, String roleId) {
         return roles.findManageable(actor.merchantId(), groupForActor(actor), roleId, roleScopes(actor))
                 .orElseThrow(this::denied);

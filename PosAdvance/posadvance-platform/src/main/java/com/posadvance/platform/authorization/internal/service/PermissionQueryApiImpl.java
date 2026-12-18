@@ -204,6 +204,26 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
                 .map(permission -> toResponse(permission, verifiedOwner));
     }
 
+    @Override
+    public Page<PermissionsResponse> searchByLevel(String keyword, String level, Pageable pageable) {
+        CurrentActorContext actor = actors.current();
+        if (!"SYSTEM".equals(actor.membershipScope())) {
+            throw new BusinessException("SYSTEM_PERMISSION_DENIED", HttpStatus.FORBIDDEN);
+        }
+        List<PermissionScope> scopes = switch (level == null ? "" : level.trim().toUpperCase(Locale.ROOT)) {
+            case "ADMIN" -> List.of(PermissionScope.SYSTEM);
+            case "CUSTOMER" -> List.of(PermissionScope.GROUP, PermissionScope.MERCHANT,
+                    PermissionScope.STORE, PermissionScope.BUSINESS);
+            default -> throw new BusinessException("PERMISSION_LEVEL_INVALID", HttpStatus.BAD_REQUEST);
+        };
+        String pattern = null;
+        if (keyword != null && !keyword.isBlank()) {
+            pattern = keyword.trim().toLowerCase(Locale.ROOT);
+        }
+        return permissions.searchActiveByScopes(pattern, scopes, RoleStatus.ACTIVE, false, pageable)
+                .map(permission -> toResponse(permission, false));
+    }
+
     // Ánh xạ xác định resource/code -> capability đã duyệt (FINANCE/SALES/
     // INVENTORY/ACCOUNTING). Không suy diễn capability mới; không khớp = null.
     static String requiredCapability(Permissions permission) {

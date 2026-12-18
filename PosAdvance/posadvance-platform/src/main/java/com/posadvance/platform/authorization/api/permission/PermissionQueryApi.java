@@ -25,4 +25,7 @@ public interface PermissionQueryApi {
      * Caller phải kiểm tra permission cho chức năng sử dụng catalog.
      */
     Page<PermissionsResponse> search(String keyword, String roleScope, Pageable pageable);
+
+    /** Directory permission theo cấp ADMIN/CUSTOMER cho System Portal. */
+    Page<PermissionsResponse> searchByLevel(String keyword, String level, Pageable pageable);
 }

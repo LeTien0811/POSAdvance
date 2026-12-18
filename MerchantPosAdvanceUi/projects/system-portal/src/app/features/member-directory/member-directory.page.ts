@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { Subject, catchError, map, of, switchMap, tap } from 'rxjs';
 import { TableLazyLoadEvent, TableModule } from 'primeng/table';
 import { MemberDirectoryApi, MemberDirectoryItem } from './member-directory.api';
+import { BasicInfoDialogComponent } from './basic-info-dialog/basic-info-dialog';
 
 /**
  * Logic view thư mục member phẳng: lọc cấp Group/Merchant/Store,
@@ -14,7 +15,7 @@ import { MemberDirectoryApi, MemberDirectoryItem } from './member-directory.api'
 @Component({
   selector: 'app-member-directory-page',
   standalone: true,
-  imports: [FormsModule, TableModule],
+  imports: [FormsModule, TableModule, BasicInfoDialogComponent],
   templateUrl: './member-directory.page.html',
   styleUrls: ['./member-directory.page.css'],
 })
@@ -34,6 +35,8 @@ export class MemberDirectoryPageComponent {
   readonly loading = signal(false);
   readonly loaded = signal(false);
   readonly error = signal('');
+  /** memberId danh bạ chính là membershipId cho endpoint chi tiết MB-03. */
+  readonly editingMemberId = signal<string | null>(null);
 
   private readonly loadRequests = new Subject<void>();
 

@@ -34,3 +34,6 @@
 }
 .search-button:hover { filter: brightness(1.08); }
 .error { color: var(--p-red-600, #dc2626); }
+
+.edit-button { padding: 0.375rem 1rem; border: 1px solid var(--p-surface-300, #cbd5e1); border-radius: 0.5rem; background: var(--p-surface-0, #fff); cursor: pointer; font-weight: 600; }
+.edit-button:hover { border-color: var(--p-primary-color, #456a56); color: var(--p-primary-color, #456a56); }

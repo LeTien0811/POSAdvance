@@ -1,0 +1,74 @@
+<p-dialog header="Sửa thông tin cơ bản" [visible]="visible()" (visibleChange)="!$event && close()"
+  [modal]="true" [closable]="!saving()" [closeOnEscape]="!saving()" appendTo="body"
+  [style]="{ width: '34rem', maxWidth: '95vw' }">
+  @if (banner()) {
+    <p class="banner banner-error" role="alert">{{ banner() }}</p>
+  }
+  @if (resultMessage()) {
+    <p class="banner banner-ok" role="status">{{ resultMessage() }}</p>
+  }
+  @if (detailLoading()) {
+    <p>Đang nạp thông tin member…</p>
+  }
+  @if (detail(); as d) {
+    <p class="readonly">{{ d.fullName }} · {{ d.email }} · {{ d.status }}</p>
+
+    @if (isPending()) {
+      <div class="banner banner-info">
+        Tên đang chờ đồng bộ: {{ d.nameSync.newLastName }} {{ d.nameSync.newFirstName }}
+        (đã thử {{ d.nameSync.attemptCount }} lần). Form bị khóa tới khi đồng bộ xong.
+        <button type="button" (click)="reloadStatus()">Nạp lại trạng thái</button>
+      </div>
+    }
+    @if (isFailed()) {
+      <div class="banner banner-error">
+        Đồng bộ tên thất bại: {{ d.nameSync.newLastName }} {{ d.nameSync.newFirstName }}
+        (đã thử {{ d.nameSync.attemptCount }} lần).
+        @if (shortLastError()) { <span class="last-error">{{ shortLastError() }}</span> }
+        Thử đồng bộ lại giữ nguyên tên đích; sửa tên rồi Lưu để tạo yêu cầu mới.
+      </div>
+    }
+    @if (syncStatus() === 'SYNCED') {
+      <p class="banner banner-ok">Tên đã đồng bộ.</p>
+    }
+
+    <div class="form">
+      <label>Họ đệm
+        <input [ngModel]="lastName()" (ngModelChange)="lastName.set($event)"
+          [disabled]="formLocked()" maxlength="100" autocomplete="off">
+      </label>
+      <label>Tên
+        <input [ngModel]="firstName()" (ngModelChange)="firstName.set($event)"
+          [disabled]="formLocked()" maxlength="100" autocomplete="off">
+      </label>
+      @if (fieldErrors()['name']) { <p class="field-error">{{ fieldErrors()['name'] }}</p> }
+
+      <label>Số điện thoại
+        <input [ngModel]="phone()" (ngModelChange)="phone.set($event)"
+          [disabled]="formLocked()" autocomplete="off" placeholder="Để trống để gỡ số điện thoại">
+      </label>
+      <p class="hint">Để trống để gỡ số điện thoại{{ d.phone && !phone().trim() ? ' — số hiện tại sẽ bị gỡ và được giải phóng.' : '.' }}</p>
+      @if (fieldErrors()['phone']) { <p class="field-error">{{ fieldErrors()['phone'] }}</p> }
+
+      <label>Lý do (bắt buộc, {{ reason().trim().length }}/500)
+        <textarea [ngModel]="reason()" (ngModelChange)="reason.set($event)"
+          [disabled]="formLocked()" maxlength="500" rows="3"></textarea>
+      </label>
+      @if (fieldErrors()['reason']) { <p class="field-error">{{ fieldErrors()['reason'] }}</p> }
+    </div>
+  } @else if (!detailLoading()) {
+    <button type="button" (click)="reloadStatus()">Thử nạp lại</button>
+  }
+
+  <ng-template pTemplate="footer">
+    <button type="button" class="btn" [disabled]="saving()" (click)="close()">Đóng</button>
+    @if (isFailed()) {
+      <button type="button" class="btn" [disabled]="retryDisabled()" (click)="retry()">
+        Thử đồng bộ lại
+      </button>
+    }
+    <button type="button" class="btn btn-primary" [disabled]="saveDisabled()" (click)="save()">
+      Lưu
+    </button>
+  </ng-template>
+</p-dialog>

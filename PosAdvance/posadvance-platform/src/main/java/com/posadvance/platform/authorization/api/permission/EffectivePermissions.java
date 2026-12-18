@@ -42,7 +42,11 @@ public final class EffectivePermissions {
         return List.copyOf(effective);
     }
 
-    /** Enforce: action được thỏa nếu cấp trực tiếp hoặc suy ra từ MANAGE chuẩn. */
+    /**
+     * Enforce: action được thỏa nếu cấp trực tiếp hoặc suy ra từ MANAGE chuẩn.
+     * So khớp exact match như code cũ ở AuthorizationApiImpl, không
+     * ignore-case: mã legacy hoa/thường khác nhau vẫn là hai mã khác nhau.
+     */
     public static boolean satisfies(Collection<String> grantedCodes, String action) {
         if (action == null || grantedCodes == null) {
             return false;

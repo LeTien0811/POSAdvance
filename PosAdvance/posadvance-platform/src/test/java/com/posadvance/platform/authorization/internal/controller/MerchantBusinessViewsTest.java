@@ -39,7 +39,10 @@ class MerchantBusinessViewsTest {
         private final StoreQueryApi stores = mock(StoreQueryApi.class);
         private final PermissionQueryApi permissionQuery = mock(PermissionQueryApi.class);
         private final WorkspaceViewController controller = new WorkspaceViewController(
-                        actors, authorization, branches, workspace, stores, permissionQuery);
+                        actors, authorization, branches, workspace, stores, permissionQuery,
+                        mock(com.posadvance.platform.group.api.GroupQueryApi.class),
+                        mock(com.posadvance.platform.merchant.api.merchant.MerchantQueryApi.class),
+                        mock(com.posadvance.platform.authorization.api.role.BusinessRoleQueryApi.class));
 
         private static CurrentActorContext groupMerchantActor() {
                 return new CurrentActorContext(

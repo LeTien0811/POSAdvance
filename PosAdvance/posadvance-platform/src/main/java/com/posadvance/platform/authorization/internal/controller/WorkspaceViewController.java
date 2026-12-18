@@ -47,6 +47,10 @@ public class WorkspaceViewController {
      * WorkingContext WC-03: nguồn sự thật ngữ cảnh cho UI theo tab.
      * permissions là quyền hiệu lực đã expand MANAGE gồm READ bằng cùng
      * EffectivePermissions với lớp enforce; cờ view cũ vẫn giữ chuyển tiếp.
+     * roleCodes là danh sách theo hợp đồng, nhưng nghiệp vụ hiện tại chỉ có
+     * một active role cho mỗi ngữ cảnh làm việc (findOwnActiveRoleId số ít)
+     * nên danh sách chứa tối đa một mã; khi nghiệp vụ cho nhiều role cùng
+     * ngữ cảnh chỉ cần đổi nguồn lấy, không đổi hợp đồng DTO.
      */
     public record WorkingContext(String contextType, String groupId, String merchantId, String storeId,
             List<BreadcrumbItem> breadcrumb, List<String> allowedContextTypes, List<String> roleCodes,
@@ -280,17 +284,29 @@ public class WorkspaceViewController {
             String presentationScope, boolean groupWorkspaceAllowed, List<StoreChoice> choices) {
         String contextType = selectedStore != null ? "STORE" : presentationScope;
         var breadcrumb = new ArrayList<BreadcrumbItem>();
+        // Breadcrumb fallback an toàn: bản ghi không tìm thấy hoặc tên null
+        // thì giữ mắt xích với tên bằng ID, không làm sập màn hình đăng nhập.
         if (actor.groupId() != null) {
-            groups.findById(actor.groupId())
-                    .ifPresent(group -> breadcrumb.add(new BreadcrumbItem("GROUP", group.groupId(), group.name())));
+            var group = groups.findById(actor.groupId());
+            String name = group == null ? null
+                    : group.map(com.posadvance.platform.group.api.GroupSummary::name).orElse(null);
+            breadcrumb.add(new BreadcrumbItem("GROUP", actor.groupId(),
+                    name == null || name.isBlank() ? actor.groupId() : name));
         }
         if (actor.merchantId() != null) {
-            merchants.findById(actor.merchantId()).ifPresent(merchant -> breadcrumb
-                    .add(new BreadcrumbItem("MERCHANT", merchant.merchantId(), merchant.displayName())));
+            var merchant = merchants.findById(actor.merchantId());
+            String name = merchant == null ? null
+                    : merchant.map(com.posadvance.platform.merchant.api.dto.MerchantSummaryDto::displayName)
+                            .orElse(null);
+            breadcrumb.add(new BreadcrumbItem("MERCHANT", actor.merchantId(),
+                    name == null || name.isBlank() ? actor.merchantId() : name));
         }
         if (selectedStore != null) {
-            stores.findStoreById(selectedStore).ifPresent(store -> breadcrumb
-                    .add(new BreadcrumbItem("STORE", store.storeId(), store.storeName())));
+            var store = stores.findStoreById(selectedStore);
+            String name = store == null ? null
+                    : store.map(com.posadvance.platform.store.api.dto.StoreSummaryDto::storeName).orElse(null);
+            breadcrumb.add(new BreadcrumbItem("STORE", selectedStore,
+                    name == null || name.isBlank() ? selectedStore : name));
         }
         var allowed = new ArrayList<String>();
         if (groupWorkspaceAllowed) {
@@ -303,17 +319,20 @@ public class WorkspaceViewController {
         if (selectedStore != null || !choices.isEmpty() || "GROUP".equals(actor.membershipScope())) {
             allowed.add("STORE");
         }
-        var grantedCodes = permissionQuery.findOwnActivePermissions(actor).stream()
-                .map(PermissionsResponse::getCode).toList();
+        var own = permissionQuery.findOwnActivePermissions(actor);
+        var grantedCodes = own == null ? List.<String>of()
+                : own.stream().map(PermissionsResponse::getCode).toList();
         return new WorkingContext(contextType, actor.groupId(), actor.merchantId(), selectedStore,
                 List.copyOf(breadcrumb), List.copyOf(allowed), ownRoleCodes(),
                 com.posadvance.platform.authorization.api.permission.EffectivePermissions.expand(grantedCodes));
     }
 
     private List<String> ownRoleCodes() {
-        return roleQuery.findOwnActiveRole()
-                .map(role -> role.getCode() == null ? List.<String>of() : List.of(role.getCode()))
-                .orElse(List.of());
+        var role = roleQuery.findOwnActiveRole();
+        if (role == null || role.isEmpty() || role.get().getCode() == null) {
+            return List.of();
+        }
+        return List.of(role.get().getCode());
     }
 
     private boolean allows(CurrentActorContext actor, String permission, String type, String id, String storeId) {

@@ -33,7 +33,10 @@ class WorkspaceViewControllerTest {
     private final StoreQueryApi stores = mock(StoreQueryApi.class);
     private final PermissionQueryApi permissionQuery = mock(PermissionQueryApi.class);
     private final WorkspaceViewController controller = new WorkspaceViewController(
-            actors, authorization, branches, workspace, stores, permissionQuery);
+            actors, authorization, branches, workspace, stores, permissionQuery,
+            mock(com.posadvance.platform.group.api.GroupQueryApi.class),
+            mock(com.posadvance.platform.merchant.api.merchant.MerchantQueryApi.class),
+            mock(com.posadvance.platform.authorization.api.role.BusinessRoleQueryApi.class));
 
     private void merchantActor() {
         when(actors.current()).thenReturn(
@@ -67,6 +70,22 @@ class WorkspaceViewControllerTest {
 
         assertTrue(result.views().stream().noneMatch(
                 view -> view.id().equals("AI_ASSISTANT") || view.id().equals("AI_DOCUMENTS")));
+    }
+
+    @Test
+    void workingContextPresentAndBreadcrumbFallsBackToId() {
+        merchantActor();
+        when(authorization.author(any(), any(), any(), any(), any()))
+                .thenReturn(AuthorizationDecisionDto.deny("PERMISSION_DENIED"));
+        when(permissionQuery.findOwnActivePermissions(any())).thenReturn(List.of(
+                com.posadvance.platform.authorization.api.dto.permission.PermissionsResponse.builder()
+                        .code("MEMBER_MANAGE").status("ACTIVE").build()));
+        var result = controller.resolve(null);
+        assertEquals("m1", result.merchantId());
+        assertTrue(result.workingContext() != null);
+        assertTrue(result.workingContext().permissions().contains("MEMBER_READ"));
+        assertEquals(1, result.workingContext().breadcrumb().size());
+        assertEquals("m1", result.workingContext().breadcrumb().get(0).name());
     }
 
     @Test

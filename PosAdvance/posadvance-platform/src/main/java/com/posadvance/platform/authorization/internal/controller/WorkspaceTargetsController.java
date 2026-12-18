@@ -53,12 +53,15 @@ public class WorkspaceTargetsController {
         List<Target> all = switch (normalizedType) {
             case "MERCHANT" -> merchantTargets(actor);
             case "STORE" -> storeTargets(actor);
-            default -> throw denied();
+            default -> throw new BusinessException("WORKSPACE_TARGET_TYPE_INVALID", HttpStatus.BAD_REQUEST);
         };
+        // So khớp literal contains, không LIKE: % và _ trong keyword là ký tự thường.
         String needle = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
         var filtered = all.stream()
                 .filter(target -> needle.isEmpty()
-                        || (target.name() != null && target.name().toLowerCase(Locale.ROOT).contains(needle)))
+                        || (target.name() != null && target.name().toLowerCase(Locale.ROOT).contains(needle))
+                        || (target.merchantName() != null
+                                && target.merchantName().toLowerCase(Locale.ROOT).contains(needle)))
                 .toList();
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 100);
@@ -102,8 +105,13 @@ public class WorkspaceTargetsController {
         if ("STORE".equals(actor.membershipScope())) {
             if (actor.storeId() != null
                     && branches.findActiveStoreBranch(actor.storeId()).isPresent()) {
+                String merchantName = actor.merchantId() == null ? null
+                        : merchants.findById(actor.merchantId())
+                                .map(com.posadvance.platform.merchant.api.dto.MerchantSummaryDto::displayName)
+                                .orElse(null);
                 stores.findStoreById(actor.storeId()).ifPresent(store -> result
-                        .add(new Target("STORE", store.storeId(), store.storeName(), actor.merchantId(), null)));
+                        .add(new Target("STORE", store.storeId(), store.storeName(), actor.merchantId(),
+                                merchantName)));
             }
             return result;
         }

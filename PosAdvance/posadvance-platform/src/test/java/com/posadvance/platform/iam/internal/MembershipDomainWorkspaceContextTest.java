@@ -371,7 +371,10 @@ class MembershipDomainWorkspaceContextTest {
         when(authApi.author("POS_OPERATION", "STORE", STORE_ID, STORE_ID, actor.subject()))
                 .thenReturn(AuthorizationDecisionDto.permit(MERCHANT_ID, actor.membershipId(), actor.membershipType()));
 
-        return new WorkspaceViewController(provider, authApi, branches, workspaceAccess, stores, permQuery);
+        return new WorkspaceViewController(provider, authApi, branches, workspaceAccess, stores, permQuery,
+                mock(com.posadvance.platform.group.api.GroupQueryApi.class),
+                mock(com.posadvance.platform.merchant.api.merchant.MerchantQueryApi.class),
+                mock(com.posadvance.platform.authorization.api.role.BusinessRoleQueryApi.class));
     }
 
     private void authenticateAs(String subject, String email) {

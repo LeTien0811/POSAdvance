@@ -10,6 +10,7 @@ import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
@@ -64,6 +65,9 @@ public class SessionTokenRefresher {
     private final ReactiveRedisIndexedSessionRepository sessions;
     private final TokenEndpoint tokenEndpoint;
 
+    // Hai constructor (Spring + test) nên phải chỉ rõ constructor Spring dùng,
+    // nếu không Spring sẽ tìm default constructor không tồn tại.
+    @Autowired
     public SessionTokenRefresher(ReactiveRedisIndexedSessionRepository sessions) {
         this(sessions, webClientTokenEndpoint());
     }

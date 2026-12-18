@@ -126,7 +126,7 @@ export const permissionGuard: CanActivateChildFn = (route, state) => {
       if (!auth.activeMerchantId() && contextType !== 'GROUP') {
         const groupRoutes = ['/dashboard/workspace', '/dashboard/business', '/dashboard/group/capabilities'];
         if (!groupRoutes.includes(path)) {
-          return router.createUrlTree(['/dashboard/workspace']);
+          return of(router.createUrlTree(['/dashboard/workspace']));
         }
       }
 

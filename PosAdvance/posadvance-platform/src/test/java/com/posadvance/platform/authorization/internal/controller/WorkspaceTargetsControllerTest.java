@@ -43,7 +43,7 @@ class WorkspaceTargetsControllerTest {
     void storeActorCallingMerchantTypeIsForbidden() {
         when(actors.current()).thenReturn(actor("STORE", "m1", "s1", null));
         var error = assertThrows(BusinessException.class,
-                () -> controller.targets("MERCHANT", "", 0, 20));
+                () -> controller.targets(null, null, "MERCHANT", "", 0, 20));
         assertEquals(HttpStatus.FORBIDDEN, error.getStatus());
         assertEquals("WORKSPACE_TARGET_SCOPE_DENIED", error.getMessage());
     }
@@ -52,10 +52,10 @@ class WorkspaceTargetsControllerTest {
     void systemActorIsForbiddenAndInvalidTypeIsBadRequest() {
         when(actors.current()).thenReturn(actor("SYSTEM", null, null, null));
         assertEquals(HttpStatus.FORBIDDEN, assertThrows(BusinessException.class,
-                () -> controller.targets("STORE", "", 0, 20)).getStatus());
+                () -> controller.targets(null, null, "STORE", "", 0, 20)).getStatus());
         when(actors.current()).thenReturn(actor("GROUP", null, null, "g1"));
         var error = assertThrows(BusinessException.class,
-                () -> controller.targets("PLANET", "", 0, 20));
+                () -> controller.targets(null, null, "PLANET", "", 0, 20));
         assertEquals(HttpStatus.BAD_REQUEST, error.getStatus());
         assertEquals("WORKSPACE_TARGET_TYPE_INVALID", error.getMessage());
     }
@@ -75,7 +75,7 @@ class WorkspaceTargetsControllerTest {
                         null, null, null, null)));
         when(stores.findStoresByIds(List.of())).thenReturn(Map.of());
 
-        var page = controller.targets("STORE", "%_", -3, 500);
+        var page = controller.targets(null, null, "STORE", "%_", -3, 500);
         assertEquals(0, page.page());
         assertEquals(100, page.size());
         assertEquals(1, page.totalElements());
@@ -90,7 +90,7 @@ class WorkspaceTargetsControllerTest {
         when(merchants.findByIds(List.of("m1", "m2"))).thenReturn(Map.of(
                 "m1", new MerchantSummaryDto("m1", "Một", null, MerchantStatus.ACTIVE),
                 "m2", new MerchantSummaryDto("m2", "Hai", null, MerchantStatus.SUSPENDED)));
-        var page = controller.targets("MERCHANT", "", 0, 20);
+        var page = controller.targets(null, null, "MERCHANT", "", 0, 20);
         assertEquals(1, page.totalElements());
         assertEquals("m1", page.items().get(0).id());
     }

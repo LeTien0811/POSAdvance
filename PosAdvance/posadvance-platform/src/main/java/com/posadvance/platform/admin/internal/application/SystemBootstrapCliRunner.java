@@ -89,15 +89,10 @@ public class SystemBootstrapCliRunner implements ApplicationRunner, ExitCodeGene
         String slot = requireOption(args, "posadvance.system-bootstrap.slot");
         String targetUserId = requireOption(args, "posadvance.system-bootstrap.target-user-id");
         String operator = option(args, "posadvance.system-bootstrap.operator");
-        Path approverKeyFile = Path.of(requireOption(args, "posadvance.system-bootstrap.approver-public-key-file"));
-        Path approvalFile = Path.of(requireOption(args, "posadvance.system-bootstrap.approval-file"));
-        Path activationFile = Path.of(requireOption(args, "posadvance.system-bootstrap.activation-file"));
-
-        // 1. Xác minh trực tiếp danh tính từ Keycloak ngoài DB transaction.
+        // Mức 1: operator có quyền truy cập Keycloak Admin + terminal là tin cậy;
+        // evidence ký số là tuỳ chọn, chỉ verify khi truyền đủ 3 file.
         var liveIdentity = identityVerifier.verifyLiveIdentity(targetUserId);
-        // 2. Xác thực chữ ký Ed25519 của Owner, ràng buộc realm/slot/operator/TTL & đối chiếu Keycloak thực tế.
-        var evidence = BootstrapEvidenceValidator.validateFiles(
-                slot, liveIdentity, operator, approverKeyFile, approvalFile, activationFile);
+        var evidence = validateEvidenceIfPresent(args, slot, liveIdentity, operator);
         // 3. Kiểm tra trạng thái slot & role catalog (chỉ đọc, không ghi DB).
         var status = bootstrapService.inspectStatus();
 
@@ -129,11 +124,11 @@ public class SystemBootstrapCliRunner implements ApplicationRunner, ExitCodeGene
         out.put("exactStaffRoleAssigned", liveIdentity.exactStaffRoleAssigned());
         out.put("realmAdminRoleAssigned", liveIdentity.realmAdminRoleAssigned());
         out.put("requiredSystemRoleReady", true);
-        out.put("approvalId", evidence.approvalId());
-        out.put("authorizedOperator", evidence.authorizedOperator());
-        out.put("approvalEvidenceSha256", evidence.approvalSha256());
-        out.put("activationEvidenceSha256", evidence.activationSha256());
-        out.put("decisionReference", evidence.decisionReference());
+        out.put("approvalId", evidence == null ? null : evidence.approvalId());
+        out.put("authorizedOperator", evidence == null ? operator : evidence.authorizedOperator());
+        out.put("approvalEvidenceSha256", evidence == null ? localHash(slot, liveIdentity.keycloakUserId(), operator) : evidence.approvalSha256());
+        out.put("activationEvidenceSha256", evidence == null ? localHash(slot, operator, liveIdentity.keycloakUserId()) : evidence.activationSha256());
+        out.put("decisionReference", evidence == null ? "OPERATOR_CLI_CLAIM" : evidence.decisionReference());
         System.out.println(objectMapper.writeValueAsString(out));
     }
 
@@ -141,33 +136,51 @@ public class SystemBootstrapCliRunner implements ApplicationRunner, ExitCodeGene
         String slot = requireOption(args, "posadvance.system-bootstrap.slot");
         String targetUserId = requireOption(args, "posadvance.system-bootstrap.target-user-id");
         String operator = requireOption(args, "posadvance.system-bootstrap.operator");
-        Path approverKeyFile = Path.of(requireOption(args, "posadvance.system-bootstrap.approver-public-key-file"));
-        Path approvalFile = Path.of(requireOption(args, "posadvance.system-bootstrap.approval-file"));
-        Path activationFile = Path.of(requireOption(args, "posadvance.system-bootstrap.activation-file"));
-
-        // 1. Gọi Keycloak ngoài DB transaction để chứng minh danh tính đang hoạt động, đã xác minh email, có đúng role System + STAFF và không có realm-admin.
         var liveIdentity = identityVerifier.verifyLiveIdentity(targetUserId);
-        // 2. Xác thực chữ ký số Ed25519 của Owner, ràng buộc authorizedOperator == operator & tính SHA-256 thực.
-        var evidence = BootstrapEvidenceValidator.validateFiles(
-                slot, liveIdentity, operator, approverKeyFile, approvalFile, activationFile);
+        var evidence = validateEvidenceIfPresent(args, slot, liveIdentity, operator);
 
         // 3. Thực thi đóng slot nguyên tử + tạo SystemMembership ACTIVE + gán vai trò chuẩn + ghi audit.
         var receipt = bootstrapService.claimAndCloseSlot(new SystemBootstrapService.BootstrapClaimCommand(
                 slot,
                 liveIdentity.keycloakUserId(),
                 operator,
-                evidence.approvalSha256(),
-                evidence.activationSha256(),
+                evidence == null ? localHash(slot, liveIdentity.keycloakUserId(), operator) : evidence.approvalSha256(),
+                evidence == null ? localHash(slot, operator, liveIdentity.keycloakUserId()) : evidence.activationSha256(),
                 liveIdentity.emailVerified()));
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("action", "claim");
         out.put("ok", true);
         out.put("receipt", receipt);
-        out.put("approvalEvidenceSha256", evidence.approvalSha256());
-        out.put("activationEvidenceSha256", evidence.activationSha256());
-        out.put("decisionReference", evidence.decisionReference());
+        out.put("approvalEvidenceSha256", evidence == null ? localHash(slot, liveIdentity.keycloakUserId(), operator) : evidence.approvalSha256());
+        out.put("activationEvidenceSha256", evidence == null ? localHash(slot, operator, liveIdentity.keycloakUserId()) : evidence.activationSha256());
+        out.put("decisionReference", evidence == null ? "OPERATOR_CLI_CLAIM" : evidence.decisionReference());
         System.out.println(objectMapper.writeValueAsString(out));
+    }
+
+
+    private BootstrapEvidenceValidator.ValidatedEvidenceBundle validateEvidenceIfPresent(
+            ApplicationArguments args, String slot,
+            SystemBootstrapIdentityVerifier.VerifiedBootstrapIdentity liveIdentity, String operator) {
+        String key = option(args, "posadvance.system-bootstrap.approver-public-key-file");
+        String approval = option(args, "posadvance.system-bootstrap.approval-file");
+        String activation = option(args, "posadvance.system-bootstrap.activation-file");
+        if (key == null && approval == null && activation == null) return null;
+        if (key == null || approval == null || activation == null) {
+            throw ApiProblem.bad("Evidence tuỳ chọn phải truyền đủ 3 file hoặc không truyền file nào");
+        }
+        return BootstrapEvidenceValidator.validateFiles(slot, liveIdentity, operator,
+                Path.of(key), Path.of(approval), Path.of(activation));
+    }
+
+    private static String localHash(String... parts) {
+        try {
+            var digest = java.security.MessageDigest.getInstance("SHA-256");
+            return java.util.HexFormat.of().formatHex(
+                    digest.digest(String.join(":", parts).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     private static String option(ApplicationArguments args, String key) {

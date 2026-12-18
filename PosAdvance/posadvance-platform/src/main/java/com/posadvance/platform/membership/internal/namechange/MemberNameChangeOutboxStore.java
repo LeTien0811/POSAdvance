@@ -23,7 +23,18 @@ interface MemberNameChangeOutboxStore {
             String actorMembershipId,
             String reason,
             String correlationId,
-            UUID claimToken) {
+            UUID claimToken,
+            String actorDomain) {
+
+        ClaimedNameChange(UUID outboxId, String membershipId, String subject,
+                long nameChangeSeq, String oldFirstName, String oldLastName,
+                String newFirstName, String newLastName, int attemptCount,
+                String actorMembershipId, String reason, String correlationId,
+                UUID claimToken) {
+            this(outboxId, membershipId, subject, nameChangeSeq, oldFirstName, oldLastName,
+                    newFirstName, newLastName, attemptCount, actorMembershipId, reason,
+                    correlationId, claimToken, "SYSTEM");
+        }
     }
 
     List<ClaimedNameChange> claimBatch(int limit, Duration lease);

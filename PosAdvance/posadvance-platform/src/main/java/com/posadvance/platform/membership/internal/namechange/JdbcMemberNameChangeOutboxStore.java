@@ -43,7 +43,7 @@ class JdbcMemberNameChangeOutboxStore implements MemberNameChangeOutboxStore {
                 )
                 RETURNING o.outbox_id, o.membership_id, o.subject, o.name_change_seq,
                           o.old_first_name, o.old_last_name, o.new_first_name, o.new_last_name,
-                          o.attempt_count, o.actor_membership_id, o.reason, o.correlation_id, o.claim_token
+                          o.attempt_count, o.actor_membership_id, o.reason, o.correlation_id, o.claim_token, o.actor_domain
                 """,
                 (rs, row) -> new ClaimedNameChange(
                         rs.getObject("outbox_id", UUID.class),
@@ -58,7 +58,8 @@ class JdbcMemberNameChangeOutboxStore implements MemberNameChangeOutboxStore {
                         rs.getString("actor_membership_id"),
                         rs.getString("reason"),
                         rs.getString("correlation_id"),
-                        rs.getObject("claim_token", UUID.class)),
+                        rs.getObject("claim_token", UUID.class),
+                        rs.getString("actor_domain")),
                 lease.toSeconds(), limit));
     }
 
@@ -68,10 +69,10 @@ class JdbcMemberNameChangeOutboxStore implements MemberNameChangeOutboxStore {
             // Thứ tự khóa bắt buộc chống deadlock AB-BA với MB-03:
             // khóa Membership TRƯỚC, sau đó mới cập nhật có điều kiện outbox.
             List<String[]> member = jdbc.query("""
-                    SELECT first_name, last_name FROM membership_schema.membership
+                    SELECT first_name, last_name, email, full_name FROM membership_schema.membership
                     WHERE membership_id = ? FOR UPDATE
                     """,
-                    (rs, row) -> new String[] {rs.getString(1), rs.getString(2)},
+                    (rs, row) -> new String[] {rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)},
                     claim.membershipId());
             if (member.isEmpty()) {
                 // Membership không tồn tại là dữ liệu hỏng: FAILED vĩnh viễn + audit.
@@ -118,6 +119,25 @@ class JdbcMemberNameChangeOutboxStore implements MemberNameChangeOutboxStore {
                     VALUES (gen_random_uuid(), ?, ?, ?, 'PENDING', 0, NULL)
                     ON CONFLICT (correlation_id) DO NOTHING
                     """, claim.subject(), claim.correlationId(), claim.nameChangeSeq());
+            // MB-05: mail Tên chỉ khi SYNCED (FAILED im lặng), cùng transaction.
+            if (!claim.membershipId().equals(claim.actorMembershipId())) {
+                String actorName = null;
+                if (!"SYSTEM".equals(claim.actorDomain())) {
+                    java.util.List<String> names = jdbc.query("""
+                            SELECT full_name FROM membership_schema.membership
+                            WHERE membership_id = ?
+                            """, (rs, row) -> rs.getString(1), claim.actorMembershipId());
+                    actorName = names.isEmpty() ? null : names.get(0);
+                }
+                com.posadvance.platform.membership.internal.basicinfo.MemberProfileMailQueue
+                        .enqueueName(jdbc, claim.correlationId(), claim.membershipId(),
+                                member.get(0)[2], fullName,
+                                com.posadvance.platform.membership.internal.basicinfo
+                                        .MemberProfileMailQueue.actorDisplay(
+                                                claim.actorDomain(), actorName),
+                                (claim.oldLastName() + " " + claim.oldFirstName()).strip(),
+                                fullName, claim.reason());
+            }
             return true;
         });
         return Boolean.TRUE.equals(result);

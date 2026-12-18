@@ -198,11 +198,11 @@ public class MemberBasicInfoEngine {
                         outbox_id, membership_id, subject, name_change_seq,
                         old_first_name, old_last_name, new_first_name, new_last_name,
                         status, attempt_count, next_attempt_at, actor_membership_id,
-                        reason, correlation_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, NULL, ?, ?, ?)
+                        reason, correlation_id, actor_domain)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, NULL, ?, ?, ?, ?)
                     """, outboxId, member.membershipId(), member.subject(), seq,
                     member.firstName(), member.lastName(), firstName, lastName,
-                    cmd.actorMembershipId(), cmd.reason(), correlationId);
+                    cmd.actorMembershipId(), cmd.reason(), correlationId, cmd.actorDomain());
         }
         long newVersion = member.version();
         if (phoneChanged) {
@@ -212,6 +212,28 @@ public class MemberBasicInfoEngine {
                     WHERE membership_id = ? AND version = ?
                     """, phone, member.membershipId(), member.version());
             newVersion = member.version() + 1;
+        }
+        if (phoneChanged && !member.membershipId().equals(cmd.actorMembershipId())) {
+            // MB-05: mail SĐT enqueue cùng transaction; tự sửa không gửi mail.
+            java.util.List<String[]> contact = jdbc.query("""
+                    SELECT email, full_name FROM membership_schema.membership
+                    WHERE membership_id = ?
+                    """, (rs, row) -> new String[] {rs.getString(1), rs.getString(2)},
+                    member.membershipId());
+            String actorName = null;
+            if (!"SYSTEM".equals(cmd.actorDomain())) {
+                java.util.List<String> names = jdbc.query("""
+                        SELECT full_name FROM membership_schema.membership
+                        WHERE membership_id = ?
+                        """, (rs, row) -> rs.getString(1), cmd.actorMembershipId());
+                actorName = names.isEmpty() ? null : names.get(0);
+            }
+            if (!contact.isEmpty()) {
+                MemberProfileMailQueue.enqueuePhone(jdbc, correlationId, member.membershipId(),
+                        contact.get(0)[0], contact.get(0)[1],
+                        MemberProfileMailQueue.actorDisplay(cmd.actorDomain(), actorName),
+                        member.phone(), phone, cmd.reason());
+            }
         }
         insertAudit(member.membershipId(), member.subject(), cmd.actorMembershipId(),
                 cmd.actorDomain(), member.firstName(), firstName,
@@ -258,7 +280,7 @@ public class MemberBasicInfoEngine {
             if (updated == 0) {
                 throw error("MEMBER_NAME_SYNC_NOT_RETRYABLE", HttpStatus.CONFLICT);
             }
-            insertAudit(member.membershipId(), member.subject(), cmd.actorMembershipId(),
+        insertAudit(member.membershipId(), member.subject(), cmd.actorMembershipId(),
                     cmd.actorDomain(), latest.newFirstName(), latest.newFirstName(),
                     latest.newLastName(), latest.newLastName(), member.phone(), member.phone(),
                     cmd.reason(), latest.seq(), "PENDING", correlationId, latest.outboxId());

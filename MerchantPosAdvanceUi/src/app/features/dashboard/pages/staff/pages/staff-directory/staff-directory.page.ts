@@ -118,6 +118,7 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
   constructor() {
     effect(() => {
       const merchantId = this.authorization.context.merchantId();
+      const groupId = this.authorization.context.groupId();
       const storeId = this.authorization.context.currentStoreId();
       const identity = this.authorization.membershipId();
       untracked(() => {
@@ -127,7 +128,9 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
         this.selectedStoreFilter.set('ALL');
         this.closeMemberDetail();
         this.page.set(0);
-        if (merchantId && identity && (!this.storeScope() || storeId)) this.loadMemberships();
+        // Ở GROUP merchantId null là đúng; backend ép scope theo header
+        // X-Context GROUP và mở cây con Merchant/Store trực thuộc.
+        if ((merchantId || groupId) && identity && (!this.storeScope() || storeId)) this.loadMemberships();
       });
     });
   }
@@ -161,7 +164,7 @@ export class StaffDirectoryPage implements OnInit, OnDestroy {
     this.loadSubscription?.unsubscribe();
     const storeId = this.storeScope() ? this.authorization.context.currentStoreId()
       : this.selectedStoreFilter() === 'ALL' ? null : this.selectedStoreFilter();
-    const spaceId = this.storeScope() ? storeId : storeId ?? this.authorization.context.merchantId();
+    const spaceId = this.storeScope() ? storeId : storeId ?? this.authorization.context.merchantId() ?? this.authorization.context.groupId();
     if (!spaceId || !this.authorization.membershipId()) {
       this.isLoading.set(false);
       return;

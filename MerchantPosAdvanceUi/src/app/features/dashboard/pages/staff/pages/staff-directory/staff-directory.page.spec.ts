@@ -24,11 +24,13 @@ describe('StaffDirectoryPage', () => {
   let mockStaffService: Partial<StaffManagementService>;
 
   const merchantId = signal<string | null>('merchant-1');
+  const groupId = signal<string | null>('group-1');
   const currentStoreId = signal<string | null>(null);
   const membershipScope = signal('GROUP');
 
   beforeEach(async () => {
     merchantId.set('merchant-1');
+    groupId.set('group-1');
     currentStoreId.set(null);
     membershipScope.set('GROUP');
     mockStaffService = {
@@ -41,7 +43,7 @@ describe('StaffDirectoryPage', () => {
       imports: [StaffDirectoryPage],
       providers: [provideRouter([]),
         { provide: AuthorizationFacade, useValue: { ...presentationAuthorization, membershipId: signal("actor"), membershipScope,
-          context: { merchantId, currentStoreId, stores: signal([]) } } },
+          context: { merchantId, groupId, currentStoreId, stores: signal([]) } } },
         provideHttpClient(),
         provideIcons({ heroPlusCircleMini }),
         { provide: StaffManagementService, useValue: mockStaffService },
@@ -108,6 +110,16 @@ describe('StaffDirectoryPage', () => {
     expect(mockStaffService.getDirectory).toHaveBeenLastCalledWith(
       expect.objectContaining({ scope: 'MERCHANT', spaceId: 'merchant-2' }),
     );
+  });
+
+  it('ở GROUP merchantId null vẫn tải danh bạ theo cây con của Group', () => {
+    vi.mocked(mockStaffService.getDirectory!).mockClear();
+    merchantId.set(null);
+    fixture.detectChanges();
+    expect(mockStaffService.getDirectory).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: 'ALL', spaceId: 'group-1', page: 0 }),
+    );
+    expect(component.totalRecords()).toBe(1);
   });
 
   it('mở và đóng modal chi tiết nhân sự', () => {

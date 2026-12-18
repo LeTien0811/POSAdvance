@@ -15,6 +15,8 @@ export interface PermissionItem {
   readonly permissionScope: string;
   readonly description: string;
   readonly status: string;
+  readonly grantClassification: string | null;
+  readonly version: number;
 }
 
 /** Một business role mẫu cấp hệ thống trong catalogue. */
@@ -46,6 +48,8 @@ export interface PermissionPayload {
   readonly action: string;
   readonly permissionScope?: string;
   readonly description: string;
+  readonly grantClassification: string;
+  readonly expectedVersion?: number;
 }
 
 interface PageResponse<T> {
@@ -109,9 +113,10 @@ export class SystemRolesApi {
       this.catalogueUrl + '/permissions/' + encodeURIComponent(permissionId), payload);
   }
 
-  changePermissionStatus(permissionId: string, status: string): Observable<PermissionItem> {
+  changePermissionStatus(permissionId: string, status: string, expectedVersion: number): Observable<PermissionItem> {
     return this.http.patch<PermissionItem>(
-      this.catalogueUrl + '/permissions/' + encodeURIComponent(permissionId) + '/status', { status });
+      this.catalogueUrl + '/permissions/' + encodeURIComponent(permissionId) + '/status',
+      { status, expectedVersion });
   }
 
   private readonly catalogueUrl = environment.backendUrl + '/api/v1/system/catalogue';

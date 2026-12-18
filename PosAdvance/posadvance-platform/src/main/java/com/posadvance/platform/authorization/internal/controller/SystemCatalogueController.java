@@ -69,6 +69,6 @@ public class SystemCatalogueController {
             resourceIdParam = "permissionId")
     public PermissionsResponse changePermissionStatus(@PathVariable String permissionId,
             @RequestBody PermissionStatusRequest request) {
-        return writes.changePermissionStatus(permissionId, request.status());
+        return writes.changePermissionStatus(permissionId, request.status(), request.expectedVersion());
     }
 }

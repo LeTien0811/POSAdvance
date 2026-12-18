@@ -30,4 +30,8 @@ public class PermissionsResponse {
     // FE/role preset dùng để ẩn/gắn nhãn khi capability chưa Effective;
     // backend vẫn enforce capability tại endpoint nghiệp vụ, không thay thế.
     private String requiredCapability;
+    // Phân loại cấp quyền gốc để form quản trị chọn sẵn đúng giá trị hiện tại.
+    private String grantClassification;
+    // Phiên bản lạc quan chống hai admin sửa/đổi trạng thái ghi đè nhau.
+    private Long version;
 }

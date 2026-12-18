@@ -64,6 +64,8 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
                 .permissionScope(permission.getPermissionScope())
                 .description(permission.getDescription())
                 .status(permission.getStatus().name())
+                .grantClassification(permission.getGrantClassification())
+                .version(permission.getVersion())
                 // Cờ delegable/redelegable chỉ theo grant_classification;
                 // chưa phân loại (null) luôn false, không fallback cột delegable.
                 .delegable(permission.getStatus() == RoleStatus.ACTIVE

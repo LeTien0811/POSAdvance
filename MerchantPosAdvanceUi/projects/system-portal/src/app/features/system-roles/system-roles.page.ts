@@ -60,6 +60,9 @@ export class SystemRolesPageComponent {
   formResource = '';
   formAction = '';
   formPermissionCodes: string[] = [];
+  // Phân loại cấp quyền admin chọn tường minh; tạo mới mặc định
+  // PROTECTED (fail-closed), sửa chọn sẵn giá trị hiện tại.
+  formGrantClassification = 'PROTECTED';
   readonly size = signal(20);
 
   readonly levelLabel = computed(() =>
@@ -142,7 +145,12 @@ export class SystemRolesPageComponent {
   onLazyLoad(event: TableLazyLoadEvent): void {
     const size = event.rows ?? this.size();
     const page = Math.floor((event.first ?? 0) / size);
-    if (page === this.page() && size === this.size() && this.loaded()) return;
+    // p-table lazy tự bắn onLazyLoad khi render lần đầu; trang/cỡ trang
+    // chưa đổi thì bỏ qua bất kể loaded() đã kịp true hay chưa, tránh
+    // bắn đúp request mở trang. Đổi trang thật luôn khác page/size.
+    // [first]="page()*size()" đồng bộ thanh phân trang khi đổi
+    // tab/cấp/tìm kiếm vì các thao tác đó reset page về 0.
+    if (page === this.page() && size === this.size()) return;
     this.page.set(page);
     this.size.set(size);
     this.load();
@@ -155,6 +163,7 @@ export class SystemRolesPageComponent {
     this.formCode = ''; this.formName = ''; this.formDescription = '';
     this.formResource = ''; this.formAction = ''; this.formPermissionCodes = [];
     this.formScope = this.level() === 'ADMIN' ? 'SYSTEM' : 'MERCHANT';
+    this.formGrantClassification = this.level() === 'ADMIN' ? 'SYSTEM_ONLY' : 'PROTECTED';
     this.error.set(''); this.notice.set('');
     this.loadPermissionOptions();
     this.editorOpen.set(true);
@@ -179,6 +188,8 @@ export class SystemRolesPageComponent {
     this.formCode = item.code; this.formResource = item.resource;
     this.formAction = item.action; this.formDescription = item.description ?? '';
     this.formScope = item.permissionScope;
+    this.formGrantClassification = item.grantClassification
+      ?? (item.permissionScope === 'SYSTEM' ? 'SYSTEM_ONLY' : 'PROTECTED');
     this.error.set(''); this.notice.set('');
     this.editorOpen.set(true);
   }
@@ -200,10 +211,12 @@ export class SystemRolesPageComponent {
             roleScope: this.formScope, permissionCodes: this.formPermissionCodes }))
       : (permission
         ? this.api.updatePermission(permission.permissionId, {
-            resource: this.formResource, action: this.formAction, description: this.formDescription })
+            resource: this.formResource, action: this.formAction, description: this.formDescription,
+            grantClassification: this.formGrantClassification, expectedVersion: permission.version })
         : this.api.createPermission({
             code: this.formCode, resource: this.formResource, action: this.formAction,
-            permissionScope: this.formScope, description: this.formDescription }));
+            permissionScope: this.formScope, description: this.formDescription,
+            grantClassification: this.formGrantClassification }));
     request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         this.saving.set(false);
@@ -243,7 +256,7 @@ export class SystemRolesPageComponent {
     const permission = this.editingPermission();
     const request = role
       ? this.api.changeRoleStatus(role.roleId, target.nextStatus, role.version)
-      : this.api.changePermissionStatus(permission!.permissionId, target.nextStatus);
+      : this.api.changePermissionStatus(permission!.permissionId, target.nextStatus, permission!.version);
     request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         this.saving.set(false);

@@ -133,6 +133,17 @@
           <option value="BUSINESS">BUSINESS</option>
         </select>
       </label>
+      <label>Phân loại cấp quyền
+        <select name="grantClassification" [(ngModel)]="formGrantClassification">
+          @if (formScope === 'SYSTEM') {
+            <option value="SYSTEM_ONLY">SYSTEM_ONLY — chỉ hệ thống, không ủy quyền</option>
+          } @else {
+            <option value="REDELEGABLE">REDELEGABLE — được cấp và ủy quyền lại</option>
+            <option value="PROTECTED">PROTECTED — cấp được, không ủy quyền lại</option>
+            <option value="SERVICE_ONLY">SERVICE_ONLY — chỉ dịch vụ nội bộ</option>
+          }
+        </select>
+      </label>
     }
     <label>Mô tả
       <textarea name="description" [(ngModel)]="formDescription" rows="3" maxlength="2000"></textarea>

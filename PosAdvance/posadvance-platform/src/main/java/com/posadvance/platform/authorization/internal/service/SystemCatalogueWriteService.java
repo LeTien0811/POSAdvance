@@ -17,6 +17,7 @@ import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.membership.api.memberRole.MemberRoleImpactApi;
+import com.posadvance.platform.membership.api.memberRole.SystemRoleAssignmentApi;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -35,7 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
  * nghiệp vụ cấm sửa role mẫu hệ thống (initialRole). Phân quyền theo
  * permission SYSTEM_ROLE_MANAGEMENT ở controller, service chỉ chốt actor
  * miền SYSTEM. Mọi sửa/xóa khóa dòng pessimistic trong transaction và
- * kiểm tra expectedVersion (role) để hai admin không ghi đè nhau.
+ * kiểm tra expectedVersion (cả role và permission) để hai admin không ghi đè nhau.
  * Xóa = chuyển INACTIVE; còn phụ thuộc thì chặn 409, thay thế đồng bộ
  * để giai đoạn sau.
  */
@@ -50,6 +51,7 @@ public class SystemCatalogueWriteService {
     private final PermissionRepository permissions;
     private final CurrentActorContextProvider actors;
     private final MemberRoleImpactApi roleImpact;
+    private final SystemRoleAssignmentApi systemAssignments;
     private final EntityManager entityManager;
 
     /** Tạo role mẫu owner SYSTEM kèm tập permission đã kiểm tra cấp. */
@@ -112,6 +114,9 @@ public class SystemCatalogueWriteService {
         String target = requireStatus(status);
         if ("INACTIVE".equals(target) && !"INACTIVE".equals(role.getStatus())) {
             var dependencies = roleImpact.countRetirementDependencies(role.getRoleId());
+            // legacyLinks đã đếm liên kết ACTIVE mọi miền gồm SYSTEM nên
+            // role đang gán cho super_admin bị chặn; không cộng thêm
+            // countActiveAssignments để tránh đếm trùng cùng liên kết.
             long total = dependencies.working() + dependencies.invitations()
                     + dependencies.renewals() + dependencies.legacyLinks();
             if (total > 0) {
@@ -123,7 +128,7 @@ public class SystemCatalogueWriteService {
         return roleResponse(role, List.of());
     }
 
-    /** Tạo permission catalogue; phân loại cấp quyền fail-closed theo scope. */
+    /** Tạo permission catalogue; phân loại cấp quyền do admin chọn tường minh. */
     @Transactional
     public PermissionsResponse createPermission(CreatePermissionRequest request) {
         requireSystemActor();
@@ -143,8 +148,9 @@ public class SystemCatalogueWriteService {
                 // SYSTEM chỉ cấp trong hệ thống; cấp khách hàng mặc định
                 // REDELEGABLE như permission nghiệp vụ đã seed, admin đổi
                 // phân loại ở đợt quản trị phân loại riêng nếu cần chặt hơn.
-                .grantClassification(scope == PermissionScope.SYSTEM ? "SYSTEM_ONLY" : "REDELEGABLE")
-                .delegable(scope != PermissionScope.SYSTEM)
+                .grantClassification(requireGrantClassification(scope, request.grantClassification()))
+                .delegable("REDELEGABLE".equals(
+                        requireGrantClassification(scope, request.grantClassification())))
                 .description(request.description() == null ? "" : request.description().trim())
                 .status(RoleStatus.ACTIVE)
                 .build();
@@ -152,14 +158,18 @@ public class SystemCatalogueWriteService {
         return permissionResponse(permission);
     }
 
-    /** Sửa resource/action/mô tả permission; mã và scope bất biến, khóa dòng. */
+    /** Sửa resource/action/mô tả/phân loại; mã và scope bất biến, khóa dòng + version. */
     @Transactional
     public PermissionsResponse updatePermission(String permissionId, UpdatePermissionRequest request) {
         requireSystemActor();
         Permissions permission = lockPermission(permissionId);
-        permission.setResource(requireText(request == null ? null : request.resource(),
-                "PERMISSION_RESOURCE_REQUIRED"));
+        requirePermissionVersion(permission, request == null ? null : request.expectedVersion());
+        permission.setResource(requireText(request.resource(), "PERMISSION_RESOURCE_REQUIRED"));
         permission.setAction(requireText(request.action(), "PERMISSION_ACTION_REQUIRED"));
+        String classification = requireGrantClassification(permission.getPermissionScope(),
+                request.grantClassification());
+        permission.setGrantClassification(classification);
+        permission.setDelegable("REDELEGABLE".equals(classification));
         permission.setDescription(request.description() == null ? "" : request.description().trim());
         entityManager.flush();
         return permissionResponse(permission);
@@ -167,9 +177,11 @@ public class SystemCatalogueWriteService {
 
     /** Chuyển trạng thái permission; INACTIVE bị chặn khi role còn chứa nó. */
     @Transactional
-    public PermissionsResponse changePermissionStatus(String permissionId, String status) {
+    public PermissionsResponse changePermissionStatus(String permissionId, String status,
+            Long expectedVersion) {
         requireSystemActor();
         Permissions permission = lockPermission(permissionId);
+        requirePermissionVersion(permission, expectedVersion);
         RoleStatus target = RoleStatus.valueOf(requireStatus(status));
         if (target == RoleStatus.INACTIVE && permission.getStatus() != RoleStatus.INACTIVE) {
             long usedBy = permissions.countActiveRoleLinks(permission.getPermissionId());
@@ -220,6 +232,11 @@ public class SystemCatalogueWriteService {
         if (!"SYSTEM".equals(role.getOwnerScope()) || role.getOwnerId() != null) {
             throw new BusinessException("ROLE_NOT_SYSTEM_CATALOGUE", HttpStatus.FORBIDDEN);
         }
+        // Role cao nhất SYSTEM_ADMIN: chỉ người đang giữ chính role này
+        // mới sửa/ngừng dùng/thay thế được, admin cấp thấp hơn không đụng.
+        if ("SYSTEM_ADMIN".equals(role.getCode()) && !actorHoldsSystemAdminRole()) {
+            throw new BusinessException("SYSTEM_ADMIN_ROLE_PROTECTED", HttpStatus.FORBIDDEN);
+        }
         return role;
     }
 
@@ -228,10 +245,43 @@ public class SystemCatalogueWriteService {
                 .orElseThrow(() -> new BusinessException("PERMISSION_NOT_FOUND", HttpStatus.NOT_FOUND));
     }
 
+    private boolean actorHoldsSystemAdminRole() {
+        CurrentActorContext actor = actors.current();
+        if (actor == null || actor.membershipId() == null) {
+            return false;
+        }
+        return systemAssignments.activeRoleIds(actor.membershipId()).stream()
+                .map(roleId -> roles.findById(roleId).orElse(null))
+                .anyMatch(role -> role != null && "SYSTEM_ADMIN".equals(role.getCode())
+                        && "ACTIVE".equals(role.getStatus()));
+    }
+
     private void requireSystemActor() {
         CurrentActorContext actor = actors.current();
         if (actor == null || !"SYSTEM".equals(actor.membershipScope())) {
             throw new BusinessException("SYSTEM_PERMISSION_DENIED", HttpStatus.FORBIDDEN);
+        }
+    }
+
+    /**
+     * Phân loại cấp quyền bắt buộc admin chọn, không tự gán: scope SYSTEM
+     * chỉ SYSTEM_ONLY; scope nghiệp vụ chọn REDELEGABLE/PROTECTED/
+     * SERVICE_ONLY, không được SYSTEM_ONLY.
+     */
+    private String requireGrantClassification(PermissionScope scope, String classification) {
+        String value = classification == null ? "" : classification.trim().toUpperCase(Locale.ROOT);
+        boolean valid = scope == PermissionScope.SYSTEM
+                ? "SYSTEM_ONLY".equals(value)
+                : Set.of("REDELEGABLE", "PROTECTED", "SERVICE_ONLY").contains(value);
+        if (!valid) {
+            throw invalid("GRANT_CLASSIFICATION_INVALID");
+        }
+        return value;
+    }
+
+    private void requirePermissionVersion(Permissions permission, Long expectedVersion) {
+        if (expectedVersion == null || !expectedVersion.equals(permission.getVersion())) {
+            throw conflict("PERMISSION_VERSION_CONFLICT");
         }
     }
 
@@ -302,6 +352,8 @@ public class SystemCatalogueWriteService {
                 .permissionScope(permission.getPermissionScope())
                 .description(permission.getDescription())
                 .status(permission.getStatus().name())
+                .grantClassification(permission.getGrantClassification())
+                .version(permission.getVersion())
                 .build();
     }
 

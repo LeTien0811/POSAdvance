@@ -21,16 +21,22 @@ public final class SystemCatalogueDtos {
     public record RoleStatusRequest(String status, Long expectedVersion) {
     }
 
-    /** Tạo permission catalogue; serviceCode trống thì suy từ resource. */
+    /**
+     * Tạo permission catalogue; serviceCode trống thì suy từ resource.
+     * grantClassification bắt buộc do admin chọn, không tự gán mặc định:
+     * scope SYSTEM phải SYSTEM_ONLY, scope còn lại không được SYSTEM_ONLY.
+     */
     public record CreatePermissionRequest(String code, String resource, String action,
-            String permissionScope, String description, String serviceCode) {
+            String permissionScope, String description, String serviceCode,
+            String grantClassification) {
     }
 
-    /** Sửa permission: mã và scope bất biến. */
-    public record UpdatePermissionRequest(String resource, String action, String description) {
+    /** Sửa permission: mã và scope bất biến, đổi được phân loại cấp quyền. */
+    public record UpdatePermissionRequest(String resource, String action, String description,
+            String grantClassification, Long expectedVersion) {
     }
 
-    /** Chuyển trạng thái ACTIVE/INACTIVE của permission. */
-    public record PermissionStatusRequest(String status) {
+    /** Chuyển trạng thái ACTIVE/INACTIVE của permission, kèm expectedVersion. */
+    public record PermissionStatusRequest(String status, Long expectedVersion) {
     }
 }

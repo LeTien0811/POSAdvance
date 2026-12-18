@@ -64,6 +64,9 @@ public class SystemCatalogueWriteService {
     private static final Set<PermissionScope> CUSTOMER_SCOPES = Set.of(PermissionScope.GROUP,
             PermissionScope.MERCHANT, PermissionScope.STORE, PermissionScope.BUSINESS);
 
+    @org.springframework.beans.factory.annotation.Value("${app.authorization.group-owner-role-code:GROUP_OWNER}")
+    private String groupOwnerRoleCode;
+
     private final BusinessRoleRepository roles;
     private final PermissionRepository permissions;
     private final CurrentActorContextProvider actors;
@@ -162,6 +165,9 @@ public class SystemCatalogueWriteService {
             }
             BusinessRoles role = lockCatalogueRole(roleId);
             requireVersion(role, expectedVersion);
+            if ("INACTIVE".equals(target)) {
+                requireNotOnboardingRole(role);
+            }
             String beforeStatus = role.getStatus();
             if ("INACTIVE".equals(target) && !"INACTIVE".equals(role.getStatus())) {
                 var dependencies = roleImpact.countRetirementDependencies(role.getRoleId());
@@ -198,6 +204,7 @@ public class SystemCatalogueWriteService {
             BusinessRoles first = lockCatalogueRole(firstId);
             BusinessRoles second = lockCatalogueRole(secondId);
             BusinessRoles source = firstId.equals(roleId.trim()) ? first : second;
+            requireNotOnboardingRole(source);
             BusinessRoles dest = source == first ? second : first;
             requireVersion(source, expectedVersion);
             if ("INACTIVE".equals(source.getStatus())) {
@@ -449,14 +456,33 @@ public class SystemCatalogueWriteService {
         }).toList();
     }
 
+    /**
+     * Role mẫu onboarding tra cứu cứng theo mã: V2_MERCHANT_OWNER
+     * (lockSystemMerchantOwnerRole) và role chủ Group cấu hình
+     * app.authorization.group-owner-role-code (mặc định GROUP_OWNER,
+     * lockSystemGroupOwnerRoleForSetup). Ngừng dùng, kể cả kèm thay thế,
+     * sẽ làm gãy setup Merchant/Group mới nên chặn 409.
+     */
+    private void requireNotOnboardingRole(BusinessRoles role) {
+        String code = role.getCode() == null ? "" : role.getCode().trim();
+        boolean required = "V2_MERCHANT_OWNER".equalsIgnoreCase(code)
+                || (groupOwnerRoleCode != null && !groupOwnerRoleCode.isBlank()
+                        && code.equalsIgnoreCase(groupOwnerRoleCode.trim()));
+        if (required) {
+            throw conflict("ROLE_REQUIRED_FOR_ONBOARDING:" + code);
+        }
+    }
+
     private BusinessRoles lockCatalogueRole(String roleId) {
         BusinessRoles role = roles.lockById(roleId == null ? "" : roleId.trim())
                 .orElseThrow(() -> new BusinessException("ROLE_NOT_FOUND", HttpStatus.NOT_FOUND));
         if (!"SYSTEM".equals(role.getOwnerScope()) || role.getOwnerId() != null) {
             throw new BusinessException("ROLE_NOT_SYSTEM_CATALOGUE", HttpStatus.FORBIDDEN);
         }
-        // Role cao nhất SYSTEM_ADMIN: chỉ người đang giữ chính role này
-        // mới sửa/ngừng dùng/thay thế được, admin cấp thấp hơn không đụng.
+        // NGOẠI LỆ BẢO MẬT CỦA OWNER: hệ thống phân loại công việc bằng
+        // permission, riêng role cao nhất SYSTEM_ADMIN khóa cứng theo
+        // người đang giữ role này. Đây là quyết định bảo mật có chủ đích,
+        // không phải logic sót lại; không tự ý gỡ khi refactor.
         if ("SYSTEM_ADMIN".equals(role.getCode()) && !actorHoldsSystemAdminRole()) {
             throw new BusinessException("SYSTEM_ADMIN_ROLE_PROTECTED", HttpStatus.FORBIDDEN);
         }

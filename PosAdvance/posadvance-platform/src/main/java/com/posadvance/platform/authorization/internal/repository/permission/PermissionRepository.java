@@ -20,6 +20,12 @@ public interface PermissionRepository extends JpaRepository<Permissions, String>
     @Query("select link from RolePermissionsAssignment link where link.roleId = :roleId order by link.permissionId")
     List<RolePermissionsAssignment> findLinksForRole(@Param("roleId") String roleId);
 
+    /** Batch-fetch link active của nhiều role một query, tránh N+1 catalogue. */
+    @Query("select link from RolePermissionsAssignment link "
+            + "where link.roleId in :roleIds and link.active = true order by link.roleId, link.permissionId")
+    List<RolePermissionsAssignment> findActiveLinksForCatalogueRoles(
+            @Param("roleIds") Collection<String> roleIds);
+
     /** Đếm role đang chứa permission qua link active, chặn ngừng dùng. */
     @Query("select count(link) from RolePermissionsAssignment link "
             + "where link.permissionId = :permissionId and link.active = true")

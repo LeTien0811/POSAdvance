@@ -728,7 +728,18 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         if (keyword != null && !keyword.isBlank()) {
             pattern = keyword.trim().toLowerCase(Locale.ROOT);
         }
-        return roles.searchSystemCatalogue(scopes, pattern, page).map(role -> {
+        var cataloguePage = roles.searchSystemCatalogue(scopes, pattern, page);
+        // Batch-fetch permission của cả trang: 2 query thay vì N+1 theo role.
+        var roleIds = cataloguePage.getContent().stream().map(BusinessRoles::getRoleId).toList();
+        var linksByRole = roleIds.isEmpty() ? java.util.Map.<String, List<RolePermissionsAssignment>>of()
+                : permissions.findActiveLinksForCatalogueRoles(roleIds).stream()
+                        .collect(java.util.stream.Collectors.groupingBy(RolePermissionsAssignment::getRoleId));
+        var permissionIds = linksByRole.values().stream().flatMap(List::stream)
+                .map(RolePermissionsAssignment::getPermissionId).distinct().toList();
+        var permissionsById = permissionIds.isEmpty() ? java.util.Map.<String, Permissions>of()
+                : permissions.findAllById(permissionIds).stream()
+                        .collect(java.util.stream.Collectors.toMap(Permissions::getPermissionId, p -> p));
+        return cataloguePage.map(role -> {
             BusinessRolesResponse response = new BusinessRolesResponse();
             response.setRoleId(role.getRoleId());
             response.setCode(role.getCode());
@@ -738,9 +749,8 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
             response.setStatus(com.posadvance.platform.authorization.internal.enums.RoleStatus.valueOf(role.getStatus()));
             response.setVersion(role.getVersion());
             // Kèm permission đang gắn để form sửa chọn sẵn đúng tập hiện tại.
-            response.setPermissions(permissions.findLinksForRole(role.getRoleId()).stream()
-                    .filter(link -> link.isActive())
-                    .map(link -> permissions.findById(link.getPermissionId()).orElse(null))
+            response.setPermissions(linksByRole.getOrDefault(role.getRoleId(), List.of()).stream()
+                    .map(link -> permissionsById.get(link.getPermissionId()))
                     .filter(java.util.Objects::nonNull)
                     .map(permission -> com.posadvance.platform.authorization.api.dto.permission.PermissionsResponse
                             .builder().permissionId(permission.getPermissionId()).code(permission.getCode())

@@ -68,6 +68,8 @@ export class SidebarWorkspaceSwitcherComponent {
   readonly targetResults = signal<WorkspaceTarget[]>([]);
   readonly merchantTargetResults = signal<WorkspaceTarget[]>([]);
   readonly targetLoading = signal(false);
+  readonly targetError = signal<string | null>(null);
+  readonly targetLoaded = signal(false);
   private readonly targetSearch = new Subject<string>();
 
   private directoryRequestGen = 0;
@@ -157,16 +159,24 @@ export class SidebarWorkspaceSwitcherComponent {
         // nhánh lỗi không làm mất danh sách nhánh còn lại.
         const allowed = this.authorization.context.workingContext()?.allowedContextTypes
           ?? (this.authorization.context.merchantViewAllowed() ? ['MERCHANT'] : []);
+        this.targetError.set(null);
+        const branch = (type: 'MERCHANT' | 'STORE') =>
+          this.authorization.workspaceTargets(type, keyword, 0, 20).pipe(
+            catchError(() => {
+              // Lỗi đỏ chỉ khi workspace-targets thật sự thất bại.
+              this.targetError.set('Không thể tải danh sách không gian làm việc. Vui lòng thử lại.');
+              return of(empty);
+            }),
+          );
         return forkJoin({
-          stores: this.authorization.workspaceTargets('STORE', keyword, 0, 20).pipe(catchError(() => of(empty))),
-          merchants: allowed.includes('MERCHANT')
-            ? this.authorization.workspaceTargets('MERCHANT', keyword, 0, 20).pipe(catchError(() => of(empty)))
-            : of(empty),
+          stores: branch('STORE'),
+          merchants: allowed.includes('MERCHANT') ? branch('MERCHANT') : of(empty),
         }).pipe(finalize(() => this.targetLoading.set(false)));
       }),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe({
       next: (result) => {
+        this.targetLoaded.set(true);
         this.targetResults.set(result?.stores?.items ?? []);
         this.merchantTargetResults.set(result?.merchants?.items ?? []);
       },
@@ -228,8 +238,10 @@ export class SidebarWorkspaceSwitcherComponent {
     const next = !this.expanded();
     this.expanded.set(next);
     if (next) {
-      // Mở dropdown là kích hoạt workspace-targets ngay, không chờ gõ.
-      if (this.canSearchTargets()) this.targetSearch.next(this.query().trim());
+      // Mở dropdown chỉ phát targetSearch rỗng ngoài effect, tuyệt đối
+      // không gọi ensureLoaded/refresh (/views chỉ lúc khởi động, chọn
+      // đích, reload modal) để tránh vòng lặp qua Signal.
+      if (this.canSearchTargets()) this.targetSearch.next('');
       const currentKey = this.activeKey();
       if (currentKey) {
         this.expandedKeys.update((state) => ({ ...state, [currentKey]: true }));
@@ -258,7 +270,10 @@ export class SidebarWorkspaceSwitcherComponent {
     if (key === this.activeKey()) {
       return this.authorization.context.stores();
     }
-    return this.directoryByKey()[key]?.stores ?? [];
+    const fromTargets = this.targetResults()
+      .filter((target) => target.merchantId === choice.merchantId)
+      .map((target) => ({ storeId: target.id, storeName: target.name }));
+    return fromTargets.length ? fromTargets : (this.directoryByKey()[key]?.stores ?? []);
   }
 
   merchantViewAllowedFor(choice: MerchantWorkspace): boolean {
@@ -283,52 +298,10 @@ export class SidebarWorkspaceSwitcherComponent {
       return;
     }
 
-    if (this.switching()) return;
-    const reqGen = ++this.directoryRequestGen;
-    this.loadingKey.set(key);
-    this.error.set(null);
-
-    this.authorization
-      .directoryContext(choice.merchantId, {
-        membershipId: choice.membershipId,
-        membershipDomain: choice.membershipDomain ?? null,
-      })
-      .pipe(
-        finalize(() => {
-          if (reqGen === this.directoryRequestGen) {
-            this.loadingKey.set(null);
-          }
-        }),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe({
-        next: (value) => {
-          if (reqGen !== this.directoryRequestGen) return;
-          // Stores rỗng là hợp lệ (Merchant chưa có điểm kinh doanh,
-          // hoặc GROUP_OWNER xem từ cấp GROUP): không báo lỗi đỏ.
-          // Chỉ chặn khi có dữ liệu store nhưng thuộc merchant khác.
-          if (!Array.isArray(value.stores)
-            || (value.stores.length > 0 && value.merchantId !== choice.merchantId)) {
-            this.error.set('Không thể xác minh danh sách điểm kinh doanh.');
-            return;
-          }
-          this.directoryByKey.update((current) => ({
-            ...current,
-            [key]: { ...value, merchantId: choice.merchantId, membershipId: choice.membershipId },
-          }));
-        },
-        error: () => {
-          if (reqGen !== this.directoryRequestGen) return;
-          this.directoryByKey.update((current) => {
-            const next = { ...current };
-            delete next[key];
-            return next;
-          });
-          this.error.set('Không thể tải danh sách điểm kinh doanh. Vui lòng thử lại.');
-        },
-      });
+    // Không gọi directoryContext (/views) khi mở node trong dropdown;
+    // danh sách Store lấy từ workspace-targets đã tải.
+    return;
   }
-
   chooseMerchantScope(choice: MerchantWorkspace): void {
     if (this.switching()) return;
     if (this.isChoiceMerchantScopeActive(choice)) {

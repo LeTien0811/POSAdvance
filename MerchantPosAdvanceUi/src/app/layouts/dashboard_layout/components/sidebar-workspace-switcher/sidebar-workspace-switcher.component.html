@@ -93,8 +93,11 @@
           </div>
         }
 
-        @if (canSearchTargets() && (query().trim() || targetLoading() || merchantTargetResults().length || targetResults().length)) {
+        @if (canSearchTargets()) {
           <div class="border-b border-greyScale-100 pb-2">
+            @if (targetError()) {
+              <p role="alert" class="rounded-md bg-alertError-0 px-2.5 py-1.5 text-xs text-alertError-200 m-0">{{ targetError() }}</p>
+            }
             <div class="px-1.5 pb-1 text-[11px] font-semibold text-greyScale-500">Doanh nghiệp tìm thấy</div>
             @for (target of merchantTargetResults(); track target.id) {
               <button type="button" (click)="chooseTarget(target)" [disabled]="switching()"
@@ -116,6 +119,9 @@
                   <span class="ml-auto text-[11px] text-greyScale-500 truncate shrink-0">{{ target.merchantName }}</span>
                 }
               </button>
+            }
+            @if (targetLoaded() && !targetLoading() && !targetError() && !merchantTargetResults().length && !targetResults().length) {
+              <p class="px-2 py-1 text-[11px] text-greyScale-500 m-0">Không có doanh nghiệp hoặc điểm kinh doanh nào.</p>
             }
           </div>
         }

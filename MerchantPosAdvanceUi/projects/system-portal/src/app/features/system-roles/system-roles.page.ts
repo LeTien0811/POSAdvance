@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { finalize } from 'rxjs';
+import { Subject, catchError, map, of, switchMap, tap } from 'rxjs';
 import {
   BusinessRoleItem,
   CatalogueLevel,
@@ -46,7 +46,7 @@ export class SystemRolesPageComponent {
   readonly levelLabel = computed(() =>
     this.level() === 'ADMIN' ? 'System Admin' : 'System Customer');
 
-  constructor() { this.load(); }
+  constructor() { this.watchLoadRequests(); this.load(); }
 
   /** Đổi tab Permission/Business Role rồi tải lại danh sách. */
   selectTab(tab: CatalogueTab): void {
@@ -62,29 +62,53 @@ export class SystemRolesPageComponent {
     this.load();
   }
 
+  /**
+   * Luồng tải danh sách: mỗi lần đổi tab/cấp/tìm kiếm phát một yêu cầu,
+   * switchMap hủy request cũ chưa xong nên response về muộn không đổ
+   * dữ liệu của tab/cấp cũ vào màn hình hiện tại.
+   */
+  private readonly loadRequests = new Subject<void>();
+
   /** Tải danh sách của tab + cấp hiện tại theo từ khóa tìm kiếm. */
   load(): void {
-    if (this.loading()) return;
-    this.loading.set(true);
-    this.loaded.set(false);
-    this.error.set('');
-    this.notice.set('');
-    const request = this.tab() === 'PERMISSION'
-      ? this.api.listPermissions(this.level(), this.search())
-      : this.api.listBusinessRoles(this.level(), this.search());
-    request.pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.loading.set(false)))
-      .subscribe({
-        next: page => {
-          if (this.tab() === 'PERMISSION') {
-            this.permissions.set(page.rows as readonly PermissionItem[]);
-          } else {
-            this.businessRoles.set(page.rows as readonly BusinessRoleItem[]);
-          }
-          this.total.set(page.total);
-          this.loaded.set(true);
-        },
-        error: e => this.error.set(this.describeError(e)),
-      });
+    this.loadRequests.next();
+  }
+
+  /** Đăng ký luồng tải một lần khi khởi tạo trang. */
+  private watchLoadRequests(): void {
+    this.loadRequests.pipe(
+      tap(() => {
+        this.loading.set(true);
+        this.loaded.set(false);
+        this.error.set('');
+        this.notice.set('');
+      }),
+      switchMap(() => {
+        // Chụp tab/cấp tại thời điểm phát request để ghi đúng danh sách.
+        const tab = this.tab();
+        const request = tab === 'PERMISSION'
+          ? this.api.listPermissions(this.level(), this.search())
+          : this.api.listBusinessRoles(this.level(), this.search());
+        return request.pipe(
+          map(page => ({ tab, page, error: null as unknown })),
+          catchError(error => of({ tab, page: null, error })),
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({ tab, page, error }) => {
+      this.loading.set(false);
+      if (error !== null || page === null) {
+        this.error.set(this.describeError(error));
+        return;
+      }
+      if (tab === 'PERMISSION') {
+        this.permissions.set(page.rows as readonly PermissionItem[]);
+      } else {
+        this.businessRoles.set(page.rows as readonly BusinessRoleItem[]);
+      }
+      this.total.set(page.total);
+      this.loaded.set(true);
+    });
   }
 
   /** Nút Sửa/Xóa: giao diện chờ chức năng, chưa gọi API ghi. */

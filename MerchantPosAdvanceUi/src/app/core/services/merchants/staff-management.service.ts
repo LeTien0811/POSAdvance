@@ -163,8 +163,22 @@ export class StaffManagementService {
   private readonly baseUrl = '/api/v1/merchants/staff';
 
   getDirectory(query: StaffDirectoryQuery): Observable<PageResult<StaffDirectoryEntry>> {
-    return this.apiService.get<unknown>('/api/v1/memberships/working/directory', { ...query }).pipe(
-      map(response => PrimeTableAdapter.toPageResult<StaffDirectoryEntry>(response, query.page, query.size)),
+    // MEM-15: endpoint directory dùng chung, scope ép từ actor ở backend,
+    // client không gửi spaceId. Ánh xạ hàng phẳng về StaffDirectoryEntry cũ.
+    return this.apiService.get<unknown>('/api/v1/members/directory', {
+      level: query.scope, keyword: query.keyword, page: query.page, size: query.size,
+    }).pipe(
+      map(response => {
+        const page = PrimeTableAdapter.toPageResult<any>(response, query.page, query.size);
+        return { ...page, content: page.content.map((row: any) => ({
+          work: {
+            workingId: row.memberId, memberId: row.memberId,
+            workingSpaceId: row.workingSpaceId, scope: row.level,
+            memberType: '', roleId: row.roleId, workingStart: '', status: row.status,
+          },
+          memberStatus: row.status, displayName: row.displayName,
+        })) } as PageResult<StaffDirectoryEntry>;
+      }),
     );
   }
 

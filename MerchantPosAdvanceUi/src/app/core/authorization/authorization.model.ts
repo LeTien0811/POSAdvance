@@ -21,6 +21,19 @@ export interface AuthorizedStore {
   storeId: string;
   storeName: string;
 }
+export interface BreadcrumbItem { type: string; id: string; name: string; }
+export interface WorkingContext {
+  contextType: string;
+  groupId: string | null;
+  merchantId: string | null;
+  storeId: string | null;
+  breadcrumb: BreadcrumbItem[];
+  allowedContextTypes: string[];
+  roleCodes: string[];
+  permissions: string[];
+}
+export interface WorkspaceTarget { type: string; id: string; name: string; merchantId: string | null; merchantName: string | null; }
+export interface WorkspaceTargetPage { items: WorkspaceTarget[]; page: number; size: number; totalElements: number; }
 export interface WorkspaceViews {
   merchantId: string;
   storeId: string | null;
@@ -35,6 +48,7 @@ export interface WorkspaceViews {
   groupId: string | null;
   subjectId?: string | null;
   views: ReadonlyArray<{ id: string; actions: readonly string[] }>;
+  workingContext?: WorkingContext | null;
 }
 export interface WorkspaceAuthorization {
   viewIds?: readonly string[];
@@ -54,6 +68,7 @@ export interface WorkspaceAuthorization {
   stores: AuthorizedStore[];
   roles: string[];
   permissions: PermissionDefinition[];
+  workingContext?: WorkingContext | null;
 }
 export function evaluatePolicy(
   policy: AuthorizationPolicy | undefined,

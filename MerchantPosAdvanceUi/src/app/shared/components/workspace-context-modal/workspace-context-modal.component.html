@@ -1,0 +1,17 @@
+<app-modal [isOpen]="modal.visible()" title="Cần xác thực lại ngữ cảnh" (closed)="reload()">
+  <p class="body-small m-0">
+    Không gian làm việc hiện tại đã thay đổi hoặc quyền truy cập đã bị thu hồi.
+    Tải lại ngữ cảnh để tiếp tục với phạm vi quyền hiện tại của bạn.
+  </p>
+  @if (modal.error()) {
+    <p role="alert" class="mt-3 rounded-md bg-alertError-0 px-2.5 py-1.5 text-xs text-alertError-200 m-0">
+      {{ modal.error() }}
+    </p>
+  }
+  <div class="mt-4 flex justify-end gap-2">
+    <button type="button" class="btn-sm btn-secondary" (click)="logout()">Đăng xuất</button>
+    <button type="button" class="btn-sm btn-primary" [disabled]="modal.loading()" (click)="reload()">
+      {{ modal.loading() ? 'Đang tải lại...' : 'Tải lại ngữ cảnh' }}
+    </button>
+  </div>
+</app-modal>

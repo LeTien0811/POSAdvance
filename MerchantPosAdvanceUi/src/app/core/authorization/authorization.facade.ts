@@ -1,11 +1,12 @@
 import { AuthorizationInvalidationService } from './authorization-invalidation.service';
-import { HttpHeaders } from '@angular/common/http';
+import { HttpContext, HttpHeaders } from '@angular/common/http';
+import { SKIP_WORKSPACE_CONTEXT, WORKSPACE_CONTEXT_TARGET } from '../auth-http-context';
 import { Injectable, computed, effect, inject, signal, untracked, DestroyRef } from '@angular/core';
 import { ApiService } from '../services/systems/api.service';
 import { AuthService, WorkspaceSelector } from '../services/merchants/auth.service';
 import { MembershipDomain } from '../services/merchants/workspace-request-context.service';
 import { StoreContextService } from '../services/merchants/store-context.service';
-import { AuthorizationPolicy, WorkspaceAuthorization, WorkspaceViews, evaluatePolicy } from './authorization.model';
+import { AuthorizationPolicy, WorkspaceAuthorization, WorkspaceTargetPage, WorkspaceViews, evaluatePolicy } from './authorization.model';
 import {
   POS_ADVANCE_NAVIGATION,
   filterNavigation,
@@ -392,7 +393,8 @@ export class AuthorizationFacade {
       subjectId: views.subjectId ?? null,
       permissions,
       availablePermissions,
-      roles: [],
+      roles: views.workingContext?.roleCodes ?? [],
+      workingContext: views.workingContext ?? null,
       viewIds,
       viewActions,
     };
@@ -499,6 +501,26 @@ export class AuthorizationFacade {
       return this.activatingRequest;
     }
     const sequence = this.beginActivation(targetKey);
+    // WC-03: đích trong cùng nhánh hiện tại phải kiểm chứng 200 trước khi
+    // ghi state; đổi sang membership Merchant khác giữ luồng activation cũ.
+    const sameBranch = merchantId === (this.auth.activeMerchantId() ?? '')
+      || !!this.auth.groupInfo?.() || !!this.auth.groupWorkspace?.();
+    if (sameBranch) {
+      const verifyType = storeId ? 'STORE' : 'MERCHANT';
+      const verifyId = storeId ?? merchantId;
+      return this.trackActivation(sequence, this.verifyContextTarget(verifyType, verifyId).pipe(
+        switchMap((ok) => ok ? this.activateWorkspaceVerified(merchantId, storeId, selector, sequence) : of(null)),
+      ));
+    }
+    return this.trackActivation(sequence, this.activateWorkspaceVerified(merchantId, storeId, selector, sequence));
+  }
+
+  private activateWorkspaceVerified(
+    merchantId: string,
+    storeId: string | undefined,
+    selector: Omit<WorkspaceSelector, 'merchantId'> | undefined,
+    sequence: number,
+  ): Observable<WorkspaceAuthorization | null> {
     this.auth.workspace.invalidateRequests();
     this.invalidate();
     this.context.reset();
@@ -512,7 +534,7 @@ export class AuthorizationFacade {
     }
     this.restoredIdentity = this.contextIdentity();
     this.context.persistSelectedStore(storeId ?? null);
-    return this.trackActivation(sequence, this.ensureLoaded(storeId));
+    return this.ensureLoaded(storeId);
   }
 
   /** Group là context hạng nhất: load authoritative Group snapshot rồi mới navigate. */
@@ -524,14 +546,53 @@ export class AuthorizationFacade {
       return this.activatingRequest;
     }
     const sequence = this.beginActivation(targetKey);
+    if (groupId) {
+      return this.trackActivation(sequence, this.verifyContextTarget('GROUP', groupId).pipe(
+        switchMap((ok) => ok ? this.activateGroupVerified(sequence) : of(null)),
+      ));
+    }
+    return this.trackActivation(sequence, this.activateGroupVerified(sequence));
+  }
+
+  private activateGroupVerified(_sequence: number): Observable<WorkspaceAuthorization | null> {
     this.auth.enterGroupSpace();
     this.invalidate();
     this.context.reset();
     this.restoredIdentity = this.contextIdentity();
-    return this.trackActivation(sequence, this.ensureLoaded(null));
+    return this.ensureLoaded(null);
   }
 
-  ensureLoaded(requestedStoreId?: string | null): Observable<WorkspaceAuthorization | null> {
+  /** WC-03: kiểm chứng đích bằng header riêng, chưa ghi state tab. */
+  verifyContextTarget(type: string, id: string): Observable<boolean> {
+    const headers = new HttpHeaders({ 'X-Context-Type': type, 'X-Context-Id': id });
+    const context = new HttpContext().set(WORKSPACE_CONTEXT_TARGET, { type, id });
+    return this.api.get<WorkspaceViews>('/api/v1/authorization/views', {}, headers, { context }).pipe(
+      map((views) => {
+        const wc = views?.workingContext;
+        if (!wc) return true;
+        const actualId = wc.contextType === 'GROUP' ? wc.groupId
+          : wc.contextType === 'MERCHANT' ? wc.merchantId : wc.storeId;
+        return wc.contextType === type && actualId === id;
+      }),
+      catchError(() => of(false)),
+    );
+  }
+
+  /** WC-03: tải lại ngữ cảnh gốc từ modal, bỏ header cũ và lựa chọn đã lưu. */
+  reloadWorkspaceContext(): Observable<WorkspaceAuthorization | null> {
+    this.context.clearSavedScope();
+    this.auth.workspace.setContext(null, null);
+    this.invalidate();
+    return this.ensureLoaded(null, { skipWorkspaceContext: true });
+  }
+
+  /** WC-03: đích chuyển workspace từ backend, chỉ MERCHANT/STORE. */
+  workspaceTargets(type: 'MERCHANT' | 'STORE', keyword: string, page = 0, size = 20): Observable<WorkspaceTargetPage> {
+    return this.api.get<WorkspaceTargetPage>('/api/v1/authorization/views/workspace-targets',
+      { type, keyword, page, size });
+  }
+
+  ensureLoaded(requestedStoreId?: string | null, options?: { skipWorkspaceContext?: boolean }): Observable<WorkspaceAuthorization | null> {
     const identity = this.contextIdentity();
     if (!identity) return of(null);
     // Route guards/default consumers must await the selected target, not start
@@ -589,7 +650,8 @@ export class AuthorizationFacade {
       if (expectedMembershipId) headers = headers.set('X-Membership-Id', expectedMembershipId);
       if (storeId) headers = headers.set('X-Store-Id', storeId);
     }
-    const validated: Observable<WorkspaceAuthorization> = this.api.get<WorkspaceViews>('/api/v1/authorization/views', params, headers).pipe(
+    const httpContext = options?.skipWorkspaceContext ? new HttpContext().set(SKIP_WORKSPACE_CONTEXT, true) : undefined;
+    const validated: Observable<WorkspaceAuthorization> = this.api.get<WorkspaceViews>('/api/v1/authorization/views', params, headers, { context: httpContext }).pipe(
       timeout(10000),
       filter<WorkspaceViews>(() => generation === this.generation && identity === this.contextIdentity()),
       map((visibility): WorkspaceAuthorization => {

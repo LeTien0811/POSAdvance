@@ -16,7 +16,15 @@ export class WorkspaceRequestContext {
   readonly membershipDomain = signal<MembershipDomain | null>(null);
   readonly membershipId = signal<string | null>(null);
   readonly storeId = signal<string | null>(null);
+  // WC-03: ngữ cảnh stateless theo tab gửi qua X-Context-Type/Id.
+  readonly contextType = signal<string | null>(null);
+  readonly contextId = signal<string | null>(null);
   readonly changed = new Subject<void>();
+
+  setContext(type: string | null, id: string | null): void {
+    this.contextType.set(type && id ? type : null);
+    this.contextId.set(type && id ? id : null);
+  }
 
   invalidateRequests(): void {
     this.changed.next();
@@ -39,6 +47,7 @@ export class WorkspaceRequestContext {
     this.membershipDomain.set(nextDomain);
     this.membershipId.set(nextMembershipId);
     this.storeId.set(nextStoreId);
+    if (!selection) this.setContext(null, null);
   }
 
   /** Giữ tương thích với các caller chỉ truyền merchantId; xóa domain/membership/store cũ khi đổi Merchant. */

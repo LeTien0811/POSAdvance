@@ -32,6 +32,7 @@ import {
   resolveBreadcrumbsFromNav,
 } from '../../models/dashboard.navigation';
 import { NotificationItem } from '../../models/dashboard.fixtures';
+import { WorkspaceContextModalComponent } from '../../../../shared/components/workspace-context-modal/workspace-context-modal.component';
 
 export interface SearchFilterTab {
   id: string;
@@ -62,7 +63,7 @@ function normalizeVietnamese(str: string): string {
 @Component({
   selector: 'layout-dashboard-nav',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, NgIcon, HasPermissionDirective],
+  imports: [CommonModule, FormsModule, RouterModule, NgIcon, HasPermissionDirective, WorkspaceContextModalComponent],
   templateUrl: './dashboard_nav.component.html',
   styleUrls: ['./dashboard_nav.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -53,7 +53,7 @@
             <input
               type="search"
               [ngModel]="query()"
-              (ngModelChange)="query.set($event)"
+              (ngModelChange)="onQueryChange($event)"
               placeholder="Tìm đơn vị, điểm bán..."
               class="w-full min-h-[38px] rounded-md border border-greyScale-200 bg-greyScale-25 px-2.5 py-1.5 text-xs text-greyScale-900 placeholder:text-greyScale-400 focus:border-primary-300 focus:bg-greyScale-0 focus:outline-none"
             />
@@ -90,6 +90,25 @@
               </span>
               <span class="text-[11px] text-primary-300 shrink-0">Quay về</span>
             </button>
+          </div>
+        }
+
+        @if (query().trim()) {
+          <div class="border-b border-greyScale-100 pb-2">
+            <div class="px-1.5 pb-1 text-[11px] font-semibold text-greyScale-500">Điểm kinh doanh tìm thấy</div>
+            @if (targetLoading()) {
+              <p class="px-2 py-1 text-[11px] text-greyScale-500 m-0">Đang tìm...</p>
+            }
+            @for (target of targetResults(); track target.id) {
+              <button type="button" (click)="chooseTarget(target)" [disabled]="switching()"
+                class="w-full min-h-[40px] flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-greyScale-700 hover:bg-greyScale-50 focus-visible:outline-2 focus-visible:outline-primary-300 transition cursor-pointer">
+                <i class="pi pi-shop text-[11px] shrink-0" aria-hidden="true"></i>
+                <span class="truncate">{{ target.name }}</span>
+                @if (target.merchantName) {
+                  <span class="ml-auto text-[11px] text-greyScale-500 truncate shrink-0">{{ target.merchantName }}</span>
+                }
+              </button>
+            }
           </div>
         }
 

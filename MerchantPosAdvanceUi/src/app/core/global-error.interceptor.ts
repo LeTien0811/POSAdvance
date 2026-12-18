@@ -10,8 +10,11 @@ export const globalErrorInterceptor: HttpInterceptorFn = (req, next) => {
 
   return next(req).pipe(
     catchError((error: HttpErrorResponse) => {
-      // Bỏ qua lỗi 401 và request kiểm tra phiên âm thầm
-      if (error.status !== 401 && !isSilentCheck) {
+      // WC-03: lỗi ngữ cảnh đã có modal riêng, không bắn toast trùng.
+      const isWorkspaceContextError = error.status === 403
+        && (error.error?.status === 'WORKSPACE_CONTEXT_INVALID'
+          || error.error?.status === 'WORKSPACE_CONTEXT_REVOKED');
+      if (error.status !== 401 && !isSilentCheck && !isWorkspaceContextError) {
         let errorMsg = 'Có lỗi xảy ra trong quá trình xử lý.';
 
         // Bóc tách message từ Backend

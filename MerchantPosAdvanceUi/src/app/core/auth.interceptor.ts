@@ -1,4 +1,5 @@
-import { SILENT_AUTH_CHECK } from './auth-http-context';
+import { SILENT_AUTH_CHECK, SKIP_WORKSPACE_CONTEXT, WORKSPACE_CONTEXT_TARGET } from './auth-http-context';
+import { WorkspaceContextModalService } from './authorization/workspace-context-modal.service';
 import { inject } from '@angular/core';
 import { WorkspaceRequestContext } from './services/merchants/workspace-request-context.service';
 import { HttpInterceptorFn, HttpErrorResponse } from '@angular/common/http';
@@ -7,6 +8,7 @@ import { catchError, takeUntil } from 'rxjs/operators';
 
 export const AuthInterceptor: HttpInterceptorFn = (req, next) => {
   const context = inject(WorkspaceRequestContext);
+  const contextModal = inject(WorkspaceContextModalService);
   let headers = req.headers.set('X-Requested-With', 'XMLHttpRequest');
   const cleanUrl = req.url.split('?')[0];
   const isGroupOrSessionUrl =
@@ -32,6 +34,17 @@ export const AuthInterceptor: HttpInterceptorFn = (req, next) => {
       headers = headers.set('X-Store-Id', context.storeId()!);
     }
   }
+  // WC-03: header ngữ cảnh stateless theo tab, chỉ API nội bộ, chỉ khi đủ
+  // type và id; lệnh reload modal bỏ qua, request kiểm chứng dùng đích riêng.
+  const isInternalApi = req.url.startsWith('/api/') || req.url.includes('/api/v1/');
+  if (isInternalApi && !req.context.get(SKIP_WORKSPACE_CONTEXT)) {
+    const target = req.context.get(WORKSPACE_CONTEXT_TARGET);
+    const type = target?.type ?? context.contextType();
+    const id = target?.id ?? context.contextId();
+    if (type && id) {
+      headers = headers.set('X-Context-Type', type).set('X-Context-Id', id);
+    }
+  }
   const cloned = req.clone({
     withCredentials: true,
     headers,
@@ -43,6 +56,12 @@ export const AuthInterceptor: HttpInterceptorFn = (req, next) => {
   const isSilentCheck = req.context.get(SILENT_AUTH_CHECK);
   return (isAuthOrSessionUrl ? response : response.pipe(takeUntil(context.changed))).pipe(
     catchError((error: HttpErrorResponse) => {
+      // WC-03: ngữ cảnh bị thu hồi/không hợp lệ bật modal xác thực lại.
+      if (error.status === 403
+          && (error.error?.status === 'WORKSPACE_CONTEXT_INVALID'
+            || error.error?.status === 'WORKSPACE_CONTEXT_REVOKED')) {
+        contextModal.open();
+      }
       if (error.status === 401 && !isSilentCheck) {
         const path = error.headers.get('X-Auth-Login-Url');
         // The BFF advertises a same-origin login endpoint served by the Angular proxy in development.

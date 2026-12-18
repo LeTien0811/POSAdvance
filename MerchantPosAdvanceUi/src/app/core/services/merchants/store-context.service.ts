@@ -2,7 +2,7 @@ import { ScopeMode } from './../../../shared/interfaces/scope-mode.interface';
 import { Injectable, computed, inject, signal, Optional } from '@angular/core';
 import { AuthService } from './auth.service';
 import { Observable, of } from 'rxjs';
-import { WorkspaceAuthorization } from '../../authorization/authorization.model';
+import { WorkspaceAuthorization, WorkingContext } from '../../authorization/authorization.model';
 import { StoreResponse } from './store-management.service';
 export const STORE_STORAGE_KEY = 'finpos_current_store_id';
 export const MERCHANT_SCOPE_STORAGE_VALUE = 'ALL';
@@ -17,6 +17,9 @@ export class StoreContextService {
   readonly merchantViewAllowed = signal(false);
   readonly groupViewAllowed = signal(false);
   readonly scopeMode = signal<ScopeMode>('UNRESOLVED');
+  // WC-03: WorkingContext backend là nguồn sự thật ngữ cảnh.
+  readonly workingContext = signal<WorkingContext | null>(null);
+  readonly groupId = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
   readonly isLoading = signal(false);
   readonly stores = this.choices.asReadonly();
@@ -73,6 +76,8 @@ export class StoreContextService {
   }
 
   applyAuthorization(context: WorkspaceAuthorization): void {
+    this.workingContext.set(context.workingContext ?? null);
+    this.groupId.set(context.workingContext?.groupId ?? context.groupId ?? null);
     this.merchantId.set(context.merchantId);
     this.merchantViewAllowed.set(context.merchantViewAllowed);
     this.groupViewAllowed.set(context.groupViewAllowed);
@@ -94,15 +99,17 @@ export class StoreContextService {
         && context.membershipScope === 'GROUP' && context.groupViewAllowed) {
       this.active.set(null);
       this.scopeMode.set('GROUP');
+      this.syncRequestContext('GROUP', this.groupId());
       return;
     }
-    this.scopeMode.set(
-      this.getScope(
-        context.membershipScope,
-        context.merchantViewAllowed,
-        context.groupViewAllowed,
-      ),
-    );
+    // WC-03: ưu tiên contextType backend trả về, chỉ suy từ cờ view khi
+    // backend cũ chưa có workingContext.
+    const wcType = context.workingContext?.contextType;
+    const mode: ScopeMode = wcType === 'GROUP' || wcType === 'MERCHANT' || wcType === 'STORE'
+      ? wcType
+      : this.getScope(context.membershipScope, context.merchantViewAllowed, context.groupViewAllowed);
+    this.scopeMode.set(mode);
+    this.syncRequestContext(mode, this.contextIdFor(mode, context));
   }
 
   preferredStoreId(): string | null {
@@ -132,6 +139,7 @@ export class StoreContextService {
     }
     this.scopeMode.set('STORE');
     this.active.set(found);
+    this.syncRequestContext('STORE', id);
     this.save(id);
     return true;
   }
@@ -146,6 +154,7 @@ export class StoreContextService {
     }
     this.active.set(null);
     this.scopeMode.set('MERCHANT');
+    this.syncRequestContext('MERCHANT', this.merchantId());
     this.save('ALL');
     return true;
   }
@@ -158,12 +167,16 @@ export class StoreContextService {
     this.auth.workspace.invalidateRequests();
     this.active.set(null);
     this.scopeMode.set('GROUP');
+    this.syncRequestContext('GROUP', this.groupId());
     this.save(GROUP_SCOPE_STORAGE_VALUE);
     return true;
   }
 
   reset(clearRequestStore = true): void {
     this.clearSavedScope();
+    this.workingContext.set(null);
+    this.groupId.set(null);
+    this.syncRequestContext(null, null);
     this.active.set(null);
     this.choices.set([]);
     this.merchantId.set(null);
@@ -178,6 +191,15 @@ export class StoreContextService {
   }
   initStoreContext(): void {
     this.errorMessage.set('Dùng nút tải lại quyền để cập nhật cửa hàng.');
+  }
+  private contextIdFor(mode: ScopeMode, context: WorkspaceAuthorization): string | null {
+    if (mode === 'GROUP') return this.groupId();
+    if (mode === 'MERCHANT') return context.workingContext?.merchantId ?? context.merchantId ?? null;
+    if (mode === 'STORE') return context.workingContext?.storeId ?? context.storeId ?? null;
+    return null;
+  }
+  private syncRequestContext(type: string | null, id: string | null): void {
+    this.auth.workspace?.setContext?.(type, id);
   }
   private storageKey() {
     const contextKey = this.auth.workspaceContextKey?.() || this.auth.sessionIdentity();

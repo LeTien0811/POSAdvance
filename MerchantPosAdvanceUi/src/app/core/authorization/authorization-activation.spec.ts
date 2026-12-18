@@ -23,7 +23,8 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
       groupWorkspace: signal({ id: 'group-1' }),
       workspace: {
         membershipDomain: signal(null), membershipId: signal(null),
-        invalidateRequests: vi.fn(), syncResolvedStore: vi.fn(),
+        storeId: signal(null),
+        invalidateRequests: vi.fn(), syncResolvedStore: vi.fn(), setContext: vi.fn(),
       },
       enterGroupSpace: vi.fn(() => merchantId.set(null)),
       selectWorkspace: vi.fn((sel: { merchantId: string }) => { merchantId.set(sel.merchantId); return true; }),
@@ -37,6 +38,8 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
       reset: vi.fn(() => currentStoreId.set(null)),
       applyAuthorization: vi.fn((snap: { storeId: string | null }) => currentStoreId.set(snap.storeId)),
       preferredStoreId: () => null, setCurrentStore: vi.fn(() => true),
+      hasSavedContextInTab: () => false, savedScopeKind: () => null, savedContext: () => null,
+      clearSavedScope: vi.fn(), persistSelectedStore: vi.fn(),
     };
     TestBed.configureTestingModule({ providers: [
       { provide: ApiService, useValue: api },
@@ -176,6 +179,33 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
     second.next(groupViews); second.complete();
     expect(seen.length).toBe(1);
     expect(facade.ready()).toBe(true);
+  });
+
+  it('activation tự đổi identity khi chọn Merchant vẫn emit snapshot cho switcher', () => {
+    const { facade, responses, auth } = setup();
+    // workspaceContextKey thật gồm merchantId nên identity đổi ngay
+    // khi selectWorkspace chạy trong activation; snapshot không bị nuốt.
+    const originalSelect = auth.selectWorkspace;
+    auth.selectWorkspace = vi.fn((sel: { merchantId: string }) => {
+      const ok = originalSelect(sel);
+      auth.workspaceContextKey.set(`owner@example.com|merchant:${sel.merchantId}`);
+      return ok;
+    });
+    const seen: unknown[] = [];
+    facade.activateWorkspace('merchant-1').subscribe(s => seen.push(s));
+    // Request 1: verifyContextTarget MERCHANT; request 2: ensureLoaded.
+    const verify = responses[responses.length - 1];
+    verify.next({ ...groupViews, merchantId: 'merchant-1' });
+    verify.complete();
+    const last = responses[responses.length - 1];
+    last.next({
+      ...groupViews, merchantId: 'merchant-1', membershipScope: 'MERCHANT',
+      merchantViewAllowed: true, stores: [], views: [{ id: 'MERCHANT_OVERVIEW', actions: [] }],
+    });
+    last.complete();
+    expect(seen.length).toBe(1);
+    expect(facade.ready()).toBe(true);
+    expect(facade.activationState()).toBe('idle');
   });
 
   it('supports a Merchant with no Store without guessing a Store ID', () => {

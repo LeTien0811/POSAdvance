@@ -286,7 +286,7 @@ export class AuthorizationFacade {
     return this.authz.canAccess(policy);
   }
 
-  invalidate(): void {
+  invalidate(retireActivation = true): void {
     this.generation++;
     this.snapshot.set(null);
     this.identity.set('');
@@ -294,9 +294,11 @@ export class AuthorizationFacade {
     this.loadedKey = '';
     this.pending = undefined;
     this.loading.set(false);
-    // External invalidation also retires an in-flight activation. New activation
-    // clears its predecessor before calling invalidate().
-    if (this.activatingRequest) {
+    // External invalidation also retires an in-flight activation.
+    // Bước verified của chính activation và ensureLoaded nội bộ gọi
+    // invalidate(false): nếu retire tại đây, sequence tăng và snapshot
+    // đích bị lọc mất, switcher không nhận kết quả để navigate.
+    if (retireActivation && this.activatingRequest) {
       this.finishActivation(this.activationSequence, null);
       this.activationSequence++;
     }
@@ -452,7 +454,12 @@ export class AuthorizationFacade {
       // Do not replay an obsolete activation to a later subscriber.
       filter(snapshot =>
         sequence === this.activationSequence &&
-        identity === this.contextIdentity() &&
+        // Activation tự đổi identity khi chọn Merchant/Group mới
+        // (workspaceContextKey gồm merchantId/domain/membership):
+        // đối chiếu identity đích đã cập nhật trong bước verified,
+        // không dùng identity cũ lúc bắt đầu nếu không snapshot bị
+        // nuốt, switcher không nhận kết quả và không navigate.
+        this.activatingIdentity === this.contextIdentity() &&
         (!snapshot || (this.ready() && this.snapshot() === snapshot)),
       ),
     );
@@ -492,7 +499,7 @@ export class AuthorizationFacade {
     sequence: number,
   ): Observable<WorkspaceAuthorization | null> {
     this.auth.workspace.invalidateRequests();
-    this.invalidate();
+    this.invalidate(false);
     this.context.reset();
     const selected =
       selector && this.auth.selectWorkspace
@@ -502,6 +509,9 @@ export class AuthorizationFacade {
       this.finishActivation(sequence, null);
       return of(null);
     }
+    // Identity đích sau khi chọn Merchant: effect/guard đối chiếu
+    // activatingIdentity để không invalidate activation đang chạy.
+    this.activatingIdentity = this.contextIdentity();
     this.restoredIdentity = this.contextIdentity();
     this.context.persistSelectedStore(storeId ?? null);
     return this.ensureLoaded(storeId);
@@ -526,7 +536,8 @@ export class AuthorizationFacade {
 
   private activateGroupVerified(_sequence: number): Observable<WorkspaceAuthorization | null> {
     this.auth.enterGroupSpace();
-    this.invalidate();
+    this.activatingIdentity = this.contextIdentity();
+    this.invalidate(false);
     this.context.reset();
     this.restoredIdentity = this.contextIdentity();
     return this.ensureLoaded(null);
@@ -626,12 +637,12 @@ export class AuthorizationFacade {
     // Authentication alone is not an organization selection. Pure Group is an
     // explicit exception only when an authoritative Group identity is available.
     if (!merchantId && !expectedGroupId) {
-      if (this.pending || this.snapshot()) this.invalidate();
+      if (this.pending || this.snapshot()) this.invalidate(false);
       this.context.reset();
       return of(null);
     }
     if (this.context.merchantId() && this.context.merchantId() !== this.auth.activeMerchantId()) {
-      this.invalidate();
+      this.invalidate(false);
       this.context.reset(false);
     }
     // /me or explicit selection can supply a fixed Store before the first views
@@ -654,7 +665,19 @@ export class AuthorizationFacade {
     // Chụp trước khi applyAuthorization ghi sessionStorage: tab mới chưa
     // có ngữ cảnh lưu mới đủ điều kiện tự vào Store duy nhất.
     const hadSavedContextInTab = this.context.hasSavedContextInTab();
-    const key = `${identity}:${merchantId}:${storeId ?? ''}`;
+    // Đích GROUP (lựa chọn đã lưu theo tab hoặc Group thuần): backend
+    // trả merchantId null dù activeMerchantId còn giữ Merchant con cũ
+    // (F5 sau khi lên GROUP). Kỳ vọng merchant rỗng và không gửi
+    // selector Merchant, nếu không validation tự loại snapshot hợp lệ
+    // thành INVALID_AUTHORIZATION_CONTEXT và views không hoạt động.
+    const savedKindForTarget = this.context.savedScopeKind?.() ?? null;
+    const savedContextForTarget = this.context.savedContext?.() ?? null;
+    const groupTarget = !options?.skipWorkspaceContext && !storeId
+      && ((savedKindForTarget === 'GROUP'
+        && (!!expectedGroupId || savedContextForTarget?.type === 'GROUP'))
+        || (!merchantId && !!expectedGroupId));
+    const expectedMerchantIdForViews = groupTarget ? '' : merchantId;
+    const key = `${identity}:${groupTarget ? 'GROUP' : merchantId}:${storeId ?? ''}`;
     // WC-03 UAT: một request in-flight duy nhất cho cùng identity,
     // shareReplay ở dưới; caller khác (guard/effect/landing) dùng
     // chung thay vì bắn thêm /authorization/views.
@@ -665,7 +688,7 @@ export class AuthorizationFacade {
     // stores rỗng hợp lệ ở cấp GROUP) cũng là đã resolve, không lặp.
     const cached = this.snapshot();
     if (!options?.force && cached && this.identity() === identity
-      && (cached.merchantId ?? '') === merchantId
+      && (cached.merchantId ?? '') === expectedMerchantIdForViews
       && (requestedStoreId === undefined
         ? cached.storeId === this.context.currentStoreId()
           || (cached.storeId === null && !cached.stores.some((s) => s.storeId === storeId))
@@ -684,7 +707,7 @@ export class AuthorizationFacade {
     const params = storeId ? { storeId } : {};
     // Header selector tường minh theo target, không phụ thuộc ambient interceptor state.
     let headers = new HttpHeaders();
-    if (merchantId) {
+    if (merchantId && !groupTarget) {
       headers = headers.set('X-Merchant-Id', merchantId);
       if (expectedDomain) headers = headers.set('X-Membership-Domain', expectedDomain);
       if (expectedMembershipId) headers = headers.set('X-Membership-Id', expectedMembershipId);
@@ -709,7 +732,7 @@ export class AuthorizationFacade {
       timeout(10000),
       filter<WorkspaceViews>(() => generation === this.generation && identity === this.contextIdentity()),
       map((visibility): WorkspaceAuthorization => {
-        const expectedMerchantId = merchantId;
+        const expectedMerchantId = expectedMerchantIdForViews;
         const actualMerchantId = visibility?.merchantId ?? '';
         const actualStoreId = visibility?.storeId ?? null;
         const domainMatches =
@@ -766,7 +789,7 @@ export class AuthorizationFacade {
         if (
           !snapshot ||
           !snapshot.membershipType ||
-          (snapshot.merchantId ?? '') !== (this.auth.activeMerchantId() ?? '') ||
+          (snapshot.merchantId ?? '') !== expectedMerchantIdForViews ||
           !domainMatches ||
           !membershipMatches ||
           !storeMatches ||

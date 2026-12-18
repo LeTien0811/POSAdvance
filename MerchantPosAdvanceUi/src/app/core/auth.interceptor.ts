@@ -20,6 +20,9 @@ export const AuthInterceptor: HttpInterceptorFn = (req, next) => {
   // Chỉ đính kèm bộ selector canonical khi request không tự ghi đè X-Merchant-Id (như directoryContext).
   if (
     context.merchantId() &&
+    // Ngữ cảnh GROUP không gửi selector Merchant cũ: backend phải
+    // phân giải actor Group thuần, không kéo Merchant con vào views.
+    context.contextType() !== 'GROUP' &&
     !headers.has('X-Merchant-Id') &&
     !isGroupOrSessionUrl
   ) {

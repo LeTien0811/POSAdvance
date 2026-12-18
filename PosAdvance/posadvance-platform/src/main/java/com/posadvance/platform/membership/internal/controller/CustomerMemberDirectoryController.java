@@ -51,7 +51,9 @@ public class CustomerMemberDirectoryController {
             throw new BusinessException("MEMBER_PERMISSION_DENIED", HttpStatus.FORBIDDEN);
         }
         // Ngữ cảnh đã xác thực từ header là nguồn quyết định duy nhất;
-        // không nhận scope/spaceId từ query param nên không có IDOR phụ.
+        // không nhận scope/merchantId/storeId/spaceId từ query param (tham
+        // số lạ bị bỏ qua) nên không có IDOR phụ. Bộ lọc level/keyword/status
+        // chỉ giao (AND) với cây con của đích trong truy vấn directory().
         var context = com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders
                 .resolve(actor, contextType, contextId, branches);
         Set<String> scopedSpaceIds = new HashSet<>();

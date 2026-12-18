@@ -18,8 +18,10 @@ import org.springframework.http.HttpStatus;
  * Đích ngoài nhánh quyền, leo thang cấp cha, chéo nhánh, tổ chức
  * không ACTIVE đều 403 WORKSPACE_CONTEXT_REVOKED. Kế thừa cấp cha
  * theo DEC-QA-11: GROUP xuống Merchant/Store con, MERCHANT xuống
- * Store con. Lỗi đi qua GlobalExceptionHandler chuẩn, mã lỗi nằm ở
- * field status của ErrorResponse như mọi BusinessException.
+ * Store con. Lỗi đi qua GlobalExceptionHandler chuẩn: hợp đồng JSON là
+ * HTTP 403, body ErrorResponse với field status chứa đúng mã
+ * WORKSPACE_CONTEXT_INVALID hoặc WORKSPACE_CONTEXT_REVOKED (FE commit 3
+ * đọc err.error.status), message là câu giải thích cho người dùng.
  */
 public final class WorkspaceContextHeaders {
 
@@ -126,10 +128,12 @@ public final class WorkspaceContextHeaders {
     }
 
     private static BusinessException invalid() {
-        return new BusinessException(INVALID, HttpStatus.FORBIDDEN);
+        return new BusinessException("Ngữ cảnh workspace không hợp lệ, cần xác thực lại ngữ cảnh.",
+                HttpStatus.FORBIDDEN, INVALID);
     }
 
     private static BusinessException revoked() {
-        return new BusinessException(REVOKED, HttpStatus.FORBIDDEN);
+        return new BusinessException("Ngữ cảnh workspace đã hết hiệu lực, cần xác thực lại ngữ cảnh.",
+                HttpStatus.FORBIDDEN, REVOKED);
     }
 }

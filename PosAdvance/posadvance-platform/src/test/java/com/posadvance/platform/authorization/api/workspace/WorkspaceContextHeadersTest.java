@@ -24,7 +24,7 @@ class WorkspaceContextHeadersTest {
     }
 
     private String codeOf(Runnable action) {
-        return assertThrows(BusinessException.class, action::run).getMessage();
+        return assertThrows(BusinessException.class, action::run).getErrorCode();
     }
 
     @Test
@@ -70,8 +70,24 @@ class WorkspaceContextHeadersTest {
         // Chéo nhánh cùng cấp.
         assertEquals(WorkspaceContextHeaders.REVOKED, codeOf(() -> WorkspaceContextHeaders
                 .resolve(actor("GROUP", "g1", null, null), "MERCHANT", "m2", branches)));
-        // Đích không ACTIVE hoặc assignment đã thu hồi khiến nhánh biến mất.
+        // Đích không ACTIVE khiến nhánh biến mất.
         assertEquals(WorkspaceContextHeaders.REVOKED, codeOf(() -> WorkspaceContextHeaders
                 .resolve(actor("GROUP", "g1", null, null), "STORE", "s9", branches)));
+    }
+
+    @Test
+    void inactiveDestinationAndRevokedAssignmentAreBothRevoked() {
+        // Đích Merchant INACTIVE: branch rỗng dù actor còn assignment.
+        when(branches.findActiveMerchantBranch("m-inactive")).thenReturn(Optional.empty());
+        assertEquals(WorkspaceContextHeaders.REVOKED, codeOf(() -> WorkspaceContextHeaders
+                .resolve(actor("GROUP", "g1", null, null), "MERCHANT", "m-inactive", branches)));
+        // Assignment của actor bị thu hồi (INACTIVE): actor không còn
+        // groupId/merchantId của đích dù đích vẫn ACTIVE.
+        when(branches.findActiveMerchantBranch("m1"))
+                .thenReturn(Optional.of(new OrganizationBranchApi.Branch("g1", "m1", null)));
+        assertEquals(WorkspaceContextHeaders.REVOKED, codeOf(() -> WorkspaceContextHeaders
+                .resolve(actor("GROUP", null, null, null), "GROUP", "g1", branches)));
+        assertEquals(WorkspaceContextHeaders.REVOKED, codeOf(() -> WorkspaceContextHeaders
+                .resolve(actor("MERCHANT", "g1", null, null), "MERCHANT", "m1", branches)));
     }
 }

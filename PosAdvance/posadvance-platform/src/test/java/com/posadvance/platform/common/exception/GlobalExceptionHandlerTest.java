@@ -23,4 +23,25 @@ class GlobalExceptionHandlerTest {
         assertNotNull(response.getBody());
         assertEquals("SYS_404", response.getBody().getStatus());
     }
+
+    @Test
+    void workspaceContextCodeLandsInStatusFieldForFrontend() {
+        // Hợp đồng WC-03 cho FE commit 3: err.error.status chứa mã máy đọc,
+        // không bị ghi đè BAD_REQ_001; message là câu giải thích.
+        var ex = new BusinessException("Ngữ cảnh workspace đã hết hiệu lực.",
+                HttpStatus.FORBIDDEN, "WORKSPACE_CONTEXT_REVOKED");
+        var response = handler.handleBusinessException(ex);
+        assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals("WORKSPACE_CONTEXT_REVOKED", response.getBody().getStatus());
+        assertEquals("Ngữ cảnh workspace đã hết hiệu lực.", response.getBody().getMessage());
+    }
+
+    @Test
+    void businessExceptionWithoutCodeKeepsBadReq001() {
+        var response = handler.handleBusinessException(
+                new BusinessException("SOME_CODE", HttpStatus.CONFLICT));
+        assertNotNull(response.getBody());
+        assertEquals("BAD_REQ_001", response.getBody().getStatus());
+    }
 }

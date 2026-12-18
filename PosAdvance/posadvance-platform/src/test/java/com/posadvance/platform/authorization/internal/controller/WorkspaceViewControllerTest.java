@@ -89,6 +89,38 @@ class WorkspaceViewControllerTest {
     }
 
     @Test
+    void groupOwnerAtChildStoreKeepsStoreAndMerchantMenus() {
+        // WC-03: GROUP_OWNER (merchantId gốc null) gửi header STORE con:
+        // views đánh giá tại đích, decision mang merchantId đích vẫn được
+        // chấp nhận, không mất menu Store/Merchant; view cấp Group không
+        // công bố thừa nhưng groupViewAllowed vẫn true để quay lên.
+        when(actors.current()).thenReturn(new CurrentActorContext("GROUP", "actor", "member",
+                null, "GROUP_OWNER", null, null, null, null, null, null, null, null, null,
+                null, null, "g1", "working", "role"));
+        when(branches.findActiveStoreBranch("s1")).thenReturn(java.util.Optional.of(
+                new OrganizationBranchApi.Branch("g1", "m1", "s1")));
+        when(workspace.visibleStoreIds(any())).thenReturn(List.of("s1"));
+        when(stores.findStoresByIds(any())).thenReturn(Map.of());
+        when(authorization.author(any(), any(), any(), any(), any()))
+                .thenReturn(AuthorizationDecisionDto.permit("m1", "member", "GROUP_OWNER"));
+        when(permissionQuery.findOwnActivePermissions(any())).thenReturn(List.of(
+                com.posadvance.platform.authorization.api.dto.permission.PermissionsResponse.builder()
+                        .code("PRODUCT_CATALOG").status("ACTIVE")
+                        .permissionScope(com.posadvance.platform.authorization.api.permission.PermissionScope.BUSINESS)
+                        .build()));
+
+        var result = controller.resolve(null, "STORE", "s1");
+
+        assertEquals("STORE", result.workingContext().contextType());
+        assertEquals("m1", result.workingContext().merchantId());
+        assertEquals(3, result.workingContext().breadcrumb().size());
+        assertTrue(result.groupViewAllowed());
+        assertTrue(result.views().stream().anyMatch(view -> view.id().equals("STORE_OVERVIEW")));
+        assertTrue(result.views().stream().anyMatch(view -> view.id().equals("PRODUCTS")));
+        assertTrue(result.views().stream().noneMatch(view -> view.id().equals("GROUP_WORKSPACE")));
+    }
+
+    @Test
     void catalogueExposesOnlyMachinePermissionsForMerchantAiViews() {
         assertEquals(List.of("machine.conversation.use", "machine.document.use"),
                 ViewActionCatalogue.merchantAiPermissionViews().stream()

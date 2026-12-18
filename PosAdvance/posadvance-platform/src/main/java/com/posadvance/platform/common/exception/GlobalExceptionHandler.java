@@ -110,7 +110,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> handleBusinessException(BusinessException ex) {
         log.warn("Yêu cầu không hợp lệ (Business Logic): {}", ex.getMessage());
-        return buildResponse(ex.getStatus(), "BAD_REQ_001", ex.getMessage());
+        return buildResponse(ex.getStatus(),
+                ex.getErrorCode() != null ? ex.getErrorCode() : "BAD_REQ_001", ex.getMessage());
     }
 
     @ExceptionHandler(OrderCancellationStockEvidenceMissingException.class)

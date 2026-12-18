@@ -151,24 +151,34 @@ public class WorkspaceViewController {
                     .filter(branch -> Objects.equals(actor.merchantId(), branch.merchantId())).isEmpty())
                 throw denied();
         }
+        // WC-03: khi có header, views/actions đánh giá tại tổ chức đích đã
+        // xác thực (kèm tổ chức cha), không theo merchantId gốc của actor;
+        // GROUP_OWNER xuống Store con không mất menu cấp Store/Merchant.
+        String evalGroupId = context.headerPresent() ? context.groupId() : actor.groupId();
+        String evalMerchantId = context.headerPresent() ? context.merchantId() : actor.merchantId();
         var views = new ArrayList<View>();
         // DEFECT-01: businessViewAllowed là quyền vào Group (BUSINESS) presentation
         // context phía FE, dựa trên GROUP_DIRECTORY đã xác minh qua AuthorizationApi
         // tại đúng groupId — không suy từ presentationScope (không bao giờ là
         // BUSINESS).
-        boolean groupWorkspaceAllowed = "GROUP".equals(actor.membershipScope()) && actor.groupId() != null
-                && allows(actor, "GROUP_DIRECTORY", "GROUP", actor.groupId(), selectedStore);
+        // Có header xuống cấp dưới thì không công bố view cấp Group nữa,
+        // tránh menu thừa ở trang chưa migrate; groupViewAllowed vẫn giữ
+        // cho bộ chuyển workspace quay lên.
+        boolean groupCapable = "GROUP".equals(actor.membershipScope()) && actor.groupId() != null
+                && allows(actor, "GROUP_DIRECTORY", "GROUP", evalGroupId, selectedStore, evalMerchantId);
+        boolean groupWorkspaceAllowed = groupCapable
+                && (!context.headerPresent() || "GROUP".equals(context.contextType()));
         if (groupWorkspaceAllowed) {
             views.add(new View("GROUP_WORKSPACE",
-                    allows(actor, "GROUP_MANAGEMENT", "GROUP", actor.groupId(), selectedStore)
+                    allows(actor, "GROUP_MANAGEMENT", "GROUP", evalGroupId, selectedStore, evalMerchantId)
                             ? List.of("EDIT_CAPABILITY_SELECTION")
                             : List.of()));
         }
-        if (actor.merchantId() != null && selectedStore == null && !"STORE".equals(actor.membershipScope())
-                && allows(actor, "MERCHANT_OVERVIEW", "MERCHANT", actor.merchantId(), null)) {
+        if (evalMerchantId != null && selectedStore == null && !"STORE".equals(actor.membershipScope())
+                && allows(actor, "MERCHANT_OVERVIEW", "MERCHANT", evalMerchantId, null, evalMerchantId)) {
             views.add(new View("MERCHANT_OVERVIEW", List.of()));
         }
-        if (selectedStore != null && allows(actor, "STORE_OVERVIEW", "STORE", selectedStore, selectedStore)) {
+        if (selectedStore != null && allows(actor, "STORE_OVERVIEW", "STORE", selectedStore, selectedStore, evalMerchantId)) {
             views.add(new View("STORE_OVERVIEW", List.of()));
         }
         {
@@ -214,25 +224,25 @@ public class WorkspaceViewController {
                     resourceId = selectedStore;
                     evalStoreId = selectedStore;
                 } else if (permScope == com.posadvance.platform.authorization.api.permission.PermissionScope.GROUP) {
-                    if (actor.groupId() == null) {
+                    if (evalGroupId == null) {
                         continue;
                     }
                     resourceType = "GROUP";
-                    resourceId = actor.groupId();
+                    resourceId = evalGroupId;
                     evalStoreId = selectedStore;
                 } else if (permScope == com.posadvance.platform.authorization.api.permission.PermissionScope.MERCHANT
                         || permScope == com.posadvance.platform.authorization.api.permission.PermissionScope.BUSINESS) {
-                    if (actor.merchantId() == null) {
+                    if (evalMerchantId == null) {
                         continue;
                     }
                     resourceType = "MERCHANT";
-                    resourceId = actor.merchantId();
+                    resourceId = evalMerchantId;
                     evalStoreId = selectedStore;
                 } else {
                     // SYSTEM/null scope không thuộc operational catalogue: fail-closed.
                     continue;
                 }
-                if (allows(actor, permissionView.permission(), resourceType, resourceId, evalStoreId)) {
+                if (allows(actor, permissionView.permission(), resourceType, resourceId, evalStoreId, evalMerchantId)) {
                     businessActionsByView.computeIfAbsent(permissionView.viewId(), key -> new ArrayList<>())
                             .add(permissionView.action());
                 }
@@ -244,30 +254,31 @@ public class WorkspaceViewController {
         // AI Assistant readiness: công bố AI_ASSISTANT/AI_DOCUMENTS chỉ khi
         // authorizer chính thức cho phép permission machine.* tương ứng trong
         // nhánh tổ chức đã xác minh của actor nghiệp vụ; không suy từ JWT.
-        String aiScopeType = switch (actor.membershipScope() == null ? "" : actor.membershipScope()) {
-            case "GROUP" -> "GROUP";
-            case "STORE" -> "STORE";
-            default -> "MERCHANT";
-        };
+        String aiScopeType = context.headerPresent() ? context.contextType()
+                : switch (actor.membershipScope() == null ? "" : actor.membershipScope()) {
+                    case "GROUP" -> "GROUP";
+                    case "STORE" -> "STORE";
+                    default -> "MERCHANT";
+                };
         String aiScopeId = switch (aiScopeType) {
-            case "GROUP" -> actor.groupId();
+            case "GROUP" -> evalGroupId;
             case "STORE" -> selectedStore;
-            default -> actor.merchantId();
+            default -> evalMerchantId;
         };
         if (aiScopeId != null) {
             for (var permissionView : com.posadvance.platform.authorization.api.workspace.ViewActionCatalogue
                     .merchantAiPermissionViews()) {
-                if (allows(actor, permissionView.permission(), aiScopeType, aiScopeId, selectedStore)) {
+                if (allows(actor, permissionView.permission(), aiScopeType, aiScopeId, selectedStore, evalMerchantId)) {
                     views.add(new View(permissionView.viewId(), List.of(permissionView.action())));
                 }
             }
         }
         var choices = new ArrayList<StoreChoice>();
-        if (actor.merchantId() != null) {
-            workspace.requireMerchant(actor, actor.merchantId(), false);
+        if (evalMerchantId != null) {
+            workspace.requireMerchant(actor, evalMerchantId, false);
             var visibleStores = workspace.visibleStoreIds(actor).stream()
                     .filter(id -> branches.findActiveStoreBranch(id)
-                            .filter(branch -> actor.merchantId().equals(branch.merchantId())).isPresent())
+                            .filter(branch -> evalMerchantId.equals(branch.merchantId())).isPresent())
                     .toList();
             var details = stores.findStoresByIds(visibleStores);
             for (String id : visibleStores) {
@@ -284,10 +295,10 @@ public class WorkspaceViewController {
                 ? "MERCHANT"
                 : actor.membershipScope();
         var workingContext = buildWorkingContext(actor, context, selectedStore, presentationScope,
-                groupWorkspaceAllowed, choices);
-        return new WorkspaceViews(actor.merchantId(), selectedStore, actor.groupId(), actor.membershipId(),
+                groupCapable, choices);
+        return new WorkspaceViews(evalMerchantId, selectedStore, evalGroupId, actor.membershipId(),
                 actor.membershipType(), presentationScope, "MERCHANT".equals(presentationScope),
-                groupWorkspaceAllowed, actor.assignmentOwner(), List.copyOf(choices), List.copyOf(views),
+                groupCapable, actor.assignmentOwner(), List.copyOf(choices), List.copyOf(views),
                 actor.membershipDomain(), actor.subject(), workingContext);
     }
 
@@ -377,14 +388,20 @@ public class WorkspaceViewController {
         return List.of(role.get().getCode());
     }
 
-    private boolean allows(CurrentActorContext actor, String permission, String type, String id, String storeId) {
+    private boolean allows(CurrentActorContext actor, String permission, String type, String id, String storeId,
+            String expectedMerchantId) {
         var decision = authorization.author(permission, type, id, storeId, actor.subject());
         // Workspace chỉ công bố capability đã qua kiểm tra quyền; endpoint nghiệp vụ
         // vẫn kiểm tra ca.
         if (decision != null && "OPERATIONAL_SHIFT_REQUIRED".equals(decision.reason()))
             return true;
+        // Decision của actor GROUP tại Merchant con mang merchantId đích
+        // (scopedPermit), nên đối chiếu với merchant đang đánh giá thay vì
+        // merchantId gốc của actor, tránh ẩn nhầm menu cấp dưới.
         return decision != null && decision.isAllowed() && actor.membershipId().equals(decision.membershipId())
-                && Objects.equals(actor.merchantId(), decision.merchantId());
+                && (decision.merchantId() == null
+                        || Objects.equals(expectedMerchantId, decision.merchantId())
+                        || Objects.equals(actor.merchantId(), decision.merchantId()));
     }
 
     private BusinessException denied() {

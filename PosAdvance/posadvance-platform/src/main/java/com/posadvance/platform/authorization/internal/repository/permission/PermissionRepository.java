@@ -128,6 +128,21 @@ public interface PermissionRepository extends JpaRepository<Permissions, String>
             @Param("scopes") Collection<PermissionScope> scopes, @Param("status") RoleStatus status,
             @Param("redelegableOnly") boolean redelegableOnly, Pageable pageable);
 
+    /** Catalogue hệ thống: mọi trạng thái để quản trị còn mở lại item INACTIVE. */
+    @Query("""
+            select permission from Permissions permission
+            where permission.permissionScope in :scopes
+              and (cast(:keyword as string) is null or locate(cast(:keyword as string), lower(permission.code)) > 0
+                   or locate(cast(:keyword as string), lower(permission.resource)) > 0
+                   or locate(cast(:keyword as string), lower(permission.action)) > 0
+                   or locate(cast(:keyword as string), lower(coalesce(permission.description, ''))) > 0)
+            order by permission.permissionScope asc, permission.code asc
+            """)
+    Page<Permissions> searchCatalogueByScopes(@Param("keyword") String keyword,
+            @Param("scopes") Collection<PermissionScope> scopes, Pageable pageable);
+
+
+
     @Query("""
             select permission from RolePermissionsAssignment link
             join link.permission permission

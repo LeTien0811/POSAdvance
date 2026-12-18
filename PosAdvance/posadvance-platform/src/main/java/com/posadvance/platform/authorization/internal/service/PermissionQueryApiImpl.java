@@ -220,7 +220,7 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
         if (keyword != null && !keyword.isBlank()) {
             pattern = keyword.trim().toLowerCase(Locale.ROOT);
         }
-        return permissions.searchActiveByScopes(pattern, scopes, RoleStatus.ACTIVE, false, pageable)
+        return permissions.searchCatalogueByScopes(pattern, scopes, pageable)
                 .map(permission -> toResponse(permission, false));
     }
 

@@ -9,7 +9,14 @@ import com.posadvance.platform.authorization.api.dto.role.BusinessRolesResponse;
 import com.posadvance.platform.authorization.api.permission.PermissionScope;
 import com.posadvance.platform.authorization.internal.entity.BusinessRoles;
 import com.posadvance.platform.authorization.internal.entity.Permissions;
+import com.posadvance.platform.authorization.internal.entity.RoleChangeAudit;
 import com.posadvance.platform.authorization.internal.entity.RolePermissionsAssignment;
+import com.posadvance.platform.authorization.internal.repository.audit.RoleAuditRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.util.Map;
+import java.util.TreeMap;
 import com.posadvance.platform.authorization.internal.enums.RoleStatus;
 import com.posadvance.platform.authorization.internal.repository.permission.PermissionRepository;
 import com.posadvance.platform.authorization.internal.repository.role.BusinessRoleRepository;
@@ -61,6 +68,8 @@ public class SystemCatalogueWriteService {
     private final MemberRoleImpactApi roleImpact;
     private final SystemRoleAssignmentApi systemAssignments;
     private final EntityManager entityManager;
+    private final RoleAuditRepository audits;
+    private final ObjectMapper mapper;
 
     /** Tạo role mẫu owner SYSTEM kèm tập permission đã kiểm tra cấp. */
     @Transactional
@@ -87,6 +96,8 @@ public class SystemCatalogueWriteService {
         role.setVersion(0L);
         roles.saveAndFlush(role);
         granted.forEach(permission -> link(role.getRoleId(), permission.getPermissionId()));
+        audit("SYSTEM_CATALOGUE_ROLE_CREATED", role.getRoleId(), null, Map.of(),
+                roleState(role, granted));
         return roleResponse(role, granted);
     }
 
@@ -99,11 +110,17 @@ public class SystemCatalogueWriteService {
         List<Permissions> granted = validatePermissions(role.getRoleScope(),
                 request.permissionCodes());
         requireGrantCeiling(role.getRoleScope(), granted, activePermissionCodes(role.getRoleId()));
+        Map<String, Object> before = roleState(role, linkedPermissions(role.getRoleId()));
         role.setName(requireText(request.name(), "ROLE_NAME_REQUIRED"));
         role.setDescription(request.description() == null ? "" : request.description().trim());
         Set<String> wanted = granted.stream().map(Permissions::getPermissionId).collect(Collectors.toSet());
         for (RolePermissionsAssignment existing : permissions.findLinksForRole(role.getRoleId())) {
-            boolean keep = wanted.contains(existing.getPermissionId());
+            // Liên kết active tới permission đã INACTIVE được giữ nguyên:
+            // form chỉ gửi permission ACTIVE nên vắng mặt không phải ý gỡ.
+            Permissions linked = permissions.findById(existing.getPermissionId()).orElse(null);
+            boolean preservedInactive = existing.isActive() && linked != null
+                    && linked.getStatus() != RoleStatus.ACTIVE;
+            boolean keep = preservedInactive || wanted.contains(existing.getPermissionId());
             if (existing.isActive() != keep) {
                 existing.setActive(keep);
                 entityManager.merge(existing);
@@ -112,6 +129,8 @@ public class SystemCatalogueWriteService {
         }
         wanted.forEach(permissionId -> link(role.getRoleId(), permissionId));
         entityManager.flush();
+        audit("SYSTEM_CATALOGUE_ROLE_UPDATED", role.getRoleId(), null, before,
+                roleState(role, linkedPermissions(role.getRoleId())));
         return roleResponse(role, granted);
     }
 
@@ -122,6 +141,7 @@ public class SystemCatalogueWriteService {
         BusinessRoles role = lockCatalogueRole(roleId);
         requireVersion(role, expectedVersion);
         String target = requireStatus(status);
+        String beforeStatus = role.getStatus();
         if ("INACTIVE".equals(target) && !"INACTIVE".equals(role.getStatus())) {
             var dependencies = roleImpact.countRetirementDependencies(role.getRoleId());
             // legacyLinks đã đếm liên kết ACTIVE mọi miền gồm SYSTEM nên
@@ -135,6 +155,9 @@ public class SystemCatalogueWriteService {
         }
         role.setStatus(target);
         entityManager.flush();
+        audit("SYSTEM_CATALOGUE_ROLE_STATUS_CHANGED", role.getRoleId(), null,
+                Map.of("code", role.getCode(), "status", beforeStatus),
+                Map.of("code", role.getCode(), "status", target));
         return roleResponse(role, List.of());
     }
 
@@ -165,6 +188,8 @@ public class SystemCatalogueWriteService {
                 .status(RoleStatus.ACTIVE)
                 .build();
         permissions.saveAndFlush(permission);
+        audit("SYSTEM_CATALOGUE_PERMISSION_CREATED", null, permission.getPermissionId(),
+                Map.of(), permissionState(permission));
         return permissionResponse(permission);
     }
 
@@ -175,6 +200,7 @@ public class SystemCatalogueWriteService {
         Permissions permission = lockPermission(permissionId);
         requireNotSystemAdminPermission(permission);
         requirePermissionVersion(permission, request == null ? null : request.expectedVersion());
+        Map<String, Object> before = permissionState(permission);
         permission.setResource(requireText(request.resource(), "PERMISSION_RESOURCE_REQUIRED"));
         permission.setAction(requireText(request.action(), "PERMISSION_ACTION_REQUIRED"));
         String classification = requireGrantClassification(permission.getPermissionScope(),
@@ -183,6 +209,8 @@ public class SystemCatalogueWriteService {
         permission.setDelegable("REDELEGABLE".equals(classification));
         permission.setDescription(request.description() == null ? "" : request.description().trim());
         entityManager.flush();
+        audit("SYSTEM_CATALOGUE_PERMISSION_UPDATED", null, permission.getPermissionId(),
+                before, permissionState(permission));
         return permissionResponse(permission);
     }
 
@@ -195,6 +223,7 @@ public class SystemCatalogueWriteService {
         requireNotSystemAdminPermission(permission);
         requirePermissionVersion(permission, expectedVersion);
         RoleStatus target = RoleStatus.valueOf(requireStatus(status));
+        String beforeStatus = permission.getStatus().name();
         if (target == RoleStatus.INACTIVE && permission.getStatus() != RoleStatus.INACTIVE) {
             long usedBy = permissions.countActiveRoleLinks(permission.getPermissionId());
             if (usedBy > 0) {
@@ -203,7 +232,60 @@ public class SystemCatalogueWriteService {
         }
         permission.setStatus(target);
         entityManager.flush();
+        audit("SYSTEM_CATALOGUE_PERMISSION_STATUS_CHANGED", null, permission.getPermissionId(),
+                Map.of("code", permission.getCode(), "status", beforeStatus),
+                Map.of("code", permission.getCode(), "status", target.name()));
         return permissionResponse(permission);
+    }
+
+    /** Permission đang gắn active vào role, gồm cả permission INACTIVE. */
+    private List<Permissions> linkedPermissions(String roleId) {
+        return permissions.findLinksForRole(roleId).stream()
+                .filter(RolePermissionsAssignment::isActive)
+                .map(link -> permissions.findById(link.getPermissionId()).orElse(null))
+                .filter(java.util.Objects::nonNull)
+                .toList();
+    }
+
+    private Map<String, Object> roleState(BusinessRoles role, List<Permissions> linked) {
+        Map<String, Object> state = new TreeMap<>();
+        state.put("code", role.getCode());
+        state.put("name", role.getName());
+        state.put("roleScope", role.getRoleScope());
+        state.put("status", role.getStatus());
+        state.put("permissionCodes", linked.stream()
+                .map(p -> p.getCode() + ":" + p.getStatus().name()).sorted().toList());
+        return state;
+    }
+
+    private Map<String, Object> permissionState(Permissions permission) {
+        Map<String, Object> state = new TreeMap<>();
+        state.put("code", permission.getCode());
+        state.put("resource", permission.getResource());
+        state.put("action", permission.getAction());
+        state.put("permissionScope", String.valueOf(permission.getPermissionScope()));
+        state.put("grantClassification", String.valueOf(permission.getGrantClassification()));
+        state.put("status", permission.getStatus().name());
+        return state;
+    }
+
+    /** Audit tối thiểu cùng transaction: actor, đối tượng, trước-sau, thời điểm. */
+    private void audit(String action, String roleId, String permissionId,
+            Map<String, Object> before, Map<String, Object> after) {
+        CurrentActorContext actor = actors.current();
+        try {
+            audits.save(RoleChangeAudit.builder()
+                    .actorMembershipId(actor == null ? null : actor.membershipId())
+                    .actorIdentityId(actor == null ? null : actor.subject())
+                    .actorKind("SYSTEM_MEMBERSHIP")
+                    .roleId(roleId).permissionId(permissionId).action(action)
+                    .beforeState(mapper.writeValueAsString(before))
+                    .afterState(mapper.writeValueAsString(after))
+                    .correlationId(UUID.randomUUID().toString())
+                    .createdAt(Instant.now()).build());
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("SYSTEM_CATALOGUE_AUDIT_SERIALIZATION_FAILED", ex);
+        }
     }
 
     private void link(String roleId, String permissionId) {
@@ -230,7 +312,9 @@ public class SystemCatalogueWriteService {
             boolean systemRole = "SYSTEM".equals(roleScope);
             boolean fits = systemRole
                     ? permission.getPermissionScope() == PermissionScope.SYSTEM
-                    : CUSTOMER_SCOPES.contains(permission.getPermissionScope());
+                            && "SYSTEM_ONLY".equals(permission.getGrantClassification())
+                    : CUSTOMER_SCOPES.contains(permission.getPermissionScope())
+                            && !"SYSTEM_ONLY".equals(permission.getGrantClassification());
             if (!fits) {
                 throw invalid("PERMISSION_SCOPE_MISMATCH:" + code);
             }

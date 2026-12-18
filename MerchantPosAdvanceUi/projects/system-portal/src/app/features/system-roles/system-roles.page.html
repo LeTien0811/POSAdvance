@@ -117,6 +117,17 @@
           [filter]="true" display="chip" placeholder="Chọn permission cấp {{ levelLabel() }}">
         </p-multiSelect>
       </label>
+      @if (!optionsLoaded()) {
+        <div class="notice error" role="alert">
+          {{ optionsError() || 'Đang nạp toàn bộ danh sách permission…' }}
+          @if (optionsError()) {
+            <button class="btn-sm btn-secondary" type="button" (click)="retryPermissionOptions()">Thử lại</button>
+          }
+        </div>
+      }
+      @if (preservedInactiveCount()) {
+        <p class="muted">{{ preservedInactiveCount() }} permission INACTIVE đang gắn vào role sẽ được giữ nguyên, không bị gỡ khi lưu.</p>
+      }
     } @else {
       <label>Tài nguyên
         <input name="resource" [(ngModel)]="formResource" required maxlength="255">
@@ -150,7 +161,8 @@
     </label>
     <div class="actions">
       <button class="btn-md btn-secondary" type="button" (click)="editorOpen.set(false)" [disabled]="saving()">Hủy</button>
-      <button class="btn-md btn-primary" type="submit" [disabled]="saving()">
+      <button class="btn-md btn-primary" type="submit"
+        [disabled]="saving() || (tab() === 'BUSINESS_ROLE' && !optionsLoaded())">
         {{ saving() ? 'Đang lưu…' : 'Lưu' }}</button>
     </div>
   </form>

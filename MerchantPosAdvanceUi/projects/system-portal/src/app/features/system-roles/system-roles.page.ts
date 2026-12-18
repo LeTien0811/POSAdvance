@@ -53,6 +53,11 @@ export class SystemRolesPageComponent {
   readonly editingPermission = signal<PermissionItem | null>(null);
   readonly statusTarget = signal<{ code: string; nextStatus: string } | null>(null);
   readonly permissionOptions = signal<readonly PermissionItem[]>([]);
+  // Chỉ cho lưu form role khi nạp trọn mọi trang permission; nạp dở
+  // mà lưu sẽ gỡ mất quyền nằm ở trang chưa tải.
+  readonly optionsLoaded = signal(false);
+  readonly optionsError = signal('');
+  readonly preservedInactiveCount = signal(0);
   formCode = '';
   formName = '';
   formDescription = '';
@@ -162,6 +167,7 @@ export class SystemRolesPageComponent {
     this.editingPermission.set(null);
     this.formCode = ''; this.formName = ''; this.formDescription = '';
     this.formResource = ''; this.formAction = ''; this.formPermissionCodes = [];
+    this.preservedInactiveCount.set(0);
     this.formScope = this.level() === 'ADMIN' ? 'SYSTEM' : 'MERCHANT';
     this.formGrantClassification = this.level() === 'ADMIN' ? 'SYSTEM_ONLY' : 'PROTECTED';
     this.error.set(''); this.notice.set('');
@@ -175,7 +181,12 @@ export class SystemRolesPageComponent {
     this.editingPermission.set(null);
     this.formCode = item.code; this.formName = item.name;
     this.formDescription = item.description ?? ''; this.formScope = item.roleScope;
-    this.formPermissionCodes = (item.permissions ?? []).map(p => p.code);
+    // Permission INACTIVE đang gắn được Backend giữ nguyên, không gửi
+    // lại trong form; chỉ đếm để thông báo cho admin.
+    this.formPermissionCodes = (item.permissions ?? [])
+      .filter(p => p.status === 'ACTIVE').map(p => p.code);
+    this.preservedInactiveCount.set((item.permissions ?? [])
+      .filter(p => p.status !== 'ACTIVE').length);
     this.error.set(''); this.notice.set('');
     this.loadPermissionOptions();
     this.editorOpen.set(true);
@@ -197,6 +208,10 @@ export class SystemRolesPageComponent {
   /** Lưu modal: tạo mới hoặc sửa theo tab và item đang chọn. */
   save(): void {
     if (this.saving()) return;
+    if (this.tab() === 'BUSINESS_ROLE' && !this.optionsLoaded()) {
+      this.error.set('Chưa nạp trọn danh sách permission, không thể lưu role.');
+      return;
+    }
     this.saving.set(true);
     this.error.set('');
     const role = this.editingRole();
@@ -273,7 +288,11 @@ export class SystemRolesPageComponent {
    * vào role. Không dừng ở 100 mục đầu: thiếu lựa chọn khiến form sửa
    * âm thầm gỡ quyền nằm ngoài trang đầu khi lưu.
    */
+  /** Thử nạp lại toàn bộ permission sau lỗi tải trang. */
+  retryPermissionOptions(): void { this.loadPermissionOptions(); }
+
   private loadPermissionOptions(page = 0, collected: PermissionItem[] = []): void {
+    if (page === 0) { this.optionsLoaded.set(false); this.optionsError.set(''); }
     this.api.listPermissions(this.level(), '', page, 100)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -284,8 +303,12 @@ export class SystemRolesPageComponent {
             return;
           }
           this.permissionOptions.set(rows.filter(item => item.status === 'ACTIVE'));
+          this.optionsLoaded.set(true);
         },
-        error: e => this.error.set(this.describeError(e)),
+        error: e => {
+          this.optionsLoaded.set(false);
+          this.optionsError.set('Không nạp trọn danh sách permission: ' + this.describeError(e));
+        },
       });
   }
 

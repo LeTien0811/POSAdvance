@@ -28,26 +28,69 @@ LOCK TABLE authorization_schema.business_roles,
            authorization_schema.role_permissions_assignment
 IN SHARE ROW EXCLUSIVE MODE;
 
--- 1. Permission quản trị System Role (consumer đã tồn tại, catalog còn thiếu).
+-- 1. Permission hệ thống có consumer thật nhưng chưa từng được seed.
+-- Nguồn consumer (kiểm chứng trên integration/wp03-final-20261218-r3):
+-- - SystemMembershipController: SYSTEM_ACCESS_MANAGE (quản lý người dùng hệ thống)
+-- - SystemPlatformController: PLATFORM_DASHBOARD_VIEW, MERCHANT_VIEW_ALL,
+--   MERCHANT_STATUS_MANAGE, POLICY_MANAGE, POLICY_APPROVE, POLICY_PUBLISH,
+--   SYSTEM_AUDIT_READ / PLATFORM_AUDIT_VIEW
+-- - PlatformSettingController: PLATFORM_CONFIG_MANAGE
+-- - SupportAccessController: SYSTEM_SUPPORT_ACCESS, SYSTEM_SUPPORT_APPROVE
+-- - SystemAuthorizationAdapter + ViewActionCatalogue: SYSTEM_ROLE_MANAGEMENT,
+--   SYSTEM_CATEGORY_MANAGEMENT (danh mục mẫu cấp hệ thống), SYSTEM_GROUP_MANAGEMENT,
+--   SYSTEM_MERCHANT_MANAGEMENT, machine.data_policy.manage
+-- Tất cả scope SYSTEM, classification SYSTEM_ONLY (không ủy quyền cho nghiệp vụ
+-- Group/Merchant/Store). PRODUCT_TEMPLATE_*/PRICING_SYSTEM_UPDATE/CATEGORY_MANAGEMENT
+-- đã seed ở scope MERCHANT (V5_83/V5_112, cấp cho GROUP_OWNER) nên không đổi scope tại
+-- đây để tránh phá grant hiện hữu; quản trị mẫu sản phẩm qua System Portal cần quyết
+-- định riêng về scope nếu muốn tách khỏi Merchant context.
+CREATE TEMP TABLE v5_119_system_permissions (
+    code varchar(255) PRIMARY KEY,
+    resource varchar(255) NOT NULL,
+    action varchar(255) NOT NULL,
+    description text NOT NULL
+) ON COMMIT DROP;
+
+INSERT INTO v5_119_system_permissions VALUES
+ ('SYSTEM_ACCESS_MANAGE','SYSTEM_MEMBERSHIP','MANAGE','Quản lý thành viên và quyền truy cập hệ thống'),
+ ('SYSTEM_ROLE_MANAGEMENT','SYSTEM_ROLE','MANAGEMENT','Quản trị vai trò hệ thống cấp nền tảng'),
+ ('SYSTEM_CATEGORY_MANAGEMENT','SYSTEM_CATEGORY','MANAGEMENT','Quản trị danh mục mẫu cấp hệ thống'),
+ ('SYSTEM_GROUP_MANAGEMENT','GROUP','MANAGEMENT','Quản trị Group cấp hệ thống'),
+ ('SYSTEM_MERCHANT_MANAGEMENT','MERCHANT','MANAGEMENT','Quản trị Merchant cấp hệ thống'),
+ ('SYSTEM_AUDIT_READ','SYSTEM_AUDIT','READ','Đọc nhật ký kiểm toán hệ thống'),
+ ('PLATFORM_AUDIT_VIEW','PLATFORM_AUDIT','VIEW','Xem nhật ký kiểm toán nền tảng'),
+ ('PLATFORM_DASHBOARD_VIEW','PLATFORM','DASHBOARD_VIEW','Xem tổng quan vận hành nền tảng'),
+ ('PLATFORM_CONFIG_MANAGE','PLATFORM_SETTING','MANAGE','Quản trị cấu hình nền tảng'),
+ ('MERCHANT_VIEW_ALL','MERCHANT','VIEW_ALL','Xem danh sách Merchant toàn hệ thống'),
+ ('MERCHANT_STATUS_MANAGE','MERCHANT','STATUS_MANAGE','Đình chỉ/khôi phục Merchant cấp hệ thống'),
+ ('POLICY_MANAGE','POLICY','MANAGE','Quản lý chính sách nền tảng'),
+ ('POLICY_APPROVE','POLICY','APPROVE','Phê duyệt chính sách nền tảng'),
+ ('POLICY_PUBLISH','POLICY','PUBLISH','Công bố chính sách nền tảng'),
+ ('SYSTEM_SUPPORT_ACCESS','SUPPORT_REQUEST','ACCESS','Truy cập hỗ trợ Merchant có kiểm soát'),
+ ('SYSTEM_SUPPORT_APPROVE','SUPPORT_REQUEST','APPROVE','Phê duyệt yêu cầu truy cập hỗ trợ'),
+ ('machine.data_policy.manage','MACHINE_DATA_POLICY','MANAGE','Quản trị chính sách dữ liệu AI');
+
 INSERT INTO authorization_schema.permissions
     (permission_id, code, resource, action, service_code, description, status,
      permission_scope, delegable, grant_classification, created_at, updated_at)
-VALUES
-    ('v5-119-system-role-management', 'SYSTEM_ROLE_MANAGEMENT', 'SYSTEM_ROLE', 'MANAGEMENT',
-     'POSADVANCE', 'Quản trị vai trò hệ thống cấp nền tảng', 'ACTIVE',
-     'SYSTEM', false, 'SYSTEM_ONLY', now(), now())
+SELECT 'v5-119-' || lower(replace(code, '.', '-')), code, resource, action,
+       'POSADVANCE', description, 'ACTIVE', 'SYSTEM', false, 'SYSTEM_ONLY', now(), now()
+FROM v5_119_system_permissions
 ON CONFLICT (code) DO NOTHING;
 
 DO $$
+DECLARE
+    conflict_codes text;
 BEGIN
-    IF EXISTS (
-        SELECT 1 FROM authorization_schema.permissions
-        WHERE code = 'SYSTEM_ROLE_MANAGEMENT'
-          AND (status IS DISTINCT FROM 'ACTIVE'
-               OR permission_scope IS DISTINCT FROM 'SYSTEM'
-               OR grant_classification IS DISTINCT FROM 'SYSTEM_ONLY')
-    ) THEN
-        RAISE EXCEPTION 'V5_119 SYSTEM_ROLE_MANAGEMENT metadata conflict';
+    SELECT string_agg(p.code, ', ' ORDER BY p.code) INTO conflict_codes
+    FROM v5_119_system_permissions s
+    LEFT JOIN authorization_schema.permissions p ON p.code = s.code
+    WHERE p.permission_id IS NULL
+       OR p.status IS DISTINCT FROM 'ACTIVE'
+       OR p.permission_scope IS DISTINCT FROM 'SYSTEM'
+       OR p.grant_classification IS DISTINCT FROM 'SYSTEM_ONLY';
+    IF conflict_codes IS NOT NULL THEN
+        RAISE EXCEPTION 'V5_119 system permission metadata conflict: %', conflict_codes;
     END IF;
 END $$;
 
@@ -111,7 +154,8 @@ JOIN authorization_schema.permissions p
   ON p.permission_scope = 'SYSTEM'
  AND p.status = 'ACTIVE'
  AND p.grant_classification IS DISTINCT FROM 'SERVICE_ONLY'
- AND (p.code LIKE '%.read' OR p.code LIKE '%.observe' OR p.code LIKE '%.monitor')
+ AND (p.code LIKE '%.read' OR p.code LIKE '%.observe' OR p.code LIKE '%.monitor'
+      OR p.code IN ('SYSTEM_AUDIT_READ','PLATFORM_AUDIT_VIEW','PLATFORM_DASHBOARD_VIEW','MERCHANT_VIEW_ALL'))
 WHERE r.code = 'SYSTEM_AUDITOR' AND r.merchant_id IS NULL
   AND r.role_scope = 'SYSTEM' AND r.owner_scope = 'SYSTEM' AND r.status = 'ACTIVE'
 ON CONFLICT (role_id, permission_id) DO NOTHING;

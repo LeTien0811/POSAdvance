@@ -49,7 +49,7 @@ public class SystemMemberDirectoryController {
     }
 
     @GetMapping
-    @RequirePermission(action = "SYSTEM_ACCESS_MANAGE", resourceType = "SYSTEM_MEMBER")
+    @RequirePermission(action = "SYSTEM_MEMBER_READ,SYSTEM_MEMBER_MANAGE,SYSTEM_ACCESS_MANAGE", resourceType = "SYSTEM_MEMBER")
     public Page<MemberDirectoryItem> search(@RequestParam(defaultValue = "ALL") String level,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String status,

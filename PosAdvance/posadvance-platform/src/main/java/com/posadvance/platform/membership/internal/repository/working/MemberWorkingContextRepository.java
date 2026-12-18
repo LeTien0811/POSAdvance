@@ -72,6 +72,7 @@ public interface MemberWorkingContextRepository extends Repository<MemberWorking
             select work, member from MemberWorkingContext work, Membership member
             where member.membershipId = work.memberId
               and work.workingScope in ('GROUP', 'MERCHANT', 'STORE')
+              and (:scopedSpaceIds is null or work.workingSpaceId in :scopedSpaceIds)
               and (cast(:level as string) is null or work.workingScope = cast(:level as string))
               and (cast(:status as string) is null or work.workingStatus = cast(:status as string))
               and (cast(:keyword as string) is null
@@ -86,6 +87,7 @@ public interface MemberWorkingContextRepository extends Repository<MemberWorking
             select count(work) from MemberWorkingContext work, Membership member
             where member.membershipId = work.memberId
               and work.workingScope in ('GROUP', 'MERCHANT', 'STORE')
+              and (:scopedSpaceIds is null or work.workingSpaceId in :scopedSpaceIds)
               and (cast(:level as string) is null or work.workingScope = cast(:level as string))
               and (cast(:status as string) is null or work.workingStatus = cast(:status as string))
               and (cast(:keyword as string) is null
@@ -95,13 +97,14 @@ public interface MemberWorkingContextRepository extends Repository<MemberWorking
             """)
     Page<Object[]> searchSystemDirectoryAsc(@Param("level") String level,
             @Param("keyword") String keyword, @Param("status") String status,
-            @Param("sort") String sort, Pageable page);
+            @Param("sort") String sort, @Param("scopedSpaceIds") java.util.Collection<String> scopedSpaceIds, Pageable page);
 
     /** Thư mục phẳng giảm dần, cùng điều kiện lọc với bản tăng dần. */
     @Query(value = """
             select work, member from MemberWorkingContext work, Membership member
             where member.membershipId = work.memberId
               and work.workingScope in ('GROUP', 'MERCHANT', 'STORE')
+              and (:scopedSpaceIds is null or work.workingSpaceId in :scopedSpaceIds)
               and (cast(:level as string) is null or work.workingScope = cast(:level as string))
               and (cast(:status as string) is null or work.workingStatus = cast(:status as string))
               and (cast(:keyword as string) is null
@@ -116,6 +119,7 @@ public interface MemberWorkingContextRepository extends Repository<MemberWorking
             select count(work) from MemberWorkingContext work, Membership member
             where member.membershipId = work.memberId
               and work.workingScope in ('GROUP', 'MERCHANT', 'STORE')
+              and (:scopedSpaceIds is null or work.workingSpaceId in :scopedSpaceIds)
               and (cast(:level as string) is null or work.workingScope = cast(:level as string))
               and (cast(:status as string) is null or work.workingStatus = cast(:status as string))
               and (cast(:keyword as string) is null
@@ -125,5 +129,5 @@ public interface MemberWorkingContextRepository extends Repository<MemberWorking
             """)
     Page<Object[]> searchSystemDirectoryDesc(@Param("level") String level,
             @Param("keyword") String keyword, @Param("status") String status,
-            @Param("sort") String sort, Pageable page);
+            @Param("sort") String sort, @Param("scopedSpaceIds") java.util.Collection<String> scopedSpaceIds, Pageable page);
 }

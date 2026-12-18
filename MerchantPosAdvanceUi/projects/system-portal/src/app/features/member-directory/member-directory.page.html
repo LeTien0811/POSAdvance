@@ -2,7 +2,7 @@
   <h1>Member Directory</h1>
   <p>Member thuộc Group, Merchant và Store trên toàn hệ thống.</p>
 
-  <div class="filters">
+  <div class="toolbar">
     <label>Cấp
       <select [ngModel]="level()" (ngModelChange)="level.set($event); applyFilters()">
         <option value="ALL">Tất cả</option>
@@ -33,10 +33,10 @@
         <option value="desc">Giảm dần</option>
       </select>
     </label>
-    <label>Tìm kiếm
+    <label class="search-field">Tìm kiếm
       <input [(ngModel)]="searchText" (keyup.enter)="applyFilters()" placeholder="Tên, email hoặc mã member">
     </label>
-    <button type="button" (click)="applyFilters()">Tìm</button>
+    <button type="button" class="search-button" (click)="applyFilters()">Tìm kiếm</button>
   </div>
 
   @if (error()) {

@@ -45,4 +45,13 @@ public interface MemberQueryApi {
   Page<SystemMemberDirectoryRow> systemDirectory(String level, String keyword, String status,
           String sort, boolean ascending, Pageable pageable);
 
+  /**
+   * Hàm thư mục member dùng chung: scopedSpaceIds null nghĩa actor SYSTEM xem
+   * toàn bộ; khác null nghĩa actor customer chỉ xem working space thuộc scope
+   * của actor (backend ép, không tin client). Tập rỗng trả trang rỗng.
+   */
+  Page<SystemMemberDirectoryRow> directory(java.util.Collection<String> scopedSpaceIds,
+          String level, String keyword, String status, String sort, boolean ascending,
+          Pageable pageable);
+
 }

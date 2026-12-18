@@ -288,12 +288,23 @@ class MemberQueryApiImpl implements MemberQueryApi {
     @Transactional(readOnly = true)
     public Page<SystemMemberDirectoryRow> systemDirectory(String level, String keyword,
             String status, String sort, boolean ascending, Pageable pageable) {
+        return directory(null, level, keyword, status, sort, ascending, pageable);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<SystemMemberDirectoryRow> directory(java.util.Collection<String> scopedSpaceIds,
+            String level, String keyword, String status, String sort, boolean ascending,
+            Pageable pageable) {
+        if (scopedSpaceIds != null && scopedSpaceIds.isEmpty()) {
+            return Page.empty(pageable);
+        }
         String normalizedKeyword = keyword == null || keyword.isBlank() ? null
                 : keyword.trim().toLowerCase(java.util.Locale.ROOT);
         String normalizedSort = sort == null ? "group" : sort.trim().toLowerCase(java.util.Locale.ROOT);
         var page = ascending
-                ? workings.searchSystemDirectoryAsc(level, normalizedKeyword, status, normalizedSort, pageable)
-                : workings.searchSystemDirectoryDesc(level, normalizedKeyword, status, normalizedSort, pageable);
+                ? workings.searchSystemDirectoryAsc(level, normalizedKeyword, status, normalizedSort, scopedSpaceIds, pageable)
+                : workings.searchSystemDirectoryDesc(level, normalizedKeyword, status, normalizedSort, scopedSpaceIds, pageable);
         return page.map(row -> {
             MemberWorkingContext work = (MemberWorkingContext) row[0];
             Membership member = (Membership) row[1];

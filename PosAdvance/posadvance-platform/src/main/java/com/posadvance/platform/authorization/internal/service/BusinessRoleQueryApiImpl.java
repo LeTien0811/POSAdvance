@@ -703,7 +703,7 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         }
         String pattern = null;
         if (keyword != null && !keyword.isBlank()) {
-            pattern = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
+            pattern = keyword.trim().toLowerCase(Locale.ROOT);
         }
         Page<BusinessRoles> found = roles.searchManageable(actor.merchantId(), groupForActor(actor), roleScopes(actor),
                 pattern, page);
@@ -726,7 +726,7 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         };
         String pattern = null;
         if (keyword != null && !keyword.isBlank()) {
-            pattern = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
+            pattern = keyword.trim().toLowerCase(Locale.ROOT);
         }
         return roles.searchSystemCatalogue(scopes, pattern, page).map(role -> {
             BusinessRolesResponse response = new BusinessRolesResponse();

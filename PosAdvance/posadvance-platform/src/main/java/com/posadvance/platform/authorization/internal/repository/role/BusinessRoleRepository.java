@@ -40,9 +40,10 @@ public interface BusinessRoleRepository extends JpaRepository<BusinessRoles, Str
             select role from BusinessRoles role
             where role.ownerScope = 'SYSTEM' and role.ownerId is null
               and role.roleScope in :scopes
-              and (cast(:keyword as string) is null or lower(role.name) like cast(:keyword as string)
-                   or lower(role.code) like cast(:keyword as string)
-                   or lower(role.description) like cast(:keyword as string))
+              and (cast(:keyword as string) is null
+                   or locate(cast(:keyword as string), lower(role.name)) > 0
+                   or locate(cast(:keyword as string), lower(role.code)) > 0
+                   or locate(cast(:keyword as string), lower(coalesce(role.description, ''))) > 0)
             order by role.roleScope asc, role.name asc, role.roleId asc
             """)
     Page<BusinessRoles> searchSystemCatalogue(@Param("scopes") Collection<String> scopes,

@@ -18,12 +18,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Điều phối bootstrap có kiểm soát cho Initial System Administrator và Independent Reviewer:
+ * Điều phối bootstrap có kiểm soát cho Initial System Administrator và
+ * Independent Reviewer:
  * - Tắt mặc định (posadvance.system-bootstrap.enabled=false).
- * - Khóa toàn cục system_membership_guard + slot để đóng slot nguyên tử (atomic), chống retry/đua tranh.
- * - Bắt buộc bằng chứng phê duyệt (approvalEvidenceHash) và bằng chứng kích hoạt tài khoản đáng tin cậy
- *   (activationEvidenceHash, đã xác minh email) trước khi ghi SystemMembership.
- * - Gán vai trò khởi tạo chuẩn (SYSTEM_ADMIN / SYSTEM_AUDITOR) trong cùng DB transaction.
+ * - Khóa toàn cục system_membership_guard + slot để đóng slot nguyên tử
+ * (atomic), chống retry/đua tranh.
+ * - Bắt buộc bằng chứng phê duyệt (approvalEvidenceHash) và bằng chứng kích
+ * hoạt tài khoản đáng tin cậy
+ * (activationEvidenceHash, đã xác minh email) trước khi ghi SystemMembership.
+ * - Gán vai trò khởi tạo chuẩn (SYSTEM_ADMIN / SYSTEM_AUDITOR) trong cùng DB
+ * transaction.
  * - Cấm tuyệt đối một cá nhân giữ cả hai vai trò Admin và Reviewer độc lập.
  */
 @Service
@@ -60,7 +64,8 @@ public class SystemBootstrapService {
             String operatorSubject,
             String approvalEvidenceHash,
             String activationEvidenceHash,
-            boolean emailVerifiedProven) {}
+            boolean emailVerifiedProven) {
+    }
 
     public record BootstrapClaimReceipt(
             String slotCode,
@@ -69,21 +74,24 @@ public class SystemBootstrapService {
             String membershipType,
             String assignedRoleCode,
             String claimedSubject,
-            Instant closedAt) {}
+            Instant closedAt) {
+    }
 
     public record SlotSnapshot(
             String slotCode,
             String state,
             String claimedSubject,
             UUID claimedMembershipId,
-            Instant closedAt) {}
+            Instant closedAt) {
+    }
 
     public record BootstrapStatus(
             List<SlotSnapshot> slots,
             long activeAdminCount,
             long activeAuditorCount,
             boolean systemAdminRoleReady,
-            boolean systemAuditorRoleReady) {}
+            boolean systemAuditorRoleReady) {
+    }
 
     @Transactional(readOnly = true)
     public BootstrapStatus inspectStatus() {
@@ -126,7 +134,8 @@ public class SystemBootstrapService {
             throw ApiProblem.conflict("Thiếu vai trò hệ thống chuẩn ACTIVE trong catalog: " + membershipType);
         }
 
-        // Khóa nối tiếp toàn cục để bảo đảm đóng slot nguyên tử kể cả khi retry hoặc gọi song song.
+        // Khóa nối tiếp toàn cục để bảo đảm đóng slot nguyên tử kể cả khi retry hoặc
+        // gọi song song.
         lockSystemGuard();
 
         SystemBootstrapSlotEntity slot = slots.lockBySlotCode(slotCode)
@@ -146,7 +155,8 @@ public class SystemBootstrapService {
             }
         }
 
-        if (slots.existsByClaimedSubject(targetSubject) || memberships.findByKeycloakUserId(targetSubject).isPresent()) {
+        if (slots.existsByClaimedSubject(targetSubject)
+                || memberships.findByKeycloakUserId(targetSubject).isPresent()) {
             throw ApiProblem.conflict("Danh tính mục tiêu đã tồn tại trong bootstrap hoặc SystemMembership");
         }
 
@@ -163,7 +173,8 @@ public class SystemBootstrapService {
         membership.setUpdatedBy(operatorSubject);
         memberships.saveAndFlush(membership);
 
-        // Gán vai trò SYSTEM_ADMIN hoặc SYSTEM_AUDITOR nguyên tử trong cùng transaction để tránh tài khoản không có quyền.
+        // Gán vai trò SYSTEM_ADMIN hoặc SYSTEM_AUDITOR nguyên tử trong cùng transaction
+        // để tránh tài khoản không có quyền.
         authorization.assignInitialBootstrapSystemRole(membership.getId(), membershipType, operatorSubject);
 
         slot.setState("CLOSED");
@@ -180,7 +191,8 @@ public class SystemBootstrapService {
                 "SYSTEM_BOOTSTRAP_SLOT_CLOSED",
                 "SYSTEM_BOOTSTRAP_SLOT",
                 slotCode,
-                "Closed " + slotCode + " for " + membershipType + " with verified live Keycloak identity, role assignment and evidence hashes");
+                "Closed " + slotCode + " for " + membershipType
+                        + " with verified live Keycloak identity, role assignment and evidence hashes");
 
         return new BootstrapClaimReceipt(
                 slotCode,
@@ -194,7 +206,8 @@ public class SystemBootstrapService {
 
     private void lockSystemGuard() {
         entityManager
-                .createNativeQuery("SELECT guard_id FROM admin_schema.system_membership_guard WHERE guard_id=1 FOR UPDATE")
+                .createNativeQuery(
+                        "SELECT guard_id FROM admin_schema.system_membership_guard WHERE guard_id=1 FOR UPDATE")
                 .getSingleResult();
     }
 

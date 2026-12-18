@@ -25,12 +25,17 @@ import java.util.UUID;
 
 /**
  * Xác thực hợp đồng Trusted Bootstrap Approval Evidence (V2 — Ed25519):
- * - Bắt buộc chữ ký số Ed25519 của Owner (khóa công khai tin cậy chỉ đọc trên host; khóa bí mật giữ offline).
- * - Ràng buộc đầy đủ: schemaVersion, operation, realm, slotCode, targetKeycloakUserId, targetEmail,
- *   approvedBy, authorizedOperator, decisionReference, approvalId (UUID), approvedAt và expiresAt.
- * - Ngăn operator tự tạo hoặc sửa evidence sau khi Owner phê duyệt; ngăn replay ngoài realm/slot/thời hạn.
- * - Đối chiếu trực tiếp danh tính Keycloak thật: enabled, emailVerified, !serviceAccount, exact System,
- *   exact STAFF và cấm realm-admin.
+ * - Bắt buộc chữ ký số Ed25519 của Owner (khóa công khai tin cậy chỉ đọc trên
+ * host; khóa bí mật giữ offline).
+ * - Ràng buộc đầy đủ: schemaVersion, operation, realm, slotCode,
+ * targetKeycloakUserId, targetEmail,
+ * approvedBy, authorizedOperator, decisionReference, approvalId (UUID),
+ * approvedAt và expiresAt.
+ * - Ngăn operator tự tạo hoặc sửa evidence sau khi Owner phê duyệt; ngăn replay
+ * ngoài realm/slot/thời hạn.
+ * - Đối chiếu trực tiếp danh tính Keycloak thật: enabled, emailVerified,
+ * !serviceAccount, exact System,
+ * exact STAFF và cấm realm-admin.
  */
 public final class BootstrapEvidenceValidator {
 
@@ -43,7 +48,8 @@ public final class BootstrapEvidenceValidator {
     private static final Duration MAX_ACTIVATION_AGE = Duration.ofHours(24);
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
-    private BootstrapEvidenceValidator() {}
+    private BootstrapEvidenceValidator() {
+    }
 
     public record ValidatedEvidenceBundle(
             String approvalSha256,
@@ -51,7 +57,8 @@ public final class BootstrapEvidenceValidator {
             String approvedBy,
             String authorizedOperator,
             String approvalId,
-            String decisionReference) {}
+            String decisionReference) {
+    }
 
     public static ValidatedEvidenceBundle validateFiles(
             String slotCode,
@@ -143,7 +150,8 @@ public final class BootstrapEvidenceValidator {
             throw ApiProblem.conflict("Bằng chứng phê duyệt đã hết hạn (expiresAt)");
         }
 
-        // Chống tự phê duyệt: người phê duyệt không được trùng danh tính mục tiêu (UUID, email hoặc username).
+        // Chống tự phê duyệt: người phê duyệt không được trùng danh tính mục tiêu
+        // (UUID, email hoặc username).
         if (approvedBy.equalsIgnoreCase(liveIdentity.keycloakUserId())
                 || approvedBy.equalsIgnoreCase(liveIdentity.email())
                 || approvedBy.equalsIgnoreCase(liveIdentity.username())) {
@@ -173,7 +181,8 @@ public final class BootstrapEvidenceValidator {
 
         verifyEd25519Signature(trustedApproverKey, canonicalPayload, signatureB64);
 
-        // Xác thực activationFile gắn đúng realm, slot, target và thời điểm quan sát gần đây.
+        // Xác thực activationFile gắn đúng realm, slot, target và thời điểm quan sát
+        // gần đây.
         requireFieldEquals(activation, "realm", liveIdentity.realm(), "activationFile");
         requireFieldEquals(activation, "slotCode", slotCode, "activationFile");
         requireFieldEquals(activation, "targetKeycloakUserId", liveIdentity.keycloakUserId(), "activationFile");
@@ -203,7 +212,10 @@ public final class BootstrapEvidenceValidator {
                 decisionRef);
     }
 
-    /** Chuỗi ký chuẩn hóa (canonical) tách biệt miền để Owner ký offline bằng Ed25519. */
+    /**
+     * Chuỗi ký chuẩn hóa (canonical) tách biệt miền để Owner ký offline bằng
+     * Ed25519.
+     */
     public static String canonicalApprovalPayload(
             String realm,
             String slotCode,
@@ -314,7 +326,8 @@ public final class BootstrapEvidenceValidator {
     private static void requireEmailEquals(JsonNode node, String field, String expectedEmail, String fileName) {
         String actual = requireNonBlank(node, field, fileName);
         if (!expectedEmail.equalsIgnoreCase(actual)) {
-            throw ApiProblem.conflict("Trường '" + field + "' trong " + fileName + " không khớp email Keycloak thực tế");
+            throw ApiProblem
+                    .conflict("Trường '" + field + "' trong " + fileName + " không khớp email Keycloak thực tế");
         }
     }
 

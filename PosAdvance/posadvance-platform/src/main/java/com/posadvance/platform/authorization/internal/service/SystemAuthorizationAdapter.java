@@ -21,7 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Implementation thật của cổng Authorization cho System Portal (DEC-02/06/21),
  * thay cho bean unavailable fail-closed trước đây.
  *
- * <p>Điều kiện cấp quyền hệ thống, kiểm tra lại ở mọi command: SystemMembership
+ * <p>
+ * Điều kiện cấp quyền hệ thống, kiểm tra lại ở mọi command: SystemMembership
  * ACTIVE thuộc đúng subject, JWT mang đúng Keycloak Role "System", và
  * permission được cấp qua System Role (roleScope SYSTEM, ownerScope SYSTEM,
  * ACTIVE) liên kết với chính SystemMembership đó. Membership đã thu hồi làm
@@ -77,7 +78,7 @@ public class SystemAuthorizationAdapter implements AdminPorts.AuthorizationPort 
             return List.of();
         }
         return permissions.findActiveLinksForRoles(
-                        systemRoleIds, RoleStatus.ACTIVE, List.of(PermissionScope.SYSTEM)).stream()
+                systemRoleIds, RoleStatus.ACTIVE, List.of(PermissionScope.SYSTEM)).stream()
                 .map(link -> link.getPermission().getCode())
                 .distinct()
                 .sorted()

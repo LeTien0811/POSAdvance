@@ -74,26 +74,35 @@ public class MemberContextApiImpl implements MemberContextApi {
     }
 
     private Optional<WorkingContextView> currentWorking(CurrentActorContext actor, boolean lock, boolean workflow) {
-        if (actor == null || actor.membershipId() == null || actor.subject() == null)
+        if (actor == null || actor.membershipId() == null || actor.subject() == null) {
             throw denied();
+        }
+
         if (workflow || isApprovedWorkflowActor(actor)) {
             actor = resolveWorkflowMember(actor);
         } else {
             actor = refreshCurrentContext(actor);
         }
+
         var candidates = workingContexts.findByMemberIdAndWorkingStatusIn(actor.membershipId(),
                 List.of("PENDING", "WORKING"));
-        if (candidates.size() != 1)
+
+        if (candidates.size() != 1) {
             return Optional.empty();
+        }
+
         MemberWorkingContext work = candidates.getFirst();
         if (lock) {
             work = workingContexts.lockById(work.getWorkingId()).orElseThrow(MemberContextApiImpl::denied);
             entityManager.refresh(work, LockModeType.PESSIMISTIC_WRITE);
         }
+
         if (!"WORKING".equals(work.getWorkingStatus()) || !work.getWorkingId().equals(actor.workingId())
                 || !actor.membershipId().equals(work.getMemberId())
-                || !java.util.Objects.equals(actor.membershipScope(), work.getWorkingScope()))
+                || !java.util.Objects.equals(actor.membershipScope(), work.getWorkingScope())) {
             return Optional.empty();
+        }
+
         String expectedType = ("MERCHANT_OWNER".equals(actor.membershipType())
                 || "GROUP_OWNER".equals(actor.membershipType())) ? "OWNER" : "STAFF";
         if (!expectedType.equals(work.getMemberType()) || work.getRoleId() == null || work.getRoleId().isBlank()) {

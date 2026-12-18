@@ -5,7 +5,8 @@ import java.util.List;
 /**
  * Liên kết SystemMembership với System Role (DEC-02/06/21).
  *
- * <p>Membership module sở hữu bảng liên kết; Authorization quyết định Role
+ * <p>
+ * Membership module sở hữu bảng liên kết; Authorization quyết định Role
  * nào hợp lệ ở scope SYSTEM và permission nào được cấp. Gán/thu hồi phải
  * idempotent để provisioning/revocation xuyên service có thể retry an toàn:
  * gán lại cùng Role đang ACTIVE không tạo bản ghi trùng, thu hồi Role đã

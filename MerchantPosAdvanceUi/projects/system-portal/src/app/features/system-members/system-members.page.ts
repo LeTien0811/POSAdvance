@@ -44,9 +44,9 @@ export class SystemMembersPageComponent {
   readonly canManageRoles = computed(() => this.canAccess() && this.session.views().some(v => v.id === 'SYSTEM_ROLES' && v.actions.includes('MANAGE')));
   readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
-    return this.rows().filter(r => [r.keycloakUserId,r.membershipType,r.status].some(v => v.toLowerCase().includes(q)));
+    return this.rows().filter(r => [r.keycloakUserId, r.membershipType, r.status].some(v => v.toLowerCase().includes(q)));
   });
-  readonly operationTitle = computed(() => ({create:'Thêm membership',status:'Đổi trạng thái',assign:'Gán vai trò',revoke:'Thu hồi vai trò'})[this.operation() ?? 'create']);
+  readonly operationTitle = computed(() => ({ create: 'Thêm membership', status: 'Đổi trạng thái', assign: 'Gán vai trò', revoke: 'Thu hồi vai trò' })[this.operation() ?? 'create']);
   readonly nextStatus = computed(() => this.selected()?.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE');
   keycloakUserId = '';
   membershipType: MemberType = 'SYSTEM_OPERATOR';
@@ -89,24 +89,24 @@ export class SystemMembersPageComponent {
       if (!UUID_PATTERN.test(this.keycloakUserId.trim()) || !MEMBER_TYPES.includes(this.membershipType)) {
         this.error.set('Nhập UUID hợp lệ và chọn loại membership.'); return;
       }
-      request = this.api.create(actor,this.keycloakUserId.trim(),this.membershipType);
+      request = this.api.create(actor, this.keycloakUserId.trim(), this.membershipType);
     } else {
       if (!member || member.id === actor || !this.reason.trim()) {
         this.error.set('Cần danh tính khác tài khoản hiện tại và lý do hợp lệ.'); return;
       }
       if (op === 'status') {
-        if (!['ACTIVE','INACTIVE'].includes(member.status)) { this.error.set('Trạng thái không được hỗ trợ.'); return; }
-        request = this.api.status(actor,member,this.nextStatus(),this.reason.trim());
+        if (!['ACTIVE', 'INACTIVE'].includes(member.status)) { this.error.set('Trạng thái không được hỗ trợ.'); return; }
+        request = this.api.status(actor, member, this.nextStatus(), this.reason.trim());
       } else {
         if (!this.canManageRoles() || (op === 'assign' && member.status !== 'ACTIVE')) return;
         if (!/^[A-Z][A-Z0-9_]{2,63}$/.test(this.roleCode.trim())) {
           this.error.set('Mã vai trò không hợp lệ.'); return;
         }
-        request = this.api.role(actor,member,this.roleCode.trim(),this.reason.trim(),op === 'revoke');
+        request = this.api.role(actor, member, op, this.roleCode.trim(), this.reason.trim());
       }
     }
     this.busy.set(true); this.error.set(''); this.notice.set('');
-    request.pipe(takeUntilDestroyed(this.destroyRef),finalize(() => this.busy.set(false))).subscribe({
+    request.pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.busy.set(false))).subscribe({
       next: () => {
         this.busy.set(false); this.close();
         this.notice.set(op === 'create' ? 'Đã tạo membership. Cần gán vai trò riêng nếu được phép.' : 'Backend đã xác nhận thao tác.');

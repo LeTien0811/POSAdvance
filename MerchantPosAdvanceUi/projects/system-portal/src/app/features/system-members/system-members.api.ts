@@ -28,7 +28,7 @@ export const MEMBER_TYPES = ['SYSTEM_OPERATOR', 'SYSTEM_MANAGER', 'SYSTEM_AUDITO
 export type MemberType = typeof MEMBER_TYPES[number];
 export type MemberOperation = 'create' | 'status' | 'assign' | 'revoke';
 
-@Injectable({providedIn: 'root'})
+@Injectable({ providedIn: 'root' })
 export class SystemMembersApi {
   private readonly http = inject(HttpClient);
   private readonly url = environment.backendUrl + '/api/v1/admin/platform/system-memberships';
@@ -45,10 +45,10 @@ export class SystemMembersApi {
   }
 
   private headers(actor: string): HttpHeaders {
-    return new HttpHeaders({'X-Admin-Scope': 'SYSTEM', 'X-System-Membership-Id': actor});
+    return new HttpHeaders({ 'X-Admin-Scope': 'SYSTEM', 'X-System-Membership-Id': actor });
   }
   list(actor: string): Observable<readonly SystemMember[]> {
-    return this.http.get<readonly SystemMember[]>(this.url, {headers: this.headers(actor)}).pipe(
+    return this.http.get<readonly SystemMember[]>(this.url, { headers: this.headers(actor) }).pipe(
       map(rows => {
         if (!Array.isArray(rows) || rows.some(r => !r || !UUID_PATTERN.test(r.id)
           || typeof r.keycloakUserId !== 'string' || typeof r.revision !== 'number'
@@ -60,16 +60,22 @@ export class SystemMembersApi {
     );
   }
   create(actor: string, keycloakUserId: string, membershipType: MemberType): Observable<SystemMember> {
-    return this.http.post<SystemMember>(this.url, {keycloakUserId, membershipType}, {headers: this.headers(actor)});
+    return this.http.post<SystemMember>(this.url, { keycloakUserId, membershipType }, { headers: this.headers(actor) });
   }
   status(actor: string, member: SystemMember, status: string, reason: string): Observable<SystemMember> {
     return this.http.patch<SystemMember>(this.url + '/' + encodeURIComponent(member.id) + '/status',
-      {status, expectedRevision: member.revision, reason}, {headers: this.headers(actor)});
+      { status, expectedRevision: member.revision, reason }, { headers: this.headers(actor) });
   }
-  role(actor: string, member: SystemMember, roleCode: string, reason: string, revoke: boolean): Observable<void> {
-    const url = this.url + '/' + encodeURIComponent(member.id) + '/roles';
-    const body = {roleCode, reason};
-    const headers = this.headers(actor);
-    return revoke ? this.http.delete<void>(url, {headers, body}) : this.http.post<void>(url, body, {headers});
+
+  role(
+    actor: string,
+    member: SystemMember,
+    action: 'assign' | 'revoke',
+    roleCode: string,
+    reason: string,
+  ): Observable<void> {
+    const url = `${this.url}/${encodeURIComponent(member.id)}/roles/${action}`;
+    const body = { roleCode: roleCode.trim(), reason: reason.trim() };
+    return this.http.post<void>(url, body, { headers: this.headers(actor) });
   }
 }

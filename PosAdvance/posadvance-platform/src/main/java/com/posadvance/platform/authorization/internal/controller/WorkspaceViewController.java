@@ -11,8 +11,11 @@ import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.parameters.P;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -68,14 +71,18 @@ public class WorkspaceViewController {
     @Transactional(readOnly = true)
     public WorkspaceViews resolve(@RequestParam(required = false) String storeId) {
         var actor = actors.current();
-        if (actor == null || actor.membershipId() == null)
+
+        if (actor == null || actor.membershipId() == null) {
             throw denied();
+        }
+
         if ("SYSTEM".equals(actor.membershipScope())) {
             // View/Action hệ thống + AI từ permission đã cấp thật; không kèm
             // Merchant/Store giả và không hợp nhất quyền nghiệp vụ.
             var granted = permissionQuery.findOwnActivePermissions(actor).stream()
                     .map(PermissionsResponse::getCode)
-                    .collect(java.util.stream.Collectors.toSet());
+                    .collect(Collectors.toSet());
+
             var systemViews = ViewActionCatalogue
                     .systemViews(granted).stream()
                     .map(view -> new View(view.id(), view.actions()))

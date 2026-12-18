@@ -41,14 +41,14 @@ public class SystemMembershipController {
         return service.changeStatus(id, b, access(s, m));
     }
 
-    @PostMapping("/{id}/roles")
+    @PostMapping("/{id}/roles/assign")
     public ResponseEntity<Void> assignRole(@RequestHeader("X-Admin-Scope") String s,
             @RequestHeader("X-System-Membership-Id") UUID m, @PathVariable UUID id, @RequestBody RoleChange b) {
         service.assignRole(id, b, access(s, m));
         return ResponseEntity.noContent().build();
     }
 
-    @DeleteMapping("/{id}/roles")
+    @PostMapping("/{id}/roles/revoke")
     public ResponseEntity<Void> revokeRole(@RequestHeader("X-Admin-Scope") String s,
             @RequestHeader("X-System-Membership-Id") UUID m, @PathVariable UUID id, @RequestBody RoleChange b) {
         service.revokeRole(id, b, access(s, m));

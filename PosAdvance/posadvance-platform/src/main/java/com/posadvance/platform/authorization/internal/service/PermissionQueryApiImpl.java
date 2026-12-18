@@ -10,6 +10,7 @@ import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.membership.api.MemberContextApi;
+import com.posadvance.platform.membership.api.memberRole.SystemRoleAssignmentApi;
 import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
 import java.util.List;
 import java.util.ArrayList;
@@ -20,7 +21,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.posadvance.platform.authorization.internal.service.StoreStaffBaseline;
 
 @Service
 @RequiredArgsConstructor
@@ -30,7 +30,7 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
     private final MemberContextApi memberContext;
     private final CurrentActorContextProvider actors;
     private final OrganizationBranchApi branches;
-    private final com.posadvance.platform.membership.api.memberRole.SystemRoleAssignmentApi systemAssignments;
+    private final SystemRoleAssignmentApi systemAssignments;
     private final RbacPolicy policy;
 
     private List<PermissionScope> allowedScopes(String memberScope) {
@@ -95,14 +95,16 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
         }
         var roleId = memberContext.findOwnActiveRoleId(actor);
         var active = activePermissions(actor, roleId);
-        // Khôi phục baseline nhân viên cửa hàng (StoreStaffBaseline): nhân viên STORE đủ điều kiện nhận bổ sung tập action tối thiểu theo quyết định IAM hiện hành.
+        // Khôi phục baseline nhân viên cửa hàng (StoreStaffBaseline): nhân viên STORE
+        // đủ điều kiện nhận bổ sung tập action tối thiểu theo quyết định IAM hiện hành.
         if (roleId.isEmpty() || actor.storeId() == null || !"STORE".equals(actor.membershipScope())
                 || memberContext.findCurrentWorking(actor)
-                    .filter(work -> StoreStaffBaseline.eligible(actor, work, actor.storeId())).isEmpty()) return active;
+                        .filter(work -> StoreStaffBaseline.eligible(actor, work, actor.storeId())).isEmpty())
+            return active;
         var effective = new java.util.LinkedHashMap<String, PermissionsResponse>();
         active.forEach(permission -> effective.put(permission.getCode(), permission));
-        StoreStaffBaseline.ACTIONS.stream().sorted().forEach(action ->
-                permissions.findByCode(action).filter(StoreStaffBaseline::configured)
+        StoreStaffBaseline.ACTIONS.stream().sorted()
+                .forEach(action -> permissions.findByCode(action).filter(StoreStaffBaseline::configured)
                         .ifPresent(permission -> effective.putIfAbsent(action, toResponse(permission))));
         return List.copyOf(effective.values());
     }
@@ -160,7 +162,8 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
     @Override
     public Page<PermissionsResponse> search(String keyword, String roleScope, Pageable pageable) {
         CurrentActorContext actor = actors.current();
-        // System Portal dùng cùng endpoint làm directory hệ thống: actor SYSTEM giữ contract cũ
+        // System Portal dùng cùng endpoint làm directory hệ thống: actor SYSTEM giữ
+        // contract cũ
         // (chỉ scope SYSTEM), không áp bộ lọc delegable của nghiệp vụ.
         boolean systemDirectory = "SYSTEM".equals(actor.membershipScope());
         // Scope eligible của actor; tính redelegable lọc ở query bằng
@@ -201,7 +204,6 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
                 .map(permission -> toResponse(permission, verifiedOwner));
     }
 
-
     // Ánh xạ xác định resource/code -> capability đã duyệt (FINANCE/SALES/
     // INVENTORY/ACCOUNTING). Không suy diễn capability mới; không khớp = null.
     static String requiredCapability(Permissions permission) {
@@ -213,21 +215,29 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
         // ORDER_PAYMENT_CONFIRM* là bán hàng, không phải FINANCE chỉ vì
         // chứa PAYMENT; preset thu ngân không được đòi capability FINANCE.
         if (code.startsWith("ACCOUNTING_") || code.startsWith("JOURNAL_")
-                || code.startsWith("TAX_")) return "ACCOUNTING";
+                || code.startsWith("TAX_"))
+            return "ACCOUNTING";
         if (code.startsWith("INVENTORY_") || code.startsWith("STOCK")
-                || code.startsWith("WAREHOUSE_")) return "INVENTORY";
+                || code.startsWith("WAREHOUSE_"))
+            return "INVENTORY";
         if (code.startsWith("ORDER_") || code.startsWith("POS_")
                 || code.startsWith("SALES_") || code.startsWith("RETURN_")
-                || code.startsWith("REFUND_")) return "SALES";
+                || code.startsWith("REFUND_"))
+            return "SALES";
         if (code.startsWith("FINANCE_") || code.startsWith("PAYMENT_")
                 || code.startsWith("CASH") || code.startsWith("MONEY_")
-                || code.startsWith("DEBT_")) return "FINANCE";
+                || code.startsWith("DEBT_"))
+            return "FINANCE";
         // Mã không có tiền tố rõ ràng mới xét resource, vẫn theo thứ tự
         // chủ thể trước từ khóa phụ để tránh khớp nhầm substring.
-        if (resource.contains("ACCOUNTING") || resource.contains("JOURNAL")) return "ACCOUNTING";
-        if (resource.contains("INVENTORY") || resource.contains("STOCK")) return "INVENTORY";
-        if (resource.contains("ORDER") || resource.contains("POS")) return "SALES";
-        if (resource.contains("FINANCE") || resource.contains("PAYMENT")) return "FINANCE";
+        if (resource.contains("ACCOUNTING") || resource.contains("JOURNAL"))
+            return "ACCOUNTING";
+        if (resource.contains("INVENTORY") || resource.contains("STOCK"))
+            return "INVENTORY";
+        if (resource.contains("ORDER") || resource.contains("POS"))
+            return "SALES";
+        if (resource.contains("FINANCE") || resource.contains("PAYMENT"))
+            return "FINANCE";
         return null;
     }
 }

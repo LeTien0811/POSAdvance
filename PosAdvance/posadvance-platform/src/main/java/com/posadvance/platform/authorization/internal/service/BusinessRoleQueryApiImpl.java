@@ -107,8 +107,11 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
 
     private CurrentActorContext currentActor() {
         CurrentActorContext actor = actors.current();
+        // Actor SYSTEM không có Merchant/Group context: chỉ cần membershipId,
+        // phạm vi SYSTEM được kiểm tra riêng ở từng use case catalogue.
         if (actor == null || actor.membershipId() == null
-                || ((actor.merchantId() == null || actor.merchantId().isBlank())
+                || (!"SYSTEM".equals(actor.membershipScope())
+                        && (actor.merchantId() == null || actor.merchantId().isBlank())
                         && (actor.groupId() == null || actor.groupId().isBlank()))) {
             throw denied();
         }

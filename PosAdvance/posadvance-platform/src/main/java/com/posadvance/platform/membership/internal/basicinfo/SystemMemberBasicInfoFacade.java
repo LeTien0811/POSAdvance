@@ -46,7 +46,16 @@ public class SystemMemberBasicInfoFacade {
                 expectedVersion, checkedReason, this::guardNotSystemAdmin));
     }
 
-    // MB03-NEXT
+
+    public MemberBasicInfoEngine.RetryResult retry(String membershipId,
+            Long expectedNameChangeSeq, String reason) {
+        var actor = requireSystemActor();
+        requireNotSelf(actor, membershipId);
+        String checkedReason = requireReason(reason);
+        return engine.retry(new MemberBasicInfoEngine.RetryCommand(
+                membershipId, "SYSTEM", actor.membershipId(), expectedNameChangeSeq,
+                checkedReason, this::guardNotSystemAdmin));
+    }
 
 
     private CurrentActorContext requireSystemActor() {

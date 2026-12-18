@@ -223,7 +223,48 @@ public class MemberBasicInfoEngine {
                 needNameChange ? "PENDING" : "UNCHANGED", seq);
     }
 
-    // MB03-NEXT
+
+    /**
+     * Thử đồng bộ lại bản FAILED mới nhất; expectedNameChangeSeq lệch thì
+     * 409 để không retry nhầm bản mới hơn do admin khác vừa sửa đè.
+     */
+    public RetryResult retry(RetryCommand cmd) {
+        if (cmd.expectedNameChangeSeq() == null) {
+            throw error("MEMBER_NAME_SYNC_NOT_RETRYABLE", HttpStatus.BAD_REQUEST);
+        }
+        return transactions.execute(status -> {
+            LockedMember member = lockMember(cmd.membershipId());
+            if (cmd.postLockGuard() != null) {
+                cmd.postLockGuard().accept(member);
+            }
+            OutboxRow latest = latestOutbox(member.subject());
+            if (latest == null || !"FAILED".equals(latest.status())) {
+                if (latest != null && "PENDING".equals(latest.status())) {
+                    throw error("MEMBER_NAME_SYNC_PENDING", HttpStatus.CONFLICT);
+                }
+                throw error("MEMBER_NAME_SYNC_NOT_RETRYABLE", HttpStatus.CONFLICT);
+            }
+            if (latest.seq() != cmd.expectedNameChangeSeq()) {
+                throw error("MEMBER_NAME_SYNC_NOT_RETRYABLE", HttpStatus.CONFLICT);
+            }
+            String correlationId = UUID.randomUUID().toString();
+            int updated = jdbc.update("""
+                    UPDATE membership_schema.member_name_change_outbox
+                    SET status = 'PENDING', attempt_count = 0, next_attempt_at = NULL,
+                        last_error = NULL, claimed_at = NULL, claim_token = NULL,
+                        correlation_id = ?, updated_at = clock_timestamp()
+                    WHERE outbox_id = ? AND status = 'FAILED' AND name_change_seq = ?
+                    """, correlationId, latest.outboxId(), cmd.expectedNameChangeSeq());
+            if (updated == 0) {
+                throw error("MEMBER_NAME_SYNC_NOT_RETRYABLE", HttpStatus.CONFLICT);
+            }
+            insertAudit(member.membershipId(), member.subject(), cmd.actorMembershipId(),
+                    cmd.actorDomain(), latest.newFirstName(), latest.newFirstName(),
+                    latest.newLastName(), latest.newLastName(), member.phone(), member.phone(),
+                    cmd.reason(), latest.seq(), "PENDING", correlationId, latest.outboxId());
+            return new RetryResult(member.membershipId(), "PENDING", latest.seq(), 0);
+        });
+    }
 
 
     private LockedMember lockMember(String membershipId) {

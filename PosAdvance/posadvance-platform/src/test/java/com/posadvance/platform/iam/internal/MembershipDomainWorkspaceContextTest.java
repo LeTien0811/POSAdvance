@@ -296,7 +296,7 @@ class MembershipDomainWorkspaceContextTest {
     private void stubMember(String membershipId, String subject, String email, String status,
             MemberWorkingContext work) {
         var member = new Membership(membershipId, subject, "Staff", "QA", "Staff QA", email,
-                null, status, null, Instant.now(), null, 1L);
+                null, null, status, null, Instant.now(), null, 1L);
         when(memberRepo.findBySubject(subject)).thenReturn(Optional.of(member));
         when(memberRepo.findById(membershipId)).thenReturn(Optional.of(member));
         when(workingRepo.findByMemberIdAndWorkingStatusIn(eq(membershipId), any()))

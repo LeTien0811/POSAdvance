@@ -8,6 +8,7 @@ export type CatalogueLevel = 'ADMIN' | 'CUSTOMER';
 
 /** Một permission trong catalogue. */
 export interface PermissionItem {
+  readonly permissionId: string;
   readonly code: string;
   readonly resource: string;
   readonly action: string;
@@ -24,6 +25,27 @@ export interface BusinessRoleItem {
   readonly description: string;
   readonly roleScope: string;
   readonly status: string;
+  readonly version: number;
+  readonly permissions?: readonly { readonly code: string }[];
+}
+
+/** Payload tạo/sửa role catalogue. */
+export interface RolePayload {
+  readonly code?: string;
+  readonly name: string;
+  readonly description: string;
+  readonly roleScope?: string;
+  readonly expectedVersion?: number;
+  readonly permissionCodes: readonly string[];
+}
+
+/** Payload tạo/sửa permission catalogue. */
+export interface PermissionPayload {
+  readonly code?: string;
+  readonly resource: string;
+  readonly action: string;
+  readonly permissionScope?: string;
+  readonly description: string;
 }
 
 interface PageResponse<T> {
@@ -39,8 +61,8 @@ export interface CataloguePage<T> {
 
 /**
  * Logic gọi API catalogue Permission và Business Role cho System Portal,
- * tách riêng khỏi view. Chỉ đọc danh sách + tìm kiếm; thêm/sửa/xóa
- * chưa thực hiện ở giai đoạn này.
+ * tách riêng khỏi view: đọc danh sách + tìm kiếm, tạo/sửa và chuyển
+ * trạng thái ACTIVE/INACTIVE qua endpoint catalogue hệ thống.
  */
 @Injectable({ providedIn: 'root' })
 export class SystemRolesApi {
@@ -62,6 +84,37 @@ export class SystemRolesApi {
         environment.backendUrl + '/api/v1/business-roles/system-catalogue', { params })
       .pipe(map(page => this.toPage(page)));
   }
+
+  createRole(payload: RolePayload): Observable<BusinessRoleItem> {
+    return this.http.post<BusinessRoleItem>(this.catalogueUrl + '/roles', payload);
+  }
+
+  updateRole(roleId: string, payload: RolePayload): Observable<BusinessRoleItem> {
+    return this.http.put<BusinessRoleItem>(
+      this.catalogueUrl + '/roles/' + encodeURIComponent(roleId), payload);
+  }
+
+  changeRoleStatus(roleId: string, status: string, expectedVersion: number): Observable<BusinessRoleItem> {
+    return this.http.patch<BusinessRoleItem>(
+      this.catalogueUrl + '/roles/' + encodeURIComponent(roleId) + '/status',
+      { status, expectedVersion });
+  }
+
+  createPermission(payload: PermissionPayload): Observable<PermissionItem> {
+    return this.http.post<PermissionItem>(this.catalogueUrl + '/permissions', payload);
+  }
+
+  updatePermission(permissionId: string, payload: PermissionPayload): Observable<PermissionItem> {
+    return this.http.put<PermissionItem>(
+      this.catalogueUrl + '/permissions/' + encodeURIComponent(permissionId), payload);
+  }
+
+  changePermissionStatus(permissionId: string, status: string): Observable<PermissionItem> {
+    return this.http.patch<PermissionItem>(
+      this.catalogueUrl + '/permissions/' + encodeURIComponent(permissionId) + '/status', { status });
+  }
+
+  private readonly catalogueUrl = environment.backendUrl + '/api/v1/system/catalogue';
 
   private params(level: CatalogueLevel, keyword: string, page: number, size: number): HttpParams {
     let params = new HttpParams().set('level', level).set('page', String(page)).set('size', String(size));

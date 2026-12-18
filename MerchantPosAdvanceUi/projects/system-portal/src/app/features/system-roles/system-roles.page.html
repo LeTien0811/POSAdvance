@@ -6,6 +6,8 @@
   </div>
   <div class="actions">
     <button class="btn-md btn-secondary" type="button" (click)="load()" [disabled]="loading()">Làm mới</button>
+    <button class="btn-md btn-primary" type="button" (click)="openCreate()" [disabled]="loading()">
+      {{ tab() === 'BUSINESS_ROLE' ? 'Thêm role' : 'Thêm permission' }}</button>
   </div>
 </header>
 
@@ -52,8 +54,9 @@
           <td>{{ item.description }}</td>
           <td><span class="state" [class.active]="item.status === 'ACTIVE'">{{ item.status }}</span></td>
           <td><div class="actions">
-            <button class="btn-sm btn-secondary" type="button" (click)="pendingAction('Sửa', item.code)">Sửa</button>
-            <button class="btn-sm btn-secondary" type="button" (click)="pendingAction('Xóa', item.code)">Xóa</button>
+            <button class="btn-sm btn-secondary" type="button" (click)="openEditPermission(item)">Sửa</button>
+            <button class="btn-sm btn-secondary" type="button" (click)="askPermissionStatus(item)">
+              {{ item.status === 'ACTIVE' ? 'Ngừng dùng' : 'Kích hoạt' }}</button>
           </div></td>
         </tr></ng-template>
         <ng-template pTemplate="emptymessage"><tr><td colspan="7">Không có permission phù hợp.</td></tr></ng-template>
@@ -75,8 +78,9 @@
           <td>{{ item.description }}</td>
           <td><span class="state" [class.active]="item.status === 'ACTIVE'">{{ item.status }}</span></td>
           <td><div class="actions">
-            <button class="btn-sm btn-secondary" type="button" (click)="pendingAction('Sửa', item.code)">Sửa</button>
-            <button class="btn-sm btn-secondary" type="button" (click)="pendingAction('Xóa', item.code)">Xóa</button>
+            <button class="btn-sm btn-secondary" type="button" (click)="openEditRole(item)">Sửa</button>
+            <button class="btn-sm btn-secondary" type="button" (click)="askRoleStatus(item)">
+              {{ item.status === 'ACTIVE' ? 'Ngừng dùng' : 'Kích hoạt' }}</button>
           </div></td>
         </tr></ng-template>
         <ng-template pTemplate="emptymessage"><tr><td colspan="6">Không có business role phù hợp.</td></tr></ng-template>
@@ -84,3 +88,76 @@
     }
   }
 </section>
+
+<p-dialog appendTo="body"
+  [header]="(editingRole() || editingPermission() ? 'Sửa ' : 'Thêm ') + (tab() === 'BUSINESS_ROLE' ? 'role' : 'permission')"
+  [visible]="editorOpen()" (visibleChange)="editorOpen.set($event)" [modal]="true"
+  [style]="{ width: '95vw', maxWidth: '900px' }" [contentStyle]="{ maxHeight: '75vh', overflow: 'auto' }">
+  <form class="editor" (ngSubmit)="save()">
+    <label>Mã
+      <input name="code" [(ngModel)]="formCode" required maxlength="64"
+        [disabled]="!!(editingRole() || editingPermission())" placeholder="Ví dụ SYSTEM_AUDITOR">
+    </label>
+    @if (tab() === 'BUSINESS_ROLE') {
+      <label>Tên role
+        <input name="name" [(ngModel)]="formName" required maxlength="255">
+      </label>
+      <label>Phạm vi role
+        <select name="scope" [(ngModel)]="formScope" [disabled]="!!editingRole()">
+          <option value="SYSTEM">SYSTEM</option>
+          <option value="GROUP">GROUP</option>
+          <option value="MERCHANT">MERCHANT</option>
+          <option value="STORE">STORE</option>
+          <option value="BUSINESS">BUSINESS</option>
+        </select>
+      </label>
+      <label>Permission gắn vào role
+        <p-multiSelect name="permissionCodes" [options]="permissionOptions()"
+          [(ngModel)]="formPermissionCodes" optionLabel="code" optionValue="code"
+          [filter]="true" display="chip" placeholder="Chọn permission cấp {{ levelLabel() }}">
+        </p-multiSelect>
+      </label>
+    } @else {
+      <label>Tài nguyên
+        <input name="resource" [(ngModel)]="formResource" required maxlength="255">
+      </label>
+      <label>Hành động
+        <input name="action" [(ngModel)]="formAction" required maxlength="255">
+      </label>
+      <label>Phạm vi permission
+        <select name="scope" [(ngModel)]="formScope" [disabled]="!!editingPermission()">
+          <option value="SYSTEM">SYSTEM</option>
+          <option value="GROUP">GROUP</option>
+          <option value="MERCHANT">MERCHANT</option>
+          <option value="STORE">STORE</option>
+          <option value="BUSINESS">BUSINESS</option>
+        </select>
+      </label>
+    }
+    <label>Mô tả
+      <textarea name="description" [(ngModel)]="formDescription" rows="3" maxlength="2000"></textarea>
+    </label>
+    <div class="actions">
+      <button class="btn-md btn-secondary" type="button" (click)="editorOpen.set(false)" [disabled]="saving()">Hủy</button>
+      <button class="btn-md btn-primary" type="submit" [disabled]="saving()">
+        {{ saving() ? 'Đang lưu…' : 'Lưu' }}</button>
+    </div>
+  </form>
+</p-dialog>
+
+<p-dialog appendTo="body" header="Xác nhận chuyển trạng thái"
+  [visible]="confirmOpen()" (visibleChange)="confirmOpen.set($event)" [modal]="true"
+  [style]="{ width: '95vw', maxWidth: '520px' }">
+  @if (statusTarget(); as target) {
+    <p>Chuyển <strong>{{ target.code }}</strong> sang <strong>{{ target.nextStatus }}</strong>?
+      @if (target.nextStatus === 'INACTIVE') {
+        Nếu còn member/role đang dùng, Backend sẽ chặn và báo số lượng phụ thuộc.
+      }
+    </p>
+  }
+  <div class="actions">
+    <button class="btn-md btn-secondary" type="button" (click)="confirmOpen.set(false)" [disabled]="saving()">Hủy</button>
+    <button class="btn-md btn-primary" type="button" (click)="confirmStatus()" [disabled]="saving()">
+      {{ saving() ? 'Đang xử lý…' : 'Xác nhận' }}</button>
+  </div>
+</p-dialog>

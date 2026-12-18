@@ -20,6 +20,11 @@ public interface PermissionRepository extends JpaRepository<Permissions, String>
     @Query("select link from RolePermissionsAssignment link where link.roleId = :roleId order by link.permissionId")
     List<RolePermissionsAssignment> findLinksForRole(@Param("roleId") String roleId);
 
+    /** Đếm role đang chứa permission qua link active, chặn ngừng dùng. */
+    @Query("select count(link) from RolePermissionsAssignment link "
+            + "where link.permissionId = :permissionId and link.active = true")
+    long countActiveRoleLinks(@Param("permissionId") String permissionId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select permission from Permissions permission where permission.permissionId = :id")
     Optional<Permissions> lockById(@Param("id") String id);

@@ -1,0 +1,315 @@
+package com.posadvance.platform.authorization.internal.service;
+
+import com.posadvance.platform.authorization.api.dto.catalogue.SystemCatalogueDtos.CreatePermissionRequest;
+import com.posadvance.platform.authorization.api.dto.catalogue.SystemCatalogueDtos.CreateRoleRequest;
+import com.posadvance.platform.authorization.api.dto.catalogue.SystemCatalogueDtos.UpdatePermissionRequest;
+import com.posadvance.platform.authorization.api.dto.catalogue.SystemCatalogueDtos.UpdateRoleRequest;
+import com.posadvance.platform.authorization.api.dto.permission.PermissionsResponse;
+import com.posadvance.platform.authorization.api.dto.role.BusinessRolesResponse;
+import com.posadvance.platform.authorization.api.permission.PermissionScope;
+import com.posadvance.platform.authorization.internal.entity.BusinessRoles;
+import com.posadvance.platform.authorization.internal.entity.Permissions;
+import com.posadvance.platform.authorization.internal.entity.RolePermissionsAssignment;
+import com.posadvance.platform.authorization.internal.enums.RoleStatus;
+import com.posadvance.platform.authorization.internal.repository.permission.PermissionRepository;
+import com.posadvance.platform.authorization.internal.repository.role.BusinessRoleRepository;
+import com.posadvance.platform.common.context.CurrentActorContext;
+import com.posadvance.platform.common.context.CurrentActorContextProvider;
+import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.membership.api.memberRole.MemberRoleImpactApi;
+import jakarta.persistence.EntityManager;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Ghi catalogue Role/Permission cấp hệ thống cho System Portal.
+ * Hàm mới riêng, không dùng lại BusinessRoleManagementService vì luồng
+ * nghiệp vụ cấm sửa role mẫu hệ thống (initialRole). Phân quyền theo
+ * permission SYSTEM_ROLE_MANAGEMENT ở controller, service chỉ chốt actor
+ * miền SYSTEM. Mọi sửa/xóa khóa dòng pessimistic trong transaction và
+ * kiểm tra expectedVersion (role) để hai admin không ghi đè nhau.
+ * Xóa = chuyển INACTIVE; còn phụ thuộc thì chặn 409, thay thế đồng bộ
+ * để giai đoạn sau.
+ */
+@Service
+@RequiredArgsConstructor
+public class SystemCatalogueWriteService {
+    private static final Set<String> ROLE_SCOPES = Set.of("SYSTEM", "GROUP", "MERCHANT", "STORE", "BUSINESS");
+    private static final Set<PermissionScope> CUSTOMER_SCOPES = Set.of(PermissionScope.GROUP,
+            PermissionScope.MERCHANT, PermissionScope.STORE, PermissionScope.BUSINESS);
+
+    private final BusinessRoleRepository roles;
+    private final PermissionRepository permissions;
+    private final CurrentActorContextProvider actors;
+    private final MemberRoleImpactApi roleImpact;
+    private final EntityManager entityManager;
+
+    /** Tạo role mẫu owner SYSTEM kèm tập permission đã kiểm tra cấp. */
+    @Transactional
+    public BusinessRolesResponse createRole(CreateRoleRequest request) {
+        requireSystemActor();
+        String code = requireCode(request == null ? null : request.code());
+        String scope = requireRoleScope(request.roleScope());
+        if (roles.findByCodeAndRoleScope(code, scope).isPresent()) {
+            throw conflict("ROLE_CODE_EXISTS");
+        }
+        List<Permissions> granted = validatePermissions(scope, request.permissionCodes());
+        BusinessRoles role = new BusinessRoles();
+        role.setRoleId(UUID.randomUUID().toString());
+        role.setCode(code);
+        role.setName(requireText(request.name(), "ROLE_NAME_REQUIRED"));
+        role.setDescription(request.description() == null ? "" : request.description().trim());
+        role.setRoleScope(scope);
+        role.setOwnerScope("SYSTEM");
+        role.setOwnerId(null);
+        role.setCreatedScope("SYSTEM");
+        role.setInitialRole(true);
+        role.setStatus("ACTIVE");
+        role.setVersion(0L);
+        roles.saveAndFlush(role);
+        granted.forEach(permission -> link(role.getRoleId(), permission.getPermissionId()));
+        return roleResponse(role, granted);
+    }
+
+    /** Sửa tên/mô tả và diff tập permission của role trong một transaction đã khóa. */
+    @Transactional
+    public BusinessRolesResponse updateRole(String roleId, UpdateRoleRequest request) {
+        requireSystemActor();
+        BusinessRoles role = lockCatalogueRole(roleId);
+        requireVersion(role, request == null ? null : request.expectedVersion());
+        List<Permissions> granted = validatePermissions(role.getRoleScope(),
+                request.permissionCodes());
+        role.setName(requireText(request.name(), "ROLE_NAME_REQUIRED"));
+        role.setDescription(request.description() == null ? "" : request.description().trim());
+        Set<String> wanted = granted.stream().map(Permissions::getPermissionId).collect(Collectors.toSet());
+        for (RolePermissionsAssignment existing : permissions.findLinksForRole(role.getRoleId())) {
+            boolean keep = wanted.contains(existing.getPermissionId());
+            if (existing.isActive() != keep) {
+                existing.setActive(keep);
+                entityManager.merge(existing);
+            }
+            wanted.remove(existing.getPermissionId());
+        }
+        wanted.forEach(permissionId -> link(role.getRoleId(), permissionId));
+        entityManager.flush();
+        return roleResponse(role, granted);
+    }
+
+    /** Chuyển trạng thái role; INACTIVE bị chặn khi còn member đang dùng. */
+    @Transactional
+    public BusinessRolesResponse changeRoleStatus(String roleId, String status, Long expectedVersion) {
+        requireSystemActor();
+        BusinessRoles role = lockCatalogueRole(roleId);
+        requireVersion(role, expectedVersion);
+        String target = requireStatus(status);
+        if ("INACTIVE".equals(target) && !"INACTIVE".equals(role.getStatus())) {
+            var dependencies = roleImpact.countRetirementDependencies(role.getRoleId());
+            long total = dependencies.working() + dependencies.invitations()
+                    + dependencies.renewals() + dependencies.legacyLinks();
+            if (total > 0) {
+                throw conflict("ROLE_IN_USE:" + total);
+            }
+        }
+        role.setStatus(target);
+        entityManager.flush();
+        return roleResponse(role, List.of());
+    }
+
+    /** Tạo permission catalogue; phân loại cấp quyền fail-closed theo scope. */
+    @Transactional
+    public PermissionsResponse createPermission(CreatePermissionRequest request) {
+        requireSystemActor();
+        String code = requireCode(request == null ? null : request.code());
+        if (permissions.findByCode(code).isPresent()) {
+            throw conflict("PERMISSION_CODE_EXISTS");
+        }
+        PermissionScope scope = requirePermissionScope(request.permissionScope());
+        String resource = requireText(request.resource(), "PERMISSION_RESOURCE_REQUIRED");
+        Permissions permission = Permissions.builder()
+                .code(code)
+                .serviceCode(request.serviceCode() == null || request.serviceCode().isBlank()
+                        ? resource.toUpperCase(Locale.ROOT) : request.serviceCode().trim())
+                .resource(resource)
+                .action(requireText(request.action(), "PERMISSION_ACTION_REQUIRED"))
+                .permissionScope(scope)
+                // SYSTEM chỉ cấp trong hệ thống; cấp khách hàng mặc định
+                // REDELEGABLE như permission nghiệp vụ đã seed, admin đổi
+                // phân loại ở đợt quản trị phân loại riêng nếu cần chặt hơn.
+                .grantClassification(scope == PermissionScope.SYSTEM ? "SYSTEM_ONLY" : "REDELEGABLE")
+                .delegable(scope != PermissionScope.SYSTEM)
+                .description(request.description() == null ? "" : request.description().trim())
+                .status(RoleStatus.ACTIVE)
+                .build();
+        permissions.saveAndFlush(permission);
+        return permissionResponse(permission);
+    }
+
+    /** Sửa resource/action/mô tả permission; mã và scope bất biến, khóa dòng. */
+    @Transactional
+    public PermissionsResponse updatePermission(String permissionId, UpdatePermissionRequest request) {
+        requireSystemActor();
+        Permissions permission = lockPermission(permissionId);
+        permission.setResource(requireText(request == null ? null : request.resource(),
+                "PERMISSION_RESOURCE_REQUIRED"));
+        permission.setAction(requireText(request.action(), "PERMISSION_ACTION_REQUIRED"));
+        permission.setDescription(request.description() == null ? "" : request.description().trim());
+        entityManager.flush();
+        return permissionResponse(permission);
+    }
+
+    /** Chuyển trạng thái permission; INACTIVE bị chặn khi role còn chứa nó. */
+    @Transactional
+    public PermissionsResponse changePermissionStatus(String permissionId, String status) {
+        requireSystemActor();
+        Permissions permission = lockPermission(permissionId);
+        RoleStatus target = RoleStatus.valueOf(requireStatus(status));
+        if (target == RoleStatus.INACTIVE && permission.getStatus() != RoleStatus.INACTIVE) {
+            long usedBy = permissions.countActiveRoleLinks(permission.getPermissionId());
+            if (usedBy > 0) {
+                throw conflict("PERMISSION_IN_USE:" + usedBy);
+            }
+        }
+        permission.setStatus(target);
+        entityManager.flush();
+        return permissionResponse(permission);
+    }
+
+    private void link(String roleId, String permissionId) {
+        RolePermissionsAssignment assignment = new RolePermissionsAssignment();
+        assignment.setRolePermissionId(UUID.randomUUID().toString());
+        assignment.setRoleId(roleId);
+        assignment.setPermissionId(permissionId);
+        assignment.setCreatedAt(LocalDateTime.now());
+        assignment.setCreatedBy(actors.current().subject());
+        assignment.setActive(true);
+        entityManager.persist(assignment);
+    }
+
+    private List<Permissions> validatePermissions(String roleScope, List<String> codes) {
+        if (codes == null || codes.isEmpty()) {
+            return List.of();
+        }
+        return codes.stream().map(String::trim).distinct().map(code -> {
+            Permissions permission = permissions.findByCode(code)
+                    .orElseThrow(() -> invalid("PERMISSION_NOT_FOUND:" + code));
+            if (permission.getStatus() != RoleStatus.ACTIVE) {
+                throw invalid("PERMISSION_INACTIVE:" + code);
+            }
+            boolean systemRole = "SYSTEM".equals(roleScope);
+            boolean fits = systemRole
+                    ? permission.getPermissionScope() == PermissionScope.SYSTEM
+                    : CUSTOMER_SCOPES.contains(permission.getPermissionScope());
+            if (!fits) {
+                throw invalid("PERMISSION_SCOPE_MISMATCH:" + code);
+            }
+            return permission;
+        }).toList();
+    }
+
+    private BusinessRoles lockCatalogueRole(String roleId) {
+        BusinessRoles role = roles.lockById(roleId == null ? "" : roleId.trim())
+                .orElseThrow(() -> new BusinessException("ROLE_NOT_FOUND", HttpStatus.NOT_FOUND));
+        if (!"SYSTEM".equals(role.getOwnerScope()) || role.getOwnerId() != null) {
+            throw new BusinessException("ROLE_NOT_SYSTEM_CATALOGUE", HttpStatus.FORBIDDEN);
+        }
+        return role;
+    }
+
+    private Permissions lockPermission(String permissionId) {
+        return permissions.lockById(permissionId == null ? "" : permissionId.trim())
+                .orElseThrow(() -> new BusinessException("PERMISSION_NOT_FOUND", HttpStatus.NOT_FOUND));
+    }
+
+    private void requireSystemActor() {
+        CurrentActorContext actor = actors.current();
+        if (actor == null || !"SYSTEM".equals(actor.membershipScope())) {
+            throw new BusinessException("SYSTEM_PERMISSION_DENIED", HttpStatus.FORBIDDEN);
+        }
+    }
+
+    private void requireVersion(BusinessRoles role, Long expectedVersion) {
+        if (expectedVersion == null || !expectedVersion.equals(role.getVersion())) {
+            throw conflict("ROLE_VERSION_CONFLICT");
+        }
+    }
+
+    private String requireCode(String code) {
+        String value = code == null ? "" : code.trim().toUpperCase(Locale.ROOT);
+        if (!value.matches("[A-Z][A-Z0-9_]{2,63}")) {
+            throw invalid("CODE_INVALID");
+        }
+        return value;
+    }
+
+    private String requireRoleScope(String scope) {
+        String value = scope == null ? "" : scope.trim().toUpperCase(Locale.ROOT);
+        if (!ROLE_SCOPES.contains(value)) {
+            throw invalid("ROLE_SCOPE_INVALID");
+        }
+        return value;
+    }
+
+    private PermissionScope requirePermissionScope(String scope) {
+        try {
+            return PermissionScope.valueOf(scope == null ? "" : scope.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw invalid("PERMISSION_SCOPE_INVALID");
+        }
+    }
+
+    private String requireStatus(String status) {
+        String value = status == null ? "" : status.trim().toUpperCase(Locale.ROOT);
+        if (!"ACTIVE".equals(value) && !"INACTIVE".equals(value)) {
+            throw invalid("STATUS_INVALID");
+        }
+        return value;
+    }
+
+    private String requireText(String value, String error) {
+        if (value == null || value.isBlank()) {
+            throw invalid(error);
+        }
+        return value.trim();
+    }
+
+    private BusinessRolesResponse roleResponse(BusinessRoles role, List<Permissions> granted) {
+        BusinessRolesResponse response = new BusinessRolesResponse();
+        response.setRoleId(role.getRoleId());
+        response.setCode(role.getCode());
+        response.setName(role.getName());
+        response.setDescription(role.getDescription());
+        response.setRoleScope(role.getRoleScope());
+        response.setStatus(RoleStatus.valueOf(role.getStatus()));
+        response.setVersion(role.getVersion());
+        response.setPermissions(granted.stream().map(this::permissionResponse).toList());
+        return response;
+    }
+
+    private PermissionsResponse permissionResponse(Permissions permission) {
+        return PermissionsResponse.builder()
+                .permissionId(permission.getPermissionId())
+                .code(permission.getCode())
+                .resource(permission.getResource())
+                .action(permission.getAction())
+                .permissionScope(permission.getPermissionScope())
+                .description(permission.getDescription())
+                .status(permission.getStatus().name())
+                .build();
+    }
+
+    private BusinessException invalid(String code) {
+        return new BusinessException(code, HttpStatus.BAD_REQUEST);
+    }
+
+    private BusinessException conflict(String code) {
+        return new BusinessException(code, HttpStatus.CONFLICT);
+    }
+}

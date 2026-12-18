@@ -4,6 +4,8 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Subject, catchError, map, of, switchMap, tap } from 'rxjs';
 import { TableLazyLoadEvent, TableModule } from 'primeng/table';
+import { DialogModule } from 'primeng/dialog';
+import { MultiSelectModule } from 'primeng/multiselect';
 import {
   BusinessRoleItem,
   CatalogueLevel,
@@ -17,15 +19,15 @@ type CatalogueTab = 'PERMISSION' | 'BUSINESS_ROLE';
 /**
  * Logic view trang System Roles & Permissions: hai tab Permission và
  * Business Role riêng, mỗi tab lọc theo cấp System Admin / System
- * Customer, tìm kiếm phía Backend. Nút Sửa/Xóa mới là giao diện,
- * chưa thực hiện chức năng thêm/sửa/xóa.
+ * Customer, tìm kiếm phía Backend. Modal thêm/sửa và chuyển trạng
+ * thái ACTIVE/INACTIVE qua endpoint catalogue hệ thống.
  * HTML ở system-roles.page.html, CSS ở system-roles.page.css,
  * gọi API ở system-roles.api.ts.
  */
 @Component({
   selector: 'app-system-roles-page',
   standalone: true,
-  imports: [FormsModule, TableModule],
+  imports: [FormsModule, TableModule, DialogModule, MultiSelectModule],
   templateUrl: './system-roles.page.html',
   styleUrls: ['./system-roles.page.css'],
 })
@@ -44,6 +46,20 @@ export class SystemRolesPageComponent {
   readonly businessRoles = signal<readonly BusinessRoleItem[]>([]);
   readonly total = signal(0);
   readonly page = signal(0);
+  readonly editorOpen = signal(false);
+  readonly confirmOpen = signal(false);
+  readonly saving = signal(false);
+  readonly editingRole = signal<BusinessRoleItem | null>(null);
+  readonly editingPermission = signal<PermissionItem | null>(null);
+  readonly statusTarget = signal<{ code: string; nextStatus: string } | null>(null);
+  readonly permissionOptions = signal<readonly PermissionItem[]>([]);
+  formCode = '';
+  formName = '';
+  formDescription = '';
+  formScope = 'SYSTEM';
+  formResource = '';
+  formAction = '';
+  formPermissionCodes: string[] = [];
   readonly size = signal(20);
 
   readonly levelLabel = computed(() =>
@@ -132,14 +148,129 @@ export class SystemRolesPageComponent {
     this.load();
   }
 
-  /** Nút Sửa/Xóa: giao diện chờ chức năng, chưa gọi API ghi. */
-  pendingAction(action: string, code: string): void {
-    this.notice.set(`Chức năng ${action} "${code}" chưa được thực hiện ở giai đoạn này.`);
+  /** Mở modal tạo mới theo tab hiện tại, nạp sẵn permission để chọn cho role. */
+  openCreate(): void {
+    this.editingRole.set(null);
+    this.editingPermission.set(null);
+    this.formCode = ''; this.formName = ''; this.formDescription = '';
+    this.formResource = ''; this.formAction = ''; this.formPermissionCodes = [];
+    this.formScope = this.level() === 'ADMIN' ? 'SYSTEM' : 'MERCHANT';
+    this.error.set(''); this.notice.set('');
+    this.loadPermissionOptions();
+    this.editorOpen.set(true);
+  }
+
+  /** Mở modal sửa role, mã bất biến, chọn sẵn tập permission hiện tại. */
+  openEditRole(item: BusinessRoleItem): void {
+    this.editingRole.set(item);
+    this.editingPermission.set(null);
+    this.formCode = item.code; this.formName = item.name;
+    this.formDescription = item.description ?? ''; this.formScope = item.roleScope;
+    this.formPermissionCodes = (item.permissions ?? []).map(p => p.code);
+    this.error.set(''); this.notice.set('');
+    this.loadPermissionOptions();
+    this.editorOpen.set(true);
+  }
+
+  /** Mở modal sửa permission, mã và scope bất biến. */
+  openEditPermission(item: PermissionItem): void {
+    this.editingPermission.set(item);
+    this.editingRole.set(null);
+    this.formCode = item.code; this.formResource = item.resource;
+    this.formAction = item.action; this.formDescription = item.description ?? '';
+    this.formScope = item.permissionScope;
+    this.error.set(''); this.notice.set('');
+    this.editorOpen.set(true);
+  }
+
+  /** Lưu modal: tạo mới hoặc sửa theo tab và item đang chọn. */
+  save(): void {
+    if (this.saving()) return;
+    this.saving.set(true);
+    this.error.set('');
+    const role = this.editingRole();
+    const permission = this.editingPermission();
+    const request = this.tab() === 'BUSINESS_ROLE'
+      ? (role
+        ? this.api.updateRole(role.roleId, {
+            name: this.formName, description: this.formDescription,
+            expectedVersion: role.version, permissionCodes: this.formPermissionCodes })
+        : this.api.createRole({
+            code: this.formCode, name: this.formName, description: this.formDescription,
+            roleScope: this.formScope, permissionCodes: this.formPermissionCodes }))
+      : (permission
+        ? this.api.updatePermission(permission.permissionId, {
+            resource: this.formResource, action: this.formAction, description: this.formDescription })
+        : this.api.createPermission({
+            code: this.formCode, resource: this.formResource, action: this.formAction,
+            permissionScope: this.formScope, description: this.formDescription }));
+    request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.editorOpen.set(false);
+        this.notice.set('Backend đã xác nhận lưu catalogue.');
+        this.load();
+      },
+      error: e => { this.saving.set(false); this.error.set(this.describeError(e)); },
+    });
+  }
+
+  /** Mở xác nhận chuyển trạng thái role (xóa = INACTIVE, mở lại = ACTIVE). */
+  askRoleStatus(item: BusinessRoleItem): void {
+    this.editingRole.set(item);
+    this.editingPermission.set(null);
+    this.statusTarget.set({
+      code: item.code, nextStatus: item.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' });
+    this.confirmOpen.set(true);
+  }
+
+  /** Mở xác nhận chuyển trạng thái permission. */
+  askPermissionStatus(item: PermissionItem): void {
+    this.editingPermission.set(item);
+    this.editingRole.set(null);
+    this.statusTarget.set({
+      code: item.code, nextStatus: item.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' });
+    this.confirmOpen.set(true);
+  }
+
+  /** Xác nhận chuyển trạng thái; còn phụ thuộc Backend chặn 409 kèm số lượng. */
+  confirmStatus(): void {
+    const target = this.statusTarget();
+    if (!target || this.saving()) return;
+    this.saving.set(true);
+    this.error.set('');
+    const role = this.editingRole();
+    const permission = this.editingPermission();
+    const request = role
+      ? this.api.changeRoleStatus(role.roleId, target.nextStatus, role.version)
+      : this.api.changePermissionStatus(permission!.permissionId, target.nextStatus);
+    request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.confirmOpen.set(false);
+        this.notice.set('Đã chuyển trạng thái ' + target.code + ' sang ' + target.nextStatus + '.');
+        this.load();
+      },
+      error: e => { this.saving.set(false); this.error.set(this.describeError(e)); },
+    });
+  }
+
+  /** Nạp permission cấp hiện tại làm lựa chọn gắn vào role. */
+  private loadPermissionOptions(): void {
+    this.api.listPermissions(this.level(), '', 0, 100)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: page => this.permissionOptions.set(
+          page.rows.filter(item => item.status === 'ACTIVE')),
+        error: e => this.error.set(this.describeError(e)),
+      });
   }
 
   private describeError(e: unknown): string {
     if (e instanceof HttpErrorResponse) {
-      if (e.status === 403) return 'Không đủ quyền xem catalogue cấp hệ thống (403).';
+      if (e.status === 409) return 'Xung đột dữ liệu (409): ' + (e.error?.message ?? 'kiểm tra phụ thuộc hoặc phiên bản rồi tải lại.');
+      if (e.status === 400) return 'Backend từ chối dữ liệu nhập (400): ' + (e.error?.message ?? '');
+      if (e.status === 403) return 'Không đủ quyền catalogue cấp hệ thống (403).';
       if (e.status === 401) return 'Phiên đăng nhập hết hạn (401).';
       if (e.status === 0) return 'Không kết nối được Backend.';
       return 'Backend trả lỗi (' + e.status + '). Kiểm tra nhật ký vận hành.';

@@ -737,7 +737,16 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
             response.setRoleScope(role.getRoleScope());
             response.setStatus(com.posadvance.platform.authorization.internal.enums.RoleStatus.valueOf(role.getStatus()));
             response.setVersion(role.getVersion());
-            response.setPermissions(java.util.List.of());
+            // Kèm permission đang gắn để form sửa chọn sẵn đúng tập hiện tại.
+            response.setPermissions(permissions.findLinksForRole(role.getRoleId()).stream()
+                    .filter(link -> link.isActive())
+                    .map(link -> permissions.findById(link.getPermissionId()).orElse(null))
+                    .filter(java.util.Objects::nonNull)
+                    .map(permission -> com.posadvance.platform.authorization.api.dto.permission.PermissionsResponse
+                            .builder().permissionId(permission.getPermissionId()).code(permission.getCode())
+                            .permissionScope(permission.getPermissionScope())
+                            .status(permission.getStatus().name()).build())
+                    .toList());
             return response;
         });
     }

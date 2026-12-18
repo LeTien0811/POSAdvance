@@ -1,5 +1,6 @@
 import { AuthService } from './../services/merchants/auth.service';
 import { AuthorizationFacade } from '../authorization/authorization.facade';
+import { AuthzContextService } from '../authorization/authz-context.service';
 import { policyForRoute } from '../../layouts/dashboard_layout/models/dashboard.navigation';
 import { CanActivateChildFn } from '@angular/router';
 import { inject } from '@angular/core';
@@ -77,7 +78,8 @@ export const wizardGuard: CanActivateFn = () => {
 };
 
 export const permissionGuard: CanActivateChildFn = (route, state) => {
-  const authz = inject(AuthorizationFacade);
+  const facade = inject(AuthorizationFacade);
+  const authz = inject(AuthzContextService);
   const auth = inject(AuthService);
   const router = inject(Router);
 
@@ -102,11 +104,11 @@ export const permissionGuard: CanActivateChildFn = (route, state) => {
   }
 
   // Load authoritative authorization trước khi kiểm tra route.
-  return authz.ensureLoaded().pipe(
+  return facade.ensureLoaded().pipe(
     defaultIfEmpty(null),
 
     switchMap((snapshot) => {
-      if (!snapshot || !authz.ready()) {
+      if (!snapshot || !facade.ready()) {
         return auth.verifySession().pipe(
           map(() => auth.sessionStatus() === 'ACCOUNT_RESTRICTED'
             ? router.createUrlTree(['/workspace-start'])
@@ -115,15 +117,27 @@ export const permissionGuard: CanActivateChildFn = (route, state) => {
         );
       }
 
-      const contextType = authz.context.contextType();
+      const contextType = facade.context.contextType();
 
       const policy = policyForRoute(state.url, contextType);
 
-      const allowed = authz.canAccess(policy);
-
-      return of(allowed ? true : router.createUrlTree(['/forbidden']));
+      // WC-04: phân biệt lý do chặn cho màn hình trạng thái trống;
+      // route /forbidden không qua guard này nên không vòng lặp,
+      // queryParams giữ lý do qua F5.
+      const reason = authz.denyReason(policy);
+      return of(reason === null
+        ? true
+        : router.createUrlTree(['/forbidden'], { queryParams: { reason } }));
     }),
 
-    catchError(() => of(router.createUrlTree(['/forbidden']))),
+    catchError((err) => {
+      // WC-04: ngữ cảnh bị thu hồi đã có modal xác thực lại ở
+      // AppComponent; guard trả false giữ yên, không đá modal.
+      const code = err?.error?.status;
+      if (err?.status === 403 && (code === 'WORKSPACE_CONTEXT_INVALID' || code === 'WORKSPACE_CONTEXT_REVOKED')) {
+        return of(false);
+      }
+      return of(router.createUrlTree(['/forbidden']));
+    }),
   );
 };

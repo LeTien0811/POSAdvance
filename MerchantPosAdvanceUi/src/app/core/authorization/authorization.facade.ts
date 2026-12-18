@@ -1,4 +1,5 @@
 import { AuthorizationInvalidationService } from './authorization-invalidation.service';
+import { AuthzContextService } from './authz-context.service';
 import { HttpContext, HttpHeaders } from '@angular/common/http';
 import { SKIP_WORKSPACE_CONTEXT, WORKSPACE_CONTEXT_TARGET } from '../auth-http-context';
 import { Injectable, computed, effect, inject, signal, untracked, DestroyRef } from '@angular/core';
@@ -34,6 +35,7 @@ import {
 @Injectable({ providedIn: 'root' })
 export class AuthorizationFacade {
   private readonly api = inject(ApiService);
+  private readonly authz = inject(AuthzContextService);
   private readonly auth = inject(AuthService);
   readonly context = inject(StoreContextService);
   private readonly snapshot = signal<WorkspaceAuthorization | null>(null);
@@ -117,6 +119,13 @@ export class AuthorizationFacade {
       : new Set<string>(),
   );
 
+  private readonly viewIds = computed<readonly string[]>(() =>
+    this.ready() ? (this.snapshot()?.viewIds ?? []) : [],
+  );
+  private readonly viewActions = computed<Readonly<Record<string, readonly string[]>>>(() =>
+    this.ready() ? (this.snapshot()?.viewActions ?? {}) : {},
+  );
+
   readonly personaLabel = computed(() => {
     if (!this.ready()) return 'Đang xác minh quyền';
     if (this.membershipType() === 'GROUP_OWNER') return 'Chủ hệ thống kinh doanh';
@@ -165,14 +174,25 @@ export class AuthorizationFacade {
   });
 
   hasView(viewId: string): boolean {
-    return this.ready() && this.snapshot()?.viewIds?.includes(viewId) === true;
+    return this.authz.hasView(viewId);
   }
 
   canViewAction(viewId: string, action: string): boolean {
-    return this.ready() && this.snapshot()?.viewActions?.[viewId]?.includes(action) === true;
+    return this.authz.canViewAction(viewId, action);
   }
 
   constructor() {
+    // WC-04: đăng ký nguồn tín hiệu cho AuthzContextService (helper
+    // dùng chung Sidebar/Guard/Directive), tránh vòng phụ thuộc DI.
+    this.authz.bind({
+      ready: this.ready,
+      codes: this.permissionCodes,
+      viewIds: this.viewIds,
+      viewActions: this.viewActions,
+      owner: this.isOwner,
+      groupViewAllowed: this.groupViewAllowed,
+      merchantViewAllowed: this.merchantViewAllowed,
+    });
     let subscription: Subscription | undefined;
     effect(() => {
       const identity = this.contextIdentity();
@@ -221,13 +241,13 @@ export class AuthorizationFacade {
     });
   }
   can(code: string): boolean {
-    return this.ready() && this.permissionCodes().has(code);
+    return this.authz.can(code);
   }
   canAny(codes: readonly string[]): boolean {
-    return this.ready() && codes.some((code) => this.permissionCodes().has(code));
+    return this.authz.canAny(codes);
   }
   canAll(codes: readonly string[]): boolean {
-    return this.ready() && codes.every((code) => this.permissionCodes().has(code));
+    return this.authz.canAll(codes);
   }
   canAvailable(code: string): boolean {
     return this.can(code);
@@ -263,69 +283,7 @@ export class AuthorizationFacade {
     return this.context.stores().some((store) => store.storeId === storeId);
   }
   canAccess(policy: AuthorizationPolicy): boolean {
-    if (!policy || policy.unsupported) {
-      return false;
-    }
-
-    if (!this.ready()) {
-      return false;
-    }
-
-    const contextType = this.context.contextType();
-
-    if (contextType === 'UNRESOLVED') {
-      return false;
-    }
-
-    // console.log('[Authorization Debug]', {
-    //   contextType,
-    //   policy,
-    //   ready: this.ready(),
-    //   businessViewAllowed: this.businessViewAllowed(),
-    //   merchantViewAllowed: this.merchantViewAllowed(),
-    //   owner: this.isOwner(),
-    //   currentStoreId: this.context.currentStoreId(),
-    //   permissions: [...this.permissionCodes()],
-    // });
-
-    if (policy.contexts && !policy.contexts.includes(contextType)) {
-      return false;
-    }
-
-    if (contextType === 'GROUP' && !this.groupViewAllowed()) {
-      return false;
-    }
-    if (contextType === 'MERCHANT' && !this.merchantViewAllowed()) {
-      return false;
-    }
-
-    if (contextType === 'STORE' && !this.context.currentStoreId()) {
-      return false;
-    }
-
-    if (policy.ownerOnly && !this.isOwner()) {
-      return false;
-    }
-
-    // Temporary compatibility:
-    // Migrate managementOnly to explicit permissions
-    // before enabling these policies.
-    if (policy.managementOnly) {
-      return false;
-    }
-
-    if (policy.view) {
-      if (this.snapshot()?.viewIds?.includes(policy.view) !== true) return false;
-      return !policy.viewAction || this.canViewAction(policy.view, policy.viewAction);
-    }
-
-    const codes = this.permissionCodes();
-
-    const anyOfAllowed = !policy.anyOf?.length || policy.anyOf.some((code) => codes.has(code));
-
-    const allOfAllowed = !policy.allOf?.length || policy.allOf.every((code) => codes.has(code));
-
-    return anyOfAllowed && allOfAllowed;
+    return this.authz.canAccess(policy);
   }
 
   invalidate(): void {

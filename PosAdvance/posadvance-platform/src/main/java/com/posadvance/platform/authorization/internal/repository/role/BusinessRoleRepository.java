@@ -26,15 +26,6 @@ public interface BusinessRoleRepository extends JpaRepository<BusinessRoles, Str
 
     /** Role hệ thống theo code; caller kiểm tra status/ownerScope trước khi cấp quyền. */
     Optional<BusinessRoles> findByCodeAndRoleScope(String code, String roleScope);
-    @Query("""
-            select role from BusinessRoles role
-            where role.roleScope in :scopes and (:merchantId is not null or :groupId is not null)
-              and ((role.initialRole = true and role.ownerScope = 'SYSTEM' and role.ownerId is null)
-                or (role.initialRole = false and :groupId is null and role.ownerScope = 'MERCHANT' and role.ownerId = :merchantId)
-                or (role.initialRole = false and :groupId is not null and role.ownerScope = 'GROUP' and role.ownerId = :groupId))
-              and (cast(:keyword as string) is null or lower(role.name) like cast(:keyword as string) or lower(role.code) like cast(:keyword as string))
-            order by role.initialRole desc, role.name asc, role.roleId asc
-            """)
     /** Catalogue role cấp hệ thống cho System Portal: role mẫu owner SYSTEM theo scope. */
     @Query("""
             select role from BusinessRoles role
@@ -49,6 +40,15 @@ public interface BusinessRoleRepository extends JpaRepository<BusinessRoles, Str
     Page<BusinessRoles> searchSystemCatalogue(@Param("scopes") Collection<String> scopes,
             @Param("keyword") String keyword, Pageable page);
 
+    @Query("""
+            select role from BusinessRoles role
+            where role.roleScope in :scopes and (:merchantId is not null or :groupId is not null)
+              and ((role.initialRole = true and role.ownerScope = 'SYSTEM' and role.ownerId is null)
+                or (role.initialRole = false and :groupId is null and role.ownerScope = 'MERCHANT' and role.ownerId = :merchantId)
+                or (role.initialRole = false and :groupId is not null and role.ownerScope = 'GROUP' and role.ownerId = :groupId))
+              and (cast(:keyword as string) is null or lower(role.name) like cast(:keyword as string) or lower(role.code) like cast(:keyword as string))
+            order by role.initialRole desc, role.name asc, role.roleId asc
+            """)
     Page<BusinessRoles> searchManageable(@Param("merchantId") String merchantId, @Param("groupId") String groupId,
             @Param("scopes") Collection<String> scopes, @Param("keyword") String keyword, Pageable page);
 

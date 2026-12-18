@@ -232,11 +232,22 @@ public class WorkspaceViewController {
                     evalStoreId = selectedStore;
                 } else if (permScope == com.posadvance.platform.authorization.api.permission.PermissionScope.MERCHANT
                         || permScope == com.posadvance.platform.authorization.api.permission.PermissionScope.BUSINESS) {
-                    if (evalMerchantId == null) {
+                    if (evalMerchantId != null) {
+                        resourceType = "MERCHANT";
+                        resourceId = evalMerchantId;
+                    } else if (context.headerPresent() && "GROUP".equals(context.contextType())
+                            && evalGroupId != null && "GROUP".equals(actor.membershipScope())) {
+                        // Ở ngữ cảnh GROUP chưa chọn Merchant con: quyền quản trị
+                        // scope MERCHANT/BUSINESS của actor GROUP được đánh giá tại
+                        // chính Group của actor (kế thừa xuống nhánh con), nếu không
+                        // sidebar GROUP trống dù GROUP_OWNER có grant thật. Authorizer
+                        // vẫn kiểm tra resource thuộc nhánh và mã quyền đã cấp;
+                        // quyền scope STORE không công bố ở đây vì chưa chọn Store.
+                        resourceType = "GROUP";
+                        resourceId = evalGroupId;
+                    } else {
                         continue;
                     }
-                    resourceType = "MERCHANT";
-                    resourceId = evalMerchantId;
                     evalStoreId = selectedStore;
                 } else {
                     // SYSTEM/null scope không thuộc operational catalogue: fail-closed.
@@ -371,8 +382,11 @@ public class WorkspaceViewController {
             return false;
         }
         return switch (contextType) {
+            // GROUP kế thừa quyền quản trị scope MERCHANT/BUSINESS trong nhánh
+            // của mình; scope STORE/SYSTEM không công bố ở cấp Group.
             case "GROUP" -> scope == com.posadvance.platform.authorization.api.permission.PermissionScope.GROUP
-                    || scope == com.posadvance.platform.authorization.api.permission.PermissionScope.BUSINESS;
+                    || scope == com.posadvance.platform.authorization.api.permission.PermissionScope.BUSINESS
+                    || scope == com.posadvance.platform.authorization.api.permission.PermissionScope.MERCHANT;
             case "MERCHANT" -> scope == com.posadvance.platform.authorization.api.permission.PermissionScope.MERCHANT
                     || scope == com.posadvance.platform.authorization.api.permission.PermissionScope.BUSINESS;
             case "STORE" -> scope == com.posadvance.platform.authorization.api.permission.PermissionScope.STORE;

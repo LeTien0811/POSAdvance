@@ -14,7 +14,7 @@ const byCode = new Map(entries.map((e) => [e.code, e]));
 // Xóa dần khi migrate sang mã canonical đã seed (WC-04 cuốn chiếu);
 // hai test cuối bắt allowlist thừa cả hai chiều để danh sách chỉ thu hẹp.
 const LEGACY_ALLOWLIST = new Set([
-  'BUSINESS_OVERVIEW', 'CASH_FLOW_REPORT', 'CASH_SHIFT_APPROVAL',
+  'CASH_FLOW_REPORT', 'CASH_SHIFT_APPROVAL',
   'CATEGORY_CATALOG', 'FINANCE_EXCEL_RECONCILIATION', 'KPI_ASSIGNMENT',
   'KPI_MANAGEMENT', 'KPI_OVERVIEW', 'KPI_PERFORMANCE_REPORT',
   'MEMBERSHIP_MANAGEMENT', 'MERCHANT_CONFIGURATION', 'ORDER_CANCELLATION',

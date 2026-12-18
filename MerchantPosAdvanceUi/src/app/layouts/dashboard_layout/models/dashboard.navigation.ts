@@ -102,7 +102,10 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
     route: '/dashboard/business',
     access: {
       contexts: CONTEXTS.BUSINESS,
-      allOf: [P.WORKSPACE.BUSINESS_OVERVIEW],
+      // BUSINESS_OVERVIEW chưa seed trong catalogue BE nên không bao giờ
+      // hiển thị; dùng view GROUP_WORKSPACE backend đã công bố cho actor
+      // GROUP có GROUP_DIRECTORY (cùng lớp projection với capabilities).
+      view: 'GROUP_WORKSPACE',
     },
     keywords: 'business doanh nghiep cua hang workspace danh ba thong ke kpi',
   },

@@ -12,7 +12,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subject, catchError, debounceTime, finalize, forkJoin, of, switchMap } from 'rxjs';
+import { Subject, catchError, debounceTime, finalize, forkJoin, map, of, switchMap } from 'rxjs';
 import { SkeletonModule } from 'primeng/skeleton';
 import { AuthService, MerchantWorkspace } from '../../../../core/services/merchants/auth.service';
 import { AuthorizationFacade } from '../../../../core/authorization/authorization.facade';
@@ -160,25 +160,34 @@ export class SidebarWorkspaceSwitcherComponent {
         const allowed = this.authorization.context.workingContext()?.allowedContextTypes
           ?? (this.authorization.context.merchantViewAllowed() ? ['MERCHANT'] : []);
         this.targetError.set(null);
+        // Nhánh bỏ qua do allowedContextTypes: trang rỗng, failed=false,
+        // không phải lỗi. Nhánh HTTP thật bị lỗi: giữ cờ failed=true để
+        // hiện lỗi đỏ, không nuốt thành danh sách rỗng thành công.
         const branch = (type: 'MERCHANT' | 'STORE') =>
           this.authorization.workspaceTargets(type, keyword, 0, 20).pipe(
-            catchError(() => {
-              // Lỗi đỏ chỉ khi workspace-targets thật sự thất bại.
-              this.targetError.set('Không thể tải danh sách không gian làm việc. Vui lòng thử lại.');
-              return of(empty);
-            }),
+            map((page) => ({ page, failed: false })),
+            catchError(() => of({ page: empty, failed: true })),
           );
         return forkJoin({
           stores: branch('STORE'),
-          merchants: allowed.includes('MERCHANT') ? branch('MERCHANT') : of(empty),
+          merchants: allowed.includes('MERCHANT')
+            ? branch('MERCHANT')
+            : of({ page: empty, failed: false }),
         }).pipe(finalize(() => this.targetLoading.set(false)));
       }),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe({
       next: (result) => {
         this.targetLoaded.set(true);
-        this.targetResults.set(result?.stores?.items ?? []);
-        this.merchantTargetResults.set(result?.merchants?.items ?? []);
+        // Lỗi đỏ chỉ khi một nhánh HTTP thật thất bại; rỗng thành công
+        // hiện trạng thái trống ở template (targetError vẫn null).
+        this.targetError.set(
+          result?.stores?.failed || result?.merchants?.failed
+            ? 'Không thể tải danh sách không gian làm việc. Vui lòng thử lại.'
+            : null,
+        );
+        this.targetResults.set(result?.stores?.page?.items ?? []);
+        this.merchantTargetResults.set(result?.merchants?.page?.items ?? []);
       },
       error: () => { this.targetResults.set([]); this.merchantTargetResults.set([]); },
     });

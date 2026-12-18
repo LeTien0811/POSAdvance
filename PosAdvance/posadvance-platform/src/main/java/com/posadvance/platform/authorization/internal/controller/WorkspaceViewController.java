@@ -132,8 +132,12 @@ public class WorkspaceViewController {
                     .systemViews(granted).stream()
                     .map(view -> new View(view.id(), view.actions()))
                     .toList();
+            // Không gọi ownRoleCodes(): hàm đó đi qua MemberContext nghiệp vụ
+            // (refreshCurrentContext đòi merchant/group) nên actor SYSTEM
+            // luôn bị USER_CONTEXT_NOT_FOUND. Role hệ thống đã phản ánh qua
+            // permissions thật ở trên; roleCodes để rỗng ở ngữ cảnh SYSTEM.
             var systemContext = new WorkingContext("SYSTEM", null, null, null, List.of(),
-                    List.of("SYSTEM"), ownRoleCodes(),
+                    List.of("SYSTEM"), List.of(),
                     com.posadvance.platform.authorization.api.permission.EffectivePermissions
                             .expand(granted));
             return new WorkspaceViews(null, null, null, actor.membershipId(), actor.membershipType(),

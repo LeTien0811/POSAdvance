@@ -32,11 +32,13 @@ class WorkspaceViewControllerTest {
     private final WorkspaceAccessApi workspace = mock(WorkspaceAccessApi.class);
     private final StoreQueryApi stores = mock(StoreQueryApi.class);
     private final PermissionQueryApi permissionQuery = mock(PermissionQueryApi.class);
+    private final com.posadvance.platform.authorization.api.role.BusinessRoleQueryApi roleQuery =
+            mock(com.posadvance.platform.authorization.api.role.BusinessRoleQueryApi.class);
     private final WorkspaceViewController controller = new WorkspaceViewController(
             actors, authorization, branches, workspace, stores, permissionQuery,
             mock(com.posadvance.platform.group.api.GroupQueryApi.class),
             mock(com.posadvance.platform.merchant.api.merchant.MerchantQueryApi.class),
-            mock(com.posadvance.platform.authorization.api.role.BusinessRoleQueryApi.class));
+            roleQuery);
 
     private void merchantActor() {
         when(actors.current()).thenReturn(
@@ -162,5 +164,27 @@ class WorkspaceViewControllerTest {
         assertEquals(List.of("machine.conversation.use", "machine.document.use"),
                 ViewActionCatalogue.merchantAiPermissionViews().stream()
                         .map(ViewActionCatalogue.PermissionView::permission).toList());
+    }
+
+    @Test
+    void systemActorViewsDoNotCallBusinessRoleQuery() {
+        // Actor SYSTEM không có merchant/group: ownRoleCodes() qua
+        // MemberContext nghiệp vụ ném USER_CONTEXT_NOT_FOUND, nên nhánh
+        // SYSTEM không được gọi BusinessRoleQueryApi.
+        when(actors.current()).thenReturn(new CurrentActorContext("SYSTEM", "actor", "member",
+                null, "SYSTEM_ADMIN", com.posadvance.platform.common.context.MembershipDomain.SYSTEM,
+                null, null, null, null, null, null, null, null, null, null, null, null, null));
+        when(permissionQuery.findOwnActivePermissions(any())).thenReturn(List.of(
+                com.posadvance.platform.authorization.api.dto.permission.PermissionsResponse.builder()
+                        .code("SYSTEM_MEMBER_MANAGE").status("ACTIVE").build()));
+        when(roleQuery.findOwnActiveRole()).thenThrow(new com.posadvance.platform.common.exception.BusinessException(
+                "USER_CONTEXT_NOT_FOUND", org.springframework.http.HttpStatus.FORBIDDEN));
+
+        var result = controller.resolve(null);
+
+        assertEquals("SYSTEM", result.membershipScope());
+        assertEquals("SYSTEM", result.workingContext().contextType());
+        assertTrue(result.workingContext().permissions().contains("SYSTEM_MEMBER_READ"));
+        assertTrue(result.workingContext().roleCodes().isEmpty());
     }
 }

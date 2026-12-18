@@ -99,6 +99,14 @@ public class SystemMembershipService implements SystemMembershipQueryApi {
         if ("ACTIVE".equals(e.getStatus()) && "INACTIVE".equals(input.status())) {
             if (actor.membershipId().equals(id))
                 throw ApiProblem.conflict("Cannot deactivate your own active SystemMembership");
+            // Chỉ SYSTEM_ADMIN mới ngừng dùng được membership SYSTEM_ADMIN,
+            // admin cấp thấp hơn không khóa được người giữ quyền cao nhất.
+            if ("SYSTEM_ADMIN".equals(e.getMembershipType())
+                    && repository.findById(actor.membershipId())
+                            .filter(a -> "SYSTEM_ADMIN".equals(a.getMembershipType())
+                                    && "ACTIVE".equals(a.getStatus()))
+                            .isEmpty())
+                throw ApiProblem.denied();
             if ("SYSTEM_ADMIN".equals(e.getMembershipType())
                     && repository.countByMembershipTypeAndStatus("SYSTEM_ADMIN", "ACTIVE") <= 1)
                 throw ApiProblem.conflict("Cannot deactivate last active SYSTEM_ADMIN membership");

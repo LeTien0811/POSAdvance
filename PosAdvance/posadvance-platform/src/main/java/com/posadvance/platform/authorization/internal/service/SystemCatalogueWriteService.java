@@ -39,6 +39,14 @@ import org.springframework.transaction.annotation.Transactional;
  * kiểm tra expectedVersion (cả role và permission) để hai admin không ghi đè nhau.
  * Xóa = chuyển INACTIVE; còn phụ thuộc thì chặn 409, thay thế đồng bộ
  * để giai đoạn sau.
+ *
+ * <p>Chống leo thang đặc quyền: actor không giữ role SYSTEM_ADMIN bị áp
+ * trần quyền khi tạo/sửa role scope SYSTEM (chỉ gắn permission hệ thống
+ * chính actor đang giữ hiệu lực), không được mới gắn
+ * SYSTEM_ROLE_MANAGEMENT, và không sửa/ngừng dùng permission đang gắn
+ * cho SYSTEM_ADMIN. Role scope khách hàng không áp trần này vì đó là
+ * catalogue mẫu nghiệp vụ, không cấp quyền miền SYSTEM cho actor; việc
+ * gán các role đó cho member vẫn qua luồng nghiệp vụ có trần riêng.
  */
 @Service
 @RequiredArgsConstructor
@@ -64,6 +72,7 @@ public class SystemCatalogueWriteService {
             throw conflict("ROLE_CODE_EXISTS");
         }
         List<Permissions> granted = validatePermissions(scope, request.permissionCodes());
+        requireGrantCeiling(scope, granted, Set.of());
         BusinessRoles role = new BusinessRoles();
         role.setRoleId(UUID.randomUUID().toString());
         role.setCode(code);
@@ -89,6 +98,7 @@ public class SystemCatalogueWriteService {
         requireVersion(role, request == null ? null : request.expectedVersion());
         List<Permissions> granted = validatePermissions(role.getRoleScope(),
                 request.permissionCodes());
+        requireGrantCeiling(role.getRoleScope(), granted, activePermissionCodes(role.getRoleId()));
         role.setName(requireText(request.name(), "ROLE_NAME_REQUIRED"));
         role.setDescription(request.description() == null ? "" : request.description().trim());
         Set<String> wanted = granted.stream().map(Permissions::getPermissionId).collect(Collectors.toSet());
@@ -163,6 +173,7 @@ public class SystemCatalogueWriteService {
     public PermissionsResponse updatePermission(String permissionId, UpdatePermissionRequest request) {
         requireSystemActor();
         Permissions permission = lockPermission(permissionId);
+        requireNotSystemAdminPermission(permission);
         requirePermissionVersion(permission, request == null ? null : request.expectedVersion());
         permission.setResource(requireText(request.resource(), "PERMISSION_RESOURCE_REQUIRED"));
         permission.setAction(requireText(request.action(), "PERMISSION_ACTION_REQUIRED"));
@@ -181,6 +192,7 @@ public class SystemCatalogueWriteService {
             Long expectedVersion) {
         requireSystemActor();
         Permissions permission = lockPermission(permissionId);
+        requireNotSystemAdminPermission(permission);
         requirePermissionVersion(permission, expectedVersion);
         RoleStatus target = RoleStatus.valueOf(requireStatus(status));
         if (target == RoleStatus.INACTIVE && permission.getStatus() != RoleStatus.INACTIVE) {
@@ -243,6 +255,78 @@ public class SystemCatalogueWriteService {
     private Permissions lockPermission(String permissionId) {
         return permissions.lockById(permissionId == null ? "" : permissionId.trim())
                 .orElseThrow(() -> new BusinessException("PERMISSION_NOT_FOUND", HttpStatus.NOT_FOUND));
+    }
+
+    /**
+     * Trần quyền cho role scope SYSTEM: actor không giữ SYSTEM_ADMIN chỉ
+     * được gắn permission hệ thống chính mình đang giữ hiệu lực, và không
+     * được mới gắn SYSTEM_ROLE_MANAGEMENT (kể cả khi đang giữ nó qua role
+     * cấp thấp hơn, tránh nhân bản quyền quản trị catalogue). Khi sửa,
+     * SYSTEM_ROLE_MANAGEMENT đã gắn sẵn từ trước thì giữ nguyên được.
+     * Role scope khách hàng bỏ qua: catalogue mẫu không cấp quyền SYSTEM.
+     */
+    private void requireGrantCeiling(String roleScope, List<Permissions> granted,
+            Set<String> existingActiveCodes) {
+        if (!"SYSTEM".equals(roleScope) || actorHoldsSystemAdminRole()) {
+            return;
+        }
+        Set<String> actorCodes = actorEffectiveSystemPermissionCodes();
+        for (Permissions permission : granted) {
+            if ("SYSTEM_ROLE_MANAGEMENT".equals(permission.getCode())
+                    && !existingActiveCodes.contains(permission.getCode())) {
+                throw new BusinessException("PERMISSION_CEILING_EXCEEDED:SYSTEM_ROLE_MANAGEMENT",
+                        HttpStatus.FORBIDDEN);
+            }
+            if (!actorCodes.contains(permission.getCode())) {
+                throw new BusinessException("PERMISSION_CEILING_EXCEEDED:" + permission.getCode(),
+                        HttpStatus.FORBIDDEN);
+            }
+        }
+    }
+
+    /** Permission hệ thống actor đang giữ hiệu lực qua các System Role ACTIVE. */
+    private Set<String> actorEffectiveSystemPermissionCodes() {
+        CurrentActorContext actor = actors.current();
+        if (actor == null || actor.membershipId() == null) {
+            return Set.of();
+        }
+        return systemAssignments.activeRoleIds(actor.membershipId()).stream()
+                .map(roleId -> roles.findById(roleId).orElse(null))
+                .filter(role -> role != null && "SYSTEM".equals(role.getRoleScope())
+                        && "SYSTEM".equals(role.getOwnerScope())
+                        && "ACTIVE".equals(role.getStatus()))
+                .flatMap(role -> activePermissionCodes(role.getRoleId()).stream())
+                .collect(Collectors.toSet());
+    }
+
+    /** Mã permission đang gắn active vào một role và còn ACTIVE. */
+    private Set<String> activePermissionCodes(String roleId) {
+        return permissions.findLinksForRole(roleId).stream()
+                .filter(RolePermissionsAssignment::isActive)
+                .map(link -> permissions.findById(link.getPermissionId()).orElse(null))
+                .filter(permission -> permission != null
+                        && permission.getStatus() == RoleStatus.ACTIVE)
+                .map(Permissions::getCode)
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * Permission đang gắn cho SYSTEM_ADMIN: chỉ người giữ SYSTEM_ADMIN mới
+     * sửa phân loại/resource/action hoặc ngừng dùng, tránh admin cấp thấp
+     * làm tê liệt quyền quản trị cao nhất.
+     */
+    private void requireNotSystemAdminPermission(Permissions permission) {
+        if (actorHoldsSystemAdminRole()) {
+            return;
+        }
+        boolean linkedToSystemAdmin = roles.findByCodeAndRoleScope("SYSTEM_ADMIN", "SYSTEM")
+                .map(adminRole -> permissions.findLinksForRole(adminRole.getRoleId()).stream()
+                        .anyMatch(link -> link.isActive()
+                                && permission.getPermissionId().equals(link.getPermissionId())))
+                .orElse(false);
+        if (linkedToSystemAdmin) {
+            throw new BusinessException("SYSTEM_ADMIN_PERMISSION_PROTECTED", HttpStatus.FORBIDDEN);
+        }
     }
 
     private boolean actorHoldsSystemAdminRole() {

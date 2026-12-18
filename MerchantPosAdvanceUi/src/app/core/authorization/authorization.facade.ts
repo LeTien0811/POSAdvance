@@ -96,8 +96,8 @@ export class AuthorizationFacade {
     () => this.ready() && !!this.snapshot()?.merchantViewAllowed,
   );
 
-  readonly businessViewAllowed = computed(
-    () => this.ready() && !!this.snapshot()?.businessViewAllowed,
+  readonly groupViewAllowed = computed(
+    () => this.ready() && !!this.snapshot()?.groupViewAllowed,
   );
 
   readonly roles = computed(() =>
@@ -124,7 +124,7 @@ export class AuthorizationFacade {
     return (
       viewIds.some((id) => id !== 'GROUP_WORKSPACE') ||
       this.permissionCodes().size > 0 ||
-      (viewIds.includes('GROUP_WORKSPACE') && this.businessViewAllowed())
+      (viewIds.includes('GROUP_WORKSPACE') && this.groupViewAllowed())
     );
   });
 
@@ -279,7 +279,7 @@ export class AuthorizationFacade {
       return false;
     }
 
-    if (contextType === 'BUSINESS' && !this.businessViewAllowed()) {
+    if (contextType === 'GROUP' && !this.groupViewAllowed()) {
       return false;
     }
     if (contextType === 'MERCHANT' && !this.merchantViewAllowed()) {
@@ -495,7 +495,7 @@ export class AuthorizationFacade {
   ): Observable<WorkspaceAuthorization | null> {
     const targetKey = `MERCHANT:${merchantId}:${selector?.membershipDomain ?? ''}:${selector?.membershipId ?? ''}:${storeId ?? ''}`;
     if (this.activationState() === 'activating' && this.activatingKey === targetKey &&
-        this.activatingIdentity === this.contextIdentity() && this.activatingRequest) {
+      this.activatingIdentity === this.contextIdentity() && this.activatingRequest) {
       return this.activatingRequest;
     }
     const sequence = this.beginActivation(targetKey);
@@ -511,6 +511,7 @@ export class AuthorizationFacade {
       return of(null);
     }
     this.restoredIdentity = this.contextIdentity();
+    this.context.persistSelectedStore(storeId ?? null);
     return this.trackActivation(sequence, this.ensureLoaded(storeId));
   }
 
@@ -519,7 +520,7 @@ export class AuthorizationFacade {
     const groupId = this.auth.groupWorkspace?.()?.id ?? this.auth.groupInfo?.()?.id ?? '';
     const targetKey = `GROUP:${groupId}`;
     if (this.activationState() === 'activating' && this.activatingKey === targetKey &&
-        this.activatingIdentity === this.contextIdentity() && this.activatingRequest) {
+      this.activatingIdentity === this.contextIdentity() && this.activatingRequest) {
       return this.activatingRequest;
     }
     const sequence = this.beginActivation(targetKey);
@@ -536,7 +537,7 @@ export class AuthorizationFacade {
     // Route guards/default consumers must await the selected target, not start
     // a competing load for the transient Store=null during activation.
     if (requestedStoreId === undefined && this.activationState() === 'activating' &&
-        this.activatingIdentity === identity && this.activatingRequest) {
+      this.activatingIdentity === identity && this.activatingRequest) {
       return this.activatingRequest;
     }
     const merchantId = this.auth.activeMerchantId() ?? '';
@@ -556,7 +557,10 @@ export class AuthorizationFacade {
     // response. Send that selector rather than falling back to Merchant scope.
     const storeId = requestedStoreId !== undefined
       ? requestedStoreId
-      : this.auth.workspace?.storeId?.() ?? this.context.currentStoreId();
+      : this.auth.workspace?.storeId?.() ??
+      this.context.currentStoreId() ??
+      this.context.preferredStoreId();
+
     const expectedDomain =
       this.auth.workspace?.membershipDomain?.() ??
       this.auth.activeWorkspace?.()?.membershipDomain ??
@@ -652,8 +656,8 @@ export class AuthorizationFacade {
           !storeMatches ||
           typeof snapshot.owner !== 'boolean' ||
           typeof snapshot.merchantViewAllowed !== 'boolean' ||
-          typeof snapshot.businessViewAllowed !== 'boolean' ||
-          !['BUSINESS', 'MERCHANT', 'STORE', 'GROUP'].includes(snapshot.membershipScope) ||
+          typeof snapshot.groupViewAllowed !== 'boolean' ||
+          !['MERCHANT', 'STORE', 'GROUP'].includes(snapshot.membershipScope) ||
           !Array.isArray(snapshot.stores) ||
           !Array.isArray(snapshot.roles) ||
           !snapshot.roles.every((role) => typeof role === 'string') ||
@@ -697,32 +701,32 @@ export class AuthorizationFacade {
       }),
     );
     const request: Observable<WorkspaceAuthorization | null> = validated.pipe(
-        // Response superseded không emit cho caller, không lái orchestration tiếp.
-        filter<WorkspaceAuthorization>(() => generation === this.generation && identity === this.contextIdentity()),
-        switchMap((snapshot: WorkspaceAuthorization): Observable<WorkspaceAuthorization | null> => {
-          if (snapshot && snapshot.storeId !== this.context.currentStoreId()) {
-            // This is an intentional second resolution, not a guard joining the activation.
-            return this.ensureLoaded(this.context.currentStoreId());
-          }
-          return of(snapshot);
-        }),
-        catchError((error) => {
-          if (generation !== this.generation || identity !== this.contextIdentity()) return EMPTY;
-          if (generation === this.generation) {
-            this.snapshot.set(null);
-            if (error?.status === 403 && storeId) this.context.reset();
-            this.errorMessage.set('Không thể xác minh quyền truy cập. Vui lòng tải lại quyền.');
-          }
-          return of(null);
-        }),
-        finalize(() => {
-          if (generation === this.generation) {
-            this.loading.set(false);
-            this.pending = undefined;
-          }
-        }),
-        shareReplay({ bufferSize: 1, refCount: false }),
-      );
+      // Response superseded không emit cho caller, không lái orchestration tiếp.
+      filter<WorkspaceAuthorization>(() => generation === this.generation && identity === this.contextIdentity()),
+      switchMap((snapshot: WorkspaceAuthorization): Observable<WorkspaceAuthorization | null> => {
+        if (snapshot && snapshot.storeId !== this.context.currentStoreId()) {
+          // This is an intentional second resolution, not a guard joining the activation.
+          return this.ensureLoaded(this.context.currentStoreId());
+        }
+        return of(snapshot);
+      }),
+      catchError((error) => {
+        if (generation !== this.generation || identity !== this.contextIdentity()) return EMPTY;
+        if (generation === this.generation) {
+          this.snapshot.set(null);
+          if (error?.status === 403 && storeId) this.context.reset();
+          this.errorMessage.set('Không thể xác minh quyền truy cập. Vui lòng tải lại quyền.');
+        }
+        return of(null);
+      }),
+      finalize(() => {
+        if (generation === this.generation) {
+          this.loading.set(false);
+          this.pending = undefined;
+        }
+      }),
+      shareReplay({ bufferSize: 1, refCount: false }),
+    );
     this.pending = { key, request };
     return request;
   }

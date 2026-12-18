@@ -1,3 +1,4 @@
+import { ProductUnitSelectComponent } from '../product-unit-select/product-unit-select.component';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -25,7 +26,7 @@ import { PRODUCT_TYPES } from '../../../../../../shared/interfaces/product-type.
 @Component({
   selector: 'app-product-edit-modal',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, DialogModule],
+  imports: [ProductUnitSelectComponent, CommonModule, ReactiveFormsModule, DialogModule],
   templateUrl: './product-edit-modal.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -47,34 +48,11 @@ export class ProductEditModalComponent {
   readonly form: FormGroup;
   readonly productTypes = PRODUCT_TYPES;
 
-  // Gợi ý đơn vị tính phổ biến
-  readonly unitSuggestions: string[] = [
-    'PCS',
-    'Cái',
-    'Chiếc',
-    'Chai',
-    'Lon',
-    'Hộp',
-    'Ly',
-    'Cốc',
-    'Bình',
-    'Gói',
-    'Bịch',
-    'Thùng',
-    'Lốc',
-    'Kg',
-    'Gram',
-    'Bó',
-    'Cuộn',
-    'Phần',
-    'Suất',
-  ];
-
   constructor() {
     this.form = this.fb.group({
       name: ['', [Validators.required, Validators.minLength(2)]],
       categoryId: ['', [Validators.required]],
-      unitCode: ['PCS', [Validators.required]],
+      unitCode: ['', [Validators.required]],
       sku: [''],
       barcode: [''],
       trackInventory: [true],
@@ -93,7 +71,7 @@ export class ProductEditModalComponent {
           this.form.reset({
             name: p.name || '',
             categoryId: p.categoryId ? String(p.categoryId) : '',
-            unitCode: p.unitCode || p.baseUnit || 'PCS',
+            unitCode: p.unitCode || p.baseUnit || '',
             sku: p.sku || '',
             barcode: p.barcode || '',
             trackInventory: p.trackInventory !== undefined ? p.trackInventory : true,
@@ -132,7 +110,7 @@ export class ProductEditModalComponent {
     const payload: ProductRequest = {
       name: val.name.trim(),
       categoryId: String(val.categoryId),
-      unitCode: (val.unitCode || 'PCS').trim().toUpperCase(),
+      unitCode: val.unitCode.trim(),
       sku: val.sku?.trim() || undefined,
       barcode: val.barcode?.trim() || undefined,
       trackInventory: val.trackInventory ?? true,

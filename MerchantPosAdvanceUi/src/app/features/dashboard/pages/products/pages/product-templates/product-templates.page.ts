@@ -1,3 +1,4 @@
+import { ProductUnitSelectComponent } from '../../components/product-unit-select/product-unit-select.component';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TableModule } from 'primeng/table';
@@ -23,7 +24,7 @@ import { PRODUCT_TYPES, ProductTypeCode } from '../../../../../../shared/interfa
 @Component({
   selector: 'app-product-templates-page',
   standalone: true,
-  imports: [FormsModule, TableModule, ButtonModule, DialogModule, InputTextModule,
+  imports: [ProductUnitSelectComponent, FormsModule, TableModule, ButtonModule, DialogModule, InputTextModule,
     InputNumberModule, SelectModule, CheckboxModule],
   templateUrl: './product-templates.page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -3,6 +3,7 @@ declare interface Env {
   readonly NODE_ENV: string;
   readonly NG_APP_BACKEND_URL: string;
   readonly NG_APP_KEYCLOAK_URL: string;
+  readonly NG_APP_MACHINE_SERVICE_URL: string;
   [key: string]: any;
 }
 
@@ -23,5 +24,5 @@ declare const _NGX_ENV_: Env;
 
 // 3. Use process.env.YOUR_ENV_VAR in your code. (deprecated)
 declare namespace NodeJS {
-  export interface ProcessEnv extends Env {}
+  export interface ProcessEnv extends Env { }
 }

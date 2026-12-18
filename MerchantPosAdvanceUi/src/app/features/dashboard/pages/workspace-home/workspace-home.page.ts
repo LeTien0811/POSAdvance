@@ -89,7 +89,7 @@ export class WorkspaceHomePage {
   });
 
   readonly currentWorkspaceTitle = computed(() => {
-    if (this.storeContext.contextType() === 'BUSINESS') {
+    if (this.storeContext.contextType() === 'GROUP') {
       return this.auth.groupInfo()?.name || 'Tổng quan hệ thống kinh doanh';
     }
     if (this.storeContext.isMerchantScope()) {
@@ -99,7 +99,7 @@ export class WorkspaceHomePage {
   });
 
   readonly currentWorkspaceScopeBadge = computed(() => {
-    if (this.storeContext.contextType() === 'BUSINESS') return 'Phạm vi Hệ thống';
+    if (this.storeContext.contextType() === 'GROUP') return 'Phạm vi Hệ thống';
     if (this.storeContext.isMerchantScope()) return 'Phạm vi Đơn vị kinh doanh';
     return this.storeContext.contextType() === 'STORE' ? 'Phạm vi Điểm kinh doanh' : 'Chưa xác minh phạm vi';
   });

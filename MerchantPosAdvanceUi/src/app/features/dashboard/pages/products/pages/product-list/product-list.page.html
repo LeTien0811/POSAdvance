@@ -744,8 +744,6 @@
       [isOpen]="isEditModalOpen()"
       [product]="selectedProductForEdit()"
       [categories]="categoryService.categories()"
-      [canonicalUnits]="canonicalUnits()"
-      [capability]="productCapability()"
       [isSubmitting]="isSubmittingEdit()"
       (save)="onSaveProduct($event)"
       (cancel)="closeEditModal()"
@@ -769,8 +767,6 @@
     <app-product-add-modal
       [isOpen]="isAddModalOpen()"
       [categories]="categoryService.categories()"
-      [capability]="productCapability()"
-      [canonicalUnits]="canonicalUnits()"
       (confirm)="onConfirmAdd($event)"
       (cancel)="closeAddModal()"
       (close)="closeAddModal()"

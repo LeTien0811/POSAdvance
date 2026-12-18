@@ -7,6 +7,7 @@ import com.posadvance.platform.membership.api.dto.memberRole.MemberHistoricalRol
 import com.posadvance.platform.membership.internal.repository.MemberContextRepository;
 import com.posadvance.platform.membership.internal.repository.role.MemberRoleRepository;
 import com.posadvance.platform.membership.internal.repository.term.WorkTermRepository;
+import com.posadvance.platform.membership.internal.repository.working.MemberWorkingContextRepository;
 import com.posadvance.platform.membership.internal.service.term.WorkTermDates;
 import com.posadvance.platform.membership.api.dto.MembershipDto;
 import com.posadvance.platform.membership.api.membership.MemberQueryApi;
@@ -41,7 +42,7 @@ class MemberQueryApiImpl implements MemberQueryApi {
     private final WorkTermRepository workTerms;
     private final EntityManager entityManager;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
-    private final com.posadvance.platform.membership.internal.repository.working.MemberWorkingContextRepository workings;
+    private final MemberWorkingContextRepository workings;
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -148,12 +149,15 @@ class MemberQueryApiImpl implements MemberQueryApi {
                 ) history ON true
                 WHERE work.member_id = ? AND work.working_scope = ?
                 UNION ALL
-                """ + ("MERCHANT".equals(scope) ? LEGACY_MERCHANT_HISTORY : LEGACY_STORE_HISTORY);
-        var size = jdbc.queryForObject("SELECT count(*) FROM (" + source + ") history", Long.class, member, scope, member);
+                """
+                + ("MERCHANT".equals(scope) ? LEGACY_MERCHANT_HISTORY : LEGACY_STORE_HISTORY);
+        var size = jdbc.queryForObject("SELECT count(*) FROM (" + source + ") history", Long.class, member, scope,
+                member);
         var entries = jdbc.query(source + " ORDER BY sort_at DESC, id DESC LIMIT ? OFFSET ?", (rs, index) -> {
             var start = rs.getTimestamp("started_at");
             var end = rs.getTimestamp("ended_at");
-            return new MemberWorkHistory(rs.getString("id"), scope, rs.getString("merchant_id"), rs.getString("store_id"),
+            return new MemberWorkHistory(rs.getString("id"), scope, rs.getString("merchant_id"),
+                    rs.getString("store_id"),
                     rs.getString("membership_type"), rs.getString("working_scope"), rs.getString("working_status"),
                     start == null ? null : start.toInstant(), end == null ? null : end.toInstant());
         }, member, scope, member, pageable.getPageSize(), pageable.getOffset());
@@ -162,7 +166,8 @@ class MemberQueryApiImpl implements MemberQueryApi {
 
     private Optional<com.posadvance.platform.membership.internal.entity.MemberWorkingContext> ownCanonicalWork(
             String scope, String id, String memberId) {
-        if (id == null || scope == null) return Optional.empty();
+        if (id == null || scope == null)
+            return Optional.empty();
         return workings.findByWorkingId(id).filter(work -> memberId.equals(work.getMemberId())
                 && scope.equals(work.getWorkingScope()));
     }
@@ -207,7 +212,8 @@ class MemberQueryApiImpl implements MemberQueryApi {
                         ended ? "INACTIVE" : "ACTIVE", revision == null ? null : Long.valueOf(revision),
                         ended ? null : time, ended ? time : null);
             }, assignmentId, memberId);
-            if (!snapshots.isEmpty() || "GROUP".equals(domain)) return snapshots;
+            if (!snapshots.isEmpty() || "GROUP".equals(domain))
+                return snapshots;
         }
         requireOwnAssignment(domain, assignmentId, memberId);
         List<MemberHistoricalRole> result = new ArrayList<>();
@@ -226,7 +232,8 @@ class MemberQueryApiImpl implements MemberQueryApi {
         var work = ownCanonicalWork(domain, assignmentId, memberId);
         if (work.isPresent()) {
             var row = work.get();
-            return List.of(new WorkTermResponse(row.getWorkingId(), row.getVersion(), row.getWorkingStart(), row.getWorkingEnd(),
+            return List.of(new WorkTermResponse(row.getWorkingId(), row.getVersion(), row.getWorkingStart(),
+                    row.getWorkingEnd(),
                     row.getTimeZoneId(), WorkTermDates.start(row.getWorkingStart(), row.getTimeZoneId()),
                     WorkTermDates.end(row.getWorkingStart(), row.getWorkingEnd(), row.getTimeZoneId()),
                     WorkTermDates.renewalAllowed(row.getWorkingStart(), row.getWorkingEnd(), row.getTimeZoneId(), now),

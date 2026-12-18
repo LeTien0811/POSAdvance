@@ -6,6 +6,7 @@ import com.posadvance.platform.authorization.api.role.BusinessRoleQueryApi;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.security.SecurityUtils;
 import com.posadvance.platform.common.spi.NativeIdentityFenceApi;
+import com.posadvance.platform.group.api.GroupWriteApi;
 import com.posadvance.platform.membership.api.working.MemberWorkingBootstrapApi;
 import com.posadvance.platform.membership.api.working.WorkingContextView;
 import com.posadvance.platform.membership.internal.entity.MemberWorkingContext;
@@ -13,7 +14,10 @@ import com.posadvance.platform.membership.internal.entity.MemberWorkingHistory;
 import com.posadvance.platform.membership.internal.repository.MemberContextRepository;
 import com.posadvance.platform.membership.internal.repository.working.MemberWorkingContextRepository;
 import com.posadvance.platform.membership.internal.repository.working.MemberWorkingHistoryRepository;
+import com.posadvance.platform.merchant.api.dto.CreateOutboxEventCommand;
+import com.posadvance.platform.merchant.api.merchant.MerchantOutboxApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantQueryApi;
+import com.posadvance.platform.merchant.api.merchant.MerchantStoreAssignmentApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantWriteApi;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -22,6 +26,8 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -35,7 +41,13 @@ public class MemberWorkingBootstrapApiImpl implements MemberWorkingBootstrapApi 
     private final MemberWorkingHistoryRepository histories;
     private final MerchantWriteApi merchantWriter;
     private final MerchantQueryApi merchants;
-    private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.group.api.GroupWriteApi> groupWriter;
+    private final ObjectProvider<GroupWriteApi> groupWriter;
+    private final BusinessRoleQueryApi roles;
+    private final NativeIdentityFenceApi identityFence;
+    private final EntityManager entityManager;
+    private final ObjectMapper mapper;
+    private final MerchantStoreAssignmentApi bindings;
+    private final MerchantOutboxApi outbox;
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -67,12 +79,6 @@ public class MemberWorkingBootstrapApiImpl implements MemberWorkingBootstrapApi 
         }
         return view;
     }
-    private final BusinessRoleQueryApi roles;
-    private final NativeIdentityFenceApi identityFence;
-    private final EntityManager entityManager;
-    private final ObjectMapper mapper;
-    private final com.posadvance.platform.merchant.api.merchant.MerchantStoreAssignmentApi bindings;
-    private final com.posadvance.platform.merchant.api.merchant.MerchantOutboxApi outbox;
 
     private BusinessException denied() {
         return new BusinessException("MERCHANT_OWNER_BOOTSTRAP_DENIED", HttpStatus.FORBIDDEN);
@@ -83,14 +89,17 @@ public class MemberWorkingBootstrapApiImpl implements MemberWorkingBootstrapApi 
     public WorkingContextView initializeMerchantOwner(String memberId, String merchantId) {
         SecurityUtils.requireVerifiedEmail();
         String subject = SecurityUtils.requireAuthenticatedJwt().getSubject();
-        if (memberId == null || merchantId == null) throw denied();
+        if (memberId == null || merchantId == null)
+            throw denied();
         identityFence.requireHeld(subject);
         merchantWriter.requireCreatedForBootstrap(merchantId, subject);
         merchants.lockActiveMerchant(merchantId);
         var member = members.lockMember(memberId, subject).orElseThrow(this::denied);
         entityManager.refresh(member, LockModeType.PESSIMISTIC_WRITE);
-        if (!"ACTIVE".equals(member.status())) throw denied();
-        if (members.hasUnreconciledLegacyWork(memberId)) throw denied();
+        if (!"ACTIVE".equals(member.status()))
+            throw denied();
+        if (members.hasUnreconciledLegacyWork(memberId))
+            throw denied();
         if (!workings.findByMemberIdAndWorkingStatusIn(memberId, List.of("PENDING", "WORKING")).isEmpty()) {
             throw new BusinessException("WORKING_CONFLICT", HttpStatus.CONFLICT);
         }
@@ -122,12 +131,16 @@ public class MemberWorkingBootstrapApiImpl implements MemberWorkingBootstrapApi 
     @Transactional(propagation = Propagation.MANDATORY)
     public WorkingContextView requireBootstrapOwner(String merchantId, String workingId) {
         SecurityUtils.requireVerifiedEmail();
+
         String subject = SecurityUtils.requireAuthenticatedJwt().getSubject();
+
         identityFence.requireHeld(subject);
         merchantWriter.requireCreatedForBootstrap(merchantId, subject);
+
         merchants.lockActiveMerchant(merchantId);
         var observed = workings.findByWorkingId(workingId).orElseThrow(this::denied);
         var member = members.lockMember(observed.getMemberId(), subject).orElseThrow(this::denied);
+
         entityManager.refresh(member, LockModeType.PESSIMISTIC_WRITE);
         var work = workings.lockById(workingId).orElseThrow(this::denied);
         entityManager.refresh(work, LockModeType.PESSIMISTIC_WRITE);
@@ -139,7 +152,8 @@ public class MemberWorkingBootstrapApiImpl implements MemberWorkingBootstrapApi 
             String groupId = work.getWorkingSpaceId();
             groupWriter.getObject().requireCreatedForSetup(groupId, member.membershipId());
             if (merchants.findGroupId(merchantId).filter(groupId::equals).isEmpty()
-                    || !roles.lockSystemGroupOwnerRole().equals(work.getRoleId())) throw denied();
+                    || !roles.lockSystemGroupOwnerRole().equals(work.getRoleId()))
+                throw denied();
         } else if (!"MERCHANT".equals(work.getWorkingScope()) || !merchantId.equals(work.getWorkingSpaceId())
                 || !roles.lockSystemMerchantOwnerRole().equals(work.getRoleId())) {
             throw denied();
@@ -153,18 +167,21 @@ public class MemberWorkingBootstrapApiImpl implements MemberWorkingBootstrapApi 
     @Transactional(propagation = Propagation.MANDATORY)
     public void enqueueBootstrapIdentity(String merchantId, String workingId) {
         var work = requireBootstrapOwner(merchantId, workingId);
-        if (!"MERCHANT".equals(work.scope())) throw denied();
-        if (bindings.findActiveAssignmentsForMerchant(merchantId).isEmpty() || work.version() == null) throw denied();
+        if (!"MERCHANT".equals(work.scope()))
+            throw denied();
+        if (bindings.findActiveAssignmentsForMerchant(merchantId).isEmpty() || work.version() == null)
+            throw denied();
         String eventId = java.util.UUID.nameUUIDFromBytes(("merchant-owner:" + workingId)
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
-        if (outbox.findPayload(eventId).isPresent()) return;
+        if (outbox.findPayload(eventId).isPresent())
+            return;
         String subject = SecurityUtils.requireAuthenticatedJwt().getSubject();
         var now = java.time.Instant.now();
         String type = "IDENTITY_ROLE_ASSIGNMENT_REQUESTED";
         var payload = java.util.Map.<String, Object>of("eventId", eventId, "eventType", type, "eventVersion", 1,
                 "occurredAt", java.util.Date.from(now), "source", "MERCHANT_SERVICE", "correlationId", workingId,
                 "data", java.util.Map.of("keycloakUserId", subject, "role", "MERCHANT_OWNER"));
-        outbox.append(new com.posadvance.platform.merchant.api.dto.CreateOutboxEventCommand(eventId, type, 1, 1,
+        outbox.append(new CreateOutboxEventCommand(eventId, type, 1, 1,
                 "MERCHANT_SERVICE", "MERCHANT_MEMBERSHIP", workingId, work.version(),
                 "identity.role-assignment.requested.v1", workingId,
                 java.time.LocalDateTime.ofInstant(now, java.time.ZoneOffset.UTC), null, payload));

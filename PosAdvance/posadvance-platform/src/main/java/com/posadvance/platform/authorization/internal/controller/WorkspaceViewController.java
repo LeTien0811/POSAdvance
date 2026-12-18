@@ -1,6 +1,8 @@
 package com.posadvance.platform.authorization.internal.controller;
 
 import com.posadvance.platform.authorization.api.AuthorizationApi;
+import com.posadvance.platform.authorization.api.dto.permission.PermissionsResponse;
+import com.posadvance.platform.authorization.api.workspace.ViewActionCatalogue;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.context.MembershipDomain;
@@ -35,7 +37,7 @@ public class WorkspaceViewController {
     }
 
     public record WorkspaceViews(String merchantId, String storeId, String groupId, String membershipId,
-            String membershipType, String membershipScope, boolean merchantViewAllowed, boolean businessViewAllowed,
+            String membershipType, String membershipScope, boolean merchantViewAllowed, boolean groupViewAllowed,
             boolean owner, List<StoreChoice> stores, List<View> views, MembershipDomain membershipDomain,
             String subjectId) {
 
@@ -44,10 +46,10 @@ public class WorkspaceViewController {
          * subjectId.
          */
         public WorkspaceViews(String merchantId, String storeId, String groupId, String membershipId,
-                String membershipType, String membershipScope, boolean merchantViewAllowed, boolean businessViewAllowed,
+                String membershipType, String membershipScope, boolean merchantViewAllowed, boolean groupViewAllowed,
                 boolean owner, List<StoreChoice> stores, List<View> views) {
             this(merchantId, storeId, groupId, membershipId, membershipType, membershipScope,
-                    merchantViewAllowed, businessViewAllowed, owner, stores, views, null, null);
+                    merchantViewAllowed, groupViewAllowed, owner, stores, views, null, null);
         }
 
         /**
@@ -55,10 +57,10 @@ public class WorkspaceViewController {
          * truyền subjectId.
          */
         public WorkspaceViews(String merchantId, String storeId, String groupId, String membershipId,
-                String membershipType, String membershipScope, boolean merchantViewAllowed, boolean businessViewAllowed,
+                String membershipType, String membershipScope, boolean merchantViewAllowed, boolean groupViewAllowed,
                 boolean owner, List<StoreChoice> stores, List<View> views, MembershipDomain membershipDomain) {
             this(merchantId, storeId, groupId, membershipId, membershipType, membershipScope,
-                    merchantViewAllowed, businessViewAllowed, owner, stores, views, membershipDomain, null);
+                    merchantViewAllowed, groupViewAllowed, owner, stores, views, membershipDomain, null);
         }
     }
 
@@ -72,9 +74,9 @@ public class WorkspaceViewController {
             // View/Action hệ thống + AI từ permission đã cấp thật; không kèm
             // Merchant/Store giả và không hợp nhất quyền nghiệp vụ.
             var granted = permissionQuery.findOwnActivePermissions(actor).stream()
-                    .map(com.posadvance.platform.authorization.api.dto.permission.PermissionsResponse::getCode)
+                    .map(PermissionsResponse::getCode)
                     .collect(java.util.stream.Collectors.toSet());
-            var systemViews = com.posadvance.platform.authorization.api.workspace.ViewActionCatalogue
+            var systemViews = ViewActionCatalogue
                     .systemViews(granted).stream()
                     .map(view -> new View(view.id(), view.actions()))
                     .toList();
@@ -93,7 +95,8 @@ public class WorkspaceViewController {
         var views = new ArrayList<View>();
         // DEFECT-01: businessViewAllowed là quyền vào Group (BUSINESS) presentation
         // context phía FE, dựa trên GROUP_DIRECTORY đã xác minh qua AuthorizationApi
-        // tại đúng groupId — không suy từ presentationScope (không bao giờ là BUSINESS).
+        // tại đúng groupId — không suy từ presentationScope (không bao giờ là
+        // BUSINESS).
         boolean groupWorkspaceAllowed = "GROUP".equals(actor.membershipScope()) && actor.groupId() != null
                 && allows(actor, "GROUP_DIRECTORY", "GROUP", actor.groupId(), selectedStore);
         if (groupWorkspaceAllowed) {
@@ -130,7 +133,8 @@ public class WorkspaceViewController {
             // Baseline candidates are not grants: each still passes the live authorizer.
             if (selectedStore != null && "STORE".equals(actor.membershipScope())) {
                 for (String action : com.posadvance.platform.authorization.internal.service.StoreStaffBaseline.ACTIONS) {
-                    scopeByCode.putIfAbsent(action, com.posadvance.platform.authorization.api.permission.PermissionScope.STORE);
+                    scopeByCode.putIfAbsent(action,
+                            com.posadvance.platform.authorization.api.permission.PermissionScope.STORE);
                 }
             }
             java.util.Map<String, List<String>> businessActionsByView = new java.util.LinkedHashMap<>();

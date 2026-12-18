@@ -20,6 +20,7 @@ public class KeycloakAdminConfig {
     @Value("${keycloak.client-secret}")
     private String clientSecret;
 
+    @org.springframework.context.annotation.Primary
     @Bean
     public Keycloak keycloakAdminClient() {
         return KeycloakBuilder.builder()

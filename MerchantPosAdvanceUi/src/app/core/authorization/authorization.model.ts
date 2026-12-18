@@ -30,7 +30,7 @@ export interface WorkspaceViews {
   membershipScope: string;
   owner: boolean;
   merchantViewAllowed: boolean;
-  businessViewAllowed: boolean;
+  groupViewAllowed: boolean;
   stores: AuthorizedStore[];
   groupId: string | null;
   subjectId?: string | null;
@@ -47,7 +47,7 @@ export interface WorkspaceAuthorization {
   subjectId?: string | null;
   storeId: string | null;
   merchantViewAllowed: boolean;
-  businessViewAllowed: boolean;
+  groupViewAllowed: boolean;
   membershipScope: string;
   owner: boolean;
   availablePermissions: string[];

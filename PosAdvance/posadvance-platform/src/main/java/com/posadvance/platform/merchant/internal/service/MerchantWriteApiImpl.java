@@ -1,7 +1,9 @@
 package com.posadvance.platform.merchant.internal.service;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.time.DateTimeException;
 import java.time.ZoneId;
 
@@ -106,22 +108,30 @@ public class MerchantWriteApiImpl implements MerchantWriteApi {
                         throw new BusinessException("OWNER_IDENTITY_REQUIRED", HttpStatus.FORBIDDEN);
                 }
                 @SuppressWarnings("unchecked")
-                java.util.Map<String, String> created = (java.util.Map<String, String>)
-                                TransactionSynchronizationManager.getResource(BOOTSTRAP_MERCHANTS);
+                Map<String, String> created = (Map<String, String>) TransactionSynchronizationManager
+                                .getResource(BOOTSTRAP_MERCHANTS);
                 if (created == null) {
-                        created = new java.util.HashMap<>();
-                        java.util.Map<String, String> transactionMerchants = created;
+                        created = new HashMap<>();
+                        Map<String, String> transactionMerchants = created;
                         TransactionSynchronizationManager.bindResource(BOOTSTRAP_MERCHANTS, created);
                         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                                @Override public void suspend() {
-                                        if (TransactionSynchronizationManager.getResource(BOOTSTRAP_MERCHANTS) == transactionMerchants)
+                                @Override
+                                public void suspend() {
+                                        if (TransactionSynchronizationManager
+                                                        .getResource(BOOTSTRAP_MERCHANTS) == transactionMerchants)
                                                 TransactionSynchronizationManager.unbindResource(BOOTSTRAP_MERCHANTS);
                                 }
-                                @Override public void resume() {
-                                        TransactionSynchronizationManager.bindResource(BOOTSTRAP_MERCHANTS, transactionMerchants);
+
+                                @Override
+                                public void resume() {
+                                        TransactionSynchronizationManager.bindResource(BOOTSTRAP_MERCHANTS,
+                                                        transactionMerchants);
                                 }
-                                @Override public void afterCompletion(int status) {
-                                        if (TransactionSynchronizationManager.getResource(BOOTSTRAP_MERCHANTS) == transactionMerchants)
+
+                                @Override
+                                public void afterCompletion(int status) {
+                                        if (TransactionSynchronizationManager
+                                                        .getResource(BOOTSTRAP_MERCHANTS) == transactionMerchants)
                                                 TransactionSynchronizationManager.unbindResource(BOOTSTRAP_MERCHANTS);
                                 }
                         });

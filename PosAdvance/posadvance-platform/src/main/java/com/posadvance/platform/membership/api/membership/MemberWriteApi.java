@@ -4,7 +4,10 @@ package com.posadvance.platform.membership.api.membership;
 public interface MemberWriteApi {
     String resolveVerifiedIdentity(String subject);
 
-    /** Chỉ dùng trong transaction Setup Wizard sau khi kiểm tra điều kiện tạo doanh nghiệp. */
+    /**
+     * Chỉ dùng trong transaction Setup Wizard sau khi kiểm tra điều kiện tạo doanh
+     * nghiệp.
+     */
     String resolveVerifiedOwnerIdentity(String subject);
 
     void emailVerification();

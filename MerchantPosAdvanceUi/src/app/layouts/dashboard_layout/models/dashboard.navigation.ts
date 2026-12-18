@@ -36,16 +36,16 @@ export interface BreadcrumbInfo {
 export type ResolvedContext = Exclude<ScopeMode, 'UNRESOLVED'>;
 
 const CONTEXTS = {
-  ALL: ['BUSINESS', 'MERCHANT', 'STORE'],
-  MANAGEMENT: ['BUSINESS', 'MERCHANT'],
+  ALL: ['GROUP', 'MERCHANT', 'STORE'],
+  MANAGEMENT: ['GROUP', 'MERCHANT'],
   OPERATION: ['MERCHANT', 'STORE'],
-  BUSINESS: ['BUSINESS'],
+  BUSINESS: ['GROUP'],
   MERCHANT: ['MERCHANT'],
   STORE: ['STORE'],
 } satisfies Record<string, ResolvedContext[]>;
 
 function isResolvedContext(mode: ScopeMode | undefined): mode is ResolvedContext {
-  return mode === 'BUSINESS' || mode === 'MERCHANT' || mode === 'STORE';
+  return mode === 'GROUP' || mode === 'MERCHANT' || mode === 'STORE';
 }
 
 function hasContextAccess(

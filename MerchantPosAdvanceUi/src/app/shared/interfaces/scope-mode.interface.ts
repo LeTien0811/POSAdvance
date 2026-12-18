@@ -1,1 +1,1 @@
-export type ScopeMode = 'MERCHANT' | 'STORE' | 'BUSINESS' | 'UNRESOLVED';
+export type ScopeMode = 'MERCHANT' | 'STORE' | 'GROUP' | 'UNRESOLVED';

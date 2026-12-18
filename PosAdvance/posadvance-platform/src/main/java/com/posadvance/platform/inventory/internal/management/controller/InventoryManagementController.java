@@ -22,8 +22,10 @@ import java.math.BigDecimal;
 import java.util.List;
 
 /**
- * Controller phục vụ Composite Read APIs cho Quản trị Tồn kho Đa khách thuê (Multi-Tenant Inventory Hub).
- * Hỗ trợ Merchant Overview, Store Overview, Multi-Store Matrix và Cảnh báo hết hàng.
+ * Controller phục vụ Composite Read APIs cho Quản trị Tồn kho Đa khách thuê
+ * (Multi-Tenant Inventory Hub).
+ * Hỗ trợ Merchant Overview, Store Overview, Multi-Store Matrix và Cảnh báo hết
+ * hàng.
  */
 @RestController
 @RequestMapping("/api/v1/inventory-management")
@@ -34,12 +36,13 @@ public class InventoryManagementController {
     private final InventoryReconciliationService inventoryReconciliationService;
 
     /**
-     * 1. Lấy danh sách tồn kho tổng hợp (Góc nhìn Merchant toàn chuỗi hoặc Cửa hàng đơn lẻ).
+     * 1. Lấy danh sách tồn kho tổng hợp (Góc nhìn Merchant toàn chuỗi hoặc Cửa hàng
+     * đơn lẻ).
      */
     @GetMapping("/balances")
     @RequirePermission(action = CatalogPermissions.INVENTORY_OVERVIEW, resourceType = "INVENTORY")
     public ResponseEntity<ApiResponse<Page<InventoryRowDto>>> getInventoryBalances(
-            @RequestParam(defaultValue = "MERCHANT") InventoryView view,
+            @RequestParam(defaultValue = "MERCHANT") String view,
             @RequestParam(required = false) String storeId,
             @RequestParam(required = false) String scope,
             @RequestParam(required = false) String categoryId,
@@ -53,8 +56,10 @@ public class InventoryManagementController {
         Sort sort = Sort.by(Sort.Direction.fromString(sortDirection), sortBy);
         Pageable pageable = InventoryPageable.of(page, size, sort);
 
+        InventoryView inventoryView = InventoryView.valueOf(view);
+
         Page<InventoryRowDto> result = inventoryManagementService.getInventoryBalances(
-                view, storeId, scope, categoryId, status, keyword, pageable);
+                inventoryView, storeId, scope, categoryId, status, keyword, pageable);
 
         return ResponseEntity.ok(ApiResponse.ok(result, "Lấy danh sách tồn kho tổng hợp thành công"));
     }
@@ -96,7 +101,8 @@ public class InventoryManagementController {
     }
 
     /**
-     * 4. Báo cáo đối soát tồn kho độc lập (Reconciliation between Balances and Movements).
+     * 4. Báo cáo đối soát tồn kho độc lập (Reconciliation between Balances and
+     * Movements).
      */
     @GetMapping("/reconciliation")
     @RequirePermission(action = CatalogPermissions.INVENTORY_OVERVIEW, resourceType = "INVENTORY")
@@ -111,4 +117,3 @@ public class InventoryManagementController {
         return ResponseEntity.ok(ApiResponse.ok(result, "Đối soát tồn kho chi nhánh thành công"));
     }
 }
-

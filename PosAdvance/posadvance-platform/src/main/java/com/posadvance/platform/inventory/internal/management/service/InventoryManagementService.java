@@ -28,10 +28,14 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Service quản lý tổng hợp Tồn kho Đa khách thuê (Multi-Tenant Inventory Management).
- * Cung cấp Composite Read API cho Merchant Inventory Overview, Store Inventory Overview,
- * Multi-Store Inventory Matrix (tối đa 10 cửa hàng) và Cảnh báo tồn kho tối thiểu.
- * Tuân thủ nghiêm ngặt Zero N+1 query, Field-Level Cost Security và Module Boundary Architecture.
+ * Service quản lý tổng hợp Tồn kho Đa khách thuê (Multi-Tenant Inventory
+ * Management).
+ * Cung cấp Composite Read API cho Merchant Inventory Overview, Store Inventory
+ * Overview,
+ * Multi-Store Inventory Matrix (tối đa 10 cửa hàng) và Cảnh báo tồn kho tối
+ * thiểu.
+ * Tuân thủ nghiêm ngặt Zero N+1 query, Field-Level Cost Security và Module
+ * Boundary Architecture.
  */
 @Slf4j
 @Service
@@ -65,7 +69,8 @@ public class InventoryManagementService {
 
         if (isStoreView) {
             if (storeId == null || storeId.isBlank()) {
-                throw new BusinessException("storeId là bắt buộc đối với góc nhìn Cửa hàng (STORE view)", HttpStatus.BAD_REQUEST);
+                throw new BusinessException("storeId là bắt buộc đối với góc nhìn Cửa hàng (STORE view)",
+                        HttpStatus.BAD_REQUEST);
             }
             validateStoreAccess(merchantId, membershipId, storeId);
         }
@@ -101,13 +106,15 @@ public class InventoryManagementService {
             List<InventoryBalance> balances = inventoryBalanceRepository
                     .findByMerchantIdAndStoreIdAndMerchantProductIdIn(merchantId, storeId, productIds);
             storeBalanceMap = balances.stream()
-                    .collect(Collectors.toMap(InventoryBalance::getMerchantProductId, Function.identity(), (a, b) -> a));
+                    .collect(
+                            Collectors.toMap(InventoryBalance::getMerchantProductId, Function.identity(), (a, b) -> a));
 
             currentStoreName = merchantQueryApi.findStoreById(storeId)
                     .map(StoreQueryDto::storeName)
                     .orElse(storeId);
         } else {
-            List<Object[]> rows = inventoryBalanceRepository.sumOnHandQtyByMerchantAndProductIds(merchantId, productIds);
+            List<Object[]> rows = inventoryBalanceRepository.sumOnHandQtyByMerchantAndProductIds(merchantId,
+                    productIds);
             merchantOnHandMap = new HashMap<>();
             for (Object[] r : rows) {
                 if (r[0] != null && r[1] != null) {
@@ -122,7 +129,8 @@ public class InventoryManagementService {
         final Map<String, InventoryBalance> finalStoreBalanceMap = storeBalanceMap;
 
         return productPage.map(prod -> {
-            CategoryLookupSpi.CategorySummary cat = prod.categoryId() != null ? categoryMap.get(prod.categoryId()) : null;
+            CategoryLookupSpi.CategorySummary cat = prod.categoryId() != null ? categoryMap.get(prod.categoryId())
+                    : null;
             String catName = cat != null ? cat.name() : "-";
             String resolvedScope = prod.storeId() != null ? "STORE_SPECIFIC" : "MERCHANT_WIDE";
 
@@ -145,8 +153,7 @@ public class InventoryManagementService {
                         "UNTRACKED",
                         InventoryStockStatus.UNTRACKED,
                         null,
-                        null
-                );
+                        null);
             }
 
             // A3 & A5: Phân định Store View vs Merchant View
@@ -170,8 +177,7 @@ public class InventoryManagementService {
                             "OUT_OF_SCOPE",
                             InventoryStockStatus.OUT_OF_STORE_SCOPE,
                             null,
-                            null
-                    );
+                            null);
                 }
 
                 InventoryBalance bal = finalStoreBalanceMap.get(prod.productId());
@@ -194,8 +200,7 @@ public class InventoryManagementService {
                             "TRACKED",
                             InventoryStockStatus.TRACKED_NO_BALANCE,
                             null,
-                            null
-                    );
+                            null);
                 }
 
                 BigDecimal onHand = bal.getOnHandQty() != null ? bal.getOnHandQty() : BigDecimal.ZERO;
@@ -203,7 +208,8 @@ public class InventoryManagementService {
                 BigDecimal available = onHand.subtract(reserved);
 
                 InventoryStockStatus stockStatus = determineStockStatus(available);
-                BigDecimal unitCost = (hasCostPermission && bal.getAverageUnitCost() != null) ? bal.getAverageUnitCost() : null;
+                BigDecimal unitCost = (hasCostPermission && bal.getAverageUnitCost() != null) ? bal.getAverageUnitCost()
+                        : null;
 
                 return new InventoryRowDto(
                         prod.productId(),
@@ -222,8 +228,7 @@ public class InventoryManagementService {
                         "TRACKED",
                         stockStatus,
                         null,
-                        unitCost
-                );
+                        unitCost);
             } else {
                 // MERCHANT_SUMMARY View
                 BigDecimal onHand = finalMerchantOnHandMap.get(prod.productId());
@@ -245,8 +250,7 @@ public class InventoryManagementService {
                             "TRACKED",
                             InventoryStockStatus.TRACKED_NO_BALANCE,
                             null,
-                            null
-                    );
+                            null);
                 }
 
                 BigDecimal reserved = BigDecimal.ZERO;
@@ -291,7 +295,8 @@ public class InventoryManagementService {
             throw new BusinessException("Danh sách storeIds không được để trống", HttpStatus.BAD_REQUEST);
         }
         if (storeIds.size() > 10) {
-            throw new BusinessException("Ma trận tồn kho chỉ hỗ trợ so sánh tối đa 10 cửa hàng trong một truy vấn", HttpStatus.BAD_REQUEST);
+            throw new BusinessException("Ma trận tồn kho chỉ hỗ trợ so sánh tối đa 10 cửa hàng trong một truy vấn",
+                    HttpStatus.BAD_REQUEST);
         }
 
         String merchantId = SecurityUtils.getCurrentMerchantId();
@@ -336,15 +341,18 @@ public class InventoryManagementService {
         }
 
         // Lấy tổng tồn toàn Merchant nếu người dùng có quyền quản trị chuỗi
-        var overview = authorizationApi == null ? null : authorizationApi.authorize(
-                CatalogPermissions.INVENTORY_OVERVIEW, "MERCHANT", merchantId, merchantId, null);
+        var overview = authorizationApi == null ? null
+                : authorizationApi.authorize(
+                        CatalogPermissions.INVENTORY_OVERVIEW, "MERCHANT", merchantId, merchantId, null);
         boolean canViewMerchantWide = overview != null && overview.allowed()
                 && merchantId.equals(overview.merchantId()) && membershipId != null
                 && membershipId.equals(overview.membershipId())
-                && ("MERCHANT_OWNER".equals(overview.membershipType()) || "GROUP_OWNER".equals(overview.membershipType()));
+                && ("MERCHANT_OWNER".equals(overview.membershipType())
+                        || "GROUP_OWNER".equals(overview.membershipType()));
         Map<String, BigDecimal> merchantWideOnHandMap = Collections.emptyMap();
         if (canViewMerchantWide) {
-            List<Object[]> rows = inventoryBalanceRepository.sumOnHandQtyByMerchantAndProductIds(merchantId, productIds);
+            List<Object[]> rows = inventoryBalanceRepository.sumOnHandQtyByMerchantAndProductIds(merchantId,
+                    productIds);
             merchantWideOnHandMap = new HashMap<>();
             for (Object[] r : rows) {
                 if (r[0] != null && r[1] != null) {
@@ -357,7 +365,8 @@ public class InventoryManagementService {
 
         // 4. Lắp ráp ma trận
         return productPage.map(prod -> {
-            CategoryLookupSpi.CategorySummary cat = prod.categoryId() != null ? categoryMap.get(prod.categoryId()) : null;
+            CategoryLookupSpi.CategorySummary cat = prod.categoryId() != null ? categoryMap.get(prod.categoryId())
+                    : null;
             String catName = cat != null ? cat.name() : "-";
 
             Map<String, StoreStockSummaryDto> cellMap = new LinkedHashMap<>();
@@ -376,8 +385,7 @@ public class InventoryManagementService {
                             BigDecimal.ZERO,
                             BigDecimal.ZERO,
                             InventoryStockStatus.OUT_OF_STORE_SCOPE,
-                            "OUT_OF_SCOPE"
-                    ));
+                            "OUT_OF_SCOPE"));
                     continue;
                 }
 
@@ -390,8 +398,7 @@ public class InventoryManagementService {
                             BigDecimal.ZERO,
                             BigDecimal.ZERO,
                             InventoryStockStatus.UNTRACKED,
-                            "UNTRACKED"
-                    ));
+                            "UNTRACKED"));
                     continue;
                 }
 
@@ -407,8 +414,7 @@ public class InventoryManagementService {
                             BigDecimal.ZERO,
                             null,
                             InventoryStockStatus.TRACKED_NO_BALANCE,
-                            "TRACKED"
-                    ));
+                            "TRACKED"));
                     continue;
                 }
 
@@ -424,8 +430,7 @@ public class InventoryManagementService {
                         reserved,
                         available,
                         status,
-                        "TRACKED"
-                ));
+                        "TRACKED"));
 
                 totalSelectedOnHand = totalSelectedOnHand.add(onHand);
             }
@@ -443,8 +448,7 @@ public class InventoryManagementService {
                     totalSelectedOnHand,
                     totalSelectedAvailable,
                     totalMerchantOnHand,
-                    cellMap
-            );
+                    cellMap);
         });
     }
 
@@ -457,7 +461,8 @@ public class InventoryManagementService {
         String merchantId = SecurityUtils.getCurrentMerchantId();
         String membershipId = SecurityUtils.getCurrentMembershipId();
         BigDecimal actualThreshold = (threshold != null && threshold.compareTo(BigDecimal.ZERO) > 0)
-                ? threshold : new BigDecimal("10.0000");
+                ? threshold
+                : new BigDecimal("10.0000");
 
         boolean hasCostPermission = canViewCost(merchantId, storeId);
 
@@ -476,11 +481,13 @@ public class InventoryManagementService {
         }
 
         List<InventoryBalance> balances = balancePage.getContent();
-        Set<String> productIds = balances.stream().map(InventoryBalance::getMerchantProductId).collect(Collectors.toSet());
+        Set<String> productIds = balances.stream().map(InventoryBalance::getMerchantProductId)
+                .collect(Collectors.toSet());
         Set<String> storeIds = balances.stream().map(InventoryBalance::getStoreId).collect(Collectors.toSet());
 
         Map<String, ProductSummaryDto> productMap = merchantProductQueryApi.getProductSummariesByIds(productIds);
-        Map<String, StoreQueryDto> storeMap = storeIds.isEmpty() ? Collections.emptyMap() : merchantQueryApi.findStoresByIds(storeIds);
+        Map<String, StoreQueryDto> storeMap = storeIds.isEmpty() ? Collections.emptyMap()
+                : merchantQueryApi.findStoresByIds(storeIds);
 
         Set<String> categoryIds = productMap.values().stream()
                 .map(ProductSummaryDto::categoryId)
@@ -496,7 +503,8 @@ public class InventoryManagementService {
             String unitCode = prod != null ? prod.unitCode() : "-";
             String catId = prod != null ? prod.categoryId() : null;
             String catName = (catId != null && categoryMap.containsKey(catId)) ? categoryMap.get(catId).name() : "-";
-            String storeName = storeMap.containsKey(bal.getStoreId()) ? storeMap.get(bal.getStoreId()).storeName() : bal.getStoreId();
+            String storeName = storeMap.containsKey(bal.getStoreId()) ? storeMap.get(bal.getStoreId()).storeName()
+                    : bal.getStoreId();
 
             BigDecimal onHand = bal.getOnHandQty();
             BigDecimal reserved = BigDecimal.ZERO;
@@ -511,7 +519,8 @@ public class InventoryManagementService {
                 stockStatus = InventoryStockStatus.LOW_STOCK;
             }
 
-            BigDecimal unitCost = (hasCostPermission && bal.getAverageUnitCost() != null) ? bal.getAverageUnitCost() : null;
+            BigDecimal unitCost = (hasCostPermission && bal.getAverageUnitCost() != null) ? bal.getAverageUnitCost()
+                    : null;
 
             return new InventoryRowDto(
                     bal.getMerchantProductId(),
@@ -530,8 +539,7 @@ public class InventoryManagementService {
                     "TRACKED",
                     stockStatus,
                     actualThreshold,
-                    unitCost
-            );
+                    unitCost);
         });
     }
 
@@ -566,7 +574,8 @@ public class InventoryManagementService {
 
     private void validateStoreAccess(String merchantId, String membershipId, String storeId) {
         if (!merchantQueryApi.isStoreActive(merchantId, storeId)) {
-            throw new BusinessException("Cửa hàng không tồn tại hoặc đã ngừng hoạt động: " + storeId, HttpStatus.BAD_REQUEST);
+            throw new BusinessException("Cửa hàng không tồn tại hoặc đã ngừng hoạt động: " + storeId,
+                    HttpStatus.BAD_REQUEST);
         }
         if (!merchantQueryApi.isStoreAssignedAndActive(membershipId, storeId)) {
             throw new BusinessException("Bạn không có quyền truy cập cửa hàng này: " + storeId, HttpStatus.FORBIDDEN);

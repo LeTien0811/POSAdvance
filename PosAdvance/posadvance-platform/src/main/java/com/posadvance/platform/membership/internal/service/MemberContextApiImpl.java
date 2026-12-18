@@ -15,6 +15,8 @@ import com.posadvance.platform.merchant.api.merchant.MerchantQueryApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantStoreAssignmentApi;
 import com.posadvance.platform.store.api.StoreQueryApi;
 import com.posadvance.platform.store.api.dto.StoreStatus;
+
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -24,6 +26,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
@@ -51,10 +54,11 @@ public class MemberContextApiImpl implements MemberContextApi {
     @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}")
     private String memberIssuer;
 
-    private org.springframework.security.oauth2.jwt.Jwt requireMemberJwt() {
+    private Jwt requireMemberJwt() {
         SecurityUtils.requireVerifiedEmail();
         var jwt = SecurityUtils.requireAuthenticatedJwt();
-        if (jwt.getIssuer() == null || !memberIssuer.equals(jwt.getIssuer().toString())) throw denied();
+        if (jwt.getIssuer() == null || !memberIssuer.equals(jwt.getIssuer().toString()))
+            throw denied();
         return jwt;
     }
 
@@ -70,7 +74,8 @@ public class MemberContextApiImpl implements MemberContextApi {
     }
 
     private Optional<WorkingContextView> currentWorking(CurrentActorContext actor, boolean lock, boolean workflow) {
-        if (actor == null || actor.membershipId() == null || actor.subject() == null) throw denied();
+        if (actor == null || actor.membershipId() == null || actor.subject() == null)
+            throw denied();
         if (workflow || isApprovedWorkflowActor(actor)) {
             actor = resolveWorkflowMember(actor);
         } else {
@@ -78,7 +83,8 @@ public class MemberContextApiImpl implements MemberContextApi {
         }
         var candidates = workingContexts.findByMemberIdAndWorkingStatusIn(actor.membershipId(),
                 List.of("PENDING", "WORKING"));
-        if (candidates.size() != 1) return Optional.empty();
+        if (candidates.size() != 1)
+            return Optional.empty();
         MemberWorkingContext work = candidates.getFirst();
         if (lock) {
             work = workingContexts.lockById(work.getWorkingId()).orElseThrow(MemberContextApiImpl::denied);
@@ -86,7 +92,8 @@ public class MemberContextApiImpl implements MemberContextApi {
         }
         if (!"WORKING".equals(work.getWorkingStatus()) || !work.getWorkingId().equals(actor.workingId())
                 || !actor.membershipId().equals(work.getMemberId())
-                || !java.util.Objects.equals(actor.membershipScope(), work.getWorkingScope())) return Optional.empty();
+                || !java.util.Objects.equals(actor.membershipScope(), work.getWorkingScope()))
+            return Optional.empty();
         String expectedType = ("MERCHANT_OWNER".equals(actor.membershipType())
                 || "GROUP_OWNER".equals(actor.membershipType())) ? "OWNER" : "STAFF";
         if (!expectedType.equals(work.getMemberType()) || work.getRoleId() == null || work.getRoleId().isBlank()) {
@@ -96,12 +103,14 @@ public class MemberContextApiImpl implements MemberContextApi {
                 : ("STORE".equals(work.getWorkingScope()) ? actor.storeId() : actor.merchantId());
         if ((!"GROUP".equals(work.getWorkingScope()) && !"STORE".equals(work.getWorkingScope())
                 && !"MERCHANT".equals(work.getWorkingScope()))
-                || !java.util.Objects.equals(expectedPlace, work.getWorkingSpaceId())) return Optional.empty();
+                || !java.util.Objects.equals(expectedPlace, work.getWorkingSpaceId()))
+            return Optional.empty();
         try {
             var start = WorkTermDates.start(work.getWorkingStart(), work.getTimeZoneId());
             var end = WorkTermDates.end(work.getWorkingStart(), work.getWorkingEnd(), work.getTimeZoneId());
             var now = java.time.Instant.now();
-            if (now.isBefore(start) || (end != null && !now.isBefore(end))) return Optional.empty();
+            if (now.isBefore(start) || (end != null && !now.isBefore(end)))
+                return Optional.empty();
         } catch (IllegalArgumentException ex) {
             return Optional.empty();
         }
@@ -159,22 +168,30 @@ public class MemberContextApiImpl implements MemberContextApi {
     @Override
     public CurrentActorContext resolveWorkflowMember(CurrentActorContext saved) {
         if (saved == null || saved.membershipId() == null || saved.subject() == null
-                || saved.issuer() == null || !saved.issuer().equals(memberIssuer)) throw denied();
+                || saved.issuer() == null || !saved.issuer().equals(memberIssuer))
+            throw denied();
         Membership member = repository.findById(saved.membershipId()).orElseThrow(MemberContextApiImpl::denied);
-        if (!saved.subject().equals(member.subject())) throw denied();
-        var current = resolveWorkingContext(member, saved.membershipDomain(), saved.merchantId(), saved.storeId(), saved.issuer());
-        // V5_34 giữ ID phân công Merchant làm working ID, cho phép kiểm tra bằng chứng workflow đã lưu.
+        if (!saved.subject().equals(member.subject()))
+            throw denied();
+        var current = resolveWorkingContext(member, saved.membershipDomain(), saved.merchantId(), saved.storeId(),
+                saved.issuer());
+        // V5_34 giữ ID phân công Merchant làm working ID, cho phép kiểm tra bằng chứng
+        // workflow đã lưu.
         String expectedWork = saved.workingId() == null ? saved.workAssignmentId() : saved.workingId();
         if (!java.util.Objects.equals(expectedWork, current.workingId())
-                || !java.util.Objects.equals(saved.bindingId(), current.bindingId())) throw denied();
+                || !java.util.Objects.equals(saved.bindingId(), current.bindingId()))
+            throw denied();
         return current;
     }
 
     @Override
     public List<CurrentActorContext> findGroupWorkflowMembers(String groupId) {
-        if (groupId == null) return List.of();
-        var candidates = workingContexts.findByWorkingScopeAndWorkingSpaceIdAndWorkingStatus("GROUP", groupId, "WORKING");
-        return workflowMembers(candidates, null, null).stream().filter(actor -> groupId.equals(actor.groupId())).toList();
+        if (groupId == null)
+            return List.of();
+        var candidates = workingContexts.findByWorkingScopeAndWorkingSpaceIdAndWorkingStatus("GROUP", groupId,
+                "WORKING");
+        return workflowMembers(candidates, null, null).stream().filter(actor -> groupId.equals(actor.groupId()))
+                .toList();
     }
 
     @Override
@@ -182,18 +199,23 @@ public class MemberContextApiImpl implements MemberContextApi {
         var branch = branches.findActiveMerchantBranch(merchantId).orElseThrow(MemberContextApiImpl::denied);
         List<MemberWorkingContext> candidates = new ArrayList<>(
                 workingContexts.findByWorkingScopeAndWorkingSpaceIdAndWorkingStatus("MERCHANT", merchantId, "WORKING"));
-        if (branch.groupId() != null) candidates.addAll(
-                workingContexts.findByWorkingScopeAndWorkingSpaceIdAndWorkingStatus("GROUP", branch.groupId(), "WORKING"));
-        if (storeId != null) candidates.addAll(
-                workingContexts.findByWorkingScopeAndWorkingSpaceIdAndWorkingStatus("STORE", storeId, "WORKING"));
+        if (branch.groupId() != null)
+            candidates.addAll(
+                    workingContexts.findByWorkingScopeAndWorkingSpaceIdAndWorkingStatus("GROUP", branch.groupId(),
+                            "WORKING"));
+        if (storeId != null)
+            candidates.addAll(
+                    workingContexts.findByWorkingScopeAndWorkingSpaceIdAndWorkingStatus("STORE", storeId, "WORKING"));
         return workflowMembers(candidates, merchantId, storeId);
     }
 
-    private List<CurrentActorContext> workflowMembers(List<MemberWorkingContext> candidates, String merchantId, String storeId) {
+    private List<CurrentActorContext> workflowMembers(List<MemberWorkingContext> candidates, String merchantId,
+            String storeId) {
         List<CurrentActorContext> result = new ArrayList<>();
         for (var candidate : candidates) {
             try {
-                Membership member = repository.findById(candidate.getMemberId()).orElseThrow(MemberContextApiImpl::denied);
+                Membership member = repository.findById(candidate.getMemberId())
+                        .orElseThrow(MemberContextApiImpl::denied);
                 result.add(resolveWorkingContext(member, null, merchantId, storeId, memberIssuer));
             } catch (BusinessException ex) {
                 // Chỉ trả actor còn hiệu lực trong nhánh được yêu cầu.
@@ -228,9 +250,11 @@ public class MemberContextApiImpl implements MemberContextApi {
 
     @Override
     public Optional<String> findOwnActiveRoleId(CurrentActorContext current) {
-        if (isApprovedWorkflowActor(current)) return findWorkflowActiveRoleId(current);
+        if (isApprovedWorkflowActor(current))
+            return findWorkflowActiveRoleId(current);
         CurrentActorContext refreshed = refreshCurrentContext(current);
-        if (!refreshed.equals(current)) throw denied();
+        if (!refreshed.equals(current))
+            throw denied();
         return Optional.of(refreshed.roleId());
     }
 
@@ -254,7 +278,8 @@ public class MemberContextApiImpl implements MemberContextApi {
 
     private boolean isApprovedWorkflowActor(CurrentActorContext actor) {
         ApprovedExecutionActorApi provider = approvedActors.getIfAvailable();
-        if (provider == null || actor == null) return false;
+        if (provider == null || actor == null)
+            return false;
         var approved = provider.currentApprovedActor();
         return approved.isPresent() && actor.equals(resolveWorkflowMember(approved.get()));
     }
@@ -272,11 +297,15 @@ public class MemberContextApiImpl implements MemberContextApi {
     }
 
     private CurrentActorContext lockContext(CurrentActorContext supplied, boolean workflow) {
-        if (TransactionSynchronizationManager.isCurrentTransactionReadOnly()) throw denied();
+        if (TransactionSynchronizationManager.isCurrentTransactionReadOnly())
+            throw denied();
         CurrentActorContext current = workflow ? resolveWorkflowMember(supplied) : refreshCurrentContext(supplied);
-        if (!workflow && !current.equals(supplied)) throw denied();
-        if (current.merchantId() != null) merchants.lockActiveMerchant(current.merchantId());
-        if (current.groupId() != null && !"ACTIVE".equals(groups.lockById(current.groupId()).status())) throw denied();
+        if (!workflow && !current.equals(supplied))
+            throw denied();
+        if (current.merchantId() != null)
+            merchants.lockActiveMerchant(current.merchantId());
+        if (current.groupId() != null && !"ACTIVE".equals(groups.lockById(current.groupId()).status()))
+            throw denied();
         if (current.storeId() != null) {
             stores.lockActiveStore(current.storeId());
             bindings.lockActiveBinding(current.merchantId(), current.storeId());
@@ -287,22 +316,28 @@ public class MemberContextApiImpl implements MemberContextApi {
         var work = workingContexts.lockById(current.workingId()).orElseThrow(MemberContextApiImpl::denied);
         entityManager.refresh(work, LockModeType.PESSIMISTIC_WRITE);
         CurrentActorContext refreshed = workflow ? resolveWorkflowMember(current) : refreshCurrentContext(current);
-        if (!current.equals(refreshed)) throw denied();
+        if (!current.equals(refreshed))
+            throw denied();
         return refreshed;
     }
 
     private CurrentActorContext resolveWorkingContext(Membership member, MembershipDomain selector,
             String merchantId, String storeId, String issuer) {
-        if (!"ACTIVE".equals(member.status())) throw denied();
-        var candidates = workingContexts.findByMemberIdAndWorkingStatusIn(member.membershipId(), List.of("PENDING", "WORKING"));
-        if (candidates.size() != 1) throw denied();
+        if (!"ACTIVE".equals(member.status()))
+            throw denied();
+        var candidates = workingContexts.findByMemberIdAndWorkingStatusIn(member.membershipId(),
+                List.of("PENDING", "WORKING"));
+        if (candidates.size() != 1)
+            throw denied();
         var work = candidates.getFirst();
-        if (!"WORKING".equals(work.getWorkingStatus()) || work.getRoleId() == null || work.getRoleId().isBlank()) throw denied();
+        if (!"WORKING".equals(work.getWorkingStatus()) || work.getRoleId() == null || work.getRoleId().isBlank())
+            throw denied();
         try {
             var now = java.time.Instant.now();
             var start = WorkTermDates.start(work.getWorkingStart(), work.getTimeZoneId());
             var end = WorkTermDates.end(work.getWorkingStart(), work.getWorkingEnd(), work.getTimeZoneId());
-            if (now.isBefore(start) || (end != null && !now.isBefore(end))) throw denied();
+            if (now.isBefore(start) || (end != null && !now.isBefore(end)))
+                throw denied();
         } catch (IllegalArgumentException ex) {
             throw denied();
         }
@@ -310,33 +345,44 @@ public class MemberContextApiImpl implements MemberContextApi {
         String scope = work.getWorkingScope();
         String place = work.getWorkingSpaceId();
         boolean owner = "OWNER".equals(work.getMemberType());
-        if (!owner && !"STAFF".equals(work.getMemberType())) throw denied();
+        if (!owner && !"STAFF".equals(work.getMemberType()))
+            throw denied();
         MembershipDomain domain;
         String groupId;
         if ("GROUP".equals(scope)) {
             domain = MembershipDomain.GROUP;
             groupId = place;
-            if (groups.findById(place).filter(group -> "ACTIVE".equals(group.status())).isEmpty()) throw denied();
+            if (groups.findById(place).filter(group -> "ACTIVE".equals(group.status())).isEmpty())
+                throw denied();
             if (merchantId != null && branches.findActiveMerchantBranch(merchantId)
-                    .filter(branch -> place.equals(branch.groupId())).isEmpty()) throw denied();
+                    .filter(branch -> place.equals(branch.groupId())).isEmpty())
+                throw denied();
         } else if ("MERCHANT".equals(scope)) {
             domain = MembershipDomain.MERCHANT;
-            if (merchantId != null && !place.equals(merchantId)) throw denied();
+            if (merchantId != null && !place.equals(merchantId))
+                throw denied();
             merchantId = place;
             branches.findActiveMerchantBranch(place).orElseThrow(MemberContextApiImpl::denied);
             groupId = null;
         } else if ("STORE".equals(scope)) {
-            if (owner || (storeId != null && !place.equals(storeId))) throw denied();
-            if ("STORE".equals(work.getInvitationDomain())) domain = MembershipDomain.STORE;
-            else if ("MERCHANT".equals(work.getInvitationDomain())) domain = MembershipDomain.MERCHANT;
-            else throw denied();
+            if (owner || (storeId != null && !place.equals(storeId)))
+                throw denied();
+            if ("STORE".equals(work.getInvitationDomain()))
+                domain = MembershipDomain.STORE;
+            else if ("MERCHANT".equals(work.getInvitationDomain()))
+                domain = MembershipDomain.MERCHANT;
+            else
+                throw denied();
             var branch = branches.findActiveStoreBranch(place).orElseThrow(MemberContextApiImpl::denied);
-            if (merchantId != null && !merchantId.equals(branch.merchantId())) throw denied();
+            if (merchantId != null && !merchantId.equals(branch.merchantId()))
+                throw denied();
             merchantId = branch.merchantId();
             storeId = place;
             groupId = null;
-        } else throw denied();
-        // Fail-closed: chỉ cho phép selector khớp đúng MembershipDomain; ngoại lệ duy nhất là GROUP thao tác trong nhánh Merchant đã chỉ định.
+        } else
+            throw denied();
+        // Fail-closed: chỉ cho phép selector khớp đúng MembershipDomain; ngoại lệ duy
+        // nhất là GROUP thao tác trong nhánh Merchant đã chỉ định.
         if (selector != null && selector != domain) {
             boolean groupOperatingInMerchant = domain == MembershipDomain.GROUP
                     && selector == MembershipDomain.MERCHANT
@@ -349,9 +395,11 @@ public class MemberContextApiImpl implements MemberContextApi {
         MerchantStoreAssignmentApi.Binding binding = null;
         if (storeId != null) {
             String selectedMerchant = merchantId;
-            if (selectedMerchant == null || stores.findStatus(storeId) != StoreStatus.ACTIVE) throw denied();
+            if (selectedMerchant == null || stores.findStatus(storeId) != StoreStatus.ACTIVE)
+                throw denied();
             binding = bindings.findActiveAssignmentByStoreId(storeId)
-                    .filter(item -> selectedMerchant.equals(item.merchantId())).orElseThrow(MemberContextApiImpl::denied);
+                    .filter(item -> selectedMerchant.equals(item.merchantId()))
+                    .orElseThrow(MemberContextApiImpl::denied);
         }
         String type = domain.name() + (owner ? "_OWNER" : "_STAFF");
         return new CurrentActorContext(scope, member.subject(), member.membershipId(), merchantId, type, domain,
@@ -361,23 +409,29 @@ public class MemberContextApiImpl implements MemberContextApi {
     }
 
     @Override
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY)
     public String lockAuthenticatedGroupOwnerForStatus(String groupId) {
         var jwt = requireMemberJwt();
         var member = repository.findBySubject(jwt.getSubject()).orElseThrow(MemberContextApiImpl::denied);
-        var locked = repository.lockMember(member.membershipId(), jwt.getSubject()).orElseThrow(MemberContextApiImpl::denied);
-        entityManager.refresh(locked, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
-        if (!"ACTIVE".equals(locked.status())) throw denied();
+        var locked = repository.lockMember(member.membershipId(), jwt.getSubject())
+                .orElseThrow(MemberContextApiImpl::denied);
+        entityManager.refresh(locked, LockModeType.PESSIMISTIC_WRITE);
+        if (!"ACTIVE".equals(locked.status()))
+            throw denied();
         var current = workingContexts.findByMemberIdAndWorkingStatusIn(locked.membershipId(), List.of("WORKING"));
-        if (current.size() != 1) throw denied();
-        var work = workingContexts.lockById(current.getFirst().getWorkingId()).orElseThrow(MemberContextApiImpl::denied);
-        entityManager.refresh(work, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        if (current.size() != 1)
+            throw denied();
+        var work = workingContexts.lockById(current.getFirst().getWorkingId())
+                .orElseThrow(MemberContextApiImpl::denied);
+        entityManager.refresh(work, LockModeType.PESSIMISTIC_WRITE);
         if (!"WORKING".equals(work.getWorkingStatus()) || !"OWNER".equals(work.getMemberType())
-                || !"GROUP".equals(work.getWorkingScope()) || !groupId.equals(work.getWorkingSpaceId())) throw denied();
-        var now = java.time.Instant.now();
+                || !"GROUP".equals(work.getWorkingScope()) || !groupId.equals(work.getWorkingSpaceId()))
+            throw denied();
+        var now = Instant.now();
         var end = WorkTermDates.end(work.getWorkingStart(), work.getWorkingEnd(), work.getTimeZoneId());
         if (now.isBefore(WorkTermDates.start(work.getWorkingStart(), work.getTimeZoneId()))
-                || (end != null && !now.isBefore(end))) throw denied();
+                || (end != null && !now.isBefore(end)))
+            throw denied();
         return locked.membershipId();
     }
 }

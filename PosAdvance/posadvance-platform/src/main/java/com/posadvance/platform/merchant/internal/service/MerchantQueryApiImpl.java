@@ -50,7 +50,8 @@ import java.util.Set;
 /**
  * Triển khai truy vấn Merchant và binding tổ chức do Merchant sở hữu.
  *
- * <p>Dữ liệu Store đọc qua {@link StoreQueryApi}, dữ liệu Membership qua
+ * <p>
+ * Dữ liệu Store đọc qua {@link StoreQueryApi}, dữ liệu Membership qua
  * public API của Membership module; không truy cập internal của module khác.
  * Hai API phân công của Membership được nạp lười qua {@link ObjectProvider}
  * vì implementation của chúng phụ thuộc ngược vào {@link MerchantQueryApi},
@@ -233,7 +234,8 @@ public class MerchantQueryApiImpl implements MerchantQueryApi {
     @Override
     @Transactional(readOnly = true)
     public Optional<String> findGroupId(String merchantId) {
-        if (merchantId == null || merchantId.isBlank()) return Optional.empty();
+        if (merchantId == null || merchantId.isBlank())
+            return Optional.empty();
         String activeGroup = null;
         for (var assignment : groupAssignments.findByMerchantIdOrderByApprovedAtDesc(merchantId)) {
             if (assignment.getStatus() == null || (!ACTIVE.equals(assignment.getStatus())
@@ -241,7 +243,8 @@ public class MerchantQueryApiImpl implements MerchantQueryApi {
                 throw new BusinessException("MERCHANT_GROUP_STATE_INVALID", HttpStatus.CONFLICT);
             }
             if (ACTIVE.equals(assignment.getStatus())) {
-                if (activeGroup != null) throw new BusinessException("MERCHANT_GROUP_CONFLICT", HttpStatus.CONFLICT);
+                if (activeGroup != null)
+                    throw new BusinessException("MERCHANT_GROUP_CONFLICT", HttpStatus.CONFLICT);
                 activeGroup = assignment.getGroupId();
             }
         }
@@ -322,8 +325,8 @@ public class MerchantQueryApiImpl implements MerchantQueryApi {
             return Map.of();
         }
         Map<String, StoreQueryDto> result = new LinkedHashMap<>();
-        stores.findStoresByIds(ownerByStoreId.keySet()).forEach((storeId, store) ->
-                result.put(storeId, toStoreQueryDto(ownerByStoreId.get(storeId), store)));
+        stores.findStoresByIds(ownerByStoreId.keySet())
+                .forEach((storeId, store) -> result.put(storeId, toStoreQueryDto(ownerByStoreId.get(storeId), store)));
         return result;
     }
 
@@ -374,29 +377,43 @@ public class MerchantQueryApiImpl implements MerchantQueryApi {
     @Override
     @Transactional(readOnly = true)
     public boolean isStoreAssignedAndActive(String membershipId, String storeId) {
-        Optional<String> merchantId = owningMerchantId(storeId);
-        if (merchantId.isEmpty() || !isStoreActive(merchantId.get(), storeId)) {
+        Optional<String> merchantIdOpt = owningMerchantId(storeId);
+        if (merchantIdOpt.isEmpty()) {
             return false;
         }
-        boolean membershipActive = hasText(membershipId) && members.findById(membershipId)
+
+        String merchantId = merchantIdOpt.get();
+        if (!isActiveMerchantBranch(merchantId) || stores.findStatus(storeId) != StoreStatus.ACTIVE) {
+            return false;
+        }
+
+        if (!hasText(membershipId)) {
+            return false;
+        }
+
+        boolean membershipActive = members.findById(membershipId)
                 .filter(member -> ACTIVE.equals(member.status()))
                 .isPresent();
         if (!membershipActive) {
             return false;
         }
+
         boolean merchantAssignment = merchantAssignments.getObject()
-                .findWorkingMerchantAssignment(membershipId, merchantId.get())
+                .findWorkingMerchantAssignment(membershipId, merchantId)
                 .isPresent();
         if (merchantAssignment) {
             return true;
         }
-        // Phân công Store trực tiếp chỉ kiểm chứng được cho chính actor đã
-        // xác minh; Membership khác không có contract đọc tương đương nên
-        // fail-closed thay vì suy diễn từ nhãn vai trò.
+
         try {
             CurrentActorContext actor = actors.current();
-            return actor != null && membershipId.equals(actor.membershipId())
-                    && storeAssignments.getObject().findCurrentWorkingStoreIds().contains(storeId);
+            if (actor == null || !membershipId.equals(actor.membershipId())) {
+                return false;
+            }
+            if ("GROUP".equals(actor.membershipScope()) && actorBranchMerchantIds().contains(merchantId)) {
+                return true;
+            }
+            return storeAssignments.getObject().findCurrentWorkingStoreIds().contains(storeId);
         } catch (RuntimeException ex) {
             return false;
         }

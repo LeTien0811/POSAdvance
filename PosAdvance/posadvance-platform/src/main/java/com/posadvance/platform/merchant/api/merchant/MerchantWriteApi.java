@@ -3,7 +3,6 @@ package com.posadvance.platform.merchant.api.merchant;
 import com.posadvance.platform.merchant.api.dto.CreateMerchantRequest;
 import com.posadvance.platform.merchant.api.dto.MerchantSummaryDto;
 import com.posadvance.platform.merchant.api.dto.UpdateMerchantRequest;
-import com.posadvance.platform.merchant.internal.entity.Merchant;
 
 public interface MerchantWriteApi {
     MerchantSummaryDto createMerchant(CreateMerchantRequest request);
@@ -12,4 +11,4 @@ public interface MerchantWriteApi {
     void requireCreatedForBootstrap(String merchantId, String subject);
 
     MerchantSummaryDto updateMerchant(String merchantId, UpdateMerchantRequest request);
-} 
+}

@@ -4,8 +4,11 @@ import com.posadvance.platform.authorization.api.AuthorizationApi;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.common.security.SecurityUtils;
 import com.posadvance.platform.group.api.GroupQueryApi;
 import com.posadvance.platform.group.api.GroupWriteApi;
+import com.posadvance.platform.merchant.api.dto.CreateMerchantRequest;
+import com.posadvance.platform.merchant.api.dto.MerchantSummaryDto;
 import com.posadvance.platform.merchant.api.merchant.MerchantGroupAssignmentApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantQueryApi;
 import com.posadvance.platform.merchant.internal.entity.MerchantGroupAssignment;
@@ -30,8 +33,8 @@ public class MerchantGroupAssignmentApiImpl implements MerchantGroupAssignmentAp
 
     @Override
     @Transactional
-    public com.posadvance.platform.merchant.api.dto.MerchantSummaryDto createChildMerchant(String groupId,
-            com.posadvance.platform.merchant.api.dto.CreateMerchantRequest request) {
+    public MerchantSummaryDto createChildMerchant(String groupId,
+            CreateMerchantRequest request) {
         var actor = actors.current();
         if (actor == null || !"GROUP".equals(actor.membershipScope()) || !Objects.equals(groupId, actor.groupId())) {
             throw new BusinessException("GROUP_MERCHANT_CREATION_DENIED", HttpStatus.FORBIDDEN);
@@ -42,7 +45,8 @@ public class MerchantGroupAssignmentApiImpl implements MerchantGroupAssignmentAp
                 || !"ACTIVE".equals(groups.lockById(groupId).status())) {
             throw new BusinessException("GROUP_MERCHANT_CREATION_DENIED", HttpStatus.FORBIDDEN);
         }
-        // The Merchant is new in this transaction, so it has no existing binding or concurrent writer.
+        // The Merchant is new in this transaction, so it has no existing binding or
+        // concurrent writer.
         var created = merchantWriter.createMerchant(request);
         merchantWriter.requireCreatedForBootstrap(created.merchantId(), actor.subject());
         assignments.saveAndFlush(MerchantGroupAssignment.builder().merchantId(created.merchantId())
@@ -53,7 +57,7 @@ public class MerchantGroupAssignmentApiImpl implements MerchantGroupAssignmentAp
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void linkForSetup(String merchantId, String groupId, String memberId) {
-        var jwt = com.posadvance.platform.common.security.SecurityUtils.requireAuthenticatedJwt();
+        var jwt = SecurityUtils.requireAuthenticatedJwt();
         groupWriter.requireCreatedForSetup(groupId, memberId);
         merchantWriter.requireCreatedForBootstrap(merchantId, jwt.getSubject());
         if (assignments.existsByMerchantIdAndStatus(merchantId, "ACTIVE")) {
@@ -85,7 +89,8 @@ public class MerchantGroupAssignmentApiImpl implements MerchantGroupAssignmentAp
         if (assignments.existsByMerchantIdAndStatus(merchantId, "ACTIVE")) {
             throw new BusinessException("MERCHANT_ALREADY_IN_GROUP", HttpStatus.CONFLICT);
         }
-        assignments.saveAndFlush(MerchantGroupAssignment.builder().merchantId(merchantId).groupId(groupId).status("ACTIVE")
-                .approvedByMembershipId(actor.membershipId()).build());
+        assignments
+                .saveAndFlush(MerchantGroupAssignment.builder().merchantId(merchantId).groupId(groupId).status("ACTIVE")
+                        .approvedByMembershipId(actor.membershipId()).build());
     }
 }

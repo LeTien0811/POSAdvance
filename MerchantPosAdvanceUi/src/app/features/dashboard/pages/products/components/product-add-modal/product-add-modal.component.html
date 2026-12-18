@@ -36,50 +36,7 @@
         <label for="product-base-unit" class="text-sm font-bold text-greyScale-900">
           Đơn vị cơ bản <span class="text-alertError-100">*</span>
         </label>
-        <input
-          id="product-base-unit"
-          type="text"
-          list="baseUnitSuggestions"
-          [ngModel]="baseUnit()"
-          (ngModelChange)="baseUnit.set($event)"
-          class="w-full px-3 py-2 border border-greyScale-200 rounded-lg text-sm text-greyScale-900 placeholder-greyScale-400 focus:outline-none focus:border-primary-100 focus:ring-1 focus:ring-primary-100 transition-colors"
-          placeholder="Ví dụ: Lốc, Thùng, Hộp..."
-        />
-        <datalist id="baseUnitSuggestions">
-          <!-- 1. Đồ uống & Chất lỏng -->
-          <option value="Chai"></option>
-          <option value="Lon"></option>
-          <option value="Hộp"></option>
-          <option value="Ly"></option>
-          <option value="Cốc"></option>
-          <option value="Bình"></option>
-
-          <!-- 2. Thực phẩm đóng gói & Đồ ăn vặt -->
-          <option value="Gói"></option>
-          <option value="Bịch"></option>
-          <option value="Cây"></option>
-          <option value="Thỏi"></option>
-          <option value="Thanh"></option>
-          <option value="Cái"></option>
-          <option value="Lốc"></option>
-          <option value="Thùng"></option>
-
-          <!-- 3. Cân đo đong đếm -->
-          <option value="Kg"></option>
-          <option value="Ký"></option>
-          <option value="Gram"></option>
-          <option value="Lạng"></option>
-          <option value="Bó"></option>
-          <option value="Nải"></option>
-
-          <!-- 4. Gia dụng & Tạp phẩm -->
-          <option value="Cuộn"></option>
-          <option value="Tuýp"></option>
-          <option value="Cục"></option>
-          <option value="Bánh"></option>
-          <option value="Chiếc"></option>
-          <option value="Đôi"></option>
-        </datalist>
+        <app-product-unit-select inputId="product-base-unit" [value]="baseUnit()" (valueChange)="baseUnit.set($event)" />
       </div>
 
       <div class="flex flex-col gap-1">

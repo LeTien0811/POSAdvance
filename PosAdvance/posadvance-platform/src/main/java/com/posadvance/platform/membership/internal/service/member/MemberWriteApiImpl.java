@@ -9,6 +9,9 @@ import com.posadvance.platform.membership.internal.repository.membership.Members
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.beans.factory.annotation.Value;
+
+import java.util.List;
+
 import org.keycloak.admin.client.Keycloak;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -46,9 +49,8 @@ class MemberWriteApiImpl implements MemberWriteApi {
             throw new BusinessException("OWNER_IDENTITY_REQUIRED", HttpStatus.FORBIDDEN);
         }
 
-        if (!Boolean.TRUE.equals(jwt.getClaimAsBoolean("email_verified"))) {
-            throw new BusinessException("EMAIL_VERIFICATION_REQUIRED", HttpStatus.FORBIDDEN);
-        }
+        SecurityUtils.requireVerifiedEmail();
+
         String email = jwt.getClaimAsString("email");
         if (email == null || email.isBlank()) {
             throw new BusinessException("USER_CONTEXT_IS_WRONG", HttpStatus.BAD_REQUEST);
@@ -72,8 +74,15 @@ class MemberWriteApiImpl implements MemberWriteApi {
 
         String verifiedFirstName = firstName;
         String verifiedLastName = lastName;
-        return identities.withinUsers(java.util.List.of(subject), () -> memberships.upsertVerifiedIdentity(subject,
-                verifiedFirstName, verifiedLastName, fullName, email, allowInactiveOwner));
+        return identities.withinUsers(
+                List.of(subject),
+                () -> memberships.upsertVerifiedIdentity(
+                        subject,
+                        verifiedFirstName,
+                        verifiedLastName,
+                        fullName,
+                        email,
+                        allowInactiveOwner));
     }
 
     @Override

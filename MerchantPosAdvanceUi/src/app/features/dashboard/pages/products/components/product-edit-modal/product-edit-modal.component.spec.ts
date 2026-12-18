@@ -1,3 +1,5 @@
+import { of } from 'rxjs';
+import { UnitOfMeasureService } from '../../../../../../core/services/products/unit-of-measure.service';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ProductEditModalComponent } from './product-edit-modal.component';
 import { Product } from '../../../../../../shared/interfaces/product.interface';
@@ -21,6 +23,7 @@ describe('ProductEditModalComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [ProductEditModalComponent],
+      providers: [{ provide: UnitOfMeasureService, useValue: { listCanonicalUnits: () => of([]) } }],
     }).compileComponents();
 
     fixture = TestBed.createComponent(ProductEditModalComponent);

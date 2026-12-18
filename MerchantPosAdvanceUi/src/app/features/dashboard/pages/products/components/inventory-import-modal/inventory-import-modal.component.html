@@ -1,231 +1,194 @@
 <app-modal title="Tạo phiếu nhập kho" [isOpen]="isOpen" (closed)="cancel.emit()">
-  <div class="w-full md:min-w-[740px] lg:min-w-[880px] space-y-4">
+  <div class="w-full  space-y-4">
     @if (error()) {
-      <p class="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-alertError-200" role="alert">
-        {{ error() }}
-      </p>
+    <p class="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-alertError-200" role="alert">
+      {{ error() }}
+    </p>
     }
     @if (busy()) {
-      <p class="text-sm text-primary-300 font-medium" role="status">Đang xử lý...</p>
+    <p class="text-sm text-primary-300 font-medium" role="status">Đang xử lý...</p>
     }
 
     @if (!attempted()) {
-      @if (!storeId) {
-        <p class="p-3 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-800" role="alert">
-          Vui lòng chọn cửa hàng trước khi tạo phiếu.
-        </p>
-      }
+    @if (!storeId) {
+    <p class="p-3 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-800" role="alert">
+      Vui lòng chọn cửa hàng trước khi tạo phiếu.
+    </p>
+    }
 
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <!-- Cột trái: Thông tin phiếu & Nhà cung cấp -->
-        <div class="lg:col-span-5 space-y-3 p-4 rounded-xl bg-greyScale-25 border border-greyScale-100">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label class="block text-xs font-semibold text-greyScale-700">
-              Số phiếu
-              <input
-                class="mt-1 block w-full rounded-lg border border-greyScale-200 bg-greyScale-50 px-3 py-2 text-sm font-mono text-greyScale-800"
-                [value]="receiptNo()"
-                readonly
-              />
-            </label>
+    <div class="space-y-4">
+      <div class="space-y-3 p-4 rounded-xl bg-greyScale-25 border border-greyScale-100">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <label class="block text-xs font-semibold text-greyScale-700">
+            Số phiếu
+            <input
+              class="mt-1 block w-full rounded-lg border border-greyScale-200 bg-greyScale-50 px-3 py-2 text-sm font-mono text-greyScale-800"
+              [value]="receiptNo()" readonly />
+          </label>
 
-            <label class="block text-xs font-semibold text-greyScale-700">
-              Loại phiếu
-              <select
-                class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
-                [(ngModel)]="receiptType"
-              >
-                <option value="PURCHASE">Nhập mua hàng</option>
-                <option value="OPENING_BALANCE">Nhập tồn đầu kỳ</option>
-              </select>
-            </label>
-          </div>
+          <label class="block text-xs font-semibold text-greyScale-700">
+            Loại phiếu
+            <select
+              class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
+              [(ngModel)]="receiptType">
+              <option value="PURCHASE">Nhập mua hàng</option>
+              <option value="OPENING_BALANCE">Nhập tồn đầu kỳ</option>
+            </select>
+          </label>
 
           @if (receiptType === 'PURCHASE') {
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <label class="block text-xs font-semibold text-greyScale-700 sm:col-span-2">
-                Nhà cung cấp
-                <input
-                  class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
-                  [(ngModel)]="supplierName"
-                />
-              </label>
-
-              <label class="block text-xs font-semibold text-greyScale-700">
-                Mã số thuế NCC
-                <input
-                  class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
-                  [(ngModel)]="supplierTaxCode"
-                />
-              </label>
-
-              <label class="block text-xs font-semibold text-greyScale-700">
-                Số hóa đơn
-                <input
-                  class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
-                  [(ngModel)]="supplierInvoiceNumber"
-                />
-              </label>
-
-              <label class="block text-xs font-semibold text-greyScale-700 sm:col-span-2">
-                Ngày hóa đơn
-                <input
-                  type="date"
-                  class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
-                  [(ngModel)]="supplierInvoiceDate"
-                />
-              </label>
-            </div>
+          <label class="block text-xs font-semibold text-greyScale-700 lg:col-span-2">
+            Nhà cung cấp
+            <input
+              class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
+              [(ngModel)]="supplierName" />
+          </label>
+          } @else {
+          <label class="block text-xs font-semibold text-greyScale-700 lg:col-span-2">
+            Ghi chú
+            <input
+              class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
+              [(ngModel)]="notes" />
+          </label>
           }
+        </div>
+
+        @if (receiptType === 'PURCHASE') {
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <label class="block text-xs font-semibold text-greyScale-700">
+            Mã số thuế NCC
+            <input
+              class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
+              [(ngModel)]="supplierTaxCode" />
+          </label>
+
+          <label class="block text-xs font-semibold text-greyScale-700">
+            Số hóa đơn
+            <input
+              class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
+              [(ngModel)]="supplierInvoiceNumber" />
+          </label>
+
+          <label class="block text-xs font-semibold text-greyScale-700">
+            Ngày hóa đơn
+            <input type="date"
+              class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
+              [(ngModel)]="supplierInvoiceDate" />
+          </label>
 
           <label class="block text-xs font-semibold text-greyScale-700">
             Ghi chú
             <input
               class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
-              [(ngModel)]="notes"
-            />
+              [(ngModel)]="notes" />
           </label>
         </div>
+        }
+      </div>
 
-        <!-- Cột phải: Chọn sản phẩm & Danh sách hàng nhập -->
-        <div class="lg:col-span-7 space-y-3">
-          <div class="p-4 rounded-xl bg-white border border-greyScale-100 space-y-3">
-            <div class="flex items-end gap-2">
-              <label class="flex-1 block text-xs font-semibold text-greyScale-700">
-                Tìm sản phẩm
-                <input
-                  #keyword
-                  placeholder="Nhập tên hoặc mã sản phẩm..."
-                  class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
-                  (keydown.enter)="search(keyword.value)"
-                />
-              </label>
-              <button
-                type="button"
-                class="px-4 py-2 rounded-lg border border-greyScale-200 bg-greyScale-50 hover:bg-greyScale-100 text-sm font-medium text-greyScale-800 transition cursor-pointer shrink-0"
-                [disabled]="busy()"
-                (click)="search(keyword.value)"
-              >
-                Tìm
-              </button>
-            </div>
+      <div class="p-4 rounded-xl bg-white border border-greyScale-100 space-y-3">
+        <div class="flex items-end gap-2">
+          <label class="flex-1 block text-xs font-semibold text-greyScale-700">
+            Tìm sản phẩm
+            <input #keyword placeholder="Nhập tên hoặc mã sản phẩm..."
+              class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
+              (keydown.enter)="search(keyword.value)" />
+          </label>
+          <button type="button"
+            class="px-4 py-2 rounded-lg border border-greyScale-200 bg-greyScale-50 hover:bg-greyScale-100 text-sm font-medium text-greyScale-800 transition cursor-pointer shrink-0"
+            [disabled]="busy()" (click)="search(keyword.value)">
+            Tìm
+          </button>
+        </div>
 
-            <label class="block text-xs font-semibold text-greyScale-700">
-              Sản phẩm
-              <select
-                class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
-                [ngModel]="productId()"
-                (ngModelChange)="productId.set($event)"
-              >
-                <option value="">Chọn sản phẩm</option>
-                @for (product of products(); track product.productId) {
-                  <option [value]="product.productId">{{ product.name }}</option>
-                }
-              </select>
-            </label>
-
-            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-              <label class="sm:col-span-4 block text-xs font-semibold text-greyScale-700">
-                Số lượng
-                <input
-                  type="number"
-                  min="0.0001"
-                  step="any"
-                  class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm font-mono text-greyScale-900 focus:outline-none focus:border-primary-300"
-                  [ngModel]="quantity()"
-                  (ngModelChange)="quantity.set($event)"
-                />
-              </label>
-
-              <label class="sm:col-span-4 block text-xs font-semibold text-greyScale-700">
-                Đơn giá vốn
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm font-mono text-greyScale-900 focus:outline-none focus:border-primary-300"
-                  [ngModel]="unitCost()"
-                  (ngModelChange)="unitCost.set($event)"
-                />
-              </label>
-
-              <div class="sm:col-span-4">
-                <button
-                  type="button"
-                  class="w-full px-3 py-2 rounded-lg border border-primary-200 bg-primary-50 hover:bg-primary-100 text-sm font-semibold text-primary-500 transition cursor-pointer"
-                  [disabled]="busy()"
-                  (click)="addItem()"
-                >
-                  + Thêm vào phiếu
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Danh sách sản phẩm đã thêm -->
-          <div class="rounded-xl border border-greyScale-100 bg-white overflow-hidden">
-            <div class="px-4 py-2.5 bg-greyScale-25 border-b border-greyScale-100 flex items-center justify-between text-xs font-semibold text-greyScale-700">
-              <span>Danh sách mặt hàng ({{ items().length }})</span>
-            </div>
-            <div class="divide-y divide-greyScale-100 max-h-48 overflow-y-auto">
-              @for (item of items(); track item.merchantProductId; let index = $index) {
-                <div class="px-4 py-2.5 flex items-center justify-between gap-3 text-sm hover:bg-greyScale-25">
-                  <span class="font-medium text-greyScale-900 truncate">{{ item.name }}</span>
-                  <div class="flex items-center gap-3 shrink-0">
-                    <span class="font-mono text-xs text-greyScale-700">
-                      {{ item.quantityReceived }} × {{ item.unitCost }}
-                    </span>
-                    <button
-                      type="button"
-                      (click)="removeItem(index)"
-                      class="px-2 py-1 rounded text-xs font-medium text-alertError-200 hover:bg-red-50 transition cursor-pointer"
-                    >
-                      Xóa
-                    </button>
-                  </div>
-                </div>
-              } @empty {
-                <p class="px-4 py-6 text-center text-xs text-greyScale-500">
-                  Chưa có sản phẩm nào trong phiếu.
-                </p>
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <label class="sm:col-span-5 block text-xs font-semibold text-greyScale-700">
+            Sản phẩm
+            <select
+              class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
+              [ngModel]="productId()" (ngModelChange)="productId.set($event)">
+              <option value="">Chọn sản phẩm</option>
+              @for (product of products(); track product.productId) {
+              <option [value]="product.productId">{{ product.name }}</option>
               }
-            </div>
+            </select>
+          </label>
+
+          <label class="sm:col-span-2 block text-xs font-semibold text-greyScale-700">
+            Số lượng
+            <input type="number" min="0.0001" step="any"
+              class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm font-mono text-greyScale-900 focus:outline-none focus:border-primary-300"
+              [ngModel]="quantity()" (ngModelChange)="quantity.set($event)" />
+          </label>
+
+          <label class="sm:col-span-2 block text-xs font-semibold text-greyScale-700">
+            Đơn giá vốn
+            <input type="number" min="0" step="any"
+              class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm font-mono text-greyScale-900 focus:outline-none focus:border-primary-300"
+              [ngModel]="unitCost()" (ngModelChange)="unitCost.set($event)" />
+          </label>
+
+          <div class="sm:col-span-3">
+            <button type="button"
+              class="w-full px-3 py-2 rounded-lg border border-primary-200 bg-primary-50 hover:bg-primary-100 text-sm font-semibold text-primary-500 transition cursor-pointer"
+              [disabled]="busy()" (click)="addItem()">
+              + Thêm vào phiếu
+            </button>
           </div>
         </div>
       </div>
 
-      <div class="flex justify-end pt-2 border-t border-greyScale-100">
-        <button
-          type="button"
-          class="px-5 py-2.5 rounded-lg bg-primary-300 hover:bg-primary-400 text-white text-sm font-semibold disabled:opacity-50 transition cursor-pointer shadow-xs"
-          [disabled]="busy() || !storeId || !valid()"
-          (click)="create()"
-        >
-          Tạo phiếu nháp
-        </button>
+      <div class="rounded-xl border border-greyScale-100 bg-white overflow-hidden">
+        <div
+          class="px-4 py-2.5 bg-greyScale-25 border-b border-greyScale-100 flex items-center justify-between text-xs font-semibold text-greyScale-700">
+          <span>Danh sách mặt hàng ({{ items().length }})</span>
+        </div>
+        <div class="divide-y divide-greyScale-100 max-h-56 overflow-y-auto">
+          @for (item of items(); track item.merchantProductId; let index = $index) {
+          <div class="px-4 py-2.5 flex items-center justify-between gap-3 text-sm hover:bg-greyScale-25">
+            <span class="font-medium text-greyScale-900 truncate">{{ item.name }}</span>
+            <div class="flex items-center gap-3 shrink-0">
+              <span class="font-mono text-xs text-greyScale-700">
+                {{ item.quantityReceived }} × {{ item.unitCost }}
+              </span>
+              <button type="button" (click)="removeItem(index)"
+                class="px-2 py-1 rounded text-xs font-medium text-alertError-200 hover:bg-red-50 transition cursor-pointer">
+                Xóa
+              </button>
+            </div>
+          </div>
+          } @empty {
+          <p class="px-4 py-6 text-center text-xs text-greyScale-500">
+            Chưa có sản phẩm nào trong phiếu.
+          </p>
+          }
+        </div>
       </div>
+    </div>
+
+    <div class="flex justify-end pt-2 border-t border-greyScale-100">
+      <button type="button"
+        class="px-5 py-2.5 rounded-lg bg-primary-300 hover:bg-primary-400 text-white text-sm font-semibold disabled:opacity-50 transition cursor-pointer shadow-xs"
+        [disabled]="busy() || !storeId || !valid()" (click)="create()">
+        Tạo phiếu nháp
+      </button>
+    </div>
     } @else {
-      <div class="flex flex-wrap items-center gap-3 p-4 rounded-xl bg-greyScale-25 border border-greyScale-100">
-        <button
-          type="button"
-          class="px-4 py-2 rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-sm font-medium text-greyScale-800 cursor-pointer transition"
-          [disabled]="busy()"
-          (click)="inspect()"
-        >
-          Kiểm tra phiếu
-        </button>
-        @if (receipt(); as result) {
-          <span class="text-sm font-medium text-greyScale-700">Trạng thái: {{ result.status }}</span>
-          <button
-            type="button"
-            class="px-4 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white text-sm font-semibold cursor-pointer transition"
-            [disabled]="busy()"
-            (click)="post()"
-          >
-            {{ result.status === 'POSTED' ? 'Hoàn tất' : 'Ghi sổ' }}
-          </button>
-        }
-      </div>
+    <div class="flex flex-wrap items-center gap-3 p-4 rounded-xl bg-greyScale-25 border border-greyScale-100">
+      <button type="button"
+        class="px-4 py-2 rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-sm font-medium text-greyScale-800 cursor-pointer transition"
+        [disabled]="busy()" (click)="inspect()">
+        Kiểm tra phiếu
+      </button>
+      @if (receipt(); as result) {
+      <span class="text-sm font-medium text-greyScale-700">Trạng thái: {{ result.status }}</span>
+      <button type="button"
+        class="px-4 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white text-sm font-semibold cursor-pointer transition"
+        [disabled]="busy()" (click)="post()">
+        {{ result.status === 'POSTED' ? 'Hoàn tất' : 'Ghi sổ' }}
+      </button>
+      }
+    </div>
     }
   </div>
 </app-modal>

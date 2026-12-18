@@ -1,3 +1,4 @@
+import { ProductUnitSelectComponent } from '../product-unit-select/product-unit-select.component';
 import { Component, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AppModalComponent } from '../../../../../../shared/components/app-modal/app-modal.component';
@@ -22,7 +23,7 @@ export interface ProductDraft {
 
 @Component({
   selector: 'app-product-add-modal',
-  imports: [FormsModule, AppModalComponent, SearchSelectComponent],
+  imports: [ProductUnitSelectComponent, FormsModule, AppModalComponent, SearchSelectComponent],
   templateUrl: './product-add-modal.component.html',
 })
 export class ProductAddModalComponent {

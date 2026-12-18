@@ -59,22 +59,9 @@
         <label for="edit-prod-unit" class="text-xs font-semibold text-greyScale-800">
           Đơn vị tính <span class="text-red-500">*</span>
         </label>
-        <input
-          id="edit-prod-unit"
-          type="text"
-          list="edit-unit-suggestions"
-          formControlName="unitCode"
-          placeholder="Ví dụ: PCS, Chai, Lon, Kg..."
-          class="w-full px-3 py-2 text-sm rounded-lg border border-greyScale-200 focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300 transition uppercase"
-          [ngClass]="{
-            'border-red-400': form.get('unitCode')?.invalid && form.get('unitCode')?.touched,
-          }"
-        />
-        <datalist id="edit-unit-suggestions">
-          @for (u of unitSuggestions; track u) {
-            <option [value]="u"></option>
-          }
-        </datalist>
+        <app-product-unit-select inputId="edit-prod-unit" [value]="form.controls['unitCode'].value"
+          [existingCode]="product()?.unitCode || product()?.baseUnit || ''"
+          (valueChange)="form.controls['unitCode'].setValue($event)" />
         @if (form.get('unitCode')?.invalid && form.get('unitCode')?.touched) {
           <span class="text-xs text-red-600">Đơn vị tính là bắt buộc.</span>
         }

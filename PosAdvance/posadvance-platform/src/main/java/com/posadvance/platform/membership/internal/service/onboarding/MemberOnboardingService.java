@@ -64,12 +64,14 @@ public class MemberOnboardingService implements MemberOnboardingApi {
 
         var user = new MerchantSessionResponse.UserInfoDto(identity.name(), verifiedIdentity.email());
 
-        if (member.isEmpty()) return noWorkspace(user, pending);
+        if (member.isEmpty())
+            return noWorkspace(user, pending);
         var identityMember = member.get();
         var currentWork = workings.findByMemberIdAndWorkingStatusIn(memberId, List.of("PENDING", "WORKING"));
         if (currentWork.size() > 1 || (!"ACTIVE".equals(identityMember.status())
                 && !("INACTIVE".equals(identityMember.status()) && currentWork.isEmpty()
-                        && memberContexts.findById(memberId).filter(item -> "WORK_ENDED".equals(item.statusReason())).isPresent()))) {
+                        && memberContexts.findById(memberId).filter(item -> "WORK_ENDED".equals(item.statusReason()))
+                                .isPresent()))) {
             return response("ACCOUNT_RESTRICTED", "Không thể xác nhận công việc hiện tại", user, List.of());
         }
         if (currentWork.isEmpty()) {
@@ -82,7 +84,8 @@ public class MemberOnboardingService implements MemberOnboardingApi {
         if ("PENDING".equals(working.getWorkingStatus())) {
             return response("WORKING_PENDING", "Công việc chưa được kích hoạt", user, pending);
         }
-        if ("GROUP".equals(working.getWorkingScope())) return groupSession(user, pending);
+        if ("GROUP".equals(working.getWorkingScope()))
+            return groupSession(user, pending);
 
         CurrentActorContext actor;
         try {
@@ -113,7 +116,8 @@ public class MemberOnboardingService implements MemberOnboardingApi {
         var merchant = merchants.findById(actor.merchantId()).filter(m -> m.isActive())
                 .orElseThrow(this::invalidWorkspace);
 
-        // Công bố đầy đủ membershipDomain và storeId đã xác minh từ WorkingContext để client không tự suy luận.
+        // Công bố đầy đủ membershipDomain và storeId đã xác minh từ WorkingContext để
+        // client không tự suy luận.
         var workspace = new MerchantWorkspaceResponse(merchant.merchantId(), merchant.displayName(),
                 actor.membershipId(), actor.membershipType(), actor.membershipDomain(), actor.storeId());
 
@@ -122,7 +126,8 @@ public class MemberOnboardingService implements MemberOnboardingApi {
                 .workspaces(List.of(workspace)).invitations(pending).build();
     }
 
-    private MerchantSessionResponse groupSession(MerchantSessionResponse.UserInfoDto user, List<PendingInvitation> pending) {
+    private MerchantSessionResponse groupSession(MerchantSessionResponse.UserInfoDto user,
+            List<PendingInvitation> pending) {
         CurrentActorContext actor;
         try {
             actor = contexts.initMemberContext();
@@ -133,7 +138,8 @@ public class MemberOnboardingService implements MemberOnboardingApi {
             return response("ACCOUNT_RESTRICTED", "Không thể xác nhận công việc Group", user, List.of());
         }
         var group = groups.findById(actor.groupId()).filter(item -> "ACTIVE".equals(item.status()));
-        if (group.isEmpty()) return response("ACCOUNT_RESTRICTED", "Group không hoạt động", user, List.of());
+        if (group.isEmpty())
+            return response("ACCOUNT_RESTRICTED", "Group không hoạt động", user, List.of());
         boolean authorized = false;
         for (var permission : permissions.findOwnActivePermissions(actor)) {
             var decision = authorization.author(permission.getCode(), "GROUP", actor.groupId(), null, actor.subject());
@@ -142,15 +148,19 @@ public class MemberOnboardingService implements MemberOnboardingApi {
                 break;
             }
         }
-        if (!authorized) return response("ACCOUNT_RESTRICTED", "Vai trò Group không còn hiệu lực", user, List.of());
+        if (!authorized)
+            return response("ACCOUNT_RESTRICTED", "Vai trò Group không còn hiệu lực", user, List.of());
         var workspaces = branches.findActiveMerchantIdsInGroup(actor.groupId()).stream()
                 .flatMap(id -> merchants.findById(id).stream())
                 .filter(merchant -> merchant.isActive())
                 .map(merchant -> new MerchantWorkspaceResponse(merchant.merchantId(), merchant.displayName(),
-                        actor.membershipId(), actor.membershipType(), actor.membershipDomain(), null)).toList();
+                        actor.membershipId(), actor.membershipType(), actor.membershipDomain(), null))
+                .toList();
         return MerchantSessionResponse.builder().sessionStatus("GROUP_WORKSPACE_READY").message("Group đang làm việc")
-                .hasMerchant(!workspaces.isEmpty()).assignmentAuthority(true).merchantData(user).groupId(group.get().groupId())
-                .groupName(group.get().name()).workspaceScope("GROUP").workspaces(workspaces).invitations(pending).build();
+                .hasMerchant(!workspaces.isEmpty()).assignmentAuthority(true).merchantData(user)
+                .groupId(group.get().groupId())
+                .groupName(group.get().name()).workspaceScope("GROUP").workspaces(workspaces).invitations(pending)
+                .build();
     }
 
     private MerchantSessionResponse response(String status, String message, MerchantSessionResponse.UserInfoDto user,

@@ -110,7 +110,7 @@ export class SidebarWorkspaceSwitcherComponent {
   });
 
   readonly currentLocationLabel = computed(() => {
-    if (this.authorization.context.contextType() === 'BUSINESS') {
+    if (this.authorization.context.contextType() === 'GROUP') {
       return this.auth.groupInfo()?.name || 'Tổng quan hệ thống kinh doanh';
     }
     if (this.authorization.context.isMerchantScope()) {
@@ -120,7 +120,7 @@ export class SidebarWorkspaceSwitcherComponent {
   });
 
   readonly currentScopeLabel = computed(() => {
-    if (this.authorization.context.contextType() === 'BUSINESS') return 'Hệ thống kinh doanh';
+    if (this.authorization.context.contextType() === 'GROUP') return 'Hệ thống kinh doanh';
     if (this.authorization.context.isMerchantScope()) return 'Toàn bộ đơn vị kinh doanh';
     return this.authorization.context.contextType() === 'STORE' ? 'Điểm kinh doanh' : 'Chưa xác minh phạm vi';
   });

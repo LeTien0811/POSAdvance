@@ -14,8 +14,11 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import com.posadvance.platform.membership.internal.repository.MemberContextRepository;
 import com.posadvance.platform.membership.internal.repository.NativeIdentityStateRepository;
 import com.posadvance.platform.membership.internal.repository.store.StoreAssignmentRepository;
+import com.posadvance.platform.membership.internal.repository.working.MemberWorkingContextRepository;
 import com.posadvance.platform.membership.internal.entity.NativeIdentityState;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -28,8 +31,8 @@ class NativeIdentityFence implements NativeIdentityFenceApi {
     private final JdbcTemplate jdbc;
     private final NativeIdentityStateRepository states;
     private final StoreAssignmentRepository assignments;
-    private final com.posadvance.platform.membership.internal.repository.MemberContextRepository members;
-    private final com.posadvance.platform.membership.internal.repository.working.MemberWorkingContextRepository workings;
+    private final MemberContextRepository members;
+    private final MemberWorkingContextRepository workings;
     private final EntityManager entityManager;
 
     @Override
@@ -73,7 +76,8 @@ class NativeIdentityFence implements NativeIdentityFenceApi {
             }
             var contexts = members.findBySubject(subject).map(member -> workings.findByMemberIdAndWorkingStatusIn(
                     member.membershipId(), List.of("PENDING", "WORKING"))).orElse(List.of());
-            if (contexts.size() > 1) throw new BusinessException("MEMBER_MULTIPLE_WORKPLACES", HttpStatus.CONFLICT);
+            if (contexts.size() > 1)
+                throw new BusinessException("MEMBER_MULTIPLE_WORKPLACES", HttpStatus.CONFLICT);
             long nativeCount = contexts.isEmpty() ? assignments.countActiveNativeBySubject(subject)
                     : contexts.stream().filter(work -> "STORE".equals(work.getWorkingScope())
                             && "STORE".equals(work.getInvitationDomain())

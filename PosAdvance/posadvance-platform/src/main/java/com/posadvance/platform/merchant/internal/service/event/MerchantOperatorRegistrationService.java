@@ -1,5 +1,6 @@
 package com.posadvance.platform.merchant.internal.service.event;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.security.SecurityUtils;
 import com.posadvance.platform.common.spi.NativeIdentityFenceApi;
@@ -18,6 +19,9 @@ import com.posadvance.platform.merchant.internal.service.activities.BusinessActi
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
@@ -47,9 +51,24 @@ public class MerchantOperatorRegistrationService {
     private record Receipt(String requestHash, GroupSetupResult result) {
     }
 
+    // Tạo chuỗi so khớp từ thông tin setup group người dùng gửi lên đảm bảo khớp
+    // mới thực hiện
+    private String fingerprint(GroupSetupWizardRequest request) {
+        try {
+            var content = List.of(request.groupName(), request.groupTimeZoneId(),
+                    request.selected().stream().map(capability -> capability.name()).sorted().toList(),
+                    request.organization());
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(mapper.writeValueAsBytes(content)));
+        } catch (NoSuchAlgorithmException | JsonProcessingException ex) {
+            throw new IllegalStateException("GROUP_SETUP_FINGERPRINT_FAILED", ex);
+        }
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public GroupSetupResult registerGroupOwner(
-            GroupSetupWizardRequest request, UUID key) {
+            GroupSetupWizardRequest request,
+            UUID key) {
 
         var jwt = SecurityUtils.requireAuthenticatedJwt();
         SecurityUtils.requireVerifiedEmail();
@@ -61,13 +80,24 @@ public class MerchantOperatorRegistrationService {
 
         String issuer = jwt.getIssuer().toString();
         String requestHash = fingerprint(request);
+        // đăng ký một luồng hoạt động duy nhất gáng vào subject id của user trên
+        // keycloak
         return identityFence.withinUsers(List.of(subject), () -> {
             var previous = jdbc.query("""
                     SELECT request_hash, group_id, merchant_id, store_id, working_id
                     FROM merchants_schema.group_setup_receipt
                     WHERE issuer = ? AND subject = ? AND request_key = ?
-                    """, (row, index) -> new Receipt(row.getString(1), new GroupSetupResult(
-                    row.getString(2), row.getString(3), row.getString(4), row.getString(5))), issuer, subject, key);
+                    """, (row, index) -> new Receipt(
+                    row.getString(1),
+                    new GroupSetupResult(
+                            row.getString(2),
+                            row.getString(3),
+                            row.getString(4),
+                            row.getString(5))),
+                    issuer,
+                    subject,
+                    key);
+
             if (!previous.isEmpty()) {
                 var receipt = previous.getFirst();
                 if (!requestHash.equals(receipt.requestHash())) {
@@ -76,19 +106,29 @@ public class MerchantOperatorRegistrationService {
                 return receipt.result();
             }
 
+            // insert member mới nếu member chưa tồn tại
             String memberId = membershipCommand.resolveVerifiedOwnerIdentity(subject);
+
+            // tạo group mới
             var group = groups.createForSetup(memberId, request.groupName(), request.groupTimeZoneId());
+
             var organization = request.organization();
+
             var merchant = merchantService.createMerchant(organization.getMerchantProfile());
             String merchantId = merchant.merchantId();
+
             groupBindings.linkForSetup(merchantId, group.groupId(), memberId);
             String workingId = workingBootstrap.initializeGroupOwner(memberId, group.groupId()).workingId();
+
             var store = storeService.createInitialStore(
                     resolveInitialStoreRequest(organization, request.groupTimeZoneId()),
                     merchantId,
                     workingId);
+
             assignActivities(organization, merchantId, store.storeId());
+
             capabilities.configureForSetup(group.groupId(), memberId, merchantId, store.storeId(), request.selected());
+
             jdbc.update("""
                     INSERT INTO merchants_schema.group_setup_receipt
                         (issuer, subject, request_key, request_hash, group_id, merchant_id, store_id, working_id)
@@ -100,20 +140,9 @@ public class MerchantOperatorRegistrationService {
                     INSERT INTO merchants_schema.group_setup_iam_projection_intent (issuer, subject, request_key)
                     VALUES (?, ?, ?)
                     """, issuer, subject, key);
+
             return new GroupSetupResult(group.groupId(), merchantId, store.storeId(), workingId);
         });
-    }
-
-    private String fingerprint(com.posadvance.platform.merchant.internal.dto.GroupSetupWizardRequest request) {
-        try {
-            var content = java.util.List.of(request.groupName(), request.groupTimeZoneId(),
-                    request.selected().stream().map(capability -> capability.name()).sorted().toList(),
-                    request.organization());
-            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(mapper.writeValueAsBytes(content)));
-        } catch (java.security.NoSuchAlgorithmException | com.fasterxml.jackson.core.JsonProcessingException ex) {
-            throw new IllegalStateException("GROUP_SETUP_FINGERPRINT_FAILED", ex);
-        }
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -209,7 +238,7 @@ public class MerchantOperatorRegistrationService {
                 ? opt.getStorePhone().trim()
                 : (profile != null && hasText(profile.getPhone()) ? profile.getPhone().trim() : null);
         String validPhone = (rawPhone != null && rawPhone.matches("^\\d{10}$")) ? rawPhone : null;
-        return com.posadvance.platform.store.api.dto.StoreCreateRequest.builder()
+        return StoreCreateRequest.builder()
                 .storeName(firstNonBlank(opt != null ? opt.getStoreName() : null, fallbackName))
                 .storeCode(opt != null ? firstNonBlank(opt.getStoreCode()) : null)
                 .storeAddress(firstNonBlank(

@@ -255,13 +255,23 @@ export class SystemRolesPageComponent {
     });
   }
 
-  /** Nạp permission cấp hiện tại làm lựa chọn gắn vào role. */
-  private loadPermissionOptions(): void {
-    this.api.listPermissions(this.level(), '', 0, 100)
+  /**
+   * Nạp TOÀN BỘ permission cấp hiện tại theo từng trang làm lựa chọn gắn
+   * vào role. Không dừng ở 100 mục đầu: thiếu lựa chọn khiến form sửa
+   * âm thầm gỡ quyền nằm ngoài trang đầu khi lưu.
+   */
+  private loadPermissionOptions(page = 0, collected: PermissionItem[] = []): void {
+    this.api.listPermissions(this.level(), '', page, 100)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: page => this.permissionOptions.set(
-          page.rows.filter(item => item.status === 'ACTIVE')),
+        next: result => {
+          const rows = [...collected, ...result.rows];
+          if (rows.length < result.total) {
+            this.loadPermissionOptions(page + 1, rows);
+            return;
+          }
+          this.permissionOptions.set(rows.filter(item => item.status === 'ACTIVE'));
+        },
         error: e => this.error.set(this.describeError(e)),
       });
   }

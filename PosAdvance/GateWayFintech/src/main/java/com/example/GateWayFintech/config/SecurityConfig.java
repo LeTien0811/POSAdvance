@@ -41,6 +41,7 @@ public class SecurityConfig {
     private static final String DEFAULT_PORTAL_PATH = "/dashboard";
 
     private final URI webOrigin;
+    private final URI systemOrigin;
     private final URI mobileOrigin;
     private final ReactiveClientRegistrationRepository clientRegistrationRepository;
     private final MobileOneTimeCodeService mobileCodes;
@@ -50,6 +51,7 @@ public class SecurityConfig {
     public SecurityConfig(
             ReactiveClientRegistrationRepository clientRegistrationRepository,
             @Value("${app.web-url}") String webUrl,
+            @Value("${app.system-url:http://localhost:4201}") String systemUrl,
             @Value("${app.mobile-url}") String mobileUrl,
             MobileOneTimeCodeService mobileCodes,
             @Value("${app.mobile-callback-uri:posadvance://auth/callback}") String mobileCallbackUri) {
@@ -57,6 +59,7 @@ public class SecurityConfig {
         this.mobileCodes = mobileCodes;
         this.mobileCallbackUri = mobileCallbackUri;
         this.webOrigin = parseAllowedOrigin(webUrl, "app.web-url");
+        this.systemOrigin = parseAllowedOrigin(systemUrl, "app.system-url");
         this.mobileOrigin = parseAllowedOrigin(mobileUrl, "app.mobile-url");
     }
 
@@ -65,8 +68,8 @@ public class SecurityConfig {
     public SecurityConfig(
             ReactiveClientRegistrationRepository clientRegistrationRepository,
             String webUrl,
-            String mobileUrl) {
-        this(clientRegistrationRepository, webUrl, mobileUrl, null, "posadvance://auth/callback");
+            String systemUrl) {
+        this(clientRegistrationRepository, webUrl, systemUrl, systemUrl, null, "posadvance://auth/callback");
     }
 
     // CSRF chỉ miễn đúng POST exchange (code một lần + state); mọi mutation khác
@@ -141,6 +144,9 @@ public class SecurityConfig {
             URI parsed = URI.create(rawHeader.trim());
             if (isSameOrigin(parsed, webOrigin)) {
                 return webOrigin;
+            }
+            if (isSameOrigin(parsed, systemOrigin)) {
+                return systemOrigin;
             }
             if (isSameOrigin(parsed, mobileOrigin)) {
                 return mobileOrigin;
@@ -347,7 +353,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration corsConfig = new CorsConfiguration();
-        corsConfig.setAllowedOrigins(Arrays.asList(toOriginString(webOrigin), toOriginString(mobileOrigin)));
+        corsConfig.setAllowedOrigins(Arrays.asList(toOriginString(webOrigin), toOriginString(systemOrigin), toOriginString(mobileOrigin)));
         corsConfig.setMaxAge(3600L);
         corsConfig.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
         corsConfig.setAllowedHeaders(

@@ -81,6 +81,23 @@ class SecurityConfigRedirectAndRouteTest {
     }
 
     @Test
+    void corsAllowsPutFromSystemPortalOrigin() {
+        var source = config.corsConfigurationSource();
+        var exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.options("/api/v1/system/members/member-1/basic-info")
+                        .header("Origin", "http://localhost:4201")
+                        .header("Access-Control-Request-Method", "PUT")
+                        .header("Access-Control-Request-Headers",
+                                "content-type,x-membership-domain,x-requested-with,x-xsrf-token")
+                        .build());
+        var cors = source.getCorsConfiguration(exchange);
+        assertTrue(cors.checkOrigin("http://localhost:4201") != null);
+        assertTrue(cors.checkHttpMethod(HttpMethod.PUT) != null);
+        assertTrue(cors.checkHeaders(java.util.List.of(
+                "Content-Type", "X-Membership-Domain", "X-Requested-With", "X-XSRF-TOKEN")) != null);
+    }
+
+    @Test
     void csrfMatcherExemptsOnlyMobileExchangePost() {
         assertFalse(SecurityConfig.requiresCsrfProtection(HttpMethod.POST, "/api/v1/auth/mobile/exchange"));
         assertTrue(SecurityConfig.requiresCsrfProtection(HttpMethod.POST, "/api/v1/auth/mobile/exchange/"));

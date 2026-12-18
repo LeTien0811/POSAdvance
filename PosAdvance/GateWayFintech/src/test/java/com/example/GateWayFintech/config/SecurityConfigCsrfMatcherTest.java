@@ -39,6 +39,15 @@ class SecurityConfigCsrfMatcherTest {
     }
 
     @Test
+    void internalSessionEndpointsExemptOnlyExactPostPaths() {
+        assertFalse(matches(HttpMethod.POST, "/internal/session-refresh"));
+        assertFalse(matches(HttpMethod.POST, "/internal/session-revoke"));
+        assertTrue(matches(HttpMethod.DELETE, "/internal/session-revoke"));
+        assertTrue(matches(HttpMethod.POST, "/internal/session-revoke/extra"));
+        assertTrue(matches(HttpMethod.POST, "/internal/other"));
+    }
+
+    @Test
     void mobileExchangeAndSafeMethodsExempt() {
         assertFalse(matches(HttpMethod.POST, "/api/v1/auth/mobile/exchange"));
         assertFalse(matches(HttpMethod.GET, "/api/v1/me"));

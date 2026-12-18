@@ -32,7 +32,7 @@ class SessionTokenRefresherTest {
 
     @Test
     void controllerRejectsMissingSecretConfiguration() {
-        var controller = new InternalSessionRefreshController(null, "");
+        var controller = new InternalSessionRefreshController(null, null, "");
         var response = controller.refresh("anything",
                 new InternalSessionRefreshController.RefreshRequest("subject-1", "corr", 1L))
                 .block();

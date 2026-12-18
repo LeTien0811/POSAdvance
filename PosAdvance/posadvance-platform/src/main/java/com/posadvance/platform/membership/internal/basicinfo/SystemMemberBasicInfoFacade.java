@@ -34,7 +34,20 @@ public class SystemMemberBasicInfoFacade {
         return engine.detail(membershipId);
     }
 
+
+    public MemberBasicInfoEngine.UpdateResult update(String membershipId,
+            String firstName, String lastName, String phone, Long expectedVersion,
+            String reason) {
+        var actor = requireSystemActor();
+        requireNotSelf(actor, membershipId);
+        String checkedReason = requireReason(reason);
+        return engine.update(new MemberBasicInfoEngine.UpdateCommand(
+                membershipId, "SYSTEM", actor.membershipId(), firstName, lastName, phone,
+                expectedVersion, checkedReason, this::guardNotSystemAdmin));
+    }
+
     // MB03-NEXT
+
 
     private CurrentActorContext requireSystemActor() {
         var actor = actors.current();

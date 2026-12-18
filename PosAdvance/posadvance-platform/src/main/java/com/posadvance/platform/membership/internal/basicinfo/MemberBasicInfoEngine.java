@@ -102,7 +102,129 @@ public class MemberBasicInfoEngine {
                 base.version(), base.nameSyncedAt(), sync);
     }
 
+
+    /**
+     * Sửa Tên + SĐT atomic trong một transaction: khóa Membership trước,
+     * postLockGuard, expectedVersion, chuẩn hóa/trùng SĐT, outbox đổi tên,
+     * audit. SĐT lỗi/trùng/PENDING/version lệch hủy toàn bộ.
+     */
+    public UpdateResult update(UpdateCommand cmd) {
+        String firstName = normalizeName(cmd.firstName());
+        String lastName = normalizeName(cmd.lastName());
+        if (firstName == null || lastName == null
+                || firstName.length() > MAX_NAME_LENGTH
+                || lastName.length() > MAX_NAME_LENGTH) {
+            throw error("MEMBER_NAME_INVALID", HttpStatus.BAD_REQUEST);
+        }
+        String phone = normalizePhone(cmd.phone());
+        if (phone != null && !PHONE_PATTERN.matcher(phone).matches()) {
+            throw error("MEMBER_PHONE_INVALID", HttpStatus.BAD_REQUEST);
+        }
+        if (cmd.expectedVersion() == null) {
+            throw error("MEMBER_VERSION_CONFLICT", HttpStatus.BAD_REQUEST);
+        }
+        try {
+            return transactions.execute(status -> doUpdate(cmd, firstName, lastName, phone));
+        } catch (DataIntegrityViolationException ex) {
+            // Race partial unique index SĐT hoặc một PENDING/subject.
+            String msg = String.valueOf(ex.getMostSpecificCause().getMessage());
+            if (msg.contains("uq_name_change_pending_subject")) {
+                throw error("MEMBER_NAME_SYNC_PENDING", HttpStatus.CONFLICT);
+            }
+            throw error("MEMBER_PHONE_DUPLICATED", HttpStatus.CONFLICT);
+        }
+    }
+
+    private UpdateResult doUpdate(UpdateCommand cmd, String firstName, String lastName,
+            String phone) {
+        LockedMember member = lockMember(cmd.membershipId());
+        if (cmd.postLockGuard() != null) {
+            cmd.postLockGuard().accept(member);
+        }
+        if (member.version() != cmd.expectedVersion()) {
+            throw error("MEMBER_VERSION_CONFLICT", HttpStatus.CONFLICT);
+        }
+        boolean phoneChanged = !java.util.Objects.equals(member.phone(), phone);
+        if (phoneChanged && phone != null) {
+            Integer dup = jdbc.queryForObject("""
+                    SELECT count(*) FROM membership_schema.membership
+                    WHERE phone = ? AND membership_id <> ?
+                    """, Integer.class, phone, member.membershipId());
+            if (dup != null && dup > 0) {
+                throw error("MEMBER_PHONE_DUPLICATED", HttpStatus.CONFLICT);
+            }
+        }
+        OutboxRow latest = latestOutbox(member.subject());
+        boolean nameMatchesCurrent = firstName.equals(member.firstName())
+                && lastName.equals(member.lastName());
+        boolean nameMatchesLatestTarget = latest != null
+                && firstName.equals(latest.newFirstName())
+                && lastName.equals(latest.newLastName());
+        boolean needNameChange;
+        if (latest != null && "PENDING".equals(latest.status())) {
+            // Đang chờ đồng bộ: gửi lại đúng tên đích + SĐT không đổi là no-op;
+            // mọi thay đổi khác bị chặn toàn bộ để không chồng yêu cầu.
+            if (nameMatchesLatestTarget && !phoneChanged) {
+                return new UpdateResult(member.membershipId(), member.version(),
+                        "UNCHANGED", "PENDING", latest.seq());
+            }
+            throw error("MEMBER_NAME_SYNC_PENDING", HttpStatus.CONFLICT);
+        } else if (latest != null && "FAILED".equals(latest.status())) {
+            // Sửa đè bản FAILED kể cả khi gửi lại đúng tên đích.
+            needNameChange = true;
+        } else {
+            needNameChange = !nameMatchesCurrent;
+        }
+        if (!phoneChanged && !needNameChange) {
+            return new UpdateResult(member.membershipId(), member.version(),
+                    "UNCHANGED", "UNCHANGED", latest == null ? null : latest.seq());
+        }
+        String correlationId = UUID.randomUUID().toString();
+        UUID outboxId = null;
+        Long seq = latest == null ? null : latest.seq();
+        if (needNameChange) {
+            if (latest != null && "FAILED".equals(latest.status())) {
+                jdbc.update("""
+                        UPDATE membership_schema.member_name_change_outbox
+                        SET status = 'SUPERSEDED', claimed_at = NULL, claim_token = NULL,
+                            updated_at = clock_timestamp()
+                        WHERE outbox_id = ? AND status = 'FAILED'
+                        """, latest.outboxId());
+            }
+            seq = (latest == null ? 0L : latest.seq()) + 1;
+            outboxId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO membership_schema.member_name_change_outbox (
+                        outbox_id, membership_id, subject, name_change_seq,
+                        old_first_name, old_last_name, new_first_name, new_last_name,
+                        status, attempt_count, next_attempt_at, actor_membership_id,
+                        reason, correlation_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, NULL, ?, ?, ?)
+                    """, outboxId, member.membershipId(), member.subject(), seq,
+                    member.firstName(), member.lastName(), firstName, lastName,
+                    cmd.actorMembershipId(), cmd.reason(), correlationId);
+        }
+        long newVersion = member.version();
+        if (phoneChanged) {
+            jdbc.update("""
+                    UPDATE membership_schema.membership
+                    SET phone = ?, updated_at = clock_timestamp(), version = version + 1
+                    WHERE membership_id = ? AND version = ?
+                    """, phone, member.membershipId(), member.version());
+            newVersion = member.version() + 1;
+        }
+        insertAudit(member.membershipId(), member.subject(), cmd.actorMembershipId(),
+                cmd.actorDomain(), member.firstName(), firstName,
+                member.lastName(), lastName, member.phone(), phone, cmd.reason(),
+                needNameChange ? seq : null, needNameChange ? "PENDING" : null,
+                correlationId, outboxId);
+        return new UpdateResult(member.membershipId(), newVersion,
+                phoneChanged ? "UPDATED" : "UNCHANGED",
+                needNameChange ? "PENDING" : "UNCHANGED", seq);
+    }
+
     // MB03-NEXT
+
 
     private LockedMember lockMember(String membershipId) {
         List<LockedMember> rows = jdbc.query("""

@@ -73,7 +73,17 @@ for (const file of files) {
   }
 }
 
-const sorted = [...catalogue.values()].sort((a, b) => a.code.localeCompare(b.code));
+// Comparator tường minh, dùng chung với PermissionCatalogueSnapshotTest và
+// permission-catalogue.spec.ts: '_' đứng trước chữ cái nên MEMBER_* xếp
+// trước MEMBERSHIP_* và STOCK_* xếp trước STOCKTAKE. Không dùng
+// localeCompare (phụ thuộc ICU/locale) hay so sánh codepoint thuần
+// ('_' = 95 đứng sau chữ cái) để ba nơi không lệch thứ tự.
+const compareCodes = (a, b) => {
+  const x = a.replaceAll('_', ' ');
+  const y = b.replaceAll('_', ' ');
+  return x < y ? -1 : x > y ? 1 : 0;
+};
+const sorted = [...catalogue.values()].sort((a, b) => compareCodes(a.code, b.code));
 const json = JSON.stringify(sorted, null, 2) + '\n';
 writeFileSync(join(root, 'PosAdvance/posadvance-platform/permission-catalogue.json'), json);
 writeFileSync(join(root, 'MerchantPosAdvanceUi/src/app/core/authorization/permission-catalogue.json'), json);

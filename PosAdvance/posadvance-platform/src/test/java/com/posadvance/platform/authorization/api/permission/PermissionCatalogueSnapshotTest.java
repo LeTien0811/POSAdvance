@@ -53,6 +53,12 @@ class PermissionCatalogueSnapshotTest {
                     + "(?:=\\s*'([A-Z0-9_]+)'|IN\\s*\\(([^)]*)\\))",
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern QUOTED_CODE = Pattern.compile("'([A-Z][A-Z0-9_]+)'");
+    // Comparator tường minh, dùng chung với export-permission-catalogue.mjs
+    // và permission-catalogue.spec.ts: '_' đứng trước chữ cái nên MEMBER_*
+    // xếp trước MEMBERSHIP_* và STOCK_* xếp trước STOCKTAKE. Comparator
+    // naturalOrder của Java ('_' = 95) xếp ngược lại nên không dùng ở đây.
+    private static final Comparator<String> CODE_ORDER =
+            Comparator.comparing(code -> code.replace('_', ' '));
 
     @Test
     void snapshotMatchesMigrationSeed() throws IOException {
@@ -66,7 +72,7 @@ class PermissionCatalogueSnapshotTest {
         }
 
         List<String> sorted = new ArrayList<>(snapshotCodes);
-        sorted.sort(Comparator.naturalOrder());
+        sorted.sort(CODE_ORDER);
         assertEquals(sorted, snapshotCodes, "snapshot phải sắp xếp alphabetical");
         assertEquals(snapshotCodes.size(), new LinkedHashSet<>(snapshotCodes).size(),
                 "snapshot trùng mã");

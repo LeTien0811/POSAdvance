@@ -47,7 +47,15 @@ function collectCodes(): Set<string> {
 describe('permission catalogue cross-check (WC-04)', () => {
   it('snapshot sắp xếp alphabetical và không trùng mã', () => {
     const codes = entries.map((e) => e.code);
-    expect(codes).toEqual([...codes].sort());
+    // Comparator tường minh, dùng chung với export-permission-catalogue.mjs
+    // và PermissionCatalogueSnapshotTest: '_' đứng trước chữ cái nên
+    // MEMBER_* xếp trước MEMBERSHIP_* và STOCK_* xếp trước STOCKTAKE.
+    const compareCodes = (a: string, b: string): number => {
+      const x = a.replaceAll('_', ' ');
+      const y = b.replaceAll('_', ' ');
+      return x < y ? -1 : x > y ? 1 : 0;
+    };
+    expect(codes).toEqual([...codes].sort(compareCodes));
     expect(new Set(codes).size).toBe(codes.length);
   });
 

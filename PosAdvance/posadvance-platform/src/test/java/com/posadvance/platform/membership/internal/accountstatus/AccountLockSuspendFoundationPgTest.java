@@ -125,19 +125,24 @@ class AccountLockSuspendFoundationPgTest {
     }
 
     private void runMigration(String jdbcUrl) throws Exception {
-        String sql;
-        try (InputStream in = getClass().getResourceAsStream(
-                "/db/migration/V5_128__member_account_lock_suspend_foundation.sql")) {
-            sql = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
-        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password)) {
-            c.setAutoCommit(false);
-            try {
-                c.createStatement().execute(sql);
-                c.commit();
-            } catch (Exception e) {
-                c.rollback();
-                throw e;
+        // V5_129 (commit 2) thêm cột before/after cho audit trạng thái;
+        // SuspensionExpiryService ghi các cột này nên schema test phải có.
+        for (String migration : new String[] {
+                "/db/migration/V5_128__member_account_lock_suspend_foundation.sql",
+                "/db/migration/V5_129__member_account_status_audit_before_after.sql"}) {
+            String sql;
+            try (InputStream in = getClass().getResourceAsStream(migration)) {
+                sql = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            try (Connection c = DriverManager.getConnection(jdbcUrl, user, password)) {
+                c.setAutoCommit(false);
+                try {
+                    c.createStatement().execute(sql);
+                    c.commit();
+                } catch (Exception e) {
+                    c.rollback();
+                    throw e;
+                }
             }
         }
     }

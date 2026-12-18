@@ -106,9 +106,12 @@ public class SuspensionExpiryService {
         jdbc.update("""
                 INSERT INTO membership_schema.member_profile_audit (
                     audit_id, membership_id, subject, actor_membership_id, actor_domain,
-                    action, reason, correlation_id)
-                VALUES (?, ?, ?, ?, 'SYSTEM', 'ACCOUNT_SUSPEND_EXPIRED', ?, ?)
+                    action, before_status, after_status,
+                    before_suspended_until, after_suspended_until, reason, correlation_id)
+                VALUES (?, ?, ?, ?, 'SYSTEM', 'ACCOUNT_SUSPEND_EXPIRED',
+                        'SUSPENDED', 'ACTIVE', ?, NULL, ?, ?)
                 """, UUID.randomUUID(), membershipId, member.subject(), actorId,
+                Timestamp.from(member.suspendedUntil()),
                 "Đình chỉ đã hết hạn", correlationId);
 
         MemberProfileMailQueue.enqueueAccountStatus(jdbc, correlationId, membershipId, member.email(),

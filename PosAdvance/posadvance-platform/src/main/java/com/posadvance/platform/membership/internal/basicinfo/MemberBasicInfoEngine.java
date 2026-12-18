@@ -51,6 +51,7 @@ public class MemberBasicInfoEngine {
 
     public record MemberDetail(String membershipId, String subject, String firstName,
             String lastName, String fullName, String email, String phone, String status,
+            String statusOrigin, Instant suspendedUntil, String statusReason,
             long version, Instant nameSyncedAt, NameSyncState nameSync) {
     }
 
@@ -79,13 +80,17 @@ public class MemberBasicInfoEngine {
     public MemberDetail detail(String membershipId) {
         List<MemberDetail> rows = jdbc.query("""
                 SELECT membership_id, subject, first_name, last_name, full_name, email,
-                       phone, status, version, name_synced_at
+                       phone, status, status_origin, suspended_until, status_reason,
+                       version, name_synced_at
                 FROM membership_schema.membership WHERE membership_id = ?
                 """, (rs, row) -> new MemberDetail(
                         rs.getString("membership_id"), rs.getString("subject"),
                         rs.getString("first_name"), rs.getString("last_name"),
                         rs.getString("full_name"), rs.getString("email"),
                         rs.getString("phone"), rs.getString("status"),
+                        rs.getString("status_origin"),
+                        instant(rs.getTimestamp("suspended_until")),
+                        rs.getString("status_reason"),
                         rs.getLong("version"), instant(rs.getTimestamp("name_synced_at")),
                         NameSyncState.none()), membershipId);
         if (rows.isEmpty()) {
@@ -99,6 +104,7 @@ public class MemberBasicInfoEngine {
                         latest.newFirstName(), latest.newLastName());
         return new MemberDetail(base.membershipId(), base.subject(), base.firstName(),
                 base.lastName(), base.fullName(), base.email(), base.phone(), base.status(),
+                base.statusOrigin(), base.suspendedUntil(), base.statusReason(),
                 base.version(), base.nameSyncedAt(), sync);
     }
 

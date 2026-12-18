@@ -1,0 +1,70 @@
+<section class="member-directory">
+  <h1>Member Directory</h1>
+  <p>Member thuộc Group, Merchant và Store trên toàn hệ thống.</p>
+
+  <div class="filters">
+    <label>Cấp
+      <select [ngModel]="level()" (ngModelChange)="level.set($event); applyFilters()">
+        <option value="ALL">Tất cả</option>
+        <option value="GROUP">Group</option>
+        <option value="MERCHANT">Merchant</option>
+        <option value="STORE">Store</option>
+      </select>
+    </label>
+    <label>Trạng thái
+      <select [ngModel]="status()" (ngModelChange)="status.set($event); applyFilters()">
+        <option value="">Tất cả</option>
+        <option value="WORKING">Đang làm việc</option>
+        <option value="PENDING">Chờ kích hoạt</option>
+      </select>
+    </label>
+    <label>Sắp xếp
+      <select [ngModel]="sort()" (ngModelChange)="sort.set($event); applyFilters()">
+        <option value="group">Group</option>
+        <option value="merchant">Merchant</option>
+        <option value="store">Store</option>
+        <option value="status">Trạng thái</option>
+        <option value="name">Tên</option>
+      </select>
+    </label>
+    <label>Chiều
+      <select [ngModel]="direction()" (ngModelChange)="direction.set($event); applyFilters()">
+        <option value="asc">Tăng dần</option>
+        <option value="desc">Giảm dần</option>
+      </select>
+    </label>
+    <label>Tìm kiếm
+      <input [(ngModel)]="searchText" (keyup.enter)="applyFilters()" placeholder="Tên, email hoặc mã member">
+    </label>
+    <button type="button" (click)="applyFilters()">Tìm</button>
+  </div>
+
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+
+  @if (loaded()) {
+    <p-table [value]="rows()" [lazy]="true" (onLazyLoad)="onLazyLoad($event)"
+      [paginator]="true" [rows]="size()" [first]="page() * size()" [totalRecords]="total()"
+      [rowsPerPageOptions]="[10, 20, 50]" [loading]="loading()">
+      <ng-template pTemplate="header">
+        <tr>
+          <th>Member</th><th>Email</th><th>Cấp</th><th>Group</th>
+          <th>Merchant</th><th>Store</th><th>Role</th><th>Trạng thái</th>
+        </tr>
+      </ng-template>
+      <ng-template pTemplate="body" let-row>
+        <tr>
+          <td>{{ row.displayName || row.memberId }}</td>
+          <td>{{ row.email }}</td>
+          <td>{{ row.level }}</td>
+          <td>{{ row.groupName || '—' }}</td>
+          <td>{{ row.merchantName || '—' }}</td>
+          <td>{{ row.storeName || '—' }}</td>
+          <td>{{ row.roleNames.join(', ') }}</td>
+          <td>{{ row.status }}</td>
+        </tr>
+      </ng-template>
+    </p-table>
+  }
+</section>

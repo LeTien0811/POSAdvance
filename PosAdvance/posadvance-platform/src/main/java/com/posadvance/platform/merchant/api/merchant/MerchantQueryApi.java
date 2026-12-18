@@ -31,6 +31,12 @@ public interface MerchantQueryApi {
 
     Optional<MerchantSummaryDto> findById(String merchantId);
 
+    /** Batch theo ID cho thư mục hệ thống; caller đã xác minh actor SYSTEM. */
+    Map<String, MerchantSummaryDto> findByIds(Collection<String> merchantIds);
+
+    /** Batch Merchant -> Group cha ACTIVE; caller đã xác minh actor SYSTEM. */
+    Map<String, String> findGroupIdsByMerchantIds(Collection<String> merchantIds);
+
     Optional<String> findMerchantTimeZone(String merchantId);
 
     /** Liên kết đã được Owner phê duyệt; caller vẫn phải xác thực phạm vi. */

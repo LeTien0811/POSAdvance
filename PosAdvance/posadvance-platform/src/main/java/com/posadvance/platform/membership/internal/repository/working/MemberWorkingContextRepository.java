@@ -66,4 +66,64 @@ public interface MemberWorkingContextRepository extends Repository<MemberWorking
             """)
     Page<MemberWorkingContext> searchCurrentDirectory(@Param("scope") String scope, @Param("space") String spaceId,
             @Param("member") String memberId, @Param("keyword") String keyword, Pageable page);
+
+    /** Thư mục phẳng tăng dần: join Membership cùng schema, tìm literal locate. */
+    @Query(value = """
+            select work, member from MemberWorkingContext work, Membership member
+            where member.membershipId = work.memberId
+              and work.workingScope in ('GROUP', 'MERCHANT', 'STORE')
+              and (cast(:level as string) is null or work.workingScope = cast(:level as string))
+              and (cast(:status as string) is null or work.workingStatus = cast(:status as string))
+              and (cast(:keyword as string) is null
+                   or locate(cast(:keyword as string), lower(coalesce(member.fullName, ''))) > 0
+                   or locate(cast(:keyword as string), lower(coalesce(member.email, ''))) > 0
+                   or locate(cast(:keyword as string), lower(member.membershipId)) > 0)
+            order by case when :sort = 'status' then work.workingStatus
+                          when :sort = 'name' then lower(coalesce(member.fullName, ''))
+                          else work.workingScope end asc,
+                     work.workingScope asc, work.workingSpaceId asc, work.memberId asc
+            """, countQuery = """
+            select count(work) from MemberWorkingContext work, Membership member
+            where member.membershipId = work.memberId
+              and work.workingScope in ('GROUP', 'MERCHANT', 'STORE')
+              and (cast(:level as string) is null or work.workingScope = cast(:level as string))
+              and (cast(:status as string) is null or work.workingStatus = cast(:status as string))
+              and (cast(:keyword as string) is null
+                   or locate(cast(:keyword as string), lower(coalesce(member.fullName, ''))) > 0
+                   or locate(cast(:keyword as string), lower(coalesce(member.email, ''))) > 0
+                   or locate(cast(:keyword as string), lower(member.membershipId)) > 0)
+            """)
+    Page<Object[]> searchSystemDirectoryAsc(@Param("level") String level,
+            @Param("keyword") String keyword, @Param("status") String status,
+            @Param("sort") String sort, Pageable page);
+
+    /** Thư mục phẳng giảm dần, cùng điều kiện lọc với bản tăng dần. */
+    @Query(value = """
+            select work, member from MemberWorkingContext work, Membership member
+            where member.membershipId = work.memberId
+              and work.workingScope in ('GROUP', 'MERCHANT', 'STORE')
+              and (cast(:level as string) is null or work.workingScope = cast(:level as string))
+              and (cast(:status as string) is null or work.workingStatus = cast(:status as string))
+              and (cast(:keyword as string) is null
+                   or locate(cast(:keyword as string), lower(coalesce(member.fullName, ''))) > 0
+                   or locate(cast(:keyword as string), lower(coalesce(member.email, ''))) > 0
+                   or locate(cast(:keyword as string), lower(member.membershipId)) > 0)
+            order by case when :sort = 'status' then work.workingStatus
+                          when :sort = 'name' then lower(coalesce(member.fullName, ''))
+                          else work.workingScope end desc,
+                     work.workingScope asc, work.workingSpaceId asc, work.memberId asc
+            """, countQuery = """
+            select count(work) from MemberWorkingContext work, Membership member
+            where member.membershipId = work.memberId
+              and work.workingScope in ('GROUP', 'MERCHANT', 'STORE')
+              and (cast(:level as string) is null or work.workingScope = cast(:level as string))
+              and (cast(:status as string) is null or work.workingStatus = cast(:status as string))
+              and (cast(:keyword as string) is null
+                   or locate(cast(:keyword as string), lower(coalesce(member.fullName, ''))) > 0
+                   or locate(cast(:keyword as string), lower(coalesce(member.email, ''))) > 0
+                   or locate(cast(:keyword as string), lower(member.membershipId)) > 0)
+            """)
+    Page<Object[]> searchSystemDirectoryDesc(@Param("level") String level,
+            @Param("keyword") String keyword, @Param("status") String status,
+            @Param("sort") String sort, Pageable page);
 }

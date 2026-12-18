@@ -14,6 +14,7 @@ interface SystemNavItem {
 const SYSTEM_NAVIGATION: readonly SystemNavItem[] = [
   { path: '/dashboard', group: 'SYSTEM', label: 'Tổng quan hệ thống' },
   { path: '/system-members', group: 'SYSTEM', viewId: 'SYSTEM_MEMBERS', label: 'System Members' },
+  { path: '/member-directory', group: 'SYSTEM', viewId: 'SYSTEM_MEMBERS', label: 'Member Directory' },
   { path: '/system-roles', group: 'SYSTEM', viewId: 'SYSTEM_ROLES', label: 'System Roles & Permissions' },
   { path: '/system-categories', group: 'SYSTEM', viewId: 'SYSTEM_CATALOG', label: 'System Category' },
   { path: '/system-units', group: 'SYSTEM', label: 'Đơn vị tính chuẩn (UOM)' },

@@ -24,6 +24,7 @@ export const routes: Routes = [
       { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
       { path: 'dashboard', loadChildren: () => import('./features/dashboard/dashboard.routes').then(m => m.dashboardRoutes) },
       { path: 'system-members', loadChildren: () => import('./features/system-members/system-members.routes').then(m => m.systemMembersRoutes) },
+      { path: 'member-directory', loadChildren: () => import('./features/member-directory/member-directory.routes').then(m => m.memberDirectoryRoutes) },
       { path: 'system-roles', loadChildren: () => import('./features/system-roles/system-roles.routes').then(m => m.systemRolesRoutes) },
       { path: 'system-units', loadChildren: () => import('./features/system-units/system-units.routes').then(m => m.systemUnitsRoutes) },
       { path: 'system-categories', loadChildren: () => import('./features/system-categories/system-categories.routes').then(m => m.systemCategoriesRoutes) },

@@ -227,6 +227,25 @@ public class MerchantQueryApiImpl implements MerchantQueryApi {
 
     @Override
     @Transactional(readOnly = true)
+    public Map<String, MerchantSummaryDto> findByIds(Collection<String> merchantIds) {
+        if (merchantIds == null || merchantIds.isEmpty()) return Map.of();
+        Map<String, MerchantSummaryDto> result = new java.util.HashMap<>();
+        merchantRepository.findAllById(merchantIds).forEach(m -> result.put(m.getMerchantId(), toSumary(m)));
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, String> findGroupIdsByMerchantIds(Collection<String> merchantIds) {
+        if (merchantIds == null || merchantIds.isEmpty()) return Map.of();
+        Map<String, String> result = new java.util.HashMap<>();
+        groupAssignments.findByMerchantIdInAndStatus(merchantIds, ACTIVE)
+                .forEach(a -> result.put(a.getMerchantId(), a.getGroupId()));
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Optional<String> findMerchantTimeZone(String merchantId) {
         return merchantRepository.findByMerchantId(merchantId).map(Merchant::getTimeZoneId);
     }

@@ -8,6 +8,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface MerchantGroupAssignmentRepository extends JpaRepository<MerchantGroupAssignment, String> {
     List<MerchantGroupAssignment> findByMerchantIdOrderByApprovedAtDesc(String merchantId);
+    List<MerchantGroupAssignment> findByMerchantIdInAndStatus(java.util.Collection<String> merchantIds, String status);
     boolean existsByMerchantIdAndStatus(String merchantId, String status);
     List<MerchantGroupAssignment> findByGroupIdOrderByMerchantId(String groupId);
 

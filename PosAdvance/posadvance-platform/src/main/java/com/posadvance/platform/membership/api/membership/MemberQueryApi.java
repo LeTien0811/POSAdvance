@@ -5,6 +5,7 @@ import com.posadvance.platform.membership.api.dto.MemberWorkHistory;
 import com.posadvance.platform.membership.api.dto.WorkTermResponse;
 import com.posadvance.platform.membership.api.dto.memberRole.MemberHistoricalRole;
 import com.posadvance.platform.membership.api.dto.MembershipDto;
+import com.posadvance.platform.membership.api.dto.SystemMemberDirectoryRow;
 
 import java.util.Collection;
 import java.util.Optional;
@@ -39,5 +40,9 @@ public interface MemberQueryApi {
    * kiếm.
    */
   Page<MembershipDto> search(Collection<String> allowedMembershipIds, MemberSearchRequest request, Pageable pageable);
+
+  /** Thư mục member phẳng cho System Portal; caller đã xác minh actor SYSTEM. */
+  Page<SystemMemberDirectoryRow> systemDirectory(String level, String keyword, String status,
+          String sort, boolean ascending, Pageable pageable);
 
 }

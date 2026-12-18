@@ -81,6 +81,9 @@ public interface BusinessRoleQueryApi {
     /** Catalogue role cấp hệ thống (System Portal), lọc theo cấp ADMIN/CUSTOMER. */
     Page<BusinessRolesResponse> searchSystemCatalogue(Pageable page, String level, String keyword);
 
+    /** Batch tên role theo ID cho thư mục hệ thống; caller đã xác minh actor. */
+    java.util.Map<String, String> findNamesByIds(java.util.Collection<String> roleIds);
+
     BusinessRolesResponse detail(String roleId);
 
     Page<RoleAuditResponse> history(String roleId, Pageable page);

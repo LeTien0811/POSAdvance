@@ -814,4 +814,12 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         return audits.findByMerchantIdAndTargetMembershipId(actor.merchantId(), membershipId, page)
                 .map(this::toAuditResponse);
     }
+
+    @Override
+    public Map<String, String> findNamesByIds(java.util.Collection<String> roleIds) {
+        if (roleIds == null || roleIds.isEmpty()) return Map.of();
+        Map<String, String> result = new HashMap<>();
+        roles.findAllById(roleIds).forEach(role -> result.put(role.getRoleId(), role.getName()));
+        return result;
+    }
 }

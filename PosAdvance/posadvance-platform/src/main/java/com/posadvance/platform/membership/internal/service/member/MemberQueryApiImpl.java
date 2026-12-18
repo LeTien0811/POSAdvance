@@ -10,6 +10,8 @@ import com.posadvance.platform.membership.internal.repository.term.WorkTermRepos
 import com.posadvance.platform.membership.internal.repository.working.MemberWorkingContextRepository;
 import com.posadvance.platform.membership.internal.service.term.WorkTermDates;
 import com.posadvance.platform.membership.api.dto.MembershipDto;
+import com.posadvance.platform.membership.api.dto.SystemMemberDirectoryRow;
+import com.posadvance.platform.membership.internal.entity.MemberWorkingContext;
 import com.posadvance.platform.membership.api.membership.MemberQueryApi;
 import com.posadvance.platform.membership.internal.entity.Membership;
 import com.posadvance.platform.membership.internal.repository.membership.MembershipRepository;
@@ -280,5 +282,29 @@ class MemberQueryApiImpl implements MemberQueryApi {
             return builder.and(conditions.toArray(Predicate[]::new));
         };
         return memberships.findAll(specification, pageable).map(Membership::facts);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<SystemMemberDirectoryRow> systemDirectory(String level, String keyword,
+            String status, String sort, boolean ascending, Pageable pageable) {
+        String normalizedKeyword = keyword == null || keyword.isBlank() ? null
+                : keyword.trim().toLowerCase(java.util.Locale.ROOT);
+        String normalizedSort = sort == null ? "group" : sort.trim().toLowerCase(java.util.Locale.ROOT);
+        var page = ascending
+                ? workings.searchSystemDirectoryAsc(level, normalizedKeyword, status, normalizedSort, pageable)
+                : workings.searchSystemDirectoryDesc(level, normalizedKeyword, status, normalizedSort, pageable);
+        return page.map(row -> {
+            MemberWorkingContext work = (MemberWorkingContext) row[0];
+            Membership member = (Membership) row[1];
+            String name = member.fullName();
+            if (name == null || name.isBlank()) {
+                name = ((member.firstName() == null ? "" : member.firstName()) + " "
+                        + (member.lastName() == null ? "" : member.lastName())).trim();
+            }
+            return new SystemMemberDirectoryRow(member.membershipId(), name, member.email(),
+                    work.getWorkingScope(), work.getWorkingSpaceId(), work.getRoleId(),
+                    work.getWorkingStatus());
+        });
     }
 }

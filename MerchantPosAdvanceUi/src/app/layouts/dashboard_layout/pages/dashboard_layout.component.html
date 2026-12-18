@@ -110,7 +110,8 @@
     }
 
     <div class="flex-1 min-h-0 min-w-0 flex flex-col mt-2 sm:mt-3 relative z-0 overflow-y-auto overflow-x-hidden">
-      @if (!auth.isBusiness() && !auth.activeMerchantId() && auth.merchantChoices().length) {
+      <!-- GROUP là nơi quản lý hợp lệ đã chọn: không hiện thẻ chọn nơi/điểm, render outlet cho route quản trị GROUP/MERCHANT. -->
+      @if (!auth.isBusiness() && !context.isGroupScope() && !auth.activeMerchantId() && auth.merchantChoices().length) {
         <section class="pos-surface mx-auto my-6 w-full max-w-xl p-6 space-y-2">
           <h2 class="title-h3 m-0">Chọn nơi quản lý để tiếp tục</h2>
           <p class="body-small m-0">
@@ -132,7 +133,7 @@
           </button>
         </div>
       }
-      @if (authorization.hasContext() && !context.isMerchantScope() && !context.currentStoreId()) {
+      @if (authorization.hasContext() && !context.isGroupScope() && !context.isMerchantScope() && !context.currentStoreId()) {
         <section class="pos-surface mx-auto my-6 w-full max-w-xl p-6 space-y-2">
           <h2 class="title-h3 m-0">Chọn điểm kinh doanh làm việc</h2>
           <p class="body-small m-0">
@@ -146,7 +147,7 @@
       }
       @if (
         auth.isBusiness() ||
-        (authorization.hasContext() && (context.isMerchantScope() || context.currentStoreId()))
+        (authorization.hasContext() && (context.isGroupScope() || context.isMerchantScope() || context.currentStoreId()))
       ) {
         <router-outlet></router-outlet>
       }

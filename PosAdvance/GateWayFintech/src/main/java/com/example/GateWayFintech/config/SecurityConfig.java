@@ -352,7 +352,7 @@ public class SecurityConfig {
         corsConfig.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
         corsConfig.setAllowedHeaders(
                 Arrays.asList("Origin", "Content-Type", "Accept", "Authorization", "X-XSRF-TOKEN", "X-Requested-With",
-                        "X-Merchant-Id", "X-Store-Id", "X-Membership-Id", "X-Membership-Domain"));
+                        "X-Merchant-Id", "X-Store-Id", "X-Membership-Id", "X-Membership-Domain", "X-Context-Type", "X-Context-Id"));
         corsConfig.setAllowCredentials(true);
         corsConfig.setExposedHeaders(Arrays.asList("X-Auth-Login-Url"));
 

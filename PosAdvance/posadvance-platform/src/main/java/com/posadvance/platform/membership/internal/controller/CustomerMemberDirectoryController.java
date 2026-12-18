@@ -12,6 +12,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -31,10 +32,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class CustomerMemberDirectoryController {
     private final MemberQueryApi members;
     private final CurrentActorContextProvider actors;
+    private final com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi branches;
 
     @GetMapping
     @RequirePermission(action = "MEMBER_READ,MEMBER_MANAGE,MEMBERSHIP_DIRECTORY", resourceType = "MEMBERSHIP")
     public Page<SystemMemberDirectoryRow> search(
+            @RequestHeader(value = com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders.ID_HEADER, required = false) String contextId,
             @RequestParam(defaultValue = "ALL") String level,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String status,
@@ -46,15 +50,38 @@ public class CustomerMemberDirectoryController {
         if (actor == null || "SYSTEM".equals(actor.membershipScope())) {
             throw new BusinessException("MEMBER_PERMISSION_DENIED", HttpStatus.FORBIDDEN);
         }
+        // Ngữ cảnh đã xác thực từ header là nguồn quyết định duy nhất;
+        // không nhận scope/spaceId từ query param nên không có IDOR phụ.
+        var context = com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders
+                .resolve(actor, contextType, contextId, branches);
         Set<String> scopedSpaceIds = new HashSet<>();
-        if (actor.groupId() != null && !actor.groupId().isBlank()) {
-            scopedSpaceIds.add(actor.groupId());
-        }
-        if (actor.merchantId() != null && !actor.merchantId().isBlank()) {
-            scopedSpaceIds.add(actor.merchantId());
-        }
-        if (actor.storeId() != null && !actor.storeId().isBlank()) {
-            scopedSpaceIds.add(actor.storeId());
+        if (context.headerPresent()) {
+            // Mở rộng xuống cây con của đích theo DEC-QA-11 qua module sở hữu.
+            switch (context.contextType()) {
+                case "GROUP" -> {
+                    scopedSpaceIds.add(context.groupId());
+                    for (String merchantId : branches.findActiveMerchantIdsInGroup(context.groupId())) {
+                        scopedSpaceIds.add(merchantId);
+                        scopedSpaceIds.addAll(branches.findActiveStoreIdsInMerchant(merchantId));
+                    }
+                }
+                case "MERCHANT" -> {
+                    scopedSpaceIds.add(context.merchantId());
+                    scopedSpaceIds.addAll(branches.findActiveStoreIdsInMerchant(context.merchantId()));
+                }
+                case "STORE" -> scopedSpaceIds.add(context.storeId());
+                default -> throw new BusinessException("MEMBER_PERMISSION_DENIED", HttpStatus.FORBIDDEN);
+            }
+        } else {
+            if (actor.groupId() != null && !actor.groupId().isBlank()) {
+                scopedSpaceIds.add(actor.groupId());
+            }
+            if (actor.merchantId() != null && !actor.merchantId().isBlank()) {
+                scopedSpaceIds.add(actor.merchantId());
+            }
+            if (actor.storeId() != null && !actor.storeId().isBlank()) {
+                scopedSpaceIds.add(actor.storeId());
+            }
         }
         String normalizedLevel = level == null ? "ALL" : level.trim().toUpperCase();
         if (!Set.of("ALL", "GROUP", "MERCHANT", "STORE").contains(normalizedLevel)) {

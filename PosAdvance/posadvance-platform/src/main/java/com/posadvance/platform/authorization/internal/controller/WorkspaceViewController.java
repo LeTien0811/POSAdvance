@@ -19,6 +19,7 @@ import org.springframework.security.core.parameters.P;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -100,14 +101,25 @@ public class WorkspaceViewController {
         }
     }
 
+    /** Tương thích caller/test cũ chưa gửi header ngữ cảnh. */
+    public WorkspaceViews resolve(String storeId) {
+        return resolve(storeId, null, null);
+    }
+
     @GetMapping
     @Transactional(readOnly = true)
-    public WorkspaceViews resolve(@RequestParam(required = false) String storeId) {
+    public WorkspaceViews resolve(@RequestParam(required = false) String storeId,
+            @RequestHeader(value = com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders.ID_HEADER, required = false) String contextId) {
         var actor = actors.current();
 
         if (actor == null || actor.membershipId() == null) {
             throw denied();
         }
+        // WC-03: header ngữ cảnh của tab được đối chiếu nhánh quyền;
+        // thiếu header (kể cả reload từ modal) mặc định membershipScope.
+        var context = com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders
+                .resolve(actor, contextType, contextId, branches);
 
         if ("SYSTEM".equals(actor.membershipScope())) {
             // View/Action hệ thống + AI từ permission đã cấp thật; không kèm
@@ -128,8 +140,11 @@ public class WorkspaceViewController {
                     "SYSTEM", false, false, false, List.of(), systemViews, actor.membershipDomain(),
                     actor.subject(), systemContext);
         }
-        String selectedStore = storeId == null ? actor.storeId() : storeId;
-        if (selectedStore != null) {
+        String selectedStore = context.headerPresent() && "STORE".equals(context.contextType())
+                ? context.storeId()
+                : context.headerPresent() ? null
+                : storeId == null ? actor.storeId() : storeId;
+        if (selectedStore != null && !context.headerPresent()) {
             if (actor.storeId() != null && !actor.storeId().equals(selectedStore))
                 throw denied();
             if (branches.findActiveStoreBranch(selectedStore)
@@ -264,10 +279,11 @@ public class WorkspaceViewController {
 
         // The selected Group child is a Merchant UI context. The actor's actual
         // authorization scope stays GROUP.
-        String presentationScope = "GROUP".equals(actor.membershipScope()) && actor.merchantId() != null
+        String presentationScope = context.headerPresent() ? context.contextType()
+                : "GROUP".equals(actor.membershipScope()) && actor.merchantId() != null
                 ? "MERCHANT"
                 : actor.membershipScope();
-        var workingContext = buildWorkingContext(actor, selectedStore, presentationScope,
+        var workingContext = buildWorkingContext(actor, context, selectedStore, presentationScope,
                 groupWorkspaceAllowed, choices);
         return new WorkspaceViews(actor.merchantId(), selectedStore, actor.groupId(), actor.membershipId(),
                 actor.membershipType(), presentationScope, "MERCHANT".equals(presentationScope),
@@ -280,26 +296,32 @@ public class WorkspaceViewController {
      * Query API của module sở hữu, permissions expand MANAGE gồm READ bằng
      * cùng EffectivePermissions với lớp enforce.
      */
-    private WorkingContext buildWorkingContext(CurrentActorContext actor, String selectedStore,
+    private WorkingContext buildWorkingContext(CurrentActorContext actor,
+            com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders.ResolvedContext context,
+            String selectedStore,
             String presentationScope, boolean groupWorkspaceAllowed, List<StoreChoice> choices) {
         String contextType = selectedStore != null ? "STORE" : presentationScope;
+        // Khi có header, breadcrumb và mã tổ chức phản ánh đúng đích đã
+        // xác thực (kèm tổ chức cha), không phải scope gốc của actor.
+        String groupId = context.headerPresent() ? context.groupId() : actor.groupId();
+        String merchantId = context.headerPresent() ? context.merchantId() : actor.merchantId();
         var breadcrumb = new ArrayList<BreadcrumbItem>();
         // Breadcrumb fallback an toàn: bản ghi không tìm thấy hoặc tên null
         // thì giữ mắt xích với tên bằng ID, không làm sập màn hình đăng nhập.
-        if (actor.groupId() != null) {
-            var group = groups.findById(actor.groupId());
+        if (groupId != null) {
+            var group = groups.findById(groupId);
             String name = group == null ? null
                     : group.map(com.posadvance.platform.group.api.GroupSummary::name).orElse(null);
-            breadcrumb.add(new BreadcrumbItem("GROUP", actor.groupId(),
-                    name == null || name.isBlank() ? actor.groupId() : name));
+            breadcrumb.add(new BreadcrumbItem("GROUP", groupId,
+                    name == null || name.isBlank() ? groupId : name));
         }
-        if (actor.merchantId() != null) {
-            var merchant = merchants.findById(actor.merchantId());
+        if (merchantId != null) {
+            var merchant = merchants.findById(merchantId);
             String name = merchant == null ? null
                     : merchant.map(com.posadvance.platform.merchant.api.dto.MerchantSummaryDto::displayName)
                             .orElse(null);
-            breadcrumb.add(new BreadcrumbItem("MERCHANT", actor.merchantId(),
-                    name == null || name.isBlank() ? actor.merchantId() : name));
+            breadcrumb.add(new BreadcrumbItem("MERCHANT", merchantId,
+                    name == null || name.isBlank() ? merchantId : name));
         }
         if (selectedStore != null) {
             var store = stores.findStoreById(selectedStore);
@@ -320,11 +342,31 @@ public class WorkspaceViewController {
             allowed.add("STORE");
         }
         var own = permissionQuery.findOwnActivePermissions(actor);
+        // Có header thì permissions lọc theo cấp đích; thiếu header giữ
+        // toàn bộ quyền hiệu lực như client cũ.
         var grantedCodes = own == null ? List.<String>of()
-                : own.stream().map(PermissionsResponse::getCode).toList();
-        return new WorkingContext(contextType, actor.groupId(), actor.merchantId(), selectedStore,
+                : own.stream()
+                        .filter(permission -> !context.headerPresent()
+                                || scopeMatchesContext(permission.getPermissionScope(), contextType))
+                        .map(PermissionsResponse::getCode).toList();
+        return new WorkingContext(contextType, groupId, merchantId, selectedStore,
                 List.copyOf(breadcrumb), List.copyOf(allowed), ownRoleCodes(),
                 com.posadvance.platform.authorization.api.permission.EffectivePermissions.expand(grantedCodes));
+    }
+
+    private boolean scopeMatchesContext(
+            com.posadvance.platform.authorization.api.permission.PermissionScope scope, String contextType) {
+        if (scope == null) {
+            return false;
+        }
+        return switch (contextType) {
+            case "GROUP" -> scope == com.posadvance.platform.authorization.api.permission.PermissionScope.GROUP
+                    || scope == com.posadvance.platform.authorization.api.permission.PermissionScope.BUSINESS;
+            case "MERCHANT" -> scope == com.posadvance.platform.authorization.api.permission.PermissionScope.MERCHANT
+                    || scope == com.posadvance.platform.authorization.api.permission.PermissionScope.BUSINESS;
+            case "STORE" -> scope == com.posadvance.platform.authorization.api.permission.PermissionScope.STORE;
+            default -> false;
+        };
     }
 
     private List<String> ownRoleCodes() {

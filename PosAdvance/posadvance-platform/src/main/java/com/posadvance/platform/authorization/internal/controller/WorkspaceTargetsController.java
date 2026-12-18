@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -41,7 +42,10 @@ public class WorkspaceTargetsController {
 
     @GetMapping
     @Transactional(readOnly = true)
-    public TargetPage targets(@RequestParam String type,
+    public TargetPage targets(
+            @RequestHeader(value = com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders.ID_HEADER, required = false) String contextId,
+            @RequestParam String type,
             @RequestParam(required = false, defaultValue = "") String keyword,
             @RequestParam(required = false, defaultValue = "0") int page,
             @RequestParam(required = false, defaultValue = "20") int size) {
@@ -49,6 +53,10 @@ public class WorkspaceTargetsController {
         if (actor == null || actor.membershipId() == null || "SYSTEM".equals(actor.membershipScope())) {
             throw denied();
         }
+        // Header ngữ cảnh của tab chỉ kiểm tra định dạng, không cản hay
+        // lọc lệch danh sách đích: actor ở STORE vẫn mở được bộ chuyển.
+        com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders
+                .validateFormat(actor, contextType, contextId);
         String normalizedType = type == null ? "" : type.trim().toUpperCase(Locale.ROOT);
         List<Target> all = switch (normalizedType) {
             case "MERCHANT" -> merchantTargets(actor);

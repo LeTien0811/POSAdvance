@@ -57,7 +57,11 @@ export const AuthInterceptor: HttpInterceptorFn = (req, next) => {
   return (isAuthOrSessionUrl ? response : response.pipe(takeUntil(context.changed))).pipe(
     catchError((error: HttpErrorResponse) => {
       // WC-03: ngữ cảnh bị thu hồi/không hợp lệ bật modal xác thực lại.
+      // Request kiểm chứng đích (WORKSPACE_CONTEXT_TARGET) lỗi chỉ báo tại
+      // bộ chuyển, không reset ngữ cảnh hiện tại đang hợp lệ.
       if (error.status === 403
+          && !req.context.get(WORKSPACE_CONTEXT_TARGET)
+          && !req.context.get(SKIP_WORKSPACE_CONTEXT)
           && (error.error?.status === 'WORKSPACE_CONTEXT_INVALID'
             || error.error?.status === 'WORKSPACE_CONTEXT_REVOKED')) {
         contextModal.open();

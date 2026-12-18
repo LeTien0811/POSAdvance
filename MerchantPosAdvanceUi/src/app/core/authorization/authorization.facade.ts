@@ -650,6 +650,17 @@ export class AuthorizationFacade {
       if (expectedMembershipId) headers = headers.set('X-Membership-Id', expectedMembershipId);
       if (storeId) headers = headers.set('X-Store-Id', storeId);
     }
+    // WC-03 F5: nạp X-Context-Type/Id từ lựa chọn đã lưu theo tab trước
+    // request đầu tiên, tránh backend mặc định membershipScope gốc (GROUP)
+    // rồi scopeMode nhảy ngược cấp. Id Group/Merchant lấy từ phiên, Store
+    // từ lựa chọn đã lưu; thiếu id thì không gửi nửa vời.
+    if (!options?.skipWorkspaceContext) {
+      const savedKind = this.context.savedScopeKind();
+      if (storeId) this.auth.workspace.setContext('STORE', storeId);
+      else if (savedKind === 'GROUP' && expectedGroupId) this.auth.workspace.setContext('GROUP', expectedGroupId);
+      else if (savedKind === 'MERCHANT' && merchantId) this.auth.workspace.setContext('MERCHANT', merchantId);
+      else if (!merchantId && expectedGroupId) this.auth.workspace.setContext('GROUP', expectedGroupId);
+    }
     const httpContext = options?.skipWorkspaceContext ? new HttpContext().set(SKIP_WORKSPACE_CONTEXT, true) : undefined;
     const validated: Observable<WorkspaceAuthorization> = this.api.get<WorkspaceViews>('/api/v1/authorization/views', params, headers, { context: httpContext }).pipe(
       timeout(10000),

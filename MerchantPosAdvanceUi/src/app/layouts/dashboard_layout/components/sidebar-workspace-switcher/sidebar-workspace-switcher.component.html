@@ -95,6 +95,14 @@
 
         @if (query().trim()) {
           <div class="border-b border-greyScale-100 pb-2">
+            <div class="px-1.5 pb-1 text-[11px] font-semibold text-greyScale-500">Doanh nghiệp tìm thấy</div>
+            @for (target of merchantTargetResults(); track target.id) {
+              <button type="button" (click)="chooseTarget(target)" [disabled]="switching()"
+                class="w-full min-h-[40px] flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-greyScale-700 hover:bg-greyScale-50 focus-visible:outline-2 focus-visible:outline-primary-300 transition cursor-pointer">
+                <i class="pi pi-building text-[11px] shrink-0" aria-hidden="true"></i>
+                <span class="truncate">{{ target.name }}</span>
+              </button>
+            }
             <div class="px-1.5 pb-1 text-[11px] font-semibold text-greyScale-500">Điểm kinh doanh tìm thấy</div>
             @if (targetLoading()) {
               <p class="px-2 py-1 text-[11px] text-greyScale-500 m-0">Đang tìm...</p>

@@ -12,7 +12,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subject, catchError, debounceTime, distinctUntilChanged, finalize, of, switchMap } from 'rxjs';
+import { Subject, catchError, debounceTime, distinctUntilChanged, finalize, forkJoin, of, switchMap } from 'rxjs';
 import { SkeletonModule } from 'primeng/skeleton';
 import { AuthService, MerchantWorkspace } from '../../../../core/services/merchants/auth.service';
 import { AuthorizationFacade } from '../../../../core/authorization/authorization.facade';
@@ -66,6 +66,7 @@ export class SidebarWorkspaceSwitcherComponent {
   readonly pending = signal<PendingSwitch | null>(null);
   // WC-03: kết quả tìm đích từ workspace-targets.
   readonly targetResults = signal<WorkspaceTarget[]>([]);
+  readonly merchantTargetResults = signal<WorkspaceTarget[]>([]);
   readonly targetLoading = signal(false);
   private readonly targetSearch = new Subject<string>();
 
@@ -140,26 +141,51 @@ export class SidebarWorkspaceSwitcherComponent {
       distinctUntilChanged(),
       switchMap((keyword) => {
         this.targetLoading.set(true);
-        return this.authorization.workspaceTargets('STORE', keyword, 0, 20).pipe(
-          catchError(() => of({ items: [], page: 0, size: 20, totalElements: 0 })),
-          finalize(() => this.targetLoading.set(false)),
-        );
+        // Tìm cả Merchant lẫn Store qua workspace-targets, không chỉ danh
+        // sách merchantChoices cũ (có thể đã thu hẹp theo đích đang chọn).
+        const empty = { items: [] as WorkspaceTarget[], page: 0, size: 20, totalElements: 0 };
+        return forkJoin({
+          stores: this.authorization.workspaceTargets('STORE', keyword, 0, 20).pipe(catchError(() => of(empty))),
+          merchants: this.authorization.workspaceTargets('MERCHANT', keyword, 0, 20).pipe(catchError(() => of(empty))),
+        }).pipe(finalize(() => this.targetLoading.set(false)));
       }),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe({
-      next: (page) => this.targetResults.set(page?.items ?? []),
-      error: () => this.targetResults.set([]),
+      next: (result) => {
+        this.targetResults.set(result?.stores?.items ?? []);
+        this.merchantTargetResults.set(result?.merchants?.items ?? []);
+      },
+      error: () => { this.targetResults.set([]); this.merchantTargetResults.set([]); },
     });
   }
 
   onQueryChange(value: string): void {
     this.query.set(value);
     if (value.trim()) this.targetSearch.next(value.trim());
-    else this.targetResults.set([]);
+    else { this.targetResults.set([]); this.merchantTargetResults.set([]); }
   }
 
   chooseTarget(target: WorkspaceTarget): void {
-    if (this.switching() || target.type !== 'STORE') return;
+    if (this.switching()) return;
+    if (target.type === 'MERCHANT') {
+      const merchantChoice = this.auth.merchantChoices().find((c) => c.merchantId === target.id);
+      if (merchantChoice) { this.chooseMerchantScope(merchantChoice); return; }
+      this.switching.set(true);
+      this.error.set(null);
+      this.authorization.activateWorkspace(target.id)
+        .pipe(finalize(() => this.switching.set(false)), takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (snapshot) => {
+            if (!snapshot) { this.error.set('Quyền truy cập đã thay đổi hoặc không thể xác minh. Hãy chọn lại.'); return; }
+            this.expanded.set(false);
+            this.switched.emit();
+            void this.router.navigateByUrl(this.authorization.landingRoute());
+          },
+          error: () => this.error.set('Không thể chuyển không gian làm việc. Vui lòng thử lại.'),
+        });
+      return;
+    }
+    if (target.type !== 'STORE') return;
     const choice = this.auth.merchantChoices().find((c) => c.merchantId === target.merchantId);
     if (choice) {
       this.chooseStore(choice, target.id);

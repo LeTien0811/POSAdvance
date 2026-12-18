@@ -1,6 +1,11 @@
 import { Injectable, signal } from '@angular/core';
 
-/** WC-03: trạng thái modal xác thực lại ngữ cảnh, single-flight một modal. */
+/**
+ * WC-03: trạng thái modal xác thực lại ngữ cảnh, single-flight một modal.
+ * Service này cố ý không inject AuthorizationFacade/HttpClient để tránh
+ * vòng phụ thuộc DI NG0200 qua AuthInterceptor; component modal ở root
+ * mới là nơi gọi facade khi người dùng bấm tải lại.
+ */
 @Injectable({ providedIn: 'root' })
 export class WorkspaceContextModalService {
   readonly visible = signal(false);

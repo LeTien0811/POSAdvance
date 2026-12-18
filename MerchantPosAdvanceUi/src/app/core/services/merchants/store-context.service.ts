@@ -112,6 +112,13 @@ export class StoreContextService {
     this.syncRequestContext(mode, this.contextIdFor(mode, context));
   }
 
+  /** WC-03: cấp workspace đã lưu theo tab để nạp header trước ensureLoaded khi F5. */
+  savedScopeKind(): 'GROUP' | 'MERCHANT' | 'STORE' | null {
+    const value = this.savedScope();
+    if (value === GROUP_SCOPE_STORAGE_VALUE) return 'GROUP';
+    if (value === MERCHANT_SCOPE_STORAGE_VALUE) return 'MERCHANT';
+    return value ? 'STORE' : null;
+  }
   preferredStoreId(): string | null {
     const value = this.savedScope();
     return value && value !== 'ALL' && value !== GROUP_SCOPE_STORAGE_VALUE ? value : null;

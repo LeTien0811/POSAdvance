@@ -53,7 +53,7 @@ import static org.mockito.Mockito.when;
 // Close the cached context and unregister its authoritative actor provider before subsequent unit tests.
 @org.springframework.test.annotation.DirtiesContext(classMode = org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @TestPropertySource(properties = {
-        "spring.datasource.url=jdbc:postgresql://127.0.0.1:55432/posadvance_core_qa_01",
+        "spring.datasource.url=jdbc:postgresql://127.0.0.1:55432/posadvance_core_qa_02",
         "spring.datasource.username=qa_core_user",
         "spring.datasource.password=qa_core_pass",
         "spring.jpa.hibernate.ddl-auto=validate",

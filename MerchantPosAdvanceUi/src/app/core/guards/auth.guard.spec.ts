@@ -65,4 +65,37 @@ describe('permissionGuard (WC-04)', () => {
     setup(readyFacade(() => of({})), { denyReason: () => null });
     expect(await firstValueFrom(run('/dashboard/orders'))).toBeTrue();
   });
+
+  it('GROUP context chưa chọn Merchant vẫn vào route quản trị, không kẹt workspace', async () => {
+    authStub.activeMerchantId.set(null as any);
+    authStub.groupInfo.set({ id: 'g1', name: 'Group' } as any);
+    try {
+      setup(readyFacade(() => of({})), { denyReason: () => null });
+      expect(await firstValueFrom(run('/dashboard/products/list'))).toBeTrue();
+      expect(await firstValueFrom(run('/dashboard/staff/roles'))).toBeTrue();
+    } finally {
+      authStub.activeMerchantId.set('m1');
+      authStub.groupInfo.set(null);
+    }
+  });
+
+  it('chưa chọn Merchant và ngữ cảnh không phải GROUP thì quay về workspace chọn nơi quản lý', async () => {
+    authStub.activeMerchantId.set(null as any);
+    authStub.groupInfo.set({ id: 'g1', name: 'Group' } as any);
+    try {
+      setup(
+        {
+          ensureLoaded: () => of({}),
+          ready: signal(true),
+          context: { contextType: signal('MERCHANT') },
+        },
+        { denyReason: () => null },
+      );
+      const result: any = await firstValueFrom(run('/dashboard/products/list'));
+      expect(result.commands).toEqual(['/dashboard/workspace']);
+    } finally {
+      authStub.activeMerchantId.set('m1');
+      authStub.groupInfo.set(null);
+    }
+  });
 });

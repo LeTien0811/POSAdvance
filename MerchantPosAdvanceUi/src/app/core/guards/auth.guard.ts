@@ -92,15 +92,13 @@ export const permissionGuard: CanActivateChildFn = (route, state) => {
 
   // DEC-QA-UI-09: Group context hợp lệ vào Dashboard Shell thống nhất;
   // Sidebar Workspace Selector là cơ chế chuyển Merchant/Store.
-  // Route nghiệp vụ Merchant/Store khi chưa chọn Merchant quay về Workspace Home.
-  if (!auth.activeMerchantId()) {
-    const groupRoutes = ['/dashboard/workspace', '/dashboard/business', '/dashboard/group/capabilities'];
-    if (!(auth.groupWorkspace() || auth.groupInfo())) {
-      return router.createUrlTree(['/workspace-start']);
-    }
-    if (!groupRoutes.includes(path)) {
-      return router.createUrlTree(['/dashboard/workspace']);
-    }
+  // Chưa chọn Merchant và cũng không có Group nào thì chưa có workspace.
+  // Còn lại phải chờ WorkingContext backend (ensureLoaded) mới quyết:
+  // ở GROUP, activeMerchantId null là trạng thái đúng, route quản trị
+  // cấp GROUP/MANAGEMENT phải đi qua policyForRoute thay vì bị đá
+  // cứng về /dashboard/workspace.
+  if (!auth.activeMerchantId() && !(auth.groupWorkspace() || auth.groupInfo())) {
+    return router.createUrlTree(['/workspace-start']);
   }
 
   // Load authoritative authorization trước khi kiểm tra route.
@@ -118,6 +116,19 @@ export const permissionGuard: CanActivateChildFn = (route, state) => {
       }
 
       const contextType = facade.context.contextType();
+
+      // Chưa chọn Merchant và ngữ cảnh backend cũng không phải GROUP
+      // (ví dụ tài khoản nhiều Merchant chưa chọn Membership): chỉ các
+      // route cấp Group mới vào được, còn lại quay về Workspace Home
+      // để chọn nơi quản lý. Ở GROUP thì policy bên dưới quyết định:
+      // route MANAGEMENT/ALL đủ quyền đi đúng route, route vận hành
+      // cấp Merchant/Store bị chặn WRONG_CONTEXT/MISSING_PERMISSION.
+      if (!auth.activeMerchantId() && contextType !== 'GROUP') {
+        const groupRoutes = ['/dashboard/workspace', '/dashboard/business', '/dashboard/group/capabilities'];
+        if (!groupRoutes.includes(path)) {
+          return router.createUrlTree(['/dashboard/workspace']);
+        }
+      }
 
       const policy = policyForRoute(state.url, contextType);
 

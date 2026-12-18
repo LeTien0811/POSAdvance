@@ -58,6 +58,9 @@ export class SystemRolesPageComponent {
   readonly optionsLoaded = signal(false);
   readonly optionsError = signal('');
   readonly preservedInactiveCount = signal(0);
+  // Role thay thế tùy chọn khi ngừng dùng role còn người đang giữ.
+  readonly replacementOptions = signal<readonly BusinessRoleItem[]>([]);
+  replacementRoleId = '';
   formCode = '';
   formName = '';
   formDescription = '';
@@ -249,7 +252,29 @@ export class SystemRolesPageComponent {
     this.editingPermission.set(null);
     this.statusTarget.set({
       code: item.code, nextStatus: item.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' });
+    this.replacementRoleId = '';
+    this.replacementOptions.set([]);
+    if (item.status === 'ACTIVE') this.loadReplacementOptions(item);
     this.confirmOpen.set(true);
+  }
+
+  /** Nạp mọi trang role cùng cấp để chọn thay thế: ACTIVE, cùng scope, khác role nguồn. */
+  private loadReplacementOptions(source: BusinessRoleItem, page = 0,
+      collected: BusinessRoleItem[] = []): void {
+    this.api.listBusinessRoles(this.level(), '', page, 100)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: result => {
+          const rows = [...collected, ...result.rows];
+          if (rows.length < result.total) {
+            this.loadReplacementOptions(source, page + 1, rows);
+            return;
+          }
+          this.replacementOptions.set(rows.filter(role => role.status === 'ACTIVE'
+            && role.roleScope === source.roleScope && role.roleId !== source.roleId));
+        },
+        error: e => this.error.set(this.describeError(e)),
+      });
   }
 
   /** Mở xác nhận chuyển trạng thái permission. */
@@ -270,7 +295,8 @@ export class SystemRolesPageComponent {
     const role = this.editingRole();
     const permission = this.editingPermission();
     const request = role
-      ? this.api.changeRoleStatus(role.roleId, target.nextStatus, role.version)
+      ? this.api.changeRoleStatus(role.roleId, target.nextStatus, role.version,
+          target.nextStatus === 'INACTIVE' ? this.replacementRoleId : undefined)
       : this.api.changePermissionStatus(permission!.permissionId, target.nextStatus, permission!.version);
     request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {

@@ -177,6 +177,16 @@
         Nếu còn member/role đang dùng, Backend sẽ chặn và báo số lượng phụ thuộc.
       }
     </p>
+    @if (target.nextStatus === 'INACTIVE' && editingRole()) {
+      <label>Role thay thế (tùy chọn, chuyển toàn bộ người đang giữ sang role này)
+        <select [(ngModel)]="replacementRoleId" name="replacementRoleId">
+          <option value="">Không thay thế — chặn nếu còn người dùng</option>
+          @for (option of replacementOptions(); track option.roleId) {
+            <option [value]="option.roleId">{{ option.code }} — {{ option.name }}</option>
+          }
+        </select>
+      </label>
+    }
   }
   <div class="actions">
     <button class="btn-md btn-secondary" type="button" (click)="confirmOpen.set(false)" [disabled]="saving()">Hủy</button>

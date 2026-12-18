@@ -98,10 +98,10 @@ export class SystemRolesApi {
       this.catalogueUrl + '/roles/' + encodeURIComponent(roleId), payload);
   }
 
-  changeRoleStatus(roleId: string, status: string, expectedVersion: number): Observable<BusinessRoleItem> {
+  changeRoleStatus(roleId: string, status: string, expectedVersion: number, replacementRoleId?: string): Observable<BusinessRoleItem> {
     return this.http.patch<BusinessRoleItem>(
       this.catalogueUrl + '/roles/' + encodeURIComponent(roleId) + '/status',
-      { status, expectedVersion });
+      { status, expectedVersion, replacementRoleId: replacementRoleId || undefined });
   }
 
   createPermission(payload: PermissionPayload): Observable<PermissionItem> {
@@ -116,7 +116,7 @@ export class SystemRolesApi {
   changePermissionStatus(permissionId: string, status: string, expectedVersion: number): Observable<PermissionItem> {
     return this.http.patch<PermissionItem>(
       this.catalogueUrl + '/permissions/' + encodeURIComponent(permissionId) + '/status',
-      { status, expectedVersion });
+      { status, expectedVersion, replacementRoleId: replacementRoleId || undefined });
   }
 
   private readonly catalogueUrl = environment.backendUrl + '/api/v1/system/catalogue';

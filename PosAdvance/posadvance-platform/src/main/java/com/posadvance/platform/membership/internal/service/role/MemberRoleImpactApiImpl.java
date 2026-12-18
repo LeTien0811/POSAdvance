@@ -52,4 +52,34 @@ class MemberRoleImpactApiImpl implements MemberRoleImpactApi {
                 """, (row, index) -> new WorkingRoleUse(row.getString(1), row.getString(2)), roleId);
     }
 
+
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public long replaceWorkingAssignments(String fromRoleId, String toRoleId, String actor) {
+        // Liên kết role nghiệp vụ: ai đã có role đích trong cùng work
+        // assignment thì thu hồi role nguồn, còn lại chuyển sang role đích.
+        jdbc.update("""
+                UPDATE membership_schema.membership_roles_assignment source
+                SET status = 'REVOKED', revoked_at = clock_timestamp(), revoked_by = ?
+                WHERE source.role_id = ? AND source.status = 'ACTIVE' AND source.revoked_at IS NULL
+                  AND source.work_assignment_domain <> 'SYSTEM'
+                  AND EXISTS (SELECT 1 FROM membership_schema.membership_roles_assignment target
+                    WHERE target.membership_id = source.membership_id
+                      AND target.work_assignment_id = source.work_assignment_id
+                      AND target.work_assignment_domain = source.work_assignment_domain
+                      AND target.role_id = ? AND target.status = 'ACTIVE'
+                      AND target.revoked_at IS NULL)
+                """, actor, fromRoleId, toRoleId);
+        jdbc.update("""
+                UPDATE membership_schema.membership_roles_assignment
+                SET role_id = ?, assigned_by = ?
+                WHERE role_id = ? AND status = 'ACTIVE' AND revoked_at IS NULL
+                  AND work_assignment_domain <> 'SYSTEM'
+                """, toRoleId, actor, fromRoleId);
+        return jdbc.update("""
+                UPDATE membership_schema.member_working_context
+                SET role_id = ?
+                WHERE role_id = ? AND working_status IN ('PENDING', 'WORKING')
+                """, toRoleId, fromRoleId);
+    }
 }

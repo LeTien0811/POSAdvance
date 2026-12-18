@@ -24,6 +24,8 @@ import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.membership.api.memberRole.MemberRoleImpactApi;
+import com.posadvance.platform.admin.api.SystemMembershipQueryApi;
+import com.posadvance.platform.common.spi.NativeIdentityFenceApi;
 import com.posadvance.platform.membership.api.memberRole.SystemRoleAssignmentApi;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDateTime;
@@ -69,6 +71,8 @@ public class SystemCatalogueWriteService {
     private final SystemRoleAssignmentApi systemAssignments;
     private final EntityManager entityManager;
     private final RoleAuditRepository audits;
+    private final NativeIdentityFenceApi identityFence;
+    private final SystemMembershipQueryApi systemMemberships;
     private final ObjectMapper mapper;
 
     /** Tạo role mẫu owner SYSTEM kèm tập permission đã kiểm tra cấp. */
@@ -134,31 +138,154 @@ public class SystemCatalogueWriteService {
         return roleResponse(role, granted);
     }
 
-    /** Chuyển trạng thái role; INACTIVE bị chặn khi còn member đang dùng. */
+    /**
+     * Chuyển trạng thái role. INACTIVE không kèm role thay thế: còn phụ
+     * thuộc thì chặn 409 như cũ. Kèm replacementRoleId: chuyển toàn bộ
+     * assignment sang role đích rồi mới INACTIVE, theo thứ tự khóa toàn
+     * cục duy nhất khớp luồng nghiệp vụ: identity fence trên tập holder
+     * + actor -> khóa hai role theo roleId tăng dần -> kiểm tra lại
+     * holder trong lock (holder mới ngoài fence thì 409 thử lại) ->
+     * kiểm tra role đích -> chuyển assignment -> đếm lại bằng 0 ->
+     * INACTIVE -> audit. Invitation/renewal chưa chuyển được nên chặn
+     * kèm breakdown, không im lặng bỏ qua.
+     */
     @Transactional
-    public BusinessRolesResponse changeRoleStatus(String roleId, String status, Long expectedVersion) {
+    public BusinessRolesResponse changeRoleStatus(String roleId, String status, Long expectedVersion,
+            String replacementRoleId) {
         requireSystemActor();
-        BusinessRoles role = lockCatalogueRole(roleId);
-        requireVersion(role, expectedVersion);
         String target = requireStatus(status);
-        String beforeStatus = role.getStatus();
-        if ("INACTIVE".equals(target) && !"INACTIVE".equals(role.getStatus())) {
-            var dependencies = roleImpact.countRetirementDependencies(role.getRoleId());
-            // legacyLinks đã đếm liên kết ACTIVE mọi miền gồm SYSTEM nên
-            // role đang gán cho super_admin bị chặn; không cộng thêm
-            // countActiveAssignments để tránh đếm trùng cùng liên kết.
-            long total = dependencies.working() + dependencies.invitations()
-                    + dependencies.renewals() + dependencies.legacyLinks();
-            if (total > 0) {
-                throw conflict("ROLE_IN_USE:" + total);
+        String replacement = replacementRoleId == null || replacementRoleId.isBlank()
+                ? null : replacementRoleId.trim();
+        if (replacement == null || !"INACTIVE".equals(target)) {
+            if (replacement != null) {
+                throw invalid("ROLE_REPLACEMENT_INVALID");
             }
+            BusinessRoles role = lockCatalogueRole(roleId);
+            requireVersion(role, expectedVersion);
+            String beforeStatus = role.getStatus();
+            if ("INACTIVE".equals(target) && !"INACTIVE".equals(role.getStatus())) {
+                var dependencies = roleImpact.countRetirementDependencies(role.getRoleId());
+                long total = dependencies.working() + dependencies.invitations()
+                        + dependencies.renewals() + dependencies.legacyLinks();
+                if (total > 0) {
+                    throw conflict("ROLE_IN_USE:" + total);
+                }
+            }
+            role.setStatus(target);
+            entityManager.flush();
+            audit("SYSTEM_CATALOGUE_ROLE_STATUS_CHANGED", role.getRoleId(), null,
+                    Map.of("code", role.getCode(), "status", beforeStatus),
+                    Map.of("code", role.getCode(), "status", target));
+            return roleResponse(role, List.of());
         }
-        role.setStatus(target);
-        entityManager.flush();
-        audit("SYSTEM_CATALOGUE_ROLE_STATUS_CHANGED", role.getRoleId(), null,
-                Map.of("code", role.getCode(), "status", beforeStatus),
-                Map.of("code", role.getCode(), "status", target));
-        return roleResponse(role, List.of());
+        if (replacement.equals(roleId == null ? "" : roleId.trim())) {
+            throw invalid("ROLE_REPLACEMENT_INVALID");
+        }
+        // Tập holder trước fence: working (customer) + gán miền SYSTEM.
+        var workingUses = roleImpact.currentWorkingRoleUses(roleId.trim());
+        var systemMemberIds = systemAssignments.listActiveAssignmentMemberIds(roleId.trim());
+        java.util.TreeSet<String> subjects = new java.util.TreeSet<>();
+        subjects.add(actors.current().subject());
+        workingUses.forEach(use -> subjects.add(use.subject()));
+        systemMemberIds.forEach(memberId -> subjects.add(systemSubject(memberId)));
+        java.util.TreeSet<String> fencedWorking = new java.util.TreeSet<>(
+                workingUses.stream().map(MemberRoleImpactApi.WorkingRoleUse::workingId).toList());
+        java.util.TreeSet<String> fencedSystem = new java.util.TreeSet<>(systemMemberIds);
+        return identityFence.withinUsers(List.copyOf(subjects), () -> {
+            // Khóa hai role theo roleId tăng dần, không khóa ngược thứ tự.
+            String firstId = roleId.trim().compareTo(replacement) < 0 ? roleId.trim() : replacement;
+            String secondId = firstId.equals(roleId.trim()) ? replacement : roleId.trim();
+            BusinessRoles first = lockCatalogueRole(firstId);
+            BusinessRoles second = lockCatalogueRole(secondId);
+            BusinessRoles source = firstId.equals(roleId.trim()) ? first : second;
+            BusinessRoles dest = source == first ? second : first;
+            requireVersion(source, expectedVersion);
+            if ("INACTIVE".equals(source.getStatus())) {
+                throw conflict("ROLE_ALREADY_INACTIVE");
+            }
+            // Holder phát sinh ngoài fence: rollback, thử lại từ đầu.
+            var nowWorking = roleImpact.currentWorkingRoleUses(source.getRoleId());
+            var nowSystem = systemAssignments.listActiveAssignmentMemberIds(source.getRoleId());
+            boolean holdersChanged = nowWorking.stream()
+                    .anyMatch(use -> !fencedWorking.contains(use.workingId()))
+                    || nowSystem.stream().anyMatch(id -> !fencedSystem.contains(id));
+            if (holdersChanged) {
+                throw conflict("ROLE_REPLACEMENT_HOLDERS_CHANGED");
+            }
+            if (!"ACTIVE".equals(dest.getStatus())
+                    || !source.getRoleScope().equals(dest.getRoleScope())) {
+                throw invalid("ROLE_REPLACEMENT_INVALID");
+            }
+            requireGrantCeiling(dest.getRoleScope(),
+                    linkedPermissions(dest.getRoleId()).stream()
+                            .filter(p -> p.getStatus() == RoleStatus.ACTIVE).toList(),
+                    activePermissionCodes(dest.getRoleId()));
+            var dependencies = roleImpact.countRetirementDependencies(source.getRoleId());
+            if (dependencies.invitations() > 0 || dependencies.renewals() > 0) {
+                throw conflict("ROLE_REPLACEMENT_BLOCKED:invitations=" + dependencies.invitations()
+                        + ",renewals=" + dependencies.renewals());
+            }
+            requireLastManagementHolder(source, dest);
+            String actor = actors.current().subject();
+            long movedSystem = systemAssignments.replaceAssignments(
+                    source.getRoleId(), dest.getRoleId(), actor);
+            long movedWorking = roleImpact.replaceWorkingAssignments(
+                    source.getRoleId(), dest.getRoleId(), actors.current().membershipId());
+            entityManager.flush();
+            entityManager.clear();
+            var recount = roleImpact.countRetirementDependencies(source.getRoleId());
+            long remaining = recount.working() + recount.invitations()
+                    + recount.renewals() + recount.legacyLinks();
+            if (remaining > 0) {
+                throw conflict("ROLE_IN_USE:" + remaining);
+            }
+            BusinessRoles lockedSource = lockCatalogueRole(source.getRoleId());
+            String beforeStatus = lockedSource.getStatus();
+            lockedSource.setStatus("INACTIVE");
+            entityManager.flush();
+            Map<String, Object> after = new TreeMap<>();
+            after.put("code", lockedSource.getCode());
+            after.put("status", "INACTIVE");
+            after.put("replacementRoleId", dest.getRoleId());
+            after.put("replacementCode", dest.getCode());
+            after.put("movedSystemAssignments", movedSystem);
+            after.put("movedWorkingAssignments", movedWorking);
+            audit("SYSTEM_CATALOGUE_ROLE_REPLACED_AND_INACTIVATED", lockedSource.getRoleId(), null,
+                    Map.of("code", lockedSource.getCode(), "status", beforeStatus), after);
+            return roleResponse(lockedSource, List.of());
+        });
+    }
+
+    /** Subject Keycloak của System Member để dựng fence; không thấy thì dùng memberId. */
+    private String systemSubject(String memberId) {
+        try {
+            return systemMemberships.activeByMembershipId(UUID.fromString(memberId))
+                    .map(view -> view.keycloakUserId()).orElse(memberId);
+        } catch (IllegalArgumentException ex) {
+            return memberId;
+        }
+    }
+
+    /**
+     * Chặn cứng tự khóa toàn hệ thống: nguồn chứa SYSTEM_ROLE_MANAGEMENT,
+     * đích không chứa, và sau chuyển không còn holder ACTIVE nào khác giữ
+     * permission này thì 409. Còn holder khác thì cho qua (UI cảnh báo).
+     */
+    private void requireLastManagementHolder(BusinessRoles source, BusinessRoles dest) {
+        if (!activePermissionCodes(source.getRoleId()).contains("SYSTEM_ROLE_MANAGEMENT")
+                || activePermissionCodes(dest.getRoleId()).contains("SYSTEM_ROLE_MANAGEMENT")) {
+            return;
+        }
+        boolean otherHolder = roles.findAll().stream()
+                .filter(role -> "SYSTEM".equals(role.getRoleScope())
+                        && "ACTIVE".equals(role.getStatus())
+                        && !role.getRoleId().equals(source.getRoleId()))
+                .anyMatch(role -> activePermissionCodes(role.getRoleId())
+                        .contains("SYSTEM_ROLE_MANAGEMENT")
+                        && systemAssignments.countActiveAssignments(role.getRoleId()) > 0);
+        if (!otherHolder) {
+            throw conflict("SYSTEM_ROLE_MANAGEMENT_LAST_HOLDER");
+        }
     }
 
     /** Tạo permission catalogue; phân loại cấp quyền do admin chọn tường minh. */

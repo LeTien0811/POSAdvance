@@ -18,7 +18,7 @@ public final class SystemCatalogueDtos {
     }
 
     /** Chuyển trạng thái ACTIVE/INACTIVE của role. */
-    public record RoleStatusRequest(String status, Long expectedVersion) {
+    public record RoleStatusRequest(String status, Long expectedVersion, String replacementRoleId) {
     }
 
     /**

@@ -20,4 +20,13 @@ public interface MemberRoleImpactApi {
 
     List<WorkingRoleUse> currentWorkingRoleUses(String roleId);
 
+    /**
+     * Chuyển working assignment + liên kết role nghiệp vụ (domain khác
+     * SYSTEM) từ role mẫu nguồn sang role đích trong transaction hiện tại.
+     * Caller (catalogue hệ thống) đã giữ identity fence và khóa hai role;
+     * luồng nghiệp vụ thường dùng MemberWorkingWriteApi.replaceRetiredRoles.
+     * Trả số working đã chuyển.
+     */
+    long replaceWorkingAssignments(String fromRoleId, String toRoleId, String actor);
+
 }

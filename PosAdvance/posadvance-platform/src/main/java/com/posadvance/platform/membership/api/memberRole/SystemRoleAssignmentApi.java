@@ -26,4 +26,14 @@ public interface SystemRoleAssignmentApi {
 
     /** Số System Member đang được gán role này (liên kết ACTIVE miền SYSTEM). */
     long countActiveAssignments(String roleId);
+
+    /** MemberId đang được gán role miền SYSTEM, để dựng identity fence. */
+    java.util.List<String> listActiveAssignmentMemberIds(String roleId);
+
+    /**
+     * Chuyển mọi liên kết ACTIVE miền SYSTEM từ role nguồn sang role đích
+     * trong transaction hiện tại (caller đã giữ identity fence + khóa role).
+     * Ai đã có role đích thì chỉ thu hồi role nguồn. Trả số member đã chuyển.
+     */
+    long replaceAssignments(String fromRoleId, String toRoleId, String actor);
 }

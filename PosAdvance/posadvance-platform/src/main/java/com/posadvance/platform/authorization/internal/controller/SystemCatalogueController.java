@@ -47,7 +47,7 @@ public class SystemCatalogueController {
     @RequirePermission(action = "SYSTEM_ROLE_MANAGEMENT", resourceType = "ROLE", resourceIdParam = "roleId")
     public BusinessRolesResponse changeRoleStatus(@PathVariable String roleId,
             @RequestBody RoleStatusRequest request) {
-        return writes.changeRoleStatus(roleId, request.status(), request.expectedVersion());
+        return writes.changeRoleStatus(roleId, request.status(), request.expectedVersion(), request.replacementRoleId());
     }
 
     @PostMapping("/permissions")

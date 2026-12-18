@@ -99,4 +99,46 @@ public class SystemRoleAssignmentApiImpl implements SystemRoleAssignmentApi {
                 .distinct()
                 .count();
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.List<String> listActiveAssignmentMemberIds(String roleId) {
+        String targetRoleId = required(roleId);
+        return assignments.findActiveByRole(targetRoleId).stream()
+                .filter(link -> DOMAIN.equals(link.getWorkAssignmentDomain()))
+                .map(MembershipRolesAssignment::getMemberId)
+                .distinct().sorted().toList();
+    }
+
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public long replaceAssignments(String fromRoleId, String toRoleId, String actor) {
+        String from = required(fromRoleId);
+        String to = required(toRoleId);
+        String by = required(actor);
+        long moved = 0;
+        for (String memberId : listActiveAssignmentMemberIds(from)) {
+            // Khóa liên kết của member theo thứ tự memberId tăng dần.
+            List<MembershipRolesAssignment> links = lockedLinks(memberId);
+            boolean hasTarget = links.stream().anyMatch(link -> to.equals(link.getRoleId())
+                    && "ACTIVE".equals(link.getStatus()) && link.getRevokedAt() == null);
+            for (MembershipRolesAssignment link : links) {
+                if (from.equals(link.getRoleId()) && "ACTIVE".equals(link.getStatus())
+                        && link.getRevokedAt() == null) {
+                    if (hasTarget) {
+                        link.setStatus("REVOKED");
+                        link.setRevokedAt(LocalDateTime.now());
+                        link.setRevokedBy(by);
+                    } else {
+                        link.setRoleId(to);
+                        link.setAssignedBy(by);
+                        hasTarget = true;
+                    }
+                    assignments.save(link);
+                    moved++;
+                }
+            }
+        }
+        return moved;
+    }
 }

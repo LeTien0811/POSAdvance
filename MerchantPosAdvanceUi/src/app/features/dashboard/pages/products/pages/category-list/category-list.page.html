@@ -153,16 +153,26 @@
   <div class="editor">
     <label>Mã danh mục
       <input [(ngModel)]="formCode" name="formCode" [disabled]="!!editing()"
+        (input)="onFormCodeInput()"
         placeholder="Ví dụ: DO_UONG" autocomplete="off">
       <span class="hint">
-        {{ editing() ? 'Mã bất biến sau khi tạo.' : 'Không được bắt đầu bằng SYS_ (tiền tố dành cho hệ thống).' }}
+        {{ editing() ? 'Mã bất biến sau khi tạo.' : 'Không được bắt đầu bằng SYS_ (tiền tố dành cho hệ thống). Nhập xong tên sẽ tự gợi ý mã; bạn tự sửa mã thì hệ thống không ghi đè nữa.' }}
       </span>
     </label>
     <label>Tên danh mục
-      <input [(ngModel)]="formName" name="formName" placeholder="Ví dụ: Đồ uống">
+      <input [(ngModel)]="formName" name="formName" (blur)="onFormNameBlur()"
+        placeholder="Ví dụ: Đồ uống">
     </label>
     <label>Ngành (activityCode)
-      <input [(ngModel)]="formActivityCode" name="formActivityCode" placeholder="Ví dụ: FNB">
+      <input [(ngModel)]="formActivityCode" name="formActivityCode"
+        list="merchant-category-activity-codes" autocomplete="off"
+        placeholder="Chọn mã mẫu hoặc nhập tay, ví dụ: FNB">
+      <datalist id="merchant-category-activity-codes">
+        @for (option of activityCodeOptions; track option.code) {
+          <option [value]="option.code">{{ option.label }}</option>
+        }
+      </datalist>
+      <span class="hint">Chọn mã ngành mẫu trong danh sách hoặc tự nhập mã khác; để trống nếu không dùng.</span>
     </label>
     <label>Mô tả
       <textarea [(ngModel)]="formDescription" name="formDescription" rows="3"></textarea>
@@ -192,14 +202,23 @@
         thống không đổi; chỉ sản phẩm được chọn mới chuyển sang bản sao.
       </p>
       <label>Mã bản sao
-        <input [(ngModel)]="copyCode" name="copyCode" placeholder="Ví dụ: DO_UONG_RIENG" autocomplete="off">
-        <span class="hint">Mã mới bắt buộc, không được bắt đầu bằng SYS_.</span>
+        <input [(ngModel)]="copyCode" name="copyCode" (input)="onCopyCodeInput()"
+          placeholder="Ví dụ: DO_UONG_RIENG" autocomplete="off">
+        <span class="hint">Mã mới bắt buộc, không được bắt đầu bằng SYS_. Đã gợi ý từ tên bản sao; bạn tự sửa mã thì hệ thống không ghi đè nữa.</span>
       </label>
       <label>Tên bản sao
-        <input [(ngModel)]="copyName" name="copyName">
+        <input [(ngModel)]="copyName" name="copyName" (blur)="onCopyNameBlur()">
       </label>
       <label>Ngành (activityCode)
-        <input [(ngModel)]="copyActivityCode" name="copyActivityCode">
+        <input [(ngModel)]="copyActivityCode" name="copyActivityCode"
+          list="merchant-category-copy-activity-codes" autocomplete="off"
+          placeholder="Chọn mã mẫu hoặc nhập tay, ví dụ: FNB">
+        <datalist id="merchant-category-copy-activity-codes">
+          @for (option of activityCodeOptions; track option.code) {
+            <option [value]="option.code">{{ option.label }}</option>
+          }
+        </datalist>
+        <span class="hint">Chọn mã ngành mẫu trong danh sách hoặc tự nhập mã khác; để trống nếu không dùng.</span>
       </label>
       <label>Mô tả
         <textarea [(ngModel)]="copyDescription" name="copyDescription" rows="2"></textarea>

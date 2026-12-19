@@ -80,17 +80,24 @@
   <form class="editor" (ngSubmit)="save()">
     <label>Mã danh mục
       <input name="code" [(ngModel)]="formCode" required maxlength="64"
+        (input)="onFormCodeInput()"
         [disabled]="!!editing()" placeholder="Ví dụ SYS_DO_UONG">
-      <span class="hint">{{ editing() ? 'Mã bất biến sau khi tạo, không sửa được.' : 'Bắt buộc bắt đầu bằng SYS_, tối đa 64 ký tự.' }}</span>
+      <span class="hint">{{ editing() ? 'Mã bất biến sau khi tạo, không sửa được.' : 'Bắt buộc bắt đầu bằng SYS_, tối đa 64 ký tự. Nhập xong tên sẽ tự gợi ý mã; bạn tự sửa mã thì hệ thống không ghi đè nữa.' }}</span>
     </label>
     <label>Tên danh mục
       <input name="name" [(ngModel)]="formName" required maxlength="120"
-        placeholder="Ví dụ Đồ uống">
+        (blur)="onFormNameBlur()" placeholder="Ví dụ Đồ uống">
     </label>
     <label>Ngành (activityCode, tùy chọn)
       <input name="activityCode" [(ngModel)]="formActivityCode" maxlength="50"
-        placeholder="Ví dụ FNB">
-      <span class="hint">Chỉ để phân nhóm/hiển thị, để trống nếu không dùng.</span>
+        list="system-category-activity-codes" autocomplete="off"
+        placeholder="Chọn mã mẫu hoặc nhập tay, ví dụ FNB">
+      <datalist id="system-category-activity-codes">
+        @for (option of activityCodeOptions; track option.code) {
+          <option [value]="option.code">{{ option.label }}</option>
+        }
+      </datalist>
+      <span class="hint">Chọn mã ngành mẫu trong danh sách hoặc tự nhập mã khác; để trống nếu không dùng.</span>
     </label>
     <label>Thứ tự hiển thị
       <input name="sortOrder" type="number" step="1" [(ngModel)]="formSortOrder" required>

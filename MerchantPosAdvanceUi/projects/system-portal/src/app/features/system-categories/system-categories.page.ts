@@ -5,7 +5,11 @@ import {
   EMPTY, Observable, Subject, catchError, finalize, map, of, switchMap, takeUntil, tap,
 } from 'rxjs';
 import { DialogModule } from 'primeng/dialog';
-import { collectAllPages } from '@pos-advance/shared';
+import {
+  CATEGORY_ACTIVITY_CODE_OPTIONS,
+  collectAllPages,
+  suggestCategoryCode,
+} from '@pos-advance/shared';
 import { TableLazyLoadEvent, TableModule } from 'primeng/table';
 import { SystemSessionService } from '../../core/system-session.service';
 import {
@@ -127,6 +131,10 @@ export class SystemCategoriesPageComponent {
   formActivityCode = '';
   formDescription = '';
   formSortOrder: number | null = 0;
+  /** Mã ngành mẫu chọn nhanh; vẫn nhập tay mã khác được. */
+  readonly activityCodeOptions = CATEGORY_ACTIVITY_CODE_OPTIONS;
+  /** Người dùng đã tự sửa mã thì gợi ý từ tên không ghi đè nữa. */
+  private formCodeManuallyEdited = false;
 
   private readonly access = computed(() => systemCategoryAccess(this.session.views()));
   readonly canRead = computed(() => this.access().canRead);
@@ -275,6 +283,7 @@ export class SystemCategoriesPageComponent {
       }
       if (request.mode === 'edit') {
         this.editing.set(item);
+        this.formCodeManuallyEdited = true;
         this.formCode = item.code;
         this.formName = item.name;
         this.formActivityCode = item.activityCode ?? '';
@@ -375,6 +384,7 @@ export class SystemCategoriesPageComponent {
   openCreate(): void {
     if (!this.canManage() || this.saving() || this.detailLoading()) return;
     this.editing.set(null);
+    this.formCodeManuallyEdited = false;
     this.formCode = 'SYS_';
     this.formName = '';
     this.formActivityCode = '';
@@ -394,6 +404,20 @@ export class SystemCategoriesPageComponent {
   openStatus(item: SystemCategoryItem): void {
     if (!this.canManage() || this.saving() || this.detailLoading()) return;
     this.detailRequests.next({ categoryId: item.categoryId, mode: 'status' });
+  }
+
+  /** Người dùng tự gõ mã: từ đây gợi ý từ tên không ghi đè mã nữa. */
+  onFormCodeInput(): void {
+    this.formCodeManuallyEdited = true;
+  }
+
+  /**
+   * Hoàn thành nhập tên (rời ô tên) khi tạo mới: tự gợi ý mã
+   * SYS_... từ tên, trừ khi người dùng đã tự sửa mã.
+   */
+  onFormNameBlur(): void {
+    if (this.editing() || this.formCodeManuallyEdited) return;
+    this.formCode = suggestCategoryCode(this.formName, 'SYS_');
   }
 
   /** Đóng modal tạo/sửa; đang lưu thì không đóng để tránh mất ngữ cảnh. */

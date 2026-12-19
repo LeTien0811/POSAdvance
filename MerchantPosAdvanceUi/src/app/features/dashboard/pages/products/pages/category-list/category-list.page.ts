@@ -23,6 +23,10 @@ import {
   tap,
 } from 'rxjs';
 import { DialogModule } from 'primeng/dialog';
+import {
+  CATEGORY_ACTIVITY_CODE_OPTIONS,
+  suggestCategoryCode,
+} from '@pos-advance/shared';
 import { TableLazyLoadEvent, TableModule } from 'primeng/table';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
 import { WorkspaceTarget } from '../../../../../../core/authorization/authorization.model';
@@ -182,6 +186,11 @@ export class CategoryListPage {
   copyActivityCode = '';
   copyDescription = '';
   copySortOrder: number | null = 0;
+  /** Mã ngành mẫu chọn nhanh; vẫn nhập tay mã khác được. */
+  readonly activityCodeOptions = CATEGORY_ACTIVITY_CODE_OPTIONS;
+  /** Người dùng đã tự sửa mã thì gợi ý từ tên không ghi đè nữa. */
+  private formCodeManuallyEdited = false;
+  private copyCodeManuallyEdited = false;
   /** Sản phẩm chọn chuyển khi copy; nạp đa trang đầy đủ mới cho lưu. */
   readonly copyProducts = signal<readonly CategoryProductOption[]>([]);
   readonly copyProductsLoading = signal(false);
@@ -506,6 +515,7 @@ export class CategoryListPage {
       }
       if (request.mode === 'edit') {
         this.editing.set(item);
+        this.formCodeManuallyEdited = true;
         this.formCode = item.code;
         this.formName = item.name;
         this.formActivityCode = item.activityCode ?? '';
@@ -515,8 +525,10 @@ export class CategoryListPage {
         this.editorOpen.set(true);
       } else if (request.mode === 'copy') {
         this.copySource.set(item);
-        this.copyCode = '';
+        this.copyCodeManuallyEdited = false;
         this.copyName = item.name;
+        // Gợi ý sẵn mã bản sao từ tên mẫu; tự sửa mã thì không ghi đè.
+        this.copyCode = suggestCategoryCode(item.name);
         this.copyActivityCode = item.activityCode ?? '';
         this.copyDescription = item.description ?? '';
         this.copySortOrder = item.sortOrder;
@@ -680,6 +692,7 @@ export class CategoryListPage {
   openCreate(): void {
     if (!this.canCreate() || this.saving() || this.detailLoading()) return;
     this.editing.set(null);
+    this.formCodeManuallyEdited = false;
     this.formCode = '';
     this.formName = '';
     this.formActivityCode = '';
@@ -717,6 +730,29 @@ export class CategoryListPage {
     if (!workspace || !item.statusEditable || item.status === 'ACTIVE'
       || this.saving() || this.detailLoading()) return;
     this.detailRequests.next({ workspace, categoryId: item.categoryId, mode: 'status' });
+  }
+
+  /** Người dùng tự gõ mã: từ đây gợi ý từ tên không ghi đè mã nữa. */
+  onFormCodeInput(): void {
+    this.formCodeManuallyEdited = true;
+  }
+
+  onCopyCodeInput(): void {
+    this.copyCodeManuallyEdited = true;
+  }
+
+  /**
+   * Hoàn thành nhập tên (rời ô tên) khi tạo mới/Sao chép: tự gợi ý
+   * mã từ tên, trừ khi người dùng đã tự sửa mã.
+   */
+  onFormNameBlur(): void {
+    if (this.editing() || this.formCodeManuallyEdited) return;
+    this.formCode = suggestCategoryCode(this.formName);
+  }
+
+  onCopyNameBlur(): void {
+    if (this.copyCodeManuallyEdited) return;
+    this.copyCode = suggestCategoryCode(this.copyName);
   }
 
   onEditorVisibleChange(visible: boolean): void {

@@ -264,6 +264,21 @@ describe('SystemCategoriesPageComponent guards (5.3)', () => {
     expect(api.detailRequests.length).toBe(0);
   });
 
+  it('suggests SYS_ code on name blur, never overwrites manual code', () => {
+    const page = createPage();
+    api.listRequests[0].next({ rows: [ITEM], total: 1 });
+    page.openCreate();
+    page.formName = 'Đồ uống lạnh';
+    page.onFormNameBlur();
+    expect(page.formCode).toBe('SYS_DO_UONG_LANH');
+    page.formCode = 'SYS_MA_RIENG';
+    page.onFormCodeInput();
+    page.formName = 'Thực phẩm';
+    page.onFormNameBlur();
+    expect(page.formCode).toBe('SYS_MA_RIENG');
+    expect(page.activityCodeOptions.map(option => option.code)).toContain('FNB');
+  });
+
   it('onLazyLoad ignores duplicate first event and size <= 0, syncs page', () => {
     const page = createPage();
     api.listRequests[0].next({ rows: [ITEM], total: 40 });

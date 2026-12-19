@@ -284,6 +284,21 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
     expect(page.editorOpen()).toBeTrue();
   });
 
+  it('suggests code on name blur, never overwrites manual code', () => {
+    const page = createPage('MERCHANT');
+    api.listRequests[0].next({ rows: [OWN], total: 1 });
+    page.openCreate();
+    page.formName = 'Đồ uống lạnh';
+    page.onFormNameBlur();
+    expect(page.formCode).toBe('DO_UONG_LANH');
+    page.formCode = 'MA_RIENG';
+    page.onFormCodeInput();
+    page.formName = 'Thực phẩm';
+    page.onFormNameBlur();
+    expect(page.formCode).toBe('MA_RIENG');
+    expect(page.activityCodeOptions.map((option) => option.code)).toContain('FNB');
+  });
+
   it('GROUP merchant page without child does not call list', () => {
     const page = createPage('GROUP');
     expect(page.pageMode).toBe('MERCHANT');
@@ -350,6 +365,7 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
     page.openCopy(SYSTEM);
     api.detailRequests[0].next(SYSTEM);
     expect(page.copyOpen()).toBeTrue();
+    expect(page.copyCode).toBe('DO_UONG_HE_THONG');
     expect(page.copyProducts().length).toBe(2);
     page.copyCode = 'DO_UONG_RIENG';
     page.toggleProduct('p-1', true);

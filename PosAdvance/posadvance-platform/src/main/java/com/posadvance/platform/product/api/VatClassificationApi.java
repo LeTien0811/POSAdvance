@@ -49,7 +49,7 @@ public interface VatClassificationApi {
 
     /** ratePercent (8.00) -> thap phan (0.08); null giu null. */
     static BigDecimal rateFractionOf(BigDecimal ratePercent) {
-        return ratePercent == null ? null : ratePercent.movePointLeft(2);
+        return ratePercent == null ? null : ratePercent.movePointLeft(2).stripTrailingZeros();
     }
 
     /**

@@ -98,7 +98,7 @@ class CategoryCustomerCommit4Test {
         assertNull(page.getContent().get(0).getProductCount());
         assertFalse(page.getContent().get(0).isEditable());
         assertFalse(page.getContent().get(0).isCopyable());
-        assertTrue(page.getContent().get(0).getDisabledReason().contains("Nhóm"));
+        assertTrue(page.getContent().get(0).getDisabledReason().contains("Hệ Thống Kinh Doanh"));
         verify(dependencies, never()).countProductsByCategoryIdsForMerchant(any(), any());
     }
 
@@ -142,7 +142,7 @@ class CategoryCustomerCommit4Test {
         BusinessException store = assertThrows(BusinessException.class, () ->
                 write.changeStatus("cat-own", new CategoryStatusRequest("INACTIVE", null, 0L)));
         assertEquals(HttpStatus.FORBIDDEN, store.getStatus());
-        assertTrue(store.getMessage().contains("Cửa hàng"));
+        assertTrue(store.getMessage().contains("Điểm Kinh Doanh"));
     }
 
     @Test

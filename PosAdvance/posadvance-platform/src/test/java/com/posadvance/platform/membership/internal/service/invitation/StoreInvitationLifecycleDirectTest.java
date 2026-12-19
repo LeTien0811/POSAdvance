@@ -153,7 +153,7 @@ class StoreInvitationLifecycleDirectTest {
                 "working-1", "member-1", "store-1", "STORE", "STAFF", "role-1",
                 LocalDate.now(), null, "Asia/Ho_Chi_Minh", "WORKING", 0L));
         doAnswer(call -> {
-            ((Runnable) call.getArgument(4)).run();
+            ((Runnable) call.getArgument(5)).run();
             return null;
         }).when(approvals).acceptApprovedInvitation(anyString(), anyString(), anyString(),
                 anyString(), anyString(), any(Runnable.class));

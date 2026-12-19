@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.ArrayList;
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -34,6 +35,12 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
     private final SystemRoleAssignmentApi systemAssignments;
     private final RbacPolicy policy;
     private final CustomerRoleVisibility visibility;
+    // @Lazy phá vòng bean: GroupCapabilityLifecycle -> GroupWriteApiImpl
+    // -> AuthorizationApiImpl -> PermissionQueryApiImpl -> GroupCapabilityApi.
+    // Capability chỉ đọc lúc xử lý request, không cần khi khởi tạo bean;
+    // lombok.config đã khai copyableAnnotations để @Lazy sang tham số
+    // constructor do @RequiredArgsConstructor sinh ra.
+    @Lazy
     private final GroupCapabilityApi capabilities;
 
     private List<PermissionScope> allowedScopes(String memberScope) {

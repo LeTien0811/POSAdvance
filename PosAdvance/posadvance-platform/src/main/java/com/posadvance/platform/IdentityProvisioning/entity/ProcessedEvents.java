@@ -51,7 +51,6 @@ public class ProcessedEvents {
     private String status;
 
     @Column(name = "attempts", nullable = false)
-    @Builder.Default
     private int attempts = 1;
 
     @Column(name = "last_error", columnDefinition = "TEXT") // Đổi tên từ eventError -> last_error

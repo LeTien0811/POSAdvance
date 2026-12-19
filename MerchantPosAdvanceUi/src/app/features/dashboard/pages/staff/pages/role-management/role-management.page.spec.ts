@@ -368,6 +368,135 @@ describe('RoleManagementPage (customer role theo WorkingContext)', () => {
     component.openCopy(role({}));
     expect(component.editorOpen()).toBe(false);
   });
+
+  // ---- Commit 5: ma trận context/quyền chuyển đổi/lỗi 409 ----
+
+  it('context GROUP tạo được role GROUP/MERCHANT/STORE, MERCHANT chỉ MERCHANT/STORE', () => {
+    contextType.set('GROUP');
+    groupId.set('group-1');
+    merchantId.set(null);
+    currentStoreId.set(null);
+    workingContext.set({
+      contextType: 'GROUP',
+      groupId: 'group-1',
+      merchantId: null,
+      storeId: null,
+      breadcrumb: [{ type: 'GROUP', id: 'group-1', name: 'Hệ thống kinh doanh' }],
+      allowedContextTypes: ['GROUP', 'MERCHANT', 'STORE'],
+      roleCodes: [],
+      permissions: [],
+    });
+    TestBed.flushEffects();
+    fixture.detectChanges();
+    expect(component.workspace()).toEqual({ type: 'GROUP', id: 'group-1' });
+    expect(component.allowedScopes()).toEqual(['GROUP', 'MERCHANT', 'STORE']);
+    component.openCreate();
+    expect(component.formScope()).toBe('GROUP');
+    component.changeFormScope('STORE');
+    expect(component.formScope()).toBe('STORE');
+    expect(api.allPermissionOptions).toHaveBeenLastCalledWith('STORE');
+    component.closeEditor();
+
+    contextType.set('MERCHANT');
+    merchantId.set('merchant-1');
+    workingContext.set({
+      ...workingContext(),
+      contextType: 'MERCHANT',
+      merchantId: 'merchant-1',
+      breadcrumb: [{ type: 'MERCHANT', id: 'merchant-1', name: 'Cửa hàng An' }],
+    });
+    TestBed.flushEffects();
+    fixture.detectChanges();
+    expect(component.workspace()).toEqual({ type: 'MERCHANT', id: 'merchant-1' });
+    expect(component.allowedScopes()).toEqual(['MERCHANT', 'STORE']);
+  });
+
+  it('quyền cũ ROLE_DIRECTORY/ROLE_MANAGEMENT vẫn đọc/ghi trong chuyển đổi', () => {
+    codes.set(new Set(['ROLE_DIRECTORY', 'ROLE_MANAGEMENT']));
+    fixture.detectChanges();
+    expect(component.canRead()).toBe(true);
+    expect(component.canManage()).toBe(true);
+    component.openCreate();
+    expect(component.editorOpen()).toBe(true);
+    component.closeEditor();
+
+    // MEMBER_ROLE_MANAGE tự gồm READ như Backend EffectivePermissions.
+    codes.set(new Set(['MEMBER_ROLE_MANAGE']));
+    fixture.detectChanges();
+    expect(component.canRead()).toBe(true);
+    expect(component.canManage()).toBe(true);
+
+    codes.set(new Set());
+    fixture.detectChanges();
+    expect(component.canRead()).toBe(false);
+    expect(component.canManage()).toBe(false);
+  });
+
+  it('role dùng chung ngoài stewardship chỉ xem/sao chép theo cờ Backend', () => {
+    const shared = role({
+      editable: false,
+      statusEditable: false,
+      copyable: true,
+      disabledReason: 'ROLE_STEWARDSHIP_DENIED',
+    });
+    component.openEdit(shared);
+    expect(component.editorOpen()).toBe(false);
+    component.askStatus(shared);
+    expect(component.confirmOpen()).toBe(false);
+    expect(component.roleDisabledReasonLabel(shared.disabledReason)).toContain('cấp sở hữu');
+    component.openCopy(shared);
+    expect(component.editorOpen()).toBe(true);
+    expect(component.editorMode()).toBe('copy');
+  });
+
+  it('kích hoạt lại role INACTIVE không đòi role thay thế', () => {
+    api.changeStatus.mockReturnValue(of(role({ status: 'ACTIVE' })));
+    component.askStatus(role({ status: 'INACTIVE', holderCount: 0 }));
+    expect(component.nextStatus()).toBe('ACTIVE');
+    expect(component.canConfirmStatus()).toBe(true);
+    component.confirmStatus();
+    expect(api.changeStatus).toHaveBeenCalledWith('role-1', 3, 'ACTIVE', undefined);
+    expect(component.notice()).toContain('Đã kích hoạt lại');
+    expect(component.saving()).toBe(false);
+  });
+
+  it('tạo trùng mã 409 hiện lỗi tiếng Việt, giữ form và nhả saving', () => {
+    api.create.mockReturnValue(
+      throwError(() => ({ error: { code: 'ROLE_CODE_ALREADY_EXISTS' } })),
+    );
+    component.openCreate();
+    component.code.set('THU_NGAN');
+    component.name.set('Thu ngân');
+    component.description.set('Bán hàng');
+    component.selectedIds.set(['perm-1']);
+    component.save();
+    expect(component.editorError()).toContain('Mã vai trò đã tồn tại');
+    expect(component.editorOpen()).toBe(true);
+    expect(component.saving()).toBe(false);
+  });
+
+  it('sửa đồng thời 409 version conflict hiện lỗi tải lại, giữ form', () => {
+    api.update.mockReturnValue(
+      throwError(() => ({ error: { code: 'ROLE_VERSION_CONFLICT' } })),
+    );
+    component.openEdit(role({}));
+    component.name.set('Tên bị ghi đè');
+    component.save();
+    expect(component.editorError()).toContain('người khác thay đổi');
+    expect(component.editorOpen()).toBe(true);
+    expect(component.saving()).toBe(false);
+  });
+
+  it('ngừng dùng còn dependency 409 hướng dẫn chuyển cấp sở hữu', () => {
+    api.changeStatus.mockReturnValue(
+      throwError(() => ({ error: { code: 'ROLE_RETIREMENT_DEPENDENCIES_EXIST' } })),
+    );
+    component.askStatus(role({ holderCount: 0 }));
+    component.confirmStatus();
+    expect(component.statusError()).toContain('cấp sở hữu');
+    expect(component.confirmOpen()).toBe(true);
+    expect(component.saving()).toBe(false);
+  });
 });
 
 describe('collectAllPages + nhãn lý do + replacement trim ở API', () => {

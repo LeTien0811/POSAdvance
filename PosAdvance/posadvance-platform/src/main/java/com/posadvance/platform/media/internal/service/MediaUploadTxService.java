@@ -244,7 +244,7 @@ public class MediaUploadTxService {
         if (used >= properties.getUnattachedQuotaPerDay()) {
             OffsetDateTime oldest = repository.oldestQuotaSince(merchantId, since);
             Instant retryAt = oldest == null
-                    ? Instant.now(clock).plusHours(24)
+                    ? Instant.now(clock).plusSeconds(24 * 3600L)
                     : oldest.toInstant().plusSeconds(24 * 3600L);
             throw new MediaUploadException(
                     "Doanh nghiệp đã đạt giới hạn ảnh chưa gắn trong 24 giờ",

@@ -141,6 +141,7 @@ public class InvitationIssueService {
         audit.recordInvitationManagerChange(actor.merchantId(), id, "CREATE_INVITATION");
         return new InvitationReadService.StoreInvitationResponse(id, storeId, actor.merchantId(), "PENDING",
                 invitation.getExpiresAt(), null, invitation.getVersion(), true, true, invitation.getWorkingStart(),
-                invitation.getWorkingEnd(), invitation.getWorkingTimeZone(), invitation.getPhone());
+                invitation.getWorkingEnd(), invitation.getWorkingTimeZone(), invitation.getPhone(),
+                invitation.getEmail(), invitation.getFirstName(), invitation.getLastName());
     }
 }

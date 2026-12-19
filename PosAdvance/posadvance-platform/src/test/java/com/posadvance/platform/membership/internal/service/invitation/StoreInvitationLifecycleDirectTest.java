@@ -135,7 +135,8 @@ class StoreInvitationLifecycleDirectTest {
                 new InvitationReadService.StoreInvitationResponse("inv-1", "store-1", "merchant-1",
                         invitation.getStatus(), invitation.getExpiresAt(),
                         invitation.getCanonicalRecipientId(), invitation.getVersion(), true, true,
-                        LocalDate.now(), null, "Asia/Ho_Chi_Minh", null));
+                        LocalDate.now(), null, "Asia/Ho_Chi_Minh", invitation.getPhone(),
+                        invitation.getEmail(), invitation.getFirstName(), invitation.getLastName()));
     }
 
     @Test

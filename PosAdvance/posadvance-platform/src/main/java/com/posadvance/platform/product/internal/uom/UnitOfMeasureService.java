@@ -594,11 +594,13 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
     }
 
     private String normalizeNewCode(String code) {
-        String normalized = normalizeCode(code);
-        if (normalized.length() > NEW_CODE_MAX_LENGTH) {
+        // Kiểm tra độ dài trước normalizeCode: regex {1,32} ở đó sẽ
+        // chặn mã 33 ký tự bằng INVALID_UNIT_CODE trước khi tới được
+        // mã lỗi riêng UOM_CODE_TOO_LONG.
+        if (code != null && code.trim().length() > NEW_CODE_MAX_LENGTH) {
             throw new BusinessException("UOM_CODE_TOO_LONG", HttpStatus.BAD_REQUEST);
         }
-        return normalized;
+        return normalizeCode(code);
     }
 
     private void auditMerchant(UomWorkingContext ctx, String action, UnitDto before,
@@ -1314,3 +1316,4 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
         return product;
     }
 }
+

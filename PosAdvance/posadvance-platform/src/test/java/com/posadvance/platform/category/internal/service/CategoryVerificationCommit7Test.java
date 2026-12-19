@@ -124,23 +124,25 @@ class CategoryVerificationCommit7Test {
     void dependencyCountDedupesProductsAndSplitsTemplateBranch() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         when(jdbc.queryForObject(anyString(), eq(Long.class),
-                any(Object[].class))).thenReturn(4L, 2L);
+                any(Object[].class))).thenReturn(4L);
         var api = new ProductCategoryDependencyApiImpl(jdbc);
 
         var summary = api.countActiveCategoryDependencies("cat-sys");
 
         assertEquals(4L, summary.activeProductCount());
-        assertEquals(2L, summary.publishedTemplateCount());
+        // Đợt 3B: mẫu đã hợp nhất vào products (initial_product=true)
+        // và đếm ở nhánh Product; nhánh product_templates bỏ để
+        // không đếm trùng nên publishedTemplateCount luôn 0 và chỉ
+        // còn một query.
+        assertEquals(0L, summary.publishedTemplateCount());
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
-        verify(jdbc, times(2)).queryForObject(sql.capture(), eq(Long.class),
+        verify(jdbc, times(1)).queryForObject(sql.capture(), eq(Long.class),
                 any(Object[].class));
-        // Nhánh Product/initialProduct ACTIVE khử trùng theo product_id;
-        // nhánh Template chỉ PUBLISHED. Không tên Merchant/Product nào
-        // rời khỏi API này, chỉ số tổng hợp.
-        assertTrue(sql.getAllValues().get(0)
-                .contains("COUNT(DISTINCT p.product_id)"));
-        assertTrue(sql.getAllValues().get(0).contains("p.initial_product"));
-        assertTrue(sql.getAllValues().get(1).contains("status = 'PUBLISHED'"));
+        // Nhánh Product/initialProduct ACTIVE khử trùng theo product_id.
+        // Không tên Merchant/Product nào rời khỏi API này, chỉ số
+        // tổng hợp.
+        assertTrue(sql.getValue().contains("COUNT(DISTINCT p.product_id)"));
+        assertTrue(sql.getValue().contains("mpa.source_product_id"));
     }
 
     @Test
@@ -267,3 +269,4 @@ class CategoryVerificationCommit7Test {
         verify(jdbc, never()).update(anyString(), any(Object[].class));
     }
 }
+

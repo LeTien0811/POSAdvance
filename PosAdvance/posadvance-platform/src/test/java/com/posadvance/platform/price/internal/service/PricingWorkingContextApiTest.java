@@ -279,8 +279,12 @@ class PricingWorkingContextApiTest {
 
     private ScheduledPricingService scheduledService(
             ScheduledProductPricingRepository repo, PricingAuditWriter audit) throws Exception {
+        MerchantProductQueryApi products = mock(MerchantProductQueryApi.class);
+        when(products.getProductSummary("m1", "p1")).thenReturn(Optional.of(
+                new ProductSummaryDto("p1", "m1", null, "c1", "Cà phê lon",
+                        "CF-LON", "LON", Boolean.TRUE, "ACTIVE", null)));
         ScheduledPricingService service = new ScheduledPricingService(
-                repo, null, null, mock(PriceHistoryService.class),
+                repo, products, null, mock(PriceHistoryService.class),
                 mock(PricingTargetAccess.class));
         CurrentActorContextProvider actors = mock(CurrentActorContextProvider.class);
         when(actors.current()).thenReturn(actor("MERCHANT", "m1", null, "g1"));

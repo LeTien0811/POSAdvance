@@ -309,20 +309,15 @@ class PricingDot4Commit4VerificationTest {
             return entity;
         });
         ScheduledPricingService service = scheduledService(repo);
-        // productApi() cần provider: dựng qua field productApiProvider.
-        var productApi = mock(
-                com.posadvance.platform.product.api.ProductApi.class);
+        // requireTarget đọc Product qua MerchantProductQueryApi thật.
+        var products = mock(
+                com.posadvance.platform.product.api.MerchantProductQueryApi.class);
         var summary = new com.posadvance.platform.catalog.api.dto.ProductSummaryDto(
                 "p1", "m1", null, "c1", "Cà phê lon", "CF-LON", "LON",
                 Boolean.TRUE, "ACTIVE", null);
-        when(productApi.getProductSummary("m1", "p1"))
+        when(products.getProductSummary("m1", "p1"))
                 .thenReturn(Optional.of(summary));
-        @SuppressWarnings("unchecked")
-        org.springframework.beans.factory.ObjectProvider<
-                com.posadvance.platform.product.api.ProductApi> provider =
-                mock(org.springframework.beans.factory.ObjectProvider.class);
-        when(provider.getIfUnique()).thenReturn(productApi);
-        setField(service, "productApiProvider", provider);
+        setField(service, "merchantProductQueryApi", products);
         PricingUnitResolver resolver = mock(PricingUnitResolver.class);
         when(resolver.resolveUnitCode(any(), any(), any(), any()))
                 .thenReturn("LON");

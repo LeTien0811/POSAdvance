@@ -17,6 +17,7 @@ import com.posadvance.platform.price.internal.enums.PricingMode;
 import com.posadvance.platform.price.internal.enums.PricingStatus;
 import com.posadvance.platform.price.internal.repository.ProductPriceHistoryRepository;
 import com.posadvance.platform.price.internal.repository.ScheduledProductPricingRepository;
+import com.posadvance.platform.product.api.MerchantProductQueryApi;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,24 +38,22 @@ import java.util.List;
 public class ScheduledPricingService {
 
     private final ScheduledProductPricingRepository scheduledPricingRepository;
-    private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.product.api.ProductApi> productApiProvider;
+    private final MerchantProductQueryApi merchantProductQueryApi;
 
     /**
-     * Lấy bean ProductApi thật do module sở hữu cung cấp.
-     *
-     * <p>BLOCKED_DECISION: contract này chưa có implementation đã chốt nguồn
-     * dữ liệu/tenant scope, nên consumer chỉ giữ ObjectProvider để Spring
-     * context khởi động được. Thiếu bean (hoặc có nhiều bean) thì dừng ngay
-     * tại điểm dùng với lỗi 503 PRODUCT_PROVIDER_UNAVAILABLE: không trả dữ liệu giả, không bỏ qua
-     * kiểm tra tenant/permission và không để NullPointerException che lỗi.
-     * Khi module sở hữu có implementation thật, helper này tự nhận bean đó.</p>
+     * Tóm tắt Product qua API thật của module Product (ownership
+     * Merchant–Product). Không dùng ProductApi cũ: contract đó chưa
+     * có implementation nên mọi đường ghi lịch đều dừng 503 trước
+     * khi tới kiểm tra chồng lịch. Dựng tay thiếu dependency vẫn
+     * fail-closed 503, không bỏ qua kiểm tra tenant.
      */
-    private com.posadvance.platform.product.api.ProductApi productApi() {
-        com.posadvance.platform.product.api.ProductApi provider = productApiProvider == null ? null : productApiProvider.getIfUnique();
-        if (provider == null) {
-            throw new BusinessException("PRODUCT_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+    private java.util.Optional<ProductSummaryDto> productSummary(
+            String merchantId, String productId) {
+        if (merchantProductQueryApi == null) {
+            throw new BusinessException("PRICE_PROVIDER_UNAVAILABLE",
+                    HttpStatus.SERVICE_UNAVAILABLE);
         }
-        return provider;
+        return merchantProductQueryApi.getProductSummary(merchantId, productId);
     }
 
     private final ProductPriceHistoryRepository historyRepository;
@@ -199,7 +198,7 @@ public class ScheduledPricingService {
         PricingWriteSupport.requireManualPrice(request.getBaseSalePrice(),
                 request.getPricingMode());
         requireStoreInMerchant(merchantId, request.getStoreId());
-        ProductSummaryDto product = productApi().getProductSummary(merchantId, productId)
+        ProductSummaryDto product = productSummary(merchantId, productId)
                 .orElseThrow(() -> new BusinessException(
                         "Không tìm thấy sản phẩm thuộc Chuỗi Kinh Doanh: " + productId,
                         HttpStatus.NOT_FOUND, "PRICE_PRODUCT_NOT_FOUND"));
@@ -684,7 +683,7 @@ public class ScheduledPricingService {
     private void requireTarget(String merchantId, String storeId, String productId, String id, String action) {
         pricingAccess.requireAny(java.util.List.of("PRICING_MANAGE", action, "PRICE_MANAGEMENT"),
                 "PRICE", null, merchantId, storeId);
-        var product = productApi().getProductSummary(merchantId, productId)
+        var product = productSummary(merchantId, productId)
                 .orElseThrow(() -> new BusinessException(
                         "Không tìm thấy sản phẩm thuộc Chuỗi Kinh Doanh: " + productId,
                         HttpStatus.NOT_FOUND, "PRICE_PRODUCT_NOT_FOUND"));

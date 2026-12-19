@@ -43,6 +43,13 @@ public final class ViewActionCatalogue {
         // Media Dot 2 Commit 1a (V5_140): cap chuan Product he thong.
         SYSTEM_VIEWS.put("SYSTEM_PRODUCT_READ", new String[] { "SYSTEM_PRODUCTS", "READ" });
         SYSTEM_VIEWS.put("SYSTEM_PRODUCT_MANAGE", new String[] { "SYSTEM_PRODUCTS", "MANAGE" });
+        // Dot 3A Commit 1 (V5_142): UOM/VAT he thong, legacy
+        // SYSTEM_UNIT_MANAGEMENT song song qua UAT 3A-3B-4.
+        SYSTEM_VIEWS.put("SYSTEM_UNIT_MANAGEMENT", new String[] { "SYSTEM_UOM", "MANAGE" });
+        SYSTEM_VIEWS.put("SYSTEM_UOM_READ", new String[] { "SYSTEM_UOM", "READ" });
+        SYSTEM_VIEWS.put("SYSTEM_UOM_MANAGE", new String[] { "SYSTEM_UOM", "MANAGE" });
+        SYSTEM_VIEWS.put("SYSTEM_VAT_READ", new String[] { "SYSTEM_VAT", "READ" });
+        SYSTEM_VIEWS.put("SYSTEM_VAT_MANAGE", new String[] { "SYSTEM_VAT", "MANAGE" });
         SYSTEM_VIEWS.put("SYSTEM_AUDIT_READ", new String[] { "SYSTEM_AUDIT", "READ" });
         SYSTEM_VIEWS.put("SYSTEM_GROUP_MANAGEMENT", new String[] { "SYSTEM_GROUPS", "MANAGE" });
         SYSTEM_VIEWS.put("SYSTEM_MERCHANT_MANAGEMENT", new String[] { "SYSTEM_MERCHANTS", "MANAGE" });
@@ -88,6 +95,9 @@ public final class ViewActionCatalogue {
         registerBusinessView("PRODUCT_ADOPTION", "PRODUCTS");
         registerBusinessView("PRODUCT_DISTRIBUTION", "PRODUCTS");
         registerBusinessView("PRODUCT_STORE_CONFIGURATION", "PRODUCTS");
+        // Dot 3A Commit 1 (V5_142): don vi tinh cua doanh nghiep.
+        registerBusinessView("UOM_READ", "UNITS");
+        registerBusinessView("UOM_MANAGE", "UNITS");
         registerBusinessView("PRICE_CATALOG", "PRICING");
         registerBusinessView("PRICE_MANAGEMENT", "PRICING");
         registerBusinessView("PRICE_SCHEDULING", "PRICING");

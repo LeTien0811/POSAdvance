@@ -890,6 +890,26 @@
     "status": "ACTIVE"
   },
   {
+    "code": "SYSTEM_UOM_MANAGE",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_UOM_READ",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_VAT_MANAGE",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_VAT_READ",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
     "code": "TAX_APPROVE",
     "domain": "CUSTOMER",
     "status": "ACTIVE"
@@ -931,6 +951,16 @@
   },
   {
     "code": "TRANSFER_REQUEST",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "UOM_MANAGE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "UOM_READ",
     "domain": "CUSTOMER",
     "status": "ACTIVE"
   },

@@ -84,6 +84,11 @@ export const PERMISSIONS = {
     DISTRIBUTION: 'PRODUCT_DISTRIBUTION',
     STORE_CONFIGURATION: 'PRODUCT_STORE_CONFIGURATION',
   },
+  UOM: {
+    // Đợt 3A Commit 1 (V5_142): cặp chuẩn đơn vị tính song song legacy đọc unit.
+    READ: 'UOM_READ',
+    MANAGE: 'UOM_MANAGE',
+  },
   PRICING: {
     CATALOG: 'PRICE_CATALOG',
     MANAGEMENT: 'PRICE_MANAGEMENT',

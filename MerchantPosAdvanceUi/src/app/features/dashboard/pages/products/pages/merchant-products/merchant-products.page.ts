@@ -60,6 +60,8 @@ import {
   STORE_SELLING_WRITE_PERMISSIONS,
   collectAllPages,
   describeMerchantProductError,
+  generateInternalBarcode,
+  generateMerchantProductSku,
   imageActionFor,
   missingAdoptFields,
   uomSourceLabel,
@@ -109,6 +111,11 @@ export function merchantProductContextBanner(
     return 'Bạn đang ở Hệ Thống Kinh Doanh nên chỉ xem được dữ liệu. '
       + 'Hãy chọn Chuỗi Kinh Doanh con để lọc; muốn tạo, sửa hoặc nhận '
       + 'Sản phẩm mẫu, hãy chuyển sang Chuỗi Kinh Doanh tương ứng.';
+  }
+  if (type === null) {
+    return 'Chưa xác định được nơi làm việc. Hãy chọn Hệ Thống Kinh Doanh, '
+      + 'Chuỗi Kinh Doanh hoặc Điểm Kinh Doanh ở thanh điều hướng. '
+      + 'Chỉ Chuỗi Kinh Doanh mới tạo, sửa và ngưng sản phẩm.';
   }
   if (type === 'STORE') {
     return mode === 'store-selling'
@@ -277,8 +284,11 @@ export class MerchantProductsPage {
   readonly isGroup = computed(() => this.workspace()?.type === 'GROUP');
   readonly isMerchant = computed(() => this.workspace()?.type === 'MERCHANT');
   readonly isStore = computed(() => this.workspace()?.type === 'STORE');
-  readonly banner = computed(() =>
-    merchantProductContextBanner(this.workspace()?.type ?? null, this.mode));
+  readonly banner = computed(() => {
+    const base = merchantProductContextBanner(
+      this.workspace()?.type ?? null, this.mode);
+    return base || this.disabledReason();
+  });
   readonly access = computed<MerchantProductAccess>(() => ({
     canRead: this.authorization.canAny([...PRODUCT_READ_PERMISSIONS]),
     canCreate: this.authorization.canAny([...PRODUCT_CREATE_PERMISSIONS]),
@@ -295,6 +305,20 @@ export class MerchantProductsPage {
   readonly canAdopt = computed(() => this.contextAccess().canAdopt);
   readonly canManageCatalog = computed(() =>
     this.contextAccess().canManageCatalog);
+  readonly disabledReason = computed(() => {
+    const type = this.workspace()?.type ?? null;
+    if (type === null) return 'Chưa chọn nơi làm việc';
+    if (type === 'GROUP') {
+      return 'Đang ở Hệ Thống Kinh Doanh (chỉ xem). Chuyển sang Chuỗi Kinh Doanh để tạo, sửa, ngưng sản phẩm.';
+    }
+    if (type === 'STORE') {
+      return 'Đang ở Điểm Kinh Doanh (chỉ xem catalog). Tạo, sửa sản phẩm ở Chuỗi Kinh Doanh.';
+    }
+    if (!this.access().canManage && !this.access().canCreate) {
+      return 'Tài khoản chưa được cấp quyền quản lý sản phẩm của Chuỗi Kinh Doanh này.';
+    }
+    return '';
+  });
   readonly canWriteStoreSetting = computed(() =>
     this.contextAccess().canWriteStoreSetting);
   readonly canReadTemplates = computed(() =>
@@ -517,6 +541,14 @@ export class MerchantProductsPage {
     this.formOpen.set(false);
   }
 
+  generateSku(): void {
+    this.formSku = generateMerchantProductSku(this.formName);
+  }
+
+  generateBarcode(): void {
+    this.formBarcode = generateInternalBarcode();
+  }
+
   submitForm(): void {
     const workspace = this.workspace();
     if (!workspace || this.formLocked()) return;
@@ -538,7 +570,7 @@ export class MerchantProductsPage {
     const common = {
       name: this.formName.trim(),
       description: this.formDescription.trim() || null,
-      sku: this.formSku.trim(),
+      sku: this.formSku.trim() || (this.formMode() === 'edit' ? '' : null),
       barcode: this.formBarcode.trim() || null,
       categoryId: this.formCategoryId,
       baseUomCode: this.formBaseUomCode.trim(),
@@ -565,6 +597,7 @@ export class MerchantProductsPage {
       if (!editing || !this.canManageCatalog()) return;
       request = this.api.update(workspace, editing.productId, {
         ...common,
+        sku: this.formSku.trim(),
         imageAction: imageActionFor(image, 'edit'),
         imagePublicId: image?.publicId ?? null,
         imageSecureUrl: image?.secureUrl ?? null,

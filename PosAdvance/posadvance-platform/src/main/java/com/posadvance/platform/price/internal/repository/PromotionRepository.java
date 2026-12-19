@@ -60,14 +60,32 @@ public interface PromotionRepository extends JpaRepository<Promotion, String> {
             @Param("endsAt") Instant endsAt,
             @Param("excludeId") String excludeId);
 
+    /**
+     * Danh sách theo WorkingContext (Đợt 5 Commit 2b): tìm literal
+     * bằng locate() (ký tự %/_ trong keyword không thành wildcard),
+     * lọc status/scope/khoảng thời gian chồng lấn nửa mở và Điểm áp
+     * dụng trước phân trang. appliesToStoreId khác null nghĩa là
+     * chương trình áp cho Điểm đó: phạm vi Chuỗi Kinh Doanh hoặc
+     * phạm vi Điểm chứa Điểm này (khuôn đọc của Điểm Kinh Doanh và
+     * bộ lọc Điểm của Chuỗi).
+     */
     @Query("SELECT p FROM Promotion p WHERE p.merchantId = :merchantId "
             + "AND (:status IS NULL OR p.status = :status) "
             + "AND (:scopeType IS NULL OR p.scopeType = :scopeType) "
-            + "AND (:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%')))")
+            + "AND (:keyword IS NULL OR locate(lower(:keyword), lower(p.name)) > 0) "
+            + "AND (:fromTime IS NULL OR p.endsAt > :fromTime) "
+            + "AND (:toTime IS NULL OR p.startsAt < :toTime) "
+            + "AND (:appliesToStoreId IS NULL "
+            + "OR p.scopeType = com.posadvance.platform.price.internal.enums.PromotionScopeType.MERCHANT "
+            + "OR EXISTS (SELECT ps.id FROM PromotionStore ps "
+            + "WHERE ps.promotionId = p.id AND ps.storeId = :appliesToStoreId))")
     Page<Promotion> search(
             @Param("merchantId") String merchantId,
             @Param("status") PromotionStatus status,
             @Param("scopeType") PromotionScopeType scopeType,
             @Param("keyword") String keyword,
+            @Param("appliesToStoreId") String appliesToStoreId,
+            @Param("fromTime") Instant fromTime,
+            @Param("toTime") Instant toTime,
             Pageable pageable);
 }

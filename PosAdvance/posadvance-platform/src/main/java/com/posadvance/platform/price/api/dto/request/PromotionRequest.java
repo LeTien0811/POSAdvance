@@ -55,4 +55,21 @@ public class PromotionRequest {
 
     /** Căn cứ pháp lý của chương trình tập trung, tối đa 500 ký tự. */
     private String legalReference;
+
+    /**
+     * Phiên bản client đã đọc (Đợt 5 Commit 2b): bắt buộc khi sửa
+     * chương trình đã tồn tại (thiếu 400, lệch 409), bỏ qua khi tạo
+     * mới. FE lấy từ trường version của PromotionResponse.
+     */
+    private Long expectedVersion;
+
+    /** Lý do thay đổi tùy chọn khi sửa nháp, tối đa 500 ký tự, ghi audit. */
+    private String reason;
+
+    /**
+     * Ngân sách khuyến mãi tối đa; null khi tạo = không giới hạn,
+     * null khi sửa = giữ nguyên. Không được âm và không thấp hơn
+     * phần ngân sách đã claim.
+     */
+    private java.math.BigDecimal budgetAmount;
 }

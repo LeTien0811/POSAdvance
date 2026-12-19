@@ -19,9 +19,10 @@ public class PromotionItemRequest {
     private String merchantProductId;
 
     /**
-     * Đơn vị bán áp dụng (Đợt 5): null/rỗng = đơn vị cơ sở của sản
-     * phẩm, service phân giải qua ProductCatalogQueryApi; truyền
-     * tường minh phải là đơn vị đang gắn trên sản phẩm.
+     * Đơn vị bán áp dụng (Đợt 5 Commit 2b): bắt buộc tường minh mọi
+     * item, cấm wildcard NULL; thiếu/rỗng trả 400
+     * PROMOTION_UNIT_REQUIRED. Phải là đơn vị đang gắn ACTIVE trên
+     * sản phẩm thuộc đúng Chuỗi Kinh Doanh (FOR SHARE khi ghi).
      */
     private String unitCode;
 

@@ -28,6 +28,10 @@ public final class CatalogPermissions {
     // Đợt 5 Commit 1 (V5_147): cặp chuẩn song song legacy PROMOTION_*.
     public static final String PROMOTION_MANAGE = "PROMOTION_MANAGE";
     public static final String PROMOTION_READ = "PROMOTION_READ";
+    // Legacy PROMOTION_* seed V5_112, chạy song song qua UAT Đợt 5.
+    public static final String PROMOTION_CREATE = "PROMOTION_CREATE";
+    public static final String PROMOTION_UPDATE = "PROMOTION_UPDATE";
+    public static final String PROMOTION_DELETE = "PROMOTION_DELETE";
     public static final String STOCKTAKE_MANAGEMENT = "STOCKTAKE_MANAGEMENT";
     public static final String STOCK_DOCUMENT_HISTORY = "STOCK_DOCUMENT_HISTORY";
     public static final String STOCK_ISSUE_MANAGEMENT = "STOCK_ISSUE_MANAGEMENT";

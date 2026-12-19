@@ -77,7 +77,7 @@ class PricingQueryApiImplTest {
                 .thenReturn(List.of());
         when(scheduled.findActiveMerchantScheduled(any(), any(), any(), any(), any()))
                 .thenReturn(List.of());
-        when(scheduled.findActiveMerchantScheduledAllUnits(any(), any(), any(), any(), any()))
+        when(scheduled.findActiveMerchantScheduledAllUnits(any(), any(), any(), any()))
                 .thenReturn(List.of());
     }
 

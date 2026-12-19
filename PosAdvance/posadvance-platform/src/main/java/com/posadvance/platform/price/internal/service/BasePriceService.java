@@ -668,7 +668,9 @@ public class BasePriceService {
             throw new BusinessException("Không tìm thấy giá ghi đè của Điểm Kinh Doanh để xóa.",
                     HttpStatus.NOT_FOUND, "PRICE_NOT_FOUND");
         }
-        if (expectedVersion != null) {
+        // WorkingContext (contextId) bắt buộc expectedVersion như các
+        // đường ghi khác; legacy không context vẫn kiểm khi có gửi.
+        if (expectedVersion != null || contextId != null) {
             PricingWriteSupport.requireExpectedVersion(expectedVersion,
                     entity.getVersion(), "Giá gốc Điểm Kinh Doanh");
         }

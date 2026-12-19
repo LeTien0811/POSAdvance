@@ -173,7 +173,7 @@ public class ProductPricingInitializationServiceImpl implements ProductPricingIn
                     pricingAuditWriter.record(merchantId, null, row.getProductId(),
                             row.getUnitCode(), "MERCHANT_BASE", "CREATE",
                             row.getUpdatedByMembershipId(), null, row.getBaseSalePrice(),
-                            row.getCurrencyCode(), null, null, "PRICE_INIT");
+                            row.getCurrencyCode(), (java.time.LocalDateTime) null, null, "PRICE_INIT");
                 }
             }
         }
@@ -218,7 +218,7 @@ public class ProductPricingInitializationServiceImpl implements ProductPricingIn
             if (pricingAuditWriter != null) {
                 pricingAuditWriter.record(merchantId, storeId, command.merchantProductId(),
                         unitCode, "STORE_BASE", "CREATE", command.updatedByMembershipId(),
-                        null, price, code, null, null, "PRICE_INIT");
+                        null, price, code, (java.time.LocalDateTime) null, null, "PRICE_INIT");
             }
         } else {
             if (merchantProductBasePriceRepository
@@ -235,7 +235,7 @@ public class ProductPricingInitializationServiceImpl implements ProductPricingIn
             if (pricingAuditWriter != null) {
                 pricingAuditWriter.record(merchantId, null, command.merchantProductId(),
                         unitCode, "MERCHANT_BASE", "CREATE", command.updatedByMembershipId(),
-                        null, price, code, null, null, "PRICE_INIT");
+                        null, price, code, (java.time.LocalDateTime) null, null, "PRICE_INIT");
             }
         }
     }

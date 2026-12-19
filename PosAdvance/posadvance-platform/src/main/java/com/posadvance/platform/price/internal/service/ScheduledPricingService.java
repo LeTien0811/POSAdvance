@@ -1,7 +1,6 @@
 package com.posadvance.platform.price.internal.service;
 
 import com.posadvance.platform.common.exception.BusinessException;
-import com.posadvance.platform.common.exception.ResourceNotFoundException;
 import com.posadvance.platform.catalog.api.dto.ProductSummaryDto;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.security.SecurityUtils;

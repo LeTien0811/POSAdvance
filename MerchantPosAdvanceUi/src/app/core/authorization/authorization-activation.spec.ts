@@ -57,11 +57,20 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
     stores: [], views: [{ id: 'GROUP_WORKSPACE', actions: ['EDIT_CAPABILITY_SELECTION'] }],
   };
 
+  // WC-03: activation cùng nhánh verify đích trước (request 1),
+  // ensureLoaded mới là request 2. Helper trả verify thành công rồi
+  // trả Subject của request nạp snapshot để test điều khiển tiếp.
+  function passVerify(responses: Subject<unknown>[], verifyViews: unknown = groupViews) {
+    const verify = responses[responses.length - 1];
+    verify.next(verifyViews); verify.complete();
+    return responses[responses.length - 1];
+  }
+
   it('refresh delegates to the existing context-aware loader', () => {
     const { facade } = setup();
     const load = vi.spyOn(facade, 'ensureLoaded').mockReturnValue(of(null));
     facade.refresh().subscribe();
-    expect(load).toHaveBeenCalledWith();
+    expect(load).toHaveBeenCalledWith(undefined, { force: true });
   });
 
   it('refresh does not start another load during activation', () => {
@@ -78,7 +87,8 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
     const before = api.get.mock.calls.length;
     facade.activateGroupWorkspace().subscribe((s) => seen.push(s));
     expect(api.get.mock.calls.length).toBe(before + 1);
-    const last = responses[responses.length - 1];
+    const last = passVerify(responses);
+    expect(api.get.mock.calls.length).toBe(before + 2);
     last.next(groupViews); last.complete();
     expect(seen.length).toBe(1);
     expect(facade.ready()).toBe(true);
@@ -89,7 +99,7 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
     const { facade, responses } = setup();
     const seen: unknown[] = [];
     facade.activateGroupWorkspace().subscribe((s) => seen.push(s));
-    const last = responses[responses.length - 1];
+    const last = passVerify(responses);
     last.next({ ...groupViews, groupId: null }); last.complete();
     expect(seen).toEqual([null]);
     expect(facade.ready()).toBe(false);
@@ -103,10 +113,13 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
     facade.activateWorkspace('merchant-1', 'store-1').subscribe(s => activation.push(s));
     facade.ensureLoaded().subscribe(s => guard.push(s));
     expect(api.get.mock.calls.length).toBe(before + 1);
+    const last = passVerify(responses, {
+      ...groupViews, merchantId: 'merchant-1', storeId: 'store-1',
+      workingContext: { contextType: 'STORE', groupId: 'group-1', merchantId: 'merchant-1', storeId: 'store-1' },
+    });
     expect(api.get).toHaveBeenLastCalledWith(
-      '/api/v1/authorization/views', { storeId: 'store-1' }, expect.anything(),
+      '/api/v1/authorization/views', { storeId: 'store-1' }, expect.anything(), expect.anything(),
     );
-    const last = responses[responses.length - 1];
     last.next({
       ...groupViews,
       merchantId: 'merchant-1', storeId: 'store-1', merchantViewAllowed: true,
@@ -128,7 +141,7 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
     const seen: unknown[] = [];
     second.subscribe(s => seen.push(s));
     expect(api.get.mock.calls.length).toBe(before + 1);
-    const last = responses[responses.length - 1];
+    const last = passVerify(responses);
     last.next(groupViews); last.complete();
     expect(seen.length).toBe(1);
     expect(facade.activationState()).toBe('idle');
@@ -137,10 +150,13 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
   it('drops an in-flight result after identity changes even without another load', () => {
     const { facade, responses, auth } = setup();
     const seen: unknown[] = [];
+    const before = responses.length;
     facade.activateGroupWorkspace().subscribe(s => seen.push(s));
     const last = responses[responses.length - 1];
     auth.workspaceContextKey.set('other@example.com|group:other');
     last.next(groupViews); last.complete();
+    // Chỉ request verify, không phát request nạp snapshot cho phiên mới.
+    expect(responses.length).toBe(before + 1);
     expect(seen).toEqual([]);
     expect(facade.ready()).toBe(false);
     expect(facade.activationState()).toBe('failed');
@@ -163,7 +179,7 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
     const { facade, api, responses } = setup();
     let initial: unknown;
     facade.activateGroupWorkspace().subscribe(s => initial = s);
-    const first = responses[responses.length - 1];
+    const first = passVerify(responses);
     first.next(groupViews); first.complete();
     const before = api.get.mock.calls.length;
     let cached: unknown;
@@ -173,7 +189,7 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
     const seen: unknown[] = [];
     facade.refresh().subscribe(s => seen.push(s));
     expect(api.get.mock.calls.length).toBe(before + 1);
-    expect(api.get).toHaveBeenLastCalledWith('/api/v1/authorization/views', {}, expect.anything());
+    expect(api.get).toHaveBeenLastCalledWith('/api/v1/authorization/views', {}, expect.anything(), expect.anything());
     expect(facade.ready()).toBe(true);
     const second = responses[responses.length - 1];
     second.next(groupViews); second.complete();
@@ -241,7 +257,7 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
     const { facade, responses } = setup();
     const seen: unknown[] = [];
     facade.activateWorkspace('merchant-1').subscribe(s => seen.push(s));
-    const last = responses[responses.length - 1];
+    const last = passVerify(responses, { ...groupViews, merchantId: 'merchant-1' });
     last.next({
       ...groupViews, merchantId: 'merchant-1', membershipScope: 'MERCHANT',
       merchantViewAllowed: true, stores: [], views: [{ id: 'MERCHANT_OVERVIEW', actions: [] }],
@@ -256,7 +272,10 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
     const { facade, responses } = setup();
     const seen: unknown[] = [];
     facade.activateWorkspace('merchant-1', 'store-1').subscribe(s => seen.push(s));
-    const last = responses[responses.length - 1];
+    const last = passVerify(responses, {
+      ...groupViews, merchantId: 'merchant-1', storeId: 'store-1',
+      workingContext: { contextType: 'STORE', groupId: 'group-1', merchantId: 'merchant-1', storeId: 'store-1' },
+    });
     last.next({
       ...groupViews, merchantId: 'merchant-1', storeId: 'store-1',
       membershipScope: 'MERCHANT', merchantViewAllowed: true, stores: [],
@@ -274,6 +293,7 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
     // Activation mới supersede Group activation.
     auth.workspaceContextKey.set('owner@example.com|merchant:merchant-1');
     facade.activateWorkspace('merchant-1').subscribe(() => undefined);
+    // responses[-1] là verify của Merchant activation mới, [-2] là verify Group cũ.
     const groupResponse = responses[responses.length - 2];
     groupResponse.next(groupViews); groupResponse.complete();
     expect(seen.length).toBe(0);

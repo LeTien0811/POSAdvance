@@ -62,7 +62,7 @@ describe('Authorization facade with authoritative view snapshots', () => {
     TestBed.configureTestingModule({ providers: [
       { provide: ApiService, useValue: api },
       { provide: AuthService, useValue: { sessionIdentity: identity, activeMerchantId: merchant,
-        workspace: { invalidateRequests: vi.fn(), selectStore: vi.fn(), syncResolvedStore: vi.fn() } } },
+        workspace: { invalidateRequests: vi.fn(), selectStore: vi.fn(), syncResolvedStore: vi.fn(), setContext: vi.fn() } } },
     ] });
     context = TestBed.inject(StoreContextService);
     vi.spyOn(context, 'preferredStoreId').mockReturnValue(null);
@@ -87,7 +87,7 @@ describe('Authorization facade with authoritative view snapshots', () => {
     api.get.mockReturnValue(of(views(codes, 'a')));
     facade.ensureLoaded().subscribe();
     expect(facade.canAccess(policyForRoute('/dashboard/orders/create', 'STORE'))).toBe(true);
-    expect(api.get).toHaveBeenLastCalledWith('/api/v1/authorization/views', { storeId: 'a' }, expect.anything());
+    expect(api.get).toHaveBeenLastCalledWith('/api/v1/authorization/views', { storeId: 'a' }, expect.anything(), expect.anything());
     expect(api.get.mock.calls.at(-1)?.[2].get('X-Store-Id')).toBe('a');
     api.get.mockReturnValue(of(views([P.ORDER.PAYMENT_CONFIRM_OWN], 'a')));
     facade.refresh().subscribe();

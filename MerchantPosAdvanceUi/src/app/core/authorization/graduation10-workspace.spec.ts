@@ -142,7 +142,7 @@ describe('GRADUATION-10 Workspace, Context & Operational View Contract', () => {
         sessionIdentity: () => 'owner@baothanh.vn:mrc-1',
         activeMerchantId: () => 'mrc-1',
         selectMerchant: () => true,
-        workspace: { invalidateRequests: vi.fn() },
+        workspace: { invalidateRequests: vi.fn(), setContext: vi.fn(), syncResolvedStore: vi.fn() },
       };
 
       TestBed.configureTestingModule({
@@ -207,7 +207,7 @@ describe('GRADUATION-10 Workspace, Context & Operational View Contract', () => {
         sessionIdentity: () => 'owner@baothanh.vn:mrc-1',
         activeMerchantId: () => 'mrc-1',
         selectMerchant: () => true,
-        workspace: { invalidateRequests: vi.fn() },
+        workspace: { invalidateRequests: vi.fn(), setContext: vi.fn(), syncResolvedStore: vi.fn() },
       };
 
       TestBed.configureTestingModule({

@@ -452,21 +452,26 @@ export class AuthorizationFacade {
       // thúc như thất bại để UI tương tác lại được và người dùng thử lại.
       timeout({ first: 30000 }),
       catchError(() => of(null)),
-      tap(snapshot => this.finishActivation(sequence, snapshot)),
+      // Đánh giá tính hợp lệ TRƯỚC finishActivation: finish xóa
+      // activatingIdentity, nếu filter chạy sau tap thì mọi snapshot
+      // đều bị nuốt và switcher không nhận kết quả để navigate.
+      // Activation tự đổi identity khi chọn Merchant/Group mới
+      // (workspaceContextKey gồm merchantId/domain/membership):
+      // đối chiếu identity đích đã cập nhật trong bước verified,
+      // không dùng identity cũ lúc bắt đầu.
+      map(snapshot => ({
+        snapshot,
+        valid: sequence === this.activationSequence &&
+          this.activatingIdentity === this.contextIdentity() &&
+          (!snapshot || (this.ready() && this.snapshot() === snapshot)),
+      })),
+      tap(({ snapshot }) => this.finishActivation(sequence, snapshot)),
       // A superseded or invalidated source may complete without emitting.
       finalize(() => this.finishActivation(sequence, null)),
       shareReplay({ bufferSize: 1, refCount: false }),
       // Do not replay an obsolete activation to a later subscriber.
-      filter(snapshot =>
-        sequence === this.activationSequence &&
-        // Activation tự đổi identity khi chọn Merchant/Group mới
-        // (workspaceContextKey gồm merchantId/domain/membership):
-        // đối chiếu identity đích đã cập nhật trong bước verified,
-        // không dùng identity cũ lúc bắt đầu nếu không snapshot bị
-        // nuốt, switcher không nhận kết quả và không navigate.
-        this.activatingIdentity === this.contextIdentity() &&
-        (!snapshot || (this.ready() && this.snapshot() === snapshot)),
-      ),
+      filter(({ valid }) => valid),
+      map(({ snapshot }) => snapshot),
     );
     this.activatingRequest = request;
     return request;
@@ -490,8 +495,12 @@ export class AuthorizationFacade {
     if (sameBranch) {
       const verifyType = storeId ? 'STORE' : 'MERCHANT';
       const verifyId = storeId ?? merchantId;
+      const identityAtVerify = this.contextIdentity();
       return this.trackActivation(sequence, this.verifyContextTarget(verifyType, verifyId).pipe(
-        switchMap((ok) => ok ? this.activateWorkspaceVerified(merchantId, storeId, selector, sequence) : of(null)),
+        // Identity đổi trong lúc verify (đăng xuất/đổi tài khoản): hủy
+        // activation, không ghi state đích cho phiên mới.
+        switchMap((ok) => ok && this.contextIdentity() === identityAtVerify
+          ? this.activateWorkspaceVerified(merchantId, storeId, selector, sequence) : of(null)),
       ));
     }
     return this.trackActivation(sequence, this.activateWorkspaceVerified(merchantId, storeId, selector, sequence));
@@ -503,7 +512,7 @@ export class AuthorizationFacade {
     selector: Omit<WorkspaceSelector, 'merchantId'> | undefined,
     sequence: number,
   ): Observable<WorkspaceAuthorization | null> {
-    this.auth.workspace.invalidateRequests();
+    this.auth.workspace?.invalidateRequests?.();
     this.invalidate(false);
     this.context.reset();
     const selected =
@@ -538,8 +547,10 @@ export class AuthorizationFacade {
     }
     const sequence = this.beginActivation(targetKey);
     if (groupId) {
+      const identityAtVerify = this.contextIdentity();
       return this.trackActivation(sequence, this.verifyContextTarget('GROUP', groupId).pipe(
-        switchMap((ok) => ok ? this.activateGroupVerified(sequence) : of(null)),
+        switchMap((ok) => ok && this.contextIdentity() === identityAtVerify
+          ? this.activateGroupVerified(sequence) : of(null)),
       ));
     }
     return this.trackActivation(sequence, this.activateGroupVerified(sequence));
@@ -575,7 +586,7 @@ export class AuthorizationFacade {
     // Modal reload không bao giờ tự đẩy vào Store, kể cả lần nạp sau.
     this.autoSelectSingleStoreTriedIdentity = this.contextIdentity();
     this.context.clearSavedScope();
-    this.auth.workspace.setContext(null, null);
+    this.auth.workspace?.setContext?.(null, null);
     this.invalidate();
     return this.ensureLoaded(null, { skipWorkspaceContext: true, skipAutoSelectSingleStore: true });
   }
@@ -731,12 +742,12 @@ export class AuthorizationFacade {
     if (!options?.skipWorkspaceContext) {
       const savedKind = this.context.savedScopeKind();
       const savedContext = this.context.savedContext();
-      if (storeId) this.auth.workspace.setContext('STORE', storeId);
+      if (storeId) this.auth.workspace?.setContext?.('STORE', storeId);
       else if (savedKind === 'GROUP' && (expectedGroupId || savedContext?.type === 'GROUP'))
-        this.auth.workspace.setContext('GROUP', expectedGroupId ?? savedContext!.id);
+        this.auth.workspace?.setContext?.('GROUP', expectedGroupId ?? savedContext!.id);
       else if (savedKind === 'MERCHANT' && (merchantId || savedContext?.type === 'MERCHANT'))
-        this.auth.workspace.setContext('MERCHANT', merchantId || savedContext!.id);
-      else if (!merchantId && expectedGroupId) this.auth.workspace.setContext('GROUP', expectedGroupId);
+        this.auth.workspace?.setContext?.('MERCHANT', merchantId || savedContext!.id);
+      else if (!merchantId && expectedGroupId) this.auth.workspace?.setContext?.('GROUP', expectedGroupId);
     }
     const httpContext = options?.skipWorkspaceContext ? new HttpContext().set(SKIP_WORKSPACE_CONTEXT, true) : undefined;
     const validated: Observable<WorkspaceAuthorization> = this.api.get<WorkspaceViews>('/api/v1/authorization/views', params, headers, { context: httpContext }).pipe(
@@ -823,7 +834,7 @@ export class AuthorizationFacade {
           throw new Error('INVALID_AUTHORIZATION_CONTEXT');
         }
 
-        const resolvedKey = `${identity}:${merchantId}:${snapshot.storeId ?? ''}`;
+        const resolvedKey = `${identity}:${groupTarget ? 'GROUP' : merchantId}:${snapshot.storeId ?? ''}`;
         this.snapshot.set(snapshot);
         this.identity.set(identity);
         this.loadedAt = Date.now();

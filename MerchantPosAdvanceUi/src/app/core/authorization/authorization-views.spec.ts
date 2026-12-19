@@ -48,7 +48,7 @@ describe('AuthorizationFacade canonical /api/v1/authorization/views contract (GR
             sessionIdentity: identity,
             activeMerchantId,
             selectMerchant: vi.fn().mockReturnValue(true),
-            workspace: { invalidateRequests: vi.fn() },
+            workspace: { invalidateRequests: vi.fn(), setContext: vi.fn(), syncResolvedStore: vi.fn() },
           },
         },
       ],
@@ -59,7 +59,7 @@ describe('AuthorizationFacade canonical /api/v1/authorization/views contract (GR
 
   it('calls ONLY canonical /api/v1/authorization/views and never legacy /api/v1/authorization/context', () => {
     facade.ensureLoaded().subscribe();
-    expect(api.get).toHaveBeenCalledWith('/api/v1/authorization/views', {}, expect.anything());
+    expect(api.get).toHaveBeenCalledWith('/api/v1/authorization/views', {}, expect.anything(), expect.anything());
     expect(api.get.mock.calls[0][2].get('X-Merchant-Id')).toBe('merchant-1');
     const calledUrls = api.get.mock.calls.map((c) => String(c[0]));
     expect(calledUrls.some((u) => u.includes('/authorization/context'))).toBe(false);

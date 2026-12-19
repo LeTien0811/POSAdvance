@@ -8,6 +8,7 @@ import com.posadvance.platform.product.api.UnitOfMeasureApi.UnitDto;
 import com.posadvance.platform.product.internal.uom.UnitOfMeasureService.CreateMerchantUnitCommand;
 import com.posadvance.platform.product.internal.uom.UnitOfMeasureService.PagedUnits;
 import com.posadvance.platform.product.internal.uom.UnitOfMeasureService.UpdateMerchantUnitCommand;
+import com.posadvance.platform.product.internal.customer.CustomerProductService;
 import com.posadvance.platform.product.internal.uom.UnitOfMeasureService.UpsertProductConversionCommand;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -45,6 +46,7 @@ import java.util.UUID;
 public class MerchantUnitController {
 
     private final UnitOfMeasureService service;
+    private final CustomerProductService customerProducts;
 
     /** expectedVersion bat buoc (thieu 400, lech 409); version la alias cu. */
     public record ChangeStatusRequest(
@@ -141,34 +143,59 @@ public class MerchantUnitController {
         return ResponseEntity.ok(ApiResponse.ok(service.listLegacyUnmappedProducts()));
     }
 
-    /** Lay danh sach quy doi don vi ban cua mot san pham thuoc Merchant. */
+    /**
+     * Da don vi Muc 2 (Dot 3B Commit 2c): GET/POST /products/{id}/units,
+     * PUT /products/{id}/units/{uomCode}, PATCH .../status. Ma tran
+     * WorkingContext o CustomerProductService: He Thong/Diem chi doc,
+     * Chuoi ghi san pham cua minh (anh em 404). PUT segment la UUID thi
+     * giu contract conversion cu theo conversionId.
+     */
     @GetMapping("/api/v1/products/{productId}/units")
-    @RequirePermission(action = "PRODUCT_CATALOG,PRODUCT_MANAGEMENT,POS_OPERATION,PRICE_CATALOG",
+    @RequirePermission(action = "PRODUCT_READ,PRODUCT_CATALOG,PRODUCT_MANAGEMENT,PRODUCT_MANAGE,POS_OPERATION,PRICE_CATALOG",
             resourceType = "PRODUCT", resourceIdParam = "productId")
     public ResponseEntity<ApiResponse<List<ProductUnitConversionDto>>> listProductConversions(
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId,
             @PathVariable String productId,
+            @RequestParam(required = false) String merchantId,
             @RequestParam(defaultValue = "false") boolean activeOnly) {
-        return ResponseEntity.ok(ApiResponse.ok(service.listProductConversions(productId, activeOnly)));
+        return ResponseEntity.ok(ApiResponse.ok(customerProducts.listUnits(
+                contextType, contextId, productId, merchantId, activeOnly)));
     }
 
-    /** Tao quy doi don vi ban moi cho san pham thuoc Merchant. */
     @PostMapping("/api/v1/products/{productId}/units")
-    @RequirePermission(action = "PRODUCT_MANAGEMENT", resourceType = "PRODUCT", resourceIdParam = "productId")
+    @RequirePermission(action = "PRODUCT_MANAGEMENT,PRODUCT_MANAGE", resourceType = "PRODUCT", resourceIdParam = "productId")
     public ResponseEntity<ApiResponse<ProductUnitConversionDto>> createProductConversion(
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId,
             @PathVariable String productId,
-            @Valid @RequestBody UpsertProductConversionCommand request) {
+            @RequestBody CustomerProductService.UnitRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.created(service.createProductConversion(productId, request), "Created"));
+                .body(ApiResponse.created(customerProducts.createUnit(
+                        contextType, contextId, productId, request), "Created"));
     }
 
-    /** Cap nhat ty le quy doi hoac trang thai ACTIVE/INACTIVE cua don vi ban. */
-    @PutMapping("/api/v1/products/{productId}/units/{conversionId}")
-    @RequirePermission(action = "PRODUCT_MANAGEMENT", resourceType = "PRODUCT", resourceIdParam = "productId")
+    @PutMapping("/api/v1/products/{productId}/units/{uomCode}")
+    @RequirePermission(action = "PRODUCT_MANAGEMENT,PRODUCT_MANAGE", resourceType = "PRODUCT", resourceIdParam = "productId")
     public ResponseEntity<ApiResponse<ProductUnitConversionDto>> updateProductConversion(
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId,
             @PathVariable String productId,
-            @PathVariable UUID conversionId,
-            @Valid @RequestBody UpsertProductConversionCommand request) {
-        return ResponseEntity.ok(ApiResponse.ok(
-                service.updateProductConversion(productId, conversionId, request)));
+            @PathVariable String uomCode,
+            @RequestBody CustomerProductService.UnitRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(customerProducts.updateUnit(
+                contextType, contextId, productId, uomCode, request)));
+    }
+
+    @PatchMapping("/api/v1/products/{productId}/units/{uomCode}/status")
+    @RequirePermission(action = "PRODUCT_MANAGEMENT,PRODUCT_MANAGE", resourceType = "PRODUCT", resourceIdParam = "productId")
+    public ResponseEntity<ApiResponse<ProductUnitConversionDto>> changeProductUnitStatus(
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId,
+            @PathVariable String productId,
+            @PathVariable String uomCode,
+            @RequestBody CustomerProductService.UnitStatusRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(customerProducts.changeUnitStatus(
+                contextType, contextId, productId, uomCode, request)));
     }
 }

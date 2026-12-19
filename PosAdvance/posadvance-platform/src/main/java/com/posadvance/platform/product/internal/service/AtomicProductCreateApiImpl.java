@@ -72,10 +72,10 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
     private void requireSkuBarcodeUnique(String merchantId, String sku, String barcode) {
         if (sku != null && assignmentRepository.findByMerchantId(merchantId).stream()
                 .anyMatch(a -> sku.equalsIgnoreCase(a.getSku()))) {
-            throw new BusinessException("SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
+            throw new BusinessException("PRODUCT_SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
         if (barcode != null && unitStore != null && unitStore.existsActiveBarcode(merchantId, barcode, null)) {
-            throw new BusinessException("BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+            throw new BusinessException("PRODUCT_BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
     }
 
@@ -136,11 +136,17 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
         ProductKind productKind = resolveProductKind(command.productKind(),
                 command.trackInventory(),
                 capabilityService.resolveForMerchant(actor.merchantId()));
-        // Đơn vị gốc phải thuộc danh mục UoM chuẩn SYSTEM đang ACTIVE
-        // (UNIT_NOT_FOUND / UNIT_INACTIVE từ UnitOfMeasureApi); lưu mã chuẩn
-        // hoá của danh mục thay vì chuỗi tự do từ client.
+        // Dot 3B Commit 2c: don vi goc SYSTEM ACTIVE hoac merchant_units
+        // ACTIVE cua dung Chuoi, khoa FOR SHARE chong TOCTOU ngung dung.
         String canonicalUnitCode = unitOfMeasureApi
-                .requireActiveCanonicalUnit(command.unitCode()).code();
+                .lockAndValidateSelectableUom(actor.merchantId(),
+                        command.unitCode(), false).code();
+        if (command.sourceProductId() != null && assignmentRepository
+                .existsByMerchantIdAndSourceProductId(actor.merchantId(),
+                        command.sourceProductId())) {
+            throw new BusinessException("PRODUCT_ALREADY_ADOPTED",
+                    HttpStatus.CONFLICT);
+        }
         String sku = CleanNewEntityUtils.cleanField(command.sku());
         String barcode = CleanNewEntityUtils.cleanField(command.barcode());
         requireSkuBarcodeUnique(actor.merchantId(), sku, barcode);

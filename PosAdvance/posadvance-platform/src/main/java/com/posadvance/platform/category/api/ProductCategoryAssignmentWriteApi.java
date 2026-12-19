@@ -19,4 +19,18 @@ public interface ProductCategoryAssignmentWriteApi {
      * categoryId, trung thi giu nguyen.
      */
     ProductCategoryDto upsertSystemProductCategory(String productId, String categoryId);
+
+    /**
+     * Gan/chuyen Category cho san pham Chuoi Kinh Doanh (Dot 3B Commit
+     * 2c): merchantId la Chuoi da duoc caller xac minh tu WorkingContext
+     * (ke ca GROUP_OWNER xuong cap Chuoi, actor.merchantId goc co the
+     * null), khong phai tenant client khai. Module Category xac minh
+     * lai san pham thuoc dung merchantId va Category chon duoc (SYSTEM
+     * ACTIVE hoac rieng cua dung Chuoi) kem khoa FOR SHARE trong cung
+     * transaction; caller da khoa Category truoc theo thu tu toan cuc
+     * nen khoa lai cung hang khong tu deadlock. Dung mot assignment
+     * cho moi Product: chua co thi tao, co roi thi chuyen, trung giu.
+     */
+    ProductCategoryDto upsertMerchantProductCategory(String merchantId,
+            String productId, String categoryId, String actorMembershipId);
 }

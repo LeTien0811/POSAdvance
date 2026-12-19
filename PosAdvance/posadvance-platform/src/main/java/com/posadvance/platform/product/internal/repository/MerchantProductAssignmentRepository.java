@@ -53,6 +53,23 @@ public interface MerchantProductAssignmentRepository extends JpaRepository<Merch
     Optional<MerchantProductAssignment> findByMerchantIdAndSourceProductId(
             String merchantId, String sourceProductId);
 
+    /** Trung SKU trong cung Chuoi (khong phan biet hoa/thuong), tru chinh san pham. */
+    @Query("""
+            select (count(a) > 0) from MerchantProductAssignment a
+            where a.merchantId = :merchantId
+              and lower(a.sku) = lower(:sku)
+              and (cast(:excludeProductId as string) is null or a.productId <> :excludeProductId)
+            """)
+    boolean existsSkuIgnoreCase(@Param("merchantId") String merchantId,
+            @Param("sku") String sku,
+            @Param("excludeProductId") String excludeProductId);
+
+    /** Khoa ghi assignment mot san pham (thu tu Product -> Assignment). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from MerchantProductAssignment a where a.merchantId = :merchantId and a.productId = :productId")
+    Optional<MerchantProductAssignment> findByMerchantIdAndProductIdForUpdate(
+            @Param("merchantId") String merchantId, @Param("productId") String productId);
+
     /** Khóa ghi assignment trong transaction caller để chốt tracking mode. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from MerchantProductAssignment a where a.merchantId = :merchantId and a.productId in :productIds")

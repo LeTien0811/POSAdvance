@@ -127,8 +127,45 @@ public class ProductCategoryAssignmentWriteApiImpl implements ProductCategoryAss
         return actor;
     }
 
+    @Override
+    @Transactional
+    public ProductCategoryDto upsertMerchantProductCategory(String merchantId,
+            String productId, String categoryId, String actorMembershipId) {
+        if (isNullOrBlank(merchantId) || isNullOrBlank(productId)
+                || isNullOrBlank(categoryId) || isNullOrBlank(actorMembershipId)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        String mid = merchantId.trim();
+        String pid = productId.trim();
+        String cid = categoryId.trim();
+        requireAssignable(mid, pid, cid);
+        var existing = repository.findByProductId(pid);
+        if (existing.size() > 1) {
+            throw new BusinessException(
+                    "PRODUCT_CATEGORY_ASSIGNMENT_DUPLICATED", HttpStatus.CONFLICT);
+        }
+        if (existing.isEmpty()) {
+            return toDto(repository.save(ProductCategoryAssignment.builder()
+                    .product(pid)
+                    .categoryId(cid)
+                    .createdById(actorMembershipId.trim())
+                    .updatedById(actorMembershipId.trim())
+                    .build()));
+        }
+        ProductCategoryAssignment assignment = existing.get(0);
+        if (!cid.equals(assignment.getCategoryId())) {
+            assignment.setCategoryId(cid);
+            assignment.setUpdatedById(actorMembershipId.trim());
+        }
+        return toDto(assignment);
+    }
+
     private void requireAssignable(CurrentActorContext actor, String productId, String categoryId) {
-        if (!merchantProductQueryApi.existsProduct(actor.merchantId(), productId)) {
+        requireAssignable(actor.merchantId(), productId, categoryId);
+    }
+
+    private void requireAssignable(String merchantId, String productId, String categoryId) {
+        if (!merchantProductQueryApi.existsProduct(merchantId, productId)) {
             throw new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND);
         }
         // Khóa FOR SHARE hàng danh mục + kiểm tra ACTIVE/thuộc Merchant
@@ -143,7 +180,7 @@ public class ProductCategoryAssignmentWriteApiImpl implements ProductCategoryAss
         // dần -> assignment) nên không AB-BA. Tạo Product/adopt
         // template qua AtomicProductCreateApi đã khóa Category trước
         // khi insert Product rồi mới tới đây.
-        categoryWriteApi.lockActiveCategory(actor.merchantId(), categoryId);
+        categoryWriteApi.lockActiveCategory(merchantId, categoryId);
     }
 
     private boolean isNullOrBlank(String value) {

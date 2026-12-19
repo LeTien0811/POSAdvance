@@ -532,7 +532,7 @@ public class UnitOfMeasureStore {
                        coalesce(u.decimal_precision, mu.decimal_precision, 0) AS decimal_precision,
                        coalesce(u.allow_fractional, mu.allow_fractional, false) AS allow_fractional,
                        c.base_unit_code, c.conversion_factor, c.conversion_source, c.status, c.version, c.updated_at,
-                       c.is_base, c.barcode,
+                       c.is_base, c.barcode, c.is_default_selling, c.is_default_purchasing,
                        false AS ref_orders
                 FROM product_schema.product_unit_conversions c
                 LEFT JOIN product_schema.units_of_measure u ON u.code = c.selling_unit_code
@@ -580,7 +580,7 @@ public class UnitOfMeasureStore {
                        coalesce(u.decimal_precision, mu.decimal_precision, 0) AS decimal_precision,
                        coalesce(u.allow_fractional, mu.allow_fractional, false) AS allow_fractional,
                        c.base_unit_code, c.conversion_factor, c.conversion_source, c.status, c.version, c.updated_at,
-                       c.is_base, c.barcode,
+                       c.is_base, c.barcode, c.is_default_selling, c.is_default_purchasing,
                        false AS ref_orders
                 FROM product_schema.product_unit_conversions c
                 LEFT JOIN product_schema.units_of_measure u ON u.code = c.selling_unit_code
@@ -606,7 +606,7 @@ public class UnitOfMeasureStore {
                        coalesce(u.decimal_precision, mu.decimal_precision, 0) AS decimal_precision,
                        coalesce(u.allow_fractional, mu.allow_fractional, false) AS allow_fractional,
                        c.base_unit_code, c.conversion_factor, c.conversion_source, c.status, c.version, c.updated_at,
-                       c.is_base, c.barcode,
+                       c.is_base, c.barcode, c.is_default_selling, c.is_default_purchasing,
                        false AS ref_orders
                 FROM product_schema.product_unit_conversions c
                 LEFT JOIN product_schema.units_of_measure u ON u.code = c.selling_unit_code
@@ -627,7 +627,7 @@ public class UnitOfMeasureStore {
                        coalesce(u.decimal_precision, mu.decimal_precision, 0) AS decimal_precision,
                        coalesce(u.allow_fractional, mu.allow_fractional, false) AS allow_fractional,
                        c.base_unit_code, c.conversion_factor, c.conversion_source, c.status, c.version, c.updated_at,
-                       c.is_base, c.barcode,
+                       c.is_base, c.barcode, c.is_default_selling, c.is_default_purchasing,
                        false AS ref_orders
                 FROM product_schema.product_unit_conversions c
                 LEFT JOIN product_schema.units_of_measure u ON u.code = c.selling_unit_code
@@ -715,6 +715,21 @@ public class UnitOfMeasureStore {
                   AND product_id <> ?
                 """, merchantId, barcode.trim(),
                 excludeProductId == null ? "" : excludeProductId) > 0;
+    }
+
+    /** Barcode ACTIVE trung tren dong khac (tru dung dong product+unit dang sua). */
+    public boolean existsActiveBarcodeExcludingUnit(String merchantId, String barcode,
+            String productId, String sellingUnitCode) {
+        if (barcode == null || barcode.isBlank()) {
+            return false;
+        }
+        return queryCount("""
+                SELECT count(*) FROM product_schema.product_unit_conversions
+                WHERE merchant_id = ? AND status = 'ACTIVE'
+                  AND lower(barcode) = lower(?)
+                  AND NOT (product_id = ? AND upper(selling_unit_code) = upper(?))
+                """, merchantId, barcode.trim(), productId,
+                sellingUnitCode == null ? "" : sellingUnitCode) > 0;
     }
 
     /**
@@ -901,7 +916,9 @@ public class UnitOfMeasureStore {
                 rs.getBoolean("ref_orders"),
                 toOffset(rs, "updated_at"),
                 rs.getBoolean("is_base"),
-                rs.getString("barcode"));
+                rs.getString("barcode"),
+                rs.getBoolean("is_default_selling"),
+                rs.getBoolean("is_default_purchasing"));
     }
 
     private long queryCount(String sql, Object... args) {

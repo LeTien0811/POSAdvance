@@ -272,10 +272,22 @@ public class CategoryQueryApiImpl implements CategoryQueryApi {
         }
         CurrentActorContext actor = catProvider.current();
         requireMerchantActor(actor);
-        // Một query projection duy nhất, scope SYSTEM/owner ngay trong
-        // SQL; Category riêng của Merchant khác bị loại khỏi kết quả.
-        return repository.findSummariesByIdsForMerchant(actor.merchantId(), ids).stream()
-                .collect(Collectors.toMap(CategorySummaryView::categoryId, view -> view));
+        return findSummariesByIdsForMerchant(actor.merchantId(), ids);
+    }
+
+    @Override
+    public Map<String, CategorySummaryView> findSummariesByIdsForMerchant(
+            String merchantId, Collection<String> categoryIds) {
+        List<String> ids = normalizeIds(categoryIds);
+        if (ids.isEmpty() || merchantId == null || merchantId.isBlank()) {
+            return Map.of();
+        }
+        // Mot query projection, scope SYSTEM/owner ngay trong SQL;
+        // Category rieng cua Merchant khac bi loai khoi ket qua.
+        return repository.findSummariesByIdsForMerchant(merchantId.trim(), ids)
+                .stream()
+                .collect(Collectors.toMap(CategorySummaryView::categoryId,
+                        view -> view));
     }
 
     @Override

@@ -1,5 +1,6 @@
 package com.posadvance.platform.product.internal.service;
 
+import java.util.Map;
 import java.util.UUID;
 
 import org.slf4j.MDC;
@@ -42,6 +43,45 @@ public class ProductAuditWriter {
                 .afterState(snapshot(after, afterCategoryId))
                 .correlationId(correlationId())
                 .build());
+    }
+
+    /** Ban co chi tiet bo sung (SKU/barcode/don vi/store setting) gop vao snapshot. */
+    public void write(String actorMembershipId, String actorDomain,
+            String contextType, String contextId, String merchantId,
+            String action, Product before, String beforeCategoryId,
+            Product after, String afterCategoryId, String reason,
+            Map<String, Object> beforeDetail, Map<String, Object> afterDetail) {
+        Product subject = after != null ? after : before;
+        auditRepository.save(ProductChangeAudit.builder()
+                .auditId(UUID.randomUUID().toString())
+                .productId(subject.getProductId())
+                .merchantId(merchantId)
+                .actorMembershipId(actorMembershipId)
+                .actorDomain(actorDomain)
+                .contextType(contextType)
+                .contextId(contextId)
+                .action(action)
+                .reason(reason)
+                .beforeState(merge(snapshot(before, beforeCategoryId), beforeDetail))
+                .afterState(merge(snapshot(after, afterCategoryId), afterDetail))
+                .correlationId(correlationId())
+                .build());
+    }
+
+    private String merge(String snapshot, Map<String, Object> detail) {
+        if (detail == null || detail.isEmpty()) {
+            return snapshot;
+        }
+        StringBuilder json = new StringBuilder(
+                snapshot.substring(0, snapshot.length() - 1));
+        detail.forEach((field, value) -> {
+            if (value instanceof Number || value instanceof Boolean) {
+                appendRaw(json, field, value);
+            } else {
+                appendText(json, field, value == null ? null : value.toString());
+            }
+        });
+        return json.append('}').toString();
     }
 
     private String correlationId() {

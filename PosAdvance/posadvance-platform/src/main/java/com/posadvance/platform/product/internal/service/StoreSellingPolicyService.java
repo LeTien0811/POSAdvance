@@ -82,6 +82,16 @@ public class StoreSellingPolicyService implements com.posadvance.platform.produc
         if (!Boolean.TRUE.equals(owned))
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.NOT_FOUND, "Không tìm thấy sản phẩm của Merchant");
+        if (req.sellingEnabled()) {
+            String productStatus = jdbc.queryForObject("""
+                    SELECT status FROM product_schema.products WHERE product_id = ?
+                    """, String.class, req.merchantProductId().toString());
+            if (!"ACTIVE".equals(productStatus)) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.CONFLICT,
+                        "PRODUCT_INACTIVE_CANNOT_ENABLE_SELLING");
+            }
+        }
         boolean posVisible = req.posVisible() == null || req.posVisible();
         String localNote = req.localNote() == null || req.localNote().isBlank()
                 ? null : req.localNote().trim();

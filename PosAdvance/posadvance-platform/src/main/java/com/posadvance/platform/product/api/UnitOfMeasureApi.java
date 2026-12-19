@@ -77,7 +77,9 @@ public interface UnitOfMeasureApi {
             boolean referencedByOrders,
             OffsetDateTime updatedAt,
             boolean isBase,
-            String barcode) {
+            String barcode,
+            boolean isDefaultSelling,
+            boolean isDefaultPurchasing) {
 
         /** Constructor tuong thich caller cu (chua co isBase/barcode). */
         public ProductUnitConversionDto(UUID id, String merchantId, String productId,
@@ -89,7 +91,22 @@ public interface UnitOfMeasureApi {
             this(id, merchantId, productId, sellingUnitCode, sellingUnitName,
                     sellingUnitSymbol, sellingUnitGroup, decimalPrecision,
                     allowFractional, baseUnitCode, conversionFactor, conversionSource,
-                    status, version, referencedByOrders, updatedAt, false, null);
+                    status, version, referencedByOrders, updatedAt, false, null,
+                    false, false);
+        }
+
+        /** Constructor tuong thich ban co isBase/barcode (Dot 3B Commit 1). */
+        public ProductUnitConversionDto(UUID id, String merchantId, String productId,
+                String sellingUnitCode, String sellingUnitName, String sellingUnitSymbol,
+                String sellingUnitGroup, int decimalPrecision, boolean allowFractional,
+                String baseUnitCode, BigDecimal conversionFactor, String conversionSource,
+                String status, long version, boolean referencedByOrders,
+                OffsetDateTime updatedAt, boolean isBase, String barcode) {
+            this(id, merchantId, productId, sellingUnitCode, sellingUnitName,
+                    sellingUnitSymbol, sellingUnitGroup, decimalPrecision,
+                    allowFractional, baseUnitCode, conversionFactor, conversionSource,
+                    status, version, referencedByOrders, updatedAt, isBase, barcode,
+                    false, false);
         }
 
         public ProductUnitConversionDto withReferencedByOrders(boolean referenced) {

@@ -125,11 +125,11 @@ public class ProductWriteApiImpl implements ProductWriteApi {
         if (sku != null && assignmentRepository.findByMerchantId(merchantId).stream()
                 .filter(a -> !a.getProductId().equals(productId))
                 .anyMatch(a -> sku.equalsIgnoreCase(a.getSku()))) {
-            throw new BusinessException("SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
+            throw new BusinessException("PRODUCT_SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
         if (barcode != null && unitStore != null
                 && unitStore.existsActiveBarcode(merchantId, barcode, productId)) {
-            throw new BusinessException("BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+            throw new BusinessException("PRODUCT_BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
     }
 

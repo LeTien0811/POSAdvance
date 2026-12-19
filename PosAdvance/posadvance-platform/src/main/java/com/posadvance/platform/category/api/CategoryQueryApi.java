@@ -71,6 +71,15 @@ public interface CategoryQueryApi  {
     Map<String, CategorySummaryView> findSummariesByIds(Collection<String> categoryIds);
 
     /**
+     * Ban theo merchantId da duoc caller xac minh tu WorkingContext
+     * (Dot 3B Commit 2c): GROUP xuong Chuoi/He Thong loc Chuoi con thi
+     * actor.merchantId goc co the null/khac Chuoi dang xem. Scope
+     * SYSTEM + rieng cua dung merchantId, guard rong Map.of().
+     */
+    Map<String, CategorySummaryView> findSummariesByIdsForMerchant(
+            String merchantId, Collection<String> categoryIds);
+
+    /**
      * Danh mục ACTIVE chọn được của một Merchant (SYSTEM + riêng của
      * đúng Merchant) cho thanh lọc POS/tạo-adopt Product/store-selling.
      * Một query, sắp (initialCategory DESC, sortOrder ASC, name ASC),

@@ -50,6 +50,23 @@ public interface BusinessRoleQueryApi {
             String targetSpaceId);
 
     /**
+     * Role thay thế khi ngừng dùng role cũ: caller đã giữ identity fence,
+     * khóa branch và khóa cả hai role; kiểm tra lại trần grant
+     * classification + capability theo Owner đúng tổ chức của actor có
+     * MEMBER_ROLE_MANAGE (không đòi ROLE_ASSIGNMENT riêng).
+     */
+    RoleSummaryDto lockReplacementRole(String roleId, String targetMembershipId, String targetScope,
+            String targetSpaceId);
+
+    /**
+     * Gia hạn giữ nguyên role: caller đã xác minh quản lý trực tiếp +
+     * MEMBERSHIP_MANAGEMENT và khóa working; áp trần grant classification
+     * theo Owner đúng tổ chức như gán mới, không grandfather PROTECTED.
+     */
+    RoleSummaryDto lockRenewalRole(String roleId, String targetMembershipId, String targetScope,
+            String targetSpaceId);
+
+    /**
      * Chỉ dùng trong transaction chuyển Member từ Role mẫu sang bản sao thuộc
      * Merchant.
      */

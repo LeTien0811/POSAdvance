@@ -193,9 +193,13 @@ public class WorkingRenewalService {
                         roles.lockAssignableRole(role, member.membershipId(), work.getWorkingScope(),
                                 work.getWorkingSpaceId());
                     } else {
-                        var branch = writer.findBranch(work, true);
-                        roles.lockRoleForScheduledActivation(role, work.getWorkingScope(), branch.merchantId(),
-                                branch.groupId());
+                        // Gia hạn giữ nguyên role vẫn là grant cho kỳ mới:
+                        // trần classification theo Owner đúng tổ chức của
+                        // quản lý lập gia hạn, không grandfather PROTECTED.
+                        // Kích hoạt theo lịch sau đó chỉ kiểm tra trạng
+                        // thái/pool vì quyết định grant đã qua cổng này.
+                        roles.lockRenewalRole(role, member.membershipId(), work.getWorkingScope(),
+                                work.getWorkingSpaceId());
                     }
                     MemberWorkingRenewal renewal;
                     if (renewalId == null) {

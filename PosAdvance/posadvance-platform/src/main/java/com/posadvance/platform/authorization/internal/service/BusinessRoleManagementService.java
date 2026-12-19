@@ -24,32 +24,48 @@ import com.posadvance.platform.common.enums.MembershipScope;
 import com.posadvance.platform.common.enums.RoleScope;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.spi.NativeIdentityFenceApi;
+import com.posadvance.platform.group.api.GroupCapabilityApi;
+import com.posadvance.platform.group.api.GroupQueryApi;
+import com.posadvance.platform.group.api.GroupWriteApi;
 import com.posadvance.platform.membership.api.MemberContextApi;
 import com.posadvance.platform.membership.api.memberRole.MemberRoleImpactApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantQueryApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantStoreAssignmentApi;
-import com.posadvance.platform.store.api.StoreQueryApi;
-import com.posadvance.platform.group.api.GroupCapabilityApi;
-import com.posadvance.platform.group.api.GroupQueryApi;
-import com.posadvance.platform.group.api.GroupWriteApi;
 import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
+import com.posadvance.platform.store.api.StoreQueryApi;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Ghi role Customer theo WorkingContext (Commit 3, Option A stewardship).
+ *
+ * <p>Thứ tự khóa toàn cục cho mọi thao tác ghi, khớp AuthorizationFenceApi
+ * và luồng working: identity fence (actor + holder) -&gt; branch
+ * (Merchant tăng dần -&gt; Group tăng dần -&gt; Store tăng dần -&gt; binding)
+ * -&gt; khóa/kiểm tra lại actor -&gt; role theo roleId tăng dần -&gt;
+ * kiểm tra lại holder/dependency trong lock -&gt; link permission -&gt;
+ * permission tăng dần -&gt; assignment -&gt; audit. Holder mới xuất hiện
+ * ngoài fence khi ngừng dùng cho 409 để thử lại, không chuyển người của
+ * nhánh khác và không để lời mời/gia hạn trỏ tới role INACTIVE.
+ */
 @Service
 @RequiredArgsConstructor
 public class BusinessRoleManagementService implements BusinessRoleWriteApi {
@@ -82,11 +98,21 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         return new BusinessException(code, HttpStatus.BAD_REQUEST);
     }
 
+    private BusinessException denied(String code) {
+        return new BusinessException(code, HttpStatus.FORBIDDEN);
+    }
+
+    private String required(String value, String error) {
+        if (value == null || value.isBlank()) throw invalid(error);
+        return value.trim();
+    }
+
+    /** Khóa và kiểm tra lại actor + quyền quản lý role trong transaction. */
     private CurrentActorContext lockActor() {
         CurrentActorContext actor = actors.current();
         if (actor == null || actor.membershipId() == null || actor.subject() == null
                 || (actor.merchantId() == null && actor.groupId() == null)) {
-            throw new BusinessException("ROLE_MANAGEMENT_DENIED", HttpStatus.FORBIDDEN);
+            throw denied("ROLE_MANAGEMENT_DENIED");
         }
         // Chuyển đổi Commit 1: MEMBER_ROLE_MANAGE hoặc ROLE_MANAGEMENT cũ,
         // cùng khóa và kiểm tra lại nhánh/membership trong transaction.
@@ -97,29 +123,54 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         if (decision == null || !decision.isAllowed()
                 || !actor.membershipId().equals(decision.membershipId())
                 || !Objects.equals(actor.merchantId(), decision.merchantId())) {
-            throw new BusinessException("ROLE_MANAGEMENT_DENIED", HttpStatus.FORBIDDEN);
+            throw denied("ROLE_MANAGEMENT_DENIED");
         }
         return actor;
     }
 
-    /** Tín hiệu Owner thật: membershipType do provider phân giải (cùng
-     *  semantics SecurityUtils/MemberContextApiImpl), không suy từ ROLE_MANAGEMENT. */
-    private boolean isVerifiedOwner(CurrentActorContext actor) {
-        return actor != null && ("MERCHANT_OWNER".equals(actor.membershipType())
-                || "GROUP_OWNER".equals(actor.membershipType())
-                || "BUSINESS_OWNER".equals(actor.membershipType()));
+    private OrganizationBranchApi.Branch actorBranch(CustomerRoleVisibility.Context context) {
+        return new OrganizationBranchApi.Branch(context.groupId(), context.merchantId(), context.storeId());
     }
 
-    private String required(String value, String error) {
-        if (value == null || value.isBlank()) throw invalid(error);
-        return value.trim();
+    /** Khóa branch theo thứ tự toàn cục: Merchant, Group, Store, binding. */
+    private void lockBranches(Collection<OrganizationBranchApi.Branch> branchesToLock) {
+        var merchantIds = new TreeSet<String>();
+        var groupIds = new TreeSet<String>();
+        var storeOwners = new TreeMap<String, String>();
+        for (var branch : branchesToLock) {
+            if (branch == null) continue;
+            if (branch.merchantId() != null) merchantIds.add(branch.merchantId());
+            if (branch.groupId() != null) groupIds.add(branch.groupId());
+            if (branch.storeId() != null && branch.merchantId() != null) {
+                storeOwners.put(branch.storeId(), branch.merchantId());
+            }
+        }
+        for (String merchantId : merchantIds) merchants.lockActiveMerchant(merchantId);
+        for (String groupId : groupIds) {
+            if (!"ACTIVE".equals(groups.lockById(groupId).status())) {
+                throw denied("ROLE_OWNER_SCOPE_DENIED");
+            }
+        }
+        for (String storeId : storeOwners.keySet()) stores.lockActiveStore(storeId);
+        storeOwners.forEach((storeId, merchantId) -> bindings.lockActiveBinding(merchantId, storeId));
+    }
+
+    private void requireSameContext(CustomerRoleVisibility.Context observed,
+            CustomerRoleVisibility.Context locked) {
+        if (!observed.type().equals(locked.type())
+                || !Objects.equals(observed.contextId(), locked.contextId())
+                || !Objects.equals(observed.poolScope(), locked.poolScope())
+                || !Objects.equals(observed.poolId(), locked.poolId())
+                || !Objects.equals(observed.groupId(), locked.groupId())) {
+            throw denied("ROLE_MANAGEMENT_DENIED");
+        }
     }
 
     private String roleCode(String value) {
         String code = required(value, "ROLE_CODE_REQUIRED").toUpperCase(Locale.ROOT);
         if (groupOwnerRoleCode != null && !groupOwnerRoleCode.isBlank()
                 && code.equalsIgnoreCase(groupOwnerRoleCode.trim())) {
-            throw new BusinessException("OWNER_ROLE_SYSTEM_MANAGED", HttpStatus.FORBIDDEN);
+            throw denied("OWNER_ROLE_SYSTEM_MANAGED");
         }
         if (code.length() > 255) throw invalid("ROLE_CODE_TOO_LONG");
         String normalized = code;
@@ -128,68 +179,93 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         }
         if (List.of("OWNER", "MERCHANT_OWNER", "GROUP_OWNER", "BUSINESS_OWNER", "SYSTEM_ADMIN",
                 "PLATFORM_ADMIN", "SUPER_ADMIN", "SUPERADMIN", "ADMIN").contains(normalized)) {
-            throw new BusinessException("OWNER_ROLE_SYSTEM_MANAGED", HttpStatus.FORBIDDEN);
+            throw denied("OWNER_ROLE_SYSTEM_MANAGED");
         }
         return code;
     }
 
-    private List<Permissions> lockPermissions(List<PermissionRequest> requested, MembershipScope memberScope,
-            RoleScope roleScope, boolean verifiedOwner) {
-        return lockPermissions(requested, memberScope, roleScope, verifiedOwner, java.util.Set.of());
+    private boolean isProtectedCode(String code) {
+        try {
+            roleCode(code);
+            return false;
+        } catch (BusinessException ex) {
+            return true;
+        }
     }
 
-    /**
-     * existingIds: assignment đang active của Role khi cập nhật. Quyền đã
-     * gán từ trước được bảo toàn nguyên trạng kể cả khi actor hiện tại
-     * không cấp mới được (vd protected do Owner cấp, nay quản lý sửa tên
-     * Role): không phải grant mới nên không qua canGrantPermission, nhưng
-     * vẫn phải ACTIVE và không thuộc scope SYSTEM. Tập
-     * quyền thay đổi vẫn bị chặn ở caller (ROLE_PERMISSION_COPY_REQUIRED)
-     * nên đường này không mở rộng quyền âm thầm.
-     */
-    private List<Permissions> lockPermissions(List<PermissionRequest> requested, MembershipScope memberScope,
-            RoleScope roleScope, boolean verifiedOwner, java.util.Set<String> existingIds) {
+    private java.util.Set<String> requestedPermissionIds(List<PermissionRequest> requested) {
         if (requested == null || requested.isEmpty() || requested.size() > 200) {
             throw invalid("ROLE_PERMISSIONS_REQUIRED");
         }
-        TreeSet<String> ids = new TreeSet<>();
+        var ids = new TreeSet<String>();
         for (PermissionRequest item : requested) {
             if (item == null || !ids.add(required(item.getPermissionId(), "PERMISSION_ID_REQUIRED"))) {
                 throw invalid("ROLE_PERMISSION_DUPLICATE");
             }
         }
-        List<Permissions> selected = new ArrayList<>();
-        for (String id : ids) {
-            Permissions permission = permissions.lockById(id).orElseThrow(() -> invalid("PERMISSION_NOT_FOUND"));
+        return ids;
+    }
+
+    /** Khóa permission theo id tăng dần, trả map theo id. */
+    private Map<String, Permissions> lockPermissionEntities(Collection<String> ids) {
+        var locked = new TreeMap<String, Permissions>();
+        for (String id : new TreeSet<>(ids)) {
+            Permissions permission = permissions.lockById(id)
+                    .orElseThrow(() -> invalid("PERMISSION_NOT_FOUND"));
             entityManager.refresh(permission, LockModeType.PESSIMISTIC_WRITE);
-            // Assignment hiện hữu được bảo toàn nhưng không bypass kiểm tra
-            // trạng thái/phạm vi (REVIEW-05): permission đã INACTIVE hoặc
-            // scope SYSTEM không được giữ lại qua đường cập nhật Role.
-            if (existingIds.contains(id)) {
-                if (permission.getStatus() != RoleStatus.ACTIVE
-                        || permission.getPermissionScope()
-                                == com.posadvance.platform.authorization.api.permission.PermissionScope.SYSTEM) {
-                    throw new BusinessException("ROLE_PERMISSION_NOT_DELEGABLE", HttpStatus.FORBIDDEN);
-                }
-                selected.add(permission);
-                continue;
-            }
-            // Grant mới chỉ theo grant_classification (REVIEW-05): chưa phân
-            // loại (null) bị chặn với mọi actor kể cả Owner, bất kể cột
-            // delegable; SYSTEM/chưa phân loại scope cũng luôn bị chặn, kể
-            // cả gọi API trực tiếp bỏ qua frontend.
+            locked.put(id, permission);
+        }
+        return locked;
+    }
+
+    /**
+     * Grant mới: chỉ REDELEGABLE, hoặc PROTECTED khi actor là Owner đã xác
+     * minh của đúng tổ chức; SYSTEM_ONLY/SERVICE_ONLY/chưa phân loại và
+     * permission INACTIVE luôn fail-closed.
+     */
+    private List<Permissions> lockNewPermissions(java.util.Set<String> ids, MembershipScope memberScope,
+            RoleScope roleScope, boolean verifiedOwner) {
+        if (ids.isEmpty()) throw invalid("ROLE_PERMISSIONS_REQUIRED");
+        List<Permissions> selected = new ArrayList<>();
+        for (Permissions permission : lockPermissionEntities(ids).values()) {
             if (!policy.isClassifiedBusinessScope(permission.getPermissionScope())) {
-                throw new BusinessException("ROLE_PERMISSION_NOT_DELEGABLE", HttpStatus.FORBIDDEN);
+                throw denied("ROLE_PERMISSION_NOT_DELEGABLE");
             }
             if (permission.getStatus() != RoleStatus.ACTIVE
                     || !policy.canGrantPermission(true, verifiedOwner, memberScope, roleScope,
                             permission.getPermissionScope(), permission.getDelegable(),
                             permission.getGrantClassification())) {
-                throw new BusinessException("ROLE_PERMISSION_SCOPE_DENIED", HttpStatus.FORBIDDEN);
+                throw denied("ROLE_PERMISSION_SCOPE_DENIED");
             }
             selected.add(permission);
         }
         return selected;
+    }
+
+    /**
+     * Capability của không gian sở hữu role trong context: permission thuộc
+     * capability chưa chọn bị chặn, không tự bật capability. Merchant độc
+     * lập không có Group nên không có capability nào được chọn, fail-closed
+     * khớp API đọc Commit 2 và cổng sao chép hiện hành; muốn Merchant độc
+     * lập chọn capability cần quyết định + nơi lưu riêng, không tự suy diễn.
+     */
+    private void requireCapabilities(CustomerRoleVisibility.Context context,
+            Collection<Permissions> selected) {
+        var requiredCapabilities = new TreeSet<String>();
+        for (Permissions permission : selected) {
+            String capability = PermissionQueryApiImpl.requiredCapability(permission);
+            if (capability != null) requiredCapabilities.add(capability);
+        }
+        for (String capability : requiredCapabilities) {
+            if (context.groupId() == null) {
+                throw denied("CAPABILITY_NOT_SELECTED:" + capability);
+            }
+            var state = capabilities.state(context.groupId(), context.merchantId(), context.storeId(),
+                    GroupCapabilityApi.Capability.valueOf(capability));
+            if (state == null || (!state.selected() && !state.effective())) {
+                throw denied("CAPABILITY_NOT_SELECTED:" + capability);
+            }
+        }
     }
 
     private PermissionsResponse permissionResponse(Permissions permission) {
@@ -197,6 +273,8 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
                 .resource(permission.getResource()).action(permission.getAction())
                 .permissionScope(permission.getPermissionScope()).description(permission.getDescription())
                 .status(permission.getStatus().name())
+                .grantClassification(permission.getGrantClassification())
+                .requiredCapability(PermissionQueryApiImpl.requiredCapability(permission))
                 .delegable(permission.getStatus() == RoleStatus.ACTIVE
                         && policy.isRedelegable(permission.getGrantClassification(),
                                 permission.getDelegable(), permission.getPermissionScope()))
@@ -208,44 +286,67 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
                 .build();
     }
 
-    private record RoleOwner(String scope, String id, String groupId) {}
-
-    private RoleOwner roleOwner(CurrentActorContext actor) {
-        if ("GROUP".equals(actor.membershipScope()) && actor.groupId() != null) {
-            if (groups.findById(actor.groupId()).filter(group -> "ACTIVE".equals(group.status())).isEmpty()) {
-                throw new BusinessException("ROLE_OWNER_SCOPE_DENIED", HttpStatus.FORBIDDEN);
-            }
-            return new RoleOwner("GROUP", actor.groupId(), actor.groupId());
-        }
-        if (!"MERCHANT".equals(actor.membershipScope()) && !"STORE".equals(actor.membershipScope())) {
-            throw new BusinessException("ROLE_OWNER_SCOPE_DENIED", HttpStatus.FORBIDDEN);
-        }
-        var branch = branches.findActiveMerchantBranch(actor.merchantId()).orElseThrow(() ->
-                new BusinessException("ROLE_OWNER_SCOPE_DENIED", HttpStatus.FORBIDDEN));
-        if (branch.groupId() != null) return new RoleOwner("GROUP", branch.groupId(), branch.groupId());
-        return new RoleOwner("MERCHANT", actor.merchantId(), null);
+    private Map<String, Object> contextState(CustomerRoleVisibility.Context context) {
+        var state = new LinkedHashMap<String, Object>();
+        state.put("contextType", context.type());
+        state.put("contextId", context.contextId());
+        state.put("poolScope", context.poolScope());
+        state.put("poolId", context.poolId());
+        state.put("groupId", context.groupId());
+        state.put("merchantId", context.merchantId());
+        state.put("storeId", context.storeId());
+        return state;
     }
 
-    private void lockOwnerGroup(String merchantId) {
-        var branch = branches.findActiveMerchantBranch(merchantId).orElseThrow(() ->
-                new BusinessException("ROLE_OWNER_SCOPE_DENIED", HttpStatus.FORBIDDEN));
-        if (branch.groupId() != null && !"ACTIVE".equals(groups.lockById(branch.groupId()).status())) {
-            throw new BusinessException("ROLE_OWNER_SCOPE_DENIED", HttpStatus.FORBIDDEN);
-        }
-    }
-
-    private void auditCreation(CurrentActorContext actor, BusinessRoles role, List<Permissions> selected) {
+    private void audit(CurrentActorContext actor, CustomerRoleVisibility.Context context, String roleId,
+            String action, Map<String, Object> before, Map<String, Object> after) {
         try {
-            List<String> permissionIds = selected.stream().map(Permissions::getPermissionId).toList();
-            String after = mapper.writeValueAsString(Map.of("roleId", role.getRoleId(), "code", role.getCode(),
-                    "scope", role.getRoleScope(), "permissions", permissionIds));
-            audits.save(RoleChangeAudit.builder().merchantId(actor.merchantId())
-                    .groupId("GROUP".equals(role.getOwnerScope()) ? role.getOwnerId() : null)
-                    .actorMembershipId(actor.membershipId()).actorIdentityId(actor.subject()).actorKind("MEMBERSHIP")
-                    .roleId(role.getRoleId()).action("ROLE_CREATE").beforeState("{}").afterState(after)
+            var beforeState = new LinkedHashMap<String, Object>(contextState(context));
+            beforeState.putAll(before);
+            var afterState = new LinkedHashMap<String, Object>(contextState(context));
+            afterState.putAll(after);
+            audits.save(RoleChangeAudit.builder().merchantId(context.merchantId())
+                    .groupId(context.groupId())
+                    .actorMembershipId(actor.membershipId()).actorIdentityId(actor.subject())
+                    .actorKind("MEMBERSHIP").roleId(roleId).action(action)
+                    .beforeState(mapper.writeValueAsString(beforeState))
+                    .afterState(mapper.writeValueAsString(afterState))
                     .correlationId(UUID.randomUUID().toString()).createdAt(Instant.now()).build());
         } catch (JsonProcessingException ex) {
             throw new IllegalStateException("ROLE_AUDIT_SERIALIZATION_FAILED", ex);
+        }
+    }
+
+    private BusinessRolesResponse roleResponse(BusinessRoles role, CustomerRoleVisibility.Context context,
+            List<Permissions> selected, boolean updatedInPlace, boolean copiedToNewRole) {
+        return BusinessRolesResponse.builder()
+                .merchantId(context.merchantId()).roleId(role.getRoleId())
+                .code(role.getCode()).name(role.getName()).description(role.getDescription())
+                .roleScope(role.getRoleScope()).status(RoleStatus.valueOf(role.getStatus()))
+                .createdAt(role.getCreatedAt()).version(role.getVersion())
+                .sourceKind(visibility.sourceKind(role))
+                .ownerScope(role.getOwnerScope()).ownerId(role.getOwnerId())
+                .createdScope(role.getCreatedScope()).createdSpaceId(role.getCreatedSpaceId())
+                .sourceRoleId(role.getSourceRoleId())
+                .updatedInPlace(updatedInPlace).copiedToNewRole(copiedToNewRole)
+                .permissions(selected.stream().map(this::permissionResponse).toList())
+                .build();
+    }
+
+    /** Lưu role + link; va unique mã lúc flush vẫn là 409, không phải 500. */
+    private BusinessRoles saveRoleWithLinks(BusinessRoles role, List<Permissions> selected,
+            String actorMembershipId) {
+        try {
+            BusinessRoles saved = roles.saveAndFlush(role);
+            for (Permissions permission : selected) {
+                entityManager.persist(RolePermissionsAssignment.builder().roleId(saved.getRoleId())
+                        .permissionId(permission.getPermissionId()).createdBy(actorMembershipId)
+                        .active(true).build());
+            }
+            entityManager.flush();
+            return saved;
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessException("ROLE_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
     }
 
@@ -253,135 +354,52 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
     public BusinessRolesResponse create(CreateBusinessRoleRequest request) {
         if (request == null) throw invalid("ROLE_REQUEST_REQUIRED");
         CurrentActorContext observed = actors.current();
-        if (observed == null || (observed.merchantId() == null && observed.groupId() == null)) {
-            throw new BusinessException("ROLE_MANAGEMENT_DENIED", HttpStatus.FORBIDDEN);
-        }
-        if (observed.merchantId() != null) merchants.lockActiveMerchant(observed.merchantId());
-        if ("GROUP".equals(observed.membershipScope())) groups.lockById(observed.groupId());
-        CurrentActorContext actor = lockActor();
-        if (!Objects.equals(observed.merchantId(), actor.merchantId())) {
-            throw new BusinessException("ROLE_MANAGEMENT_DENIED", HttpStatus.FORBIDDEN);
-        }
-        RoleOwner owner = roleOwner(actor);
-        MembershipScope memberScope;
-        RoleScope roleScope;
-        try {
-            memberScope = MembershipScope.valueOf(actor.membershipScope());
-            roleScope = RoleScope.valueOf(required(request.getRoleScope(), "ROLE_SCOPE_REQUIRED"));
-        } catch (IllegalArgumentException | NullPointerException ex) {
-            throw invalid("ROLE_SCOPE_INVALID");
-        }
-        if (roleScope != RoleScope.GROUP && roleScope != RoleScope.MERCHANT && roleScope != RoleScope.STORE) {
-            throw invalid("ROLE_SCOPE_INVALID");
-        }
-        if (request.getOwnerDomain() != null && !Objects.equals(request.getOwnerDomain(), actor.membershipScope())) {
-            throw new BusinessException("ROLE_OWNER_DOMAIN_DENIED", HttpStatus.FORBIDDEN);
-        }
-        String code = roleCode(request.getCode());
-        String name = required(request.getName(), "ROLE_NAME_REQUIRED");
-        String description = required(request.getDescription(), "ROLE_DESCRIPTION_REQUIRED");
-        if (roles.existsByCode(code)) throw new BusinessException("ROLE_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
-        List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope, isVerifiedOwner(actor));
-
-        BusinessRoles role = roles.saveAndFlush(BusinessRoles.builder().code(code).name(name).description(description)
-                .createdByDomain(actor.membershipScope()).roleScope(roleScope.name()).initialRole(false)
-                .ownerScope(owner.scope()).ownerId(owner.id()).createdScope(actor.membershipScope())
-                .createdSpaceId("STORE".equals(actor.membershipScope()) ? actor.storeId()
-                        : ("GROUP".equals(actor.membershipScope()) ? actor.groupId() : actor.merchantId()))
-                .createdByMember(actor.membershipId())
-                .status(RoleStatus.ACTIVE.name()).build());
-        for (Permissions permission : selected) {
-            entityManager.persist(RolePermissionsAssignment.builder().roleId(role.getRoleId())
-                    .permissionId(permission.getPermissionId()).createdBy(actor.membershipId()).active(true).build());
-        }
-        auditCreation(actor, role, selected);
-        entityManager.flush();
-        List<PermissionsResponse> responsePermissions = new ArrayList<>();
-        for (Permissions permission : selected) responsePermissions.add(permissionResponse(permission));
-        return BusinessRolesResponse.builder().merchantId(actor.merchantId()).roleId(role.getRoleId())
-                .code(role.getCode()).name(role.getName()).description(role.getDescription())
-                .roleScope(role.getRoleScope()).status(RoleStatus.ACTIVE).createdAt(role.getCreatedAt())
-                .version(role.getVersion()).permissions(responsePermissions).build();
-    }
-
-    private String roleState(BusinessRoles role, List<String> permissionIds) {
-        try {
-            return mapper.writeValueAsString(Map.of("name", role.getName(), "description", role.getDescription(),
-                    "permissions", permissionIds));
-        } catch (JsonProcessingException ex) {
-            throw new IllegalStateException("ROLE_AUDIT_SERIALIZATION_FAILED", ex);
-        }
-    }
-
-    @Transactional
-    public BusinessRolesResponse update(String roleId, UpdateBusinessRoleRequest request) {
-        if (request == null || request.getVersion() == null) throw invalid("ROLE_VERSION_REQUIRED");
-        String id = required(roleId, "ROLE_ID_REQUIRED");
-        CurrentActorContext actor = lockActor();
-        RoleOwner owner = roleOwner(actor);
-        if (memberContext.findOwnActiveRoleId(actor).filter(id::equals).isPresent()) {
-            throw new BusinessException("OWN_ROLE_UPDATE_DENIED", HttpStatus.FORBIDDEN);
-        }
-        BusinessRoles role = roles.lockById(id)
-                .orElseThrow(() -> new BusinessException("ROLE_NOT_FOUND", HttpStatus.NOT_FOUND));
-        entityManager.refresh(role, LockModeType.PESSIMISTIC_WRITE);
-        // Anti-enumeration dùng chung với luồng đọc: ngoài nhánh là 404,
-        // nhìn thấy được nhưng bị cấm mới 403/409 ở các kiểm tra dưới.
-        visibility.requireVisible(visibility.resolve(actor), role);
-        if (role.isInitialRole()) {
-            throw new BusinessException("SYSTEM_ROLE_COPY_REQUIRED", HttpStatus.CONFLICT);
-        }
-        if (("GROUP".equals(owner.scope()) && !"GROUP".equals(actor.membershipScope()))
-                || !policy.validRoleOwner(false, role.getOwnerScope(), role.getOwnerId(),
-                actor.merchantId(), owner.groupId())) {
-            throw new BusinessException("ROLE_ACCESS_DENIED", HttpStatus.FORBIDDEN);
-        }
-        if (!Objects.equals(role.getVersion(), request.getVersion())) {
-            throw new BusinessException("ROLE_VERSION_CONFLICT", HttpStatus.CONFLICT);
-        }
-        MembershipScope memberScope;
-        RoleScope roleScope;
-        try {
-            memberScope = MembershipScope.valueOf(actor.membershipScope());
-            roleScope = RoleScope.valueOf(role.getRoleScope());
-        } catch (IllegalArgumentException | NullPointerException ex) {
-            throw new BusinessException("ROLE_ACCESS_DENIED", HttpStatus.FORBIDDEN);
-        }
-        List<RolePermissionsAssignment> links = permissions.findLinksForRole(id);
-        List<String> beforeIds = new ArrayList<>();
-        for (RolePermissionsAssignment observed : links) {
-            RolePermissionsAssignment link = permissions.lockRolePermission(id, observed.getPermissionId())
-                    .orElseThrow(() -> new BusinessException("ROLE_PERMISSION_CONFLICT", HttpStatus.CONFLICT));
-            entityManager.refresh(link, LockModeType.PESSIMISTIC_WRITE);
-            if (link.isActive()) beforeIds.add(link.getPermissionId());
-        }
-        List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope,
-                isVerifiedOwner(actor), new java.util.HashSet<>(beforeIds));
-        String before = roleState(role, beforeIds);
-        java.util.Set<String> wanted = new java.util.HashSet<>();
-        for (Permissions permission : selected) wanted.add(permission.getPermissionId());
-        if (!wanted.equals(new java.util.HashSet<>(beforeIds))) {
-            // Role đã phát hành không được thay đổi tập quyền tại chỗ.
-            throw new BusinessException("ROLE_PERMISSION_COPY_REQUIRED", HttpStatus.CONFLICT);
-        }
-        role.setName(required(request.getName(), "ROLE_NAME_REQUIRED"));
-        role.setDescription(required(request.getDescription(), "ROLE_DESCRIPTION_REQUIRED"));
-        // Thay đổi liên kết Permission cũng phải thay đổi version của Role.
-        entityManager.lock(role, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
-        List<String> afterIds = new ArrayList<>();
-        for (Permissions permission : selected) afterIds.add(permission.getPermissionId());
-        audits.save(RoleChangeAudit.builder().merchantId(actor.merchantId())
-                .groupId("GROUP".equals(role.getOwnerScope()) ? role.getOwnerId() : null)
-                .actorMembershipId(actor.membershipId()).actorIdentityId(actor.subject()).actorKind("MEMBERSHIP")
-                .roleId(id).action("ROLE_UPDATE").beforeState(before).afterState(roleState(role, afterIds))
-                .correlationId(UUID.randomUUID().toString()).createdAt(Instant.now()).build());
-        entityManager.flush();
-        List<PermissionsResponse> responsePermissions = new ArrayList<>();
-        for (Permissions permission : selected) responsePermissions.add(permissionResponse(permission));
-        return BusinessRolesResponse.builder().merchantId(actor.merchantId()).roleId(id)
-                .code(role.getCode()).name(role.getName()).description(role.getDescription())
-                .roleScope(role.getRoleScope()).status(RoleStatus.valueOf(role.getStatus()))
-                .createdAt(role.getCreatedAt()).version(role.getVersion()).permissions(responsePermissions).build();
+        if (observed == null || observed.subject() == null) throw denied("ROLE_MANAGEMENT_DENIED");
+        var observedContext = visibility.resolve(observed);
+        return identityFence.withinUsers(List.of(observed.subject()), () -> {
+            lockBranches(List.of(actorBranch(observedContext)));
+            CurrentActorContext actor = lockActor();
+            var context = visibility.resolve(actor);
+            requireSameContext(observedContext, context);
+            RoleScope roleScope;
+            try {
+                roleScope = RoleScope.valueOf(required(request.getRoleScope(), "ROLE_SCOPE_REQUIRED"));
+            } catch (IllegalArgumentException ex) {
+                throw invalid("ROLE_SCOPE_INVALID");
+            }
+            if (!List.of(RoleScope.GROUP, RoleScope.MERCHANT, RoleScope.STORE).contains(roleScope)
+                    || !context.visibleRoleScopes().contains(roleScope.name())) {
+                throw denied("ROLE_SCOPE_NOT_ALLOWED_IN_CONTEXT");
+            }
+            if (request.getOwnerDomain() != null
+                    && !Objects.equals(request.getOwnerDomain(), context.type())) {
+                throw denied("ROLE_OWNER_DOMAIN_DENIED");
+            }
+            String code = roleCode(request.getCode());
+            String name = required(request.getName(), "ROLE_NAME_REQUIRED");
+            String description = required(request.getDescription(), "ROLE_DESCRIPTION_REQUIRED");
+            if (roles.existsByCode(code)) {
+                throw new BusinessException("ROLE_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+            }
+            MembershipScope memberScope = MembershipScope.valueOf(context.type());
+            List<Permissions> selected = lockNewPermissions(requestedPermissionIds(request.getPermissionCodes()),
+                    memberScope, roleScope, visibility.isVerifiedOwner(actor, context));
+            requireCapabilities(context, selected);
+            // Stewardship ghi theo WorkingContext đang chọn, không theo
+            // membershipScope suy diễn: cấp dưới tự quản role mình tạo.
+            BusinessRoles role = saveRoleWithLinks(BusinessRoles.builder().code(code).name(name)
+                    .description(description).createdByDomain(context.type()).roleScope(roleScope.name())
+                    .initialRole(false).ownerScope(context.poolScope()).ownerId(context.poolId())
+                    .createdScope(context.type()).createdSpaceId(context.contextId())
+                    .createdByMember(actor.membershipId()).status(RoleStatus.ACTIVE.name()).build(),
+                    selected, actor.membershipId());
+            audit(actor, context, role.getRoleId(), "ROLE_CREATE", Map.of(),
+                    Map.of("roleId", role.getRoleId(), "code", role.getCode(), "scope", role.getRoleScope(),
+                            "createdScope", context.type(), "createdSpaceId", context.contextId(),
+                            "permissions", selected.stream().map(Permissions::getPermissionId).toList()));
+            entityManager.flush();
+            return roleResponse(role, context, selected, false, false);
+        });
     }
 
     @Override
@@ -389,173 +407,361 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
     public BusinessRolesResponse createBusinessRole(CreateBusinessRoleRequest request, String merchantId) {
         CurrentActorContext actor = actors.current();
         if (actor == null || !Objects.equals(actor.merchantId(), merchantId)) {
-            throw new BusinessException("ROLE_MANAGEMENT_DENIED", HttpStatus.FORBIDDEN);
+            throw denied("ROLE_MANAGEMENT_DENIED");
         }
         return create(request);
     }
 
+    /**
+     * PUT một đường duy nhất dưới khóa: expectedVersion kiểm tra sau khi
+     * khóa role. Tập permission không đổi (sau khi bảo toàn link INACTIVE/
+     * PROTECTED/capability chưa chọn mà form không nạp) thì sửa metadata
+     * tại chỗ theo stewardship; tập permission đổi hoặc role mẫu thì tạo
+     * bản sao CUSTOM_&lt;UUID&gt; thuộc stewardship của context, role cũ bất
+     * biến và member không tự chuyển.
+     */
     @Override
     @Transactional
-    public BusinessRolesResponse updateBusinessRole(String merchantId, String roleId, UpdateBusinessRoleRequest request) {
-        CurrentActorContext actor = actors.current();
-        if (actor == null || !Objects.equals(actor.merchantId(), merchantId)) {
-            throw new BusinessException("ROLE_MANAGEMENT_DENIED", HttpStatus.FORBIDDEN);
-        }
-        BusinessRoles observed = roles.findById(required(roleId, "ROLE_ID_REQUIRED"))
-                .orElseThrow(() -> new BusinessException("ROLE_NOT_FOUND", HttpStatus.NOT_FOUND));
-        // Role nguồn/đích ngoài nhánh WorkingContext: 404 như luồng đọc,
-        // không lộ tồn tại qua khác biệt 403/409 của nhánh sao chép.
-        visibility.requireVisible(visibility.resolve(actor), observed);
-        if (observed.isInitialRole() || permissionSetChanged(observed.getRoleId(), request)) {
-            return copyRole(observed.getRoleId(), request, actor);
-        }
-        return update(roleId, request);
-    }
-
-    private boolean permissionSetChanged(String roleId, UpdateBusinessRoleRequest request) {
-        if (request == null || request.getPermissionCodes() == null) throw invalid("ROLE_PERMISSIONS_REQUIRED");
-        java.util.Set<String> requested = new java.util.HashSet<>();
-        for (PermissionRequest item : request.getPermissionCodes()) {
-            if (item == null || !requested.add(required(item.getPermissionId(), "PERMISSION_ID_REQUIRED"))) {
-                throw invalid("ROLE_PERMISSION_DUPLICATE");
-            }
-        }
-        java.util.Set<String> current = new java.util.HashSet<>();
-        for (RolePermissionsAssignment link : permissions.findLinksForRole(roleId)) {
-            if (link.isActive()) current.add(link.getPermissionId());
-        }
-        return !current.equals(requested);
-    }
-
-    private void auditTemplateCopy(CurrentActorContext actor, String sourceRoleId, String copyRoleId, int memberCount) {
-        try {
-            String after = mapper.writeValueAsString(Map.of("sourceRoleId", sourceRoleId,
-                    "copyRoleId", copyRoleId, "memberCount", memberCount));
-            audits.save(RoleChangeAudit.builder().merchantId(actor.merchantId()).groupId(actor.groupId()).actorMembershipId(actor.membershipId())
-                    .actorIdentityId(actor.subject()).actorKind("MEMBERSHIP").roleId(copyRoleId)
-                    .action("ROLE_TEMPLATE_COPIED").beforeState("{}").afterState(after)
-                    .correlationId(UUID.randomUUID().toString()).createdAt(Instant.now()).build());
-        } catch (JsonProcessingException ex) {
-            throw new IllegalStateException("ROLE_AUDIT_SERIALIZATION_FAILED", ex);
-        }
-    }
-
-    private BusinessRolesResponse copyRole(String roleId, UpdateBusinessRoleRequest request, CurrentActorContext observedActor) {
+    public BusinessRolesResponse updateBusinessRole(String merchantId, String roleId,
+            UpdateBusinessRoleRequest request) {
         if (request == null || request.getVersion() == null) throw invalid("ROLE_VERSION_REQUIRED");
-        return identityFence.withinUsers(List.of(observedActor.subject()), () -> {
-            if (observedActor.merchantId() != null) {
-                merchants.lockActiveMerchant(observedActor.merchantId());
-                lockOwnerGroup(observedActor.merchantId());
-            } else if (observedActor.groupId() != null) {
-                groups.lockById(observedActor.groupId());
-            } else {
-                throw new BusinessException("ROLE_MANAGEMENT_DENIED", HttpStatus.FORBIDDEN);
-            }
-            TreeSet<String> storeIds = new TreeSet<>();
-            if (observedActor.storeId() != null) storeIds.add(observedActor.storeId());
-            for (String storeId : storeIds) stores.lockActiveStore(storeId);
-            for (String storeId : storeIds) bindings.lockActiveBinding(observedActor.merchantId(), storeId);
+        String id = required(roleId, "ROLE_ID_REQUIRED");
+        CurrentActorContext observed = actors.current();
+        if (observed == null || observed.subject() == null
+                || !Objects.equals(observed.merchantId(), merchantId)) {
+            throw denied("ROLE_MANAGEMENT_DENIED");
+        }
+        var observedContext = visibility.resolve(observed);
+        // Anti-enumeration trước fence như luồng đọc: ngoài nhánh là 404.
+        visibility.requireVisible(observedContext,
+                roles.findById(id).orElseThrow(visibility::notFound));
+        var requestedIds = requestedPermissionIds(request.getPermissionCodes());
+        String name = required(request.getName(), "ROLE_NAME_REQUIRED");
+        String description = required(request.getDescription(), "ROLE_DESCRIPTION_REQUIRED");
+        return identityFence.withinUsers(List.of(observed.subject()), () -> {
+            lockBranches(List.of(actorBranch(observedContext)));
             CurrentActorContext actor = lockActor();
-            RoleOwner owner = roleOwner(actor);
-            if (!Objects.equals(actor.membershipId(), observedActor.membershipId())
-                    || !Objects.equals(actor.merchantId(), observedActor.merchantId())) {
-                throw new BusinessException("ROLE_MANAGEMENT_DENIED", HttpStatus.FORBIDDEN);
+            var context = visibility.resolve(actor);
+            requireSameContext(observedContext, context);
+            if (memberContext.findOwnActiveRoleId(actor).filter(id::equals).isPresent()) {
+                throw denied("OWN_ROLE_UPDATE_DENIED");
             }
-            if (memberContext.findOwnActiveRoleId(actor).filter(roleId::equals).isPresent()) {
-                throw new BusinessException("OWN_ROLE_UPDATE_DENIED", HttpStatus.FORBIDDEN);
-            }
-            BusinessRoles template = roles.lockById(roleId)
-                    .orElseThrow(() -> new BusinessException("ROLE_NOT_FOUND", HttpStatus.NOT_FOUND));
-            entityManager.refresh(template, LockModeType.PESSIMISTIC_WRITE);
-            visibility.requireVisible(visibility.resolve(actor), template);
-            if (!"ACTIVE".equals(template.getStatus())
-                    || !Objects.equals(template.getVersion(), request.getVersion())) {
+            BusinessRoles role = roles.lockById(id).orElseThrow(visibility::notFound);
+            entityManager.refresh(role, LockModeType.PESSIMISTIC_WRITE);
+            visibility.requireVisible(context, role);
+            if (isProtectedCode(role.getCode())) throw denied("OWNER_ROLE_SYSTEM_MANAGED");
+            if (!Objects.equals(role.getVersion(), request.getVersion())) {
                 throw new BusinessException("ROLE_VERSION_CONFLICT", HttpStatus.CONFLICT);
             }
-            if (!policy.validRoleOwner(template.isInitialRole(), template.getOwnerScope(), template.getOwnerId(),
-                    actor.merchantId(), owner.groupId())) {
-                throw new BusinessException("ROLE_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+            MembershipScope memberScope = MembershipScope.valueOf(context.type());
+            RoleScope roleScope = RoleScope.valueOf(role.getRoleScope());
+            boolean verifiedOwner = visibility.isVerifiedOwner(actor, context);
+
+            // Khóa link rồi permission tăng dần; phân loại link hiện hữu
+            // thành phần sửa được và phần bảo toàn nguyên trạng.
+            var links = new TreeMap<String, RolePermissionsAssignment>();
+            for (RolePermissionsAssignment link : permissions.findLinksForRole(id)) {
+                var locked = permissions.lockRolePermission(id, link.getPermissionId())
+                        .orElseThrow(() -> new BusinessException("ROLE_PERMISSION_CONFLICT",
+                                HttpStatus.CONFLICT));
+                entityManager.refresh(locked, LockModeType.PESSIMISTIC_WRITE);
+                links.put(locked.getPermissionId(), locked);
             }
-            roleCode(template.getCode());
-            MembershipScope memberScope;
-            RoleScope roleScope;
-            try {
-                memberScope = MembershipScope.valueOf(actor.membershipScope());
-                roleScope = RoleScope.valueOf(template.getRoleScope());
-            } catch (IllegalArgumentException | NullPointerException ex) {
-                throw new BusinessException("ROLE_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+            var unionIds = new TreeSet<>(links.keySet());
+            unionIds.addAll(requestedIds);
+            Map<String, Permissions> lockedPermissions = lockPermissionEntities(unionIds);
+            var selectedCapabilities = capabilities.selectedCapabilities(context.groupId()).stream()
+                    .map(GroupCapabilityApi.Capability::name)
+                    .collect(java.util.stream.Collectors.toSet());
+            var existingActive = new TreeSet<String>();
+            var preserved = new TreeSet<String>();
+            for (var link : links.values()) {
+                if (!link.isActive()) continue;
+                existingActive.add(link.getPermissionId());
+                Permissions permission = lockedPermissions.get(link.getPermissionId());
+                String capability = PermissionQueryApiImpl.requiredCapability(permission);
+                boolean grantableNow = permission.getStatus() == RoleStatus.ACTIVE
+                        && policy.isPermissionScopeAllowed(memberScope, roleScope,
+                                permission.getPermissionScope())
+                        && policy.isGrantableForActor(permission.getGrantClassification(),
+                                permission.getDelegable(), permission.getPermissionScope(), verifiedOwner)
+                        && (capability == null || selectedCapabilities.contains(capability));
+                // INACTIVE/PROTECTED ngoài trần/capability chưa chọn: giữ
+                // nguyên link, form bỏ qua không bị coi là đổi tập quyền và
+                // không âm thầm gỡ quyền khi sửa metadata.
+                if (!grantableNow) preserved.add(link.getPermissionId());
             }
-            if (roleScope != RoleScope.GROUP && roleScope != RoleScope.MERCHANT && roleScope != RoleScope.STORE) {
-                throw new BusinessException("ROLE_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+            var editableExisting = new TreeSet<>(existingActive);
+            editableExisting.removeAll(preserved);
+            var requestedEditable = new TreeSet<>(requestedIds);
+            requestedEditable.removeAll(preserved);
+            boolean template = visibility.isSystemTemplate(role);
+
+            if (!template && requestedEditable.equals(editableExisting)) {
+                if (!visibility.hasStewardship(context, role)) {
+                    throw denied("ROLE_STEWARDSHIP_DENIED");
+                }
+                var before = new LinkedHashMap<String, Object>();
+                before.put("name", role.getName());
+                before.put("description", role.getDescription());
+                before.put("permissions", List.copyOf(existingActive));
+                role.setName(name);
+                role.setDescription(description);
+                entityManager.lock(role, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
+                var after = new LinkedHashMap<String, Object>();
+                after.put("name", role.getName());
+                after.put("description", role.getDescription());
+                after.put("permissions", List.copyOf(existingActive));
+                after.put("preservedPermissionIds", List.copyOf(preserved));
+                audit(actor, context, id, "ROLE_UPDATE", before, after);
+                entityManager.flush();
+                List<Permissions> current = existingActive.stream().map(lockedPermissions::get).toList();
+                return roleResponse(role, context, current, true, false);
             }
-            List<Permissions> selected = lockPermissions(request.getPermissionCodes(), memberScope, roleScope, isVerifiedOwner(actor));
-            requireCapabilitiesForPresetCopy(actor, owner, selected);
-            String name = required(request.getName(), "ROLE_NAME_REQUIRED");
-            String description = required(request.getDescription(), "ROLE_DESCRIPTION_REQUIRED");
-            String code = "CUSTOM_" + UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT);
-            BusinessRoles copy = roles.saveAndFlush(BusinessRoles.builder().code(code).name(name)
-                    .description(description).createdByDomain(actor.membershipScope()).roleScope(roleScope.name())
-                    .sourceRoleId(template.getRoleId())
-                    .ownerScope(owner.scope()).ownerId(owner.id()).createdScope(actor.membershipScope())
-                    .createdSpaceId("STORE".equals(actor.membershipScope()) ? actor.storeId()
-                            : ("GROUP".equals(actor.membershipScope()) ? actor.groupId() : actor.merchantId()))
-                    .createdByMember(actor.membershipId())
-                    .initialRole(false).status(RoleStatus.ACTIVE.name()).build());
-            for (Permissions permission : selected) {
-                entityManager.persist(RolePermissionsAssignment.builder().roleId(copy.getRoleId())
-                        .permissionId(permission.getPermissionId()).createdBy(actor.membershipId()).active(true).build());
+
+            // Sao chép: role mẫu luôn sao chép; role tổ chức đổi tập quyền
+            // cũng sao chép kể cả khi actor không có stewardship trên role
+            // dùng chung (bản sao thuộc context của actor).
+            if (!RoleStatus.ACTIVE.name().equals(role.getStatus())) {
+                throw new BusinessException("ROLE_NOT_ACTIVE", HttpStatus.CONFLICT);
             }
+            List<Permissions> selected = lockNewPermissions(requestedEditable, memberScope, roleScope,
+                    verifiedOwner);
+            requireCapabilities(context, selected);
+            String code = "CUSTOM_" + UUID.randomUUID().toString().replace("-", "")
+                    .toUpperCase(Locale.ROOT);
+            BusinessRoles copy = saveRoleWithLinks(BusinessRoles.builder().code(code).name(name)
+                    .description(description).createdByDomain(context.type()).roleScope(roleScope.name())
+                    .sourceRoleId(role.getRoleId())
+                    .ownerScope(context.poolScope()).ownerId(context.poolId())
+                    .createdScope(context.type()).createdSpaceId(context.contextId())
+                    .createdByMember(actor.membershipId()).initialRole(false)
+                    .status(RoleStatus.ACTIVE.name()).build(), selected, actor.membershipId());
+            audit(actor, context, copy.getRoleId(), "ROLE_CREATE", Map.of(),
+                    Map.of("roleId", copy.getRoleId(), "code", copy.getCode(), "scope", copy.getRoleScope(),
+                            "sourceRoleId", role.getRoleId(),
+                            "createdScope", context.type(), "createdSpaceId", context.contextId(),
+                            "permissions", selected.stream().map(Permissions::getPermissionId).toList()));
+            audit(actor, context, copy.getRoleId(),
+                    template ? "ROLE_TEMPLATE_COPIED" : "ROLE_COPIED", Map.of(),
+                    Map.of("sourceRoleId", role.getRoleId(), "copyRoleId", copy.getRoleId(),
+                            "memberCount", 0, "preservedPermissionIds", List.copyOf(preserved)));
             entityManager.flush();
-            auditCreation(actor, copy, selected);
-            auditTemplateCopy(actor, roleId, copy.getRoleId(), 0);
-            entityManager.flush();
-            List<PermissionsResponse> responsePermissions = new ArrayList<>();
-            for (Permissions permission : selected) responsePermissions.add(permissionResponse(permission));
-            return BusinessRolesResponse.builder().merchantId(actor.merchantId()).roleId(copy.getRoleId())
-                    .code(copy.getCode()).name(copy.getName()).description(copy.getDescription())
-                    .roleScope(copy.getRoleScope()).status(RoleStatus.ACTIVE).createdAt(copy.getCreatedAt())
-                    .version(copy.getVersion()).permissions(responsePermissions).build();
+            return roleResponse(copy, context, selected, false, true);
         });
     }
 
-    /**
-     * Capability-aware preset copy (DEC-AUTH): quyền có requiredCapability
-     * chỉ được sao chép khi capability đã được chọn cho Group/Merchant
-     * (Selected cho phép chuẩn bị trước khi Effective; chưa chọn = chặn
-     * fail-closed, không cấp quyền của module chưa bật). Backend vẫn
-     * enforce capability tại endpoint nghiệp vụ khi thực thi.
-     */
-    private void requireCapabilitiesForPresetCopy(CurrentActorContext actor, RoleOwner owner,
-            List<Permissions> selected) {
-        java.util.Set<String> required = new java.util.TreeSet<>();
-        for (Permissions permission : selected) {
-            String capability = PermissionQueryApiImpl.requiredCapability(permission);
-            if (capability != null) required.add(capability);
+    /** Khóa link + permission của một role, trả permission theo id. */
+    private Map<String, Permissions> lockRolePermissions(String roleId) {
+        var linkIds = new TreeSet<String>();
+        var activeIds = new TreeSet<String>();
+        for (RolePermissionsAssignment link : permissions.findLinksForRole(roleId)) {
+            var locked = permissions.lockRolePermission(roleId, link.getPermissionId())
+                    .orElseThrow(() -> new BusinessException("ROLE_PERMISSION_CONFLICT",
+                            HttpStatus.CONFLICT));
+            entityManager.refresh(locked, LockModeType.PESSIMISTIC_WRITE);
+            linkIds.add(locked.getPermissionId());
+            if (locked.isActive()) activeIds.add(locked.getPermissionId());
         }
-        if (required.isEmpty()) return;
-        String groupId = owner.groupId();
-        String merchantId = actor.merchantId();
-        if (groupId == null && merchantId != null) {
-            groupId = branches.findActiveMerchantBranch(merchantId)
-                    .map(branch -> branch.groupId()).orElse(null);
-        }
-        if (groupId == null) {
-            throw new BusinessException("CAPABILITY_NOT_SELECTED", HttpStatus.FORBIDDEN);
-        }
-        for (String capability : required) {
-            var state = capabilities.state(groupId, merchantId, actor.storeId(),
-                    GroupCapabilityApi.Capability.valueOf(capability));
-            if (state == null || (!state.selected() && !state.effective())) {
-                throw new BusinessException("CAPABILITY_NOT_SELECTED:" + capability, HttpStatus.FORBIDDEN);
-            }
-        }
+        Map<String, Permissions> locked = lockPermissionEntities(linkIds);
+        locked.keySet().retainAll(activeIds);
+        return locked;
     }
 
-    private BusinessRolesResponse statusResponse(BusinessRoles role, String merchantId) {
-        return BusinessRolesResponse.builder().merchantId(merchantId).roleId(role.getRoleId())
-                .code(role.getCode()).name(role.getName()).description(role.getDescription())
-                .roleScope(role.getRoleScope()).status(RoleStatus.valueOf(role.getStatus()))
-                .createdAt(role.getCreatedAt()).version(role.getVersion()).build();
+    /**
+     * Trần cấp quyền + capability cho role có sẵn (kích hoạt lại, role thay
+     * thế): mọi permission ACTIVE đang gắn và đúng scope phải cấp được cho
+     * actor; link permission INACTIVE được bảo toàn, không chặn và không
+     * tính là quyền dùng được.
+     */
+    private void requireRoleGrantCeiling(CurrentActorContext actor,
+            CustomerRoleVisibility.Context context, BusinessRoles role) {
+        MembershipScope memberScope = MembershipScope.valueOf(context.type());
+        RoleScope roleScope = RoleScope.valueOf(role.getRoleScope());
+        boolean verifiedOwner = visibility.isVerifiedOwner(actor, context);
+        List<Permissions> usable = new ArrayList<>();
+        for (Permissions permission : lockRolePermissions(role.getRoleId()).values()) {
+            if (permission.getStatus() != RoleStatus.ACTIVE
+                    || !policy.isPermissionScopeAllowed(memberScope, roleScope,
+                            permission.getPermissionScope())) {
+                continue;
+            }
+            if (!policy.isGrantableForActor(permission.getGrantClassification(),
+                    permission.getDelegable(), permission.getPermissionScope(), verifiedOwner)) {
+                throw new BusinessException("ROLE_PERMISSION_NOT_DELEGABLE", HttpStatus.FORBIDDEN,
+                        "ROLE_PERMISSION_NOT_DELEGABLE",
+                        Map.of("permissionCode", String.valueOf(permission.getCode()),
+                                "grantClassification",
+                                String.valueOf(permission.getGrantClassification())));
+            }
+            usable.add(permission);
+        }
+        if (usable.isEmpty()) {
+            throw new BusinessException("ROLE_HAS_NO_ACTIVE_PERMISSION", HttpStatus.CONFLICT);
+        }
+        requireCapabilities(context, usable);
+    }
+
+    private OrganizationBranchApi.Branch holderBranch(MemberRoleImpactApi.WorkingRoleUse use) {
+        return switch (use.workingScope() == null ? "" : use.workingScope()) {
+            case "GROUP" -> new OrganizationBranchApi.Branch(use.workingSpaceId(), null, null);
+            case "MERCHANT" -> branches.findActiveMerchantBranch(use.workingSpaceId()).orElse(null);
+            case "STORE" -> branches.findActiveStoreBranch(use.workingSpaceId()).orElse(null);
+            default -> null;
+        };
+    }
+
+    private boolean holderInContext(CustomerRoleVisibility.Context context,
+            MemberRoleImpactApi.WorkingRoleUse use, OrganizationBranchApi.Branch branch) {
+        if (branch == null) return false;
+        return switch (context.type()) {
+            case "GROUP" -> Objects.equals(context.groupId(), branch.groupId());
+            case "MERCHANT", "BUSINESS" -> Objects.equals(context.merchantId(), branch.merchantId());
+            case "STORE" -> "STORE".equals(use.workingScope())
+                    && Objects.equals(context.storeId(), use.workingSpaceId());
+            default -> false;
+        };
+    }
+
+    private Map<String, Object> dependencyBreakdown(MemberRoleImpactApi.Dependencies deps,
+            long outsideContextWorking) {
+        var breakdown = new LinkedHashMap<String, Object>();
+        breakdown.put("working", deps.working());
+        breakdown.put("invitations", deps.invitations());
+        breakdown.put("renewals", deps.renewals());
+        breakdown.put("legacyLinks", deps.legacyLinks());
+        breakdown.put("outsideContextWorking", outsideContextWorking);
+        return breakdown;
+    }
+
+    @Override
+    @Transactional
+    public BusinessRolesResponse changeStatus(String roleId, Long expectedVersion, RoleStatus status,
+            String replacementRoleId) {
+        String id = required(roleId, "ROLE_ID_REQUIRED");
+        if (expectedVersion == null) throw invalid("ROLE_VERSION_REQUIRED");
+        if (status != RoleStatus.ACTIVE && status != RoleStatus.INACTIVE) throw invalid("ROLE_STATUS_INVALID");
+        String replacementId = replacementRoleId == null ? null : replacementRoleId.trim();
+        if (replacementId != null && (status != RoleStatus.INACTIVE || replacementId.isBlank()
+                || id.equals(replacementId))) {
+            throw invalid("ROLE_REPLACEMENT_INVALID");
+        }
+        CurrentActorContext observed = actors.current();
+        if (observed == null || observed.subject() == null) throw denied("ROLE_MANAGEMENT_DENIED");
+        var observedContext = visibility.resolve(observed);
+        visibility.requireVisible(observedContext,
+                roles.findById(id).orElseThrow(visibility::notFound));
+        if (replacementId != null) {
+            visibility.requireVisible(observedContext,
+                    roles.findById(replacementId).orElseThrow(visibility::notFound));
+        }
+        // Holder quan sát trước fence để khóa identity toàn bộ; kiểm tra
+        // lại trong lock, holder mới ngoài fence cho 409 thử lại.
+        List<MemberRoleImpactApi.WorkingRoleUse> observedUses = status == RoleStatus.INACTIVE
+                ? roleImpact.currentWorkingRoleUses(id) : List.of();
+        var subjects = new TreeSet<String>();
+        subjects.add(observed.subject());
+        observedUses.forEach(use -> subjects.add(use.subject()));
+        return identityFence.withinUsers(List.copyOf(subjects), () -> {
+            var branchesToLock = new ArrayList<OrganizationBranchApi.Branch>();
+            branchesToLock.add(actorBranch(observedContext));
+            observedUses.forEach(use -> branchesToLock.add(holderBranch(use)));
+            lockBranches(branchesToLock);
+            CurrentActorContext actor = lockActor();
+            var context = visibility.resolve(actor);
+            requireSameContext(observedContext, context);
+            if (memberContext.findOwnActiveRoleId(actor).filter(id::equals).isPresent()) {
+                throw denied("ROLE_MANAGEMENT_DENIED");
+            }
+            // Khóa role nguồn + thay thế theo roleId tăng dần.
+            var roleIds = new TreeSet<String>();
+            roleIds.add(id);
+            if (replacementId != null) roleIds.add(replacementId);
+            var lockedRoles = new TreeMap<String, BusinessRoles>();
+            for (String lockedId : roleIds) {
+                BusinessRoles locked = roles.lockById(lockedId).orElseThrow(visibility::notFound);
+                entityManager.refresh(locked, LockModeType.PESSIMISTIC_WRITE);
+                lockedRoles.put(lockedId, locked);
+            }
+            BusinessRoles role = lockedRoles.get(id);
+            visibility.requireVisible(context, role);
+            if (role.isInitialRole()) throw denied("SYSTEM_ROLE_IMMUTABLE");
+            if (isProtectedCode(role.getCode())) throw denied("OWNER_ROLE_SYSTEM_MANAGED");
+            if (!visibility.hasStewardship(context, role)) throw denied("ROLE_STEWARDSHIP_DENIED");
+            if (!Objects.equals(role.getVersion(), expectedVersion)) {
+                throw new BusinessException("ROLE_VERSION_CONFLICT", HttpStatus.CONFLICT);
+            }
+            if (!RoleStatus.ACTIVE.name().equals(role.getStatus())
+                    && !RoleStatus.INACTIVE.name().equals(role.getStatus())) {
+                throw new BusinessException("ROLE_STATUS_INVALID", HttpStatus.CONFLICT);
+            }
+            if (status.name().equals(role.getStatus())) {
+                return roleResponse(role, context, List.of(), false, false);
+            }
+            String before = role.getStatus();
+            long moved = 0;
+            if (status == RoleStatus.INACTIVE) {
+                var deps = roleImpact.countRetirementDependencies(id);
+                List<MemberRoleImpactApi.WorkingRoleUse> uses = roleImpact.currentWorkingRoleUses(id);
+                var observedIds = observedUses.stream()
+                        .map(MemberRoleImpactApi.WorkingRoleUse::workingId)
+                        .collect(java.util.stream.Collectors.toSet());
+                var currentIds = uses.stream().map(MemberRoleImpactApi.WorkingRoleUse::workingId)
+                        .collect(java.util.stream.Collectors.toSet());
+                long outside = uses.stream()
+                        .filter(use -> !holderInContext(context, use, holderBranch(use))).count();
+                var breakdown = dependencyBreakdown(deps, outside);
+                if (!observedIds.equals(currentIds)) {
+                    throw new BusinessException("ROLE_HOLDER_CHANGED", HttpStatus.CONFLICT,
+                            "ROLE_HOLDER_CHANGED", breakdown);
+                }
+                // Lời mời/gia hạn/link legacy không chuyển theo role thay
+                // thế: chặn kèm breakdown, không để tham chiếu trỏ tới
+                // role INACTIVE rồi lỗi muộn khi chấp nhận/gia hạn.
+                if (deps.invitations() > 0 || deps.renewals() > 0 || deps.legacyLinks() > 0
+                        || outside > 0) {
+                    throw new BusinessException("ROLE_RETIREMENT_DEPENDENCIES_EXIST",
+                            HttpStatus.CONFLICT, "ROLE_RETIREMENT_DEPENDENCIES_EXIST", breakdown);
+                }
+                if (deps.working() > 0 && replacementId == null) {
+                    throw new BusinessException("ROLE_RETIREMENT_REPLACEMENT_REQUIRED",
+                            HttpStatus.CONFLICT, "ROLE_RETIREMENT_REPLACEMENT_REQUIRED", breakdown);
+                }
+                if (replacementId != null) {
+                    BusinessRoles replacement = lockedRoles.get(replacementId);
+                    visibility.requireVisible(context, replacement);
+                    if (!RoleStatus.ACTIVE.name().equals(replacement.getStatus())
+                            || isProtectedCode(replacement.getCode())
+                            || !Objects.equals(replacement.getRoleScope(), role.getRoleScope())) {
+                        throw denied("ROLE_REPLACEMENT_INVALID");
+                    }
+                    requireRoleGrantCeiling(actor, context, replacement);
+                    if (!uses.isEmpty()) {
+                        workingWriter.replaceRetiredRoles(
+                                uses.stream().map(MemberRoleImpactApi.WorkingRoleUse::workingId).toList(),
+                                id, replacementId);
+                        moved = uses.size();
+                    }
+                    var afterDeps = roleImpact.countRetirementDependencies(id);
+                    if (afterDeps.hasAny()) {
+                        throw new BusinessException("ROLE_HOLDER_CHANGED", HttpStatus.CONFLICT,
+                                "ROLE_HOLDER_CHANGED", dependencyBreakdown(afterDeps, 0));
+                    }
+                }
+            } else {
+                // Kích hoạt lại là grant mới toàn bộ permission ACTIVE:
+                // trần PROTECTED + capability như tạo/sao chép.
+                requireRoleGrantCeiling(actor, context, role);
+            }
+            role.setStatus(status.name());
+            var after = new LinkedHashMap<String, Object>();
+            after.put("status", status.name());
+            after.put("replacementRoleId", replacementId);
+            after.put("movedWorkingCount", moved);
+            audit(actor, context, id, "ROLE_STATUS_CHANGE", Map.of("status", before), after);
+            entityManager.flush();
+            return roleResponse(role, context, List.of(), false, false);
+        });
     }
 
     @Override
@@ -563,7 +769,7 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
     public void transferMerchantRolesToGroup(String merchantId, String groupId) {
         CurrentActorContext actor = actors.current();
         if (actor == null || !actor.assignmentOwner() || !Objects.equals(merchantId, actor.merchantId())) {
-            throw new BusinessException("ROLE_MANAGEMENT_DENIED", HttpStatus.FORBIDDEN);
+            throw denied("ROLE_MANAGEMENT_DENIED");
         }
         merchants.lockActiveMerchant(merchantId);
         groupWriter.requireCreatedForOwnerUpgrade(groupId, merchantId, actor.subject());
@@ -574,7 +780,7 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         lockActor();
         var links = merchantRoles.findByMerchantIdOrderByRoleId(merchantId);
         var ownedRoles = roles.findByOwnerScopeAndOwnerIdOrderByRoleId("MERCHANT", merchantId);
-        java.util.Set<String> ownedIds = new java.util.TreeSet<>();
+        var ownedIds = new TreeSet<String>();
         for (BusinessRoles role : ownedRoles) ownedIds.add(role.getRoleId());
         for (var link : links) {
             if ("ACTIVE".equals(link.getStatus()) && !ownedIds.contains(link.getRoleId())) {
@@ -591,140 +797,15 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
             }
             role.setOwnerScope("GROUP");
             role.setOwnerId(groupId);
-            audits.save(RoleChangeAudit.builder().merchantId(merchantId).actorMembershipId(actor.membershipId())
-                    .actorIdentityId(actor.subject()).actorKind("MEMBERSHIP").roleId(roleId)
-                    .action("ROLE_OWNER_TRANSFER").beforeState("{\"scope\":\"MERCHANT\"}")
-                    .afterState("{\"scope\":\"GROUP\"}").correlationId(UUID.randomUUID().toString())
-                    .createdAt(Instant.now()).build());
+            audits.save(RoleChangeAudit.builder().merchantId(merchantId).groupId(groupId)
+                    .actorMembershipId(actor.membershipId()).actorIdentityId(actor.subject())
+                    .actorKind("MEMBERSHIP").roleId(roleId).action("ROLE_OWNER_TRANSFER")
+                    .beforeState("{\"scope\":\"MERCHANT\",\"contextType\":\"MERCHANT\",\"contextId\":\""
+                            + merchantId + "\"}")
+                    .afterState("{\"scope\":\"GROUP\",\"contextType\":\"GROUP\",\"contextId\":\""
+                            + groupId + "\"}")
+                    .correlationId(UUID.randomUUID().toString()).createdAt(Instant.now()).build());
         }
         entityManager.flush();
-    }
-
-    @Override
-    @Transactional
-    public BusinessRolesResponse changeStatus(String roleId, Long expectedVersion, RoleStatus status, String replacementRoleId) {
-        String id = required(roleId, "ROLE_ID_REQUIRED");
-        if (expectedVersion == null) throw invalid("ROLE_VERSION_REQUIRED");
-        if (status != RoleStatus.ACTIVE && status != RoleStatus.INACTIVE) throw invalid("ROLE_STATUS_INVALID");
-        CurrentActorContext observedActor = actors.current();
-        if (observedActor == null || observedActor.subject() == null) {
-            throw new BusinessException("ROLE_MANAGEMENT_DENIED", HttpStatus.FORBIDDEN);
-        }
-        if (replacementRoleId != null && (status != RoleStatus.INACTIVE || replacementRoleId.isBlank()
-                || id.equals(replacementRoleId.trim()))) throw invalid("ROLE_REPLACEMENT_INVALID");
-        var uses = replacementRoleId == null ? List.<MemberRoleImpactApi.WorkingRoleUse>of()
-                : roleImpact.currentWorkingRoleUses(id);
-        var subjects = new TreeSet<String>();
-        subjects.add(observedActor.subject());
-        uses.forEach(use -> subjects.add(use.subject()));
-        var preflight = authorization.author("MEMBER_ROLE_MANAGE", "ROLE", id, observedActor.storeId(), observedActor.subject());
-        if (preflight == null || !preflight.isAllowed()) {
-            preflight = authorization.author("ROLE_MANAGEMENT", "ROLE", id, observedActor.storeId(), observedActor.subject());
-        }
-        if (preflight == null || !preflight.isAllowed() || !Objects.equals(observedActor.membershipId(), preflight.membershipId())) {
-            throw new BusinessException("ROLE_MANAGEMENT_DENIED", HttpStatus.FORBIDDEN);
-        }
-        // Anti-enumeration cho role đích và role thay thế, cùng quy tắc
-        // luồng đọc: ngoài nhánh 404, nhìn thấy được nhưng không dùng làm
-        // thay thế được 403. Kiểm tra ghi còn lại giữ nguyên trong fence.
-        var context = visibility.resolve(observedActor);
-        BusinessRoles target = visibility.requireVisible(context,
-                roles.findById(id).orElseThrow(visibility::notFound));
-        if (replacementRoleId != null) {
-            BusinessRoles replacement = visibility.requireVisible(context,
-                    roles.findById(replacementRoleId.trim()).orElseThrow(visibility::notFound));
-            boolean protectedReplacement;
-            try {
-                roleCode(replacement.getCode());
-                protectedReplacement = false;
-            } catch (BusinessException ex) {
-                protectedReplacement = true;
-            }
-            if (!"ACTIVE".equals(replacement.getStatus()) || protectedReplacement
-                    || !Objects.equals(replacement.getRoleScope(), target.getRoleScope())) {
-                throw new BusinessException("ROLE_REPLACEMENT_INVALID", HttpStatus.FORBIDDEN);
-            }
-        }
-        return identityFence.withinUsers(List.copyOf(subjects), () -> {
-            // All target branches must be locked before any membership or Role authorization lock.
-            if (replacementRoleId != null && !uses.isEmpty()) {
-                var pool = roleOwner(observedActor);
-                var observed = roles.findById(id).orElseThrow(() -> invalid("ROLE_NOT_FOUND"));
-                if (observed.isInitialRole() || !pool.scope().equals(observed.getOwnerScope())
-                        || !pool.id().equals(observed.getOwnerId())
-                        || !Objects.equals(expectedVersion, observed.getVersion())) {
-                    throw new BusinessException("ROLE_ACCESS_DENIED", HttpStatus.FORBIDDEN);
-                }
-                workingWriter.replaceRetiredRoles(uses.stream().map(MemberRoleImpactApi.WorkingRoleUse::workingId).toList(),
-                        id, replacementRoleId.trim());
-            }
-            CurrentActorContext actor = lockActor();
-            RoleOwner ownerPool = roleOwner(actor);
-            if (!Objects.equals(actor.merchantId(), observedActor.merchantId())
-                    || !Objects.equals(actor.groupId(), observedActor.groupId())
-                    || memberContext.findOwnActiveRoleId(actor).filter(id::equals).isPresent()) {
-                throw new BusinessException("ROLE_MANAGEMENT_DENIED", HttpStatus.FORBIDDEN);
-            }
-            BusinessRoles role = roles.lockById(id)
-                    .orElseThrow(() -> new BusinessException("ROLE_NOT_FOUND", HttpStatus.NOT_FOUND));
-            entityManager.refresh(role, LockModeType.PESSIMISTIC_WRITE);
-            if (role.isInitialRole()) throw new BusinessException("SYSTEM_ROLE_IMMUTABLE", HttpStatus.FORBIDDEN);
-            if (!ownerPool.scope().equals(role.getOwnerScope()) || !ownerPool.id().equals(role.getOwnerId())
-                    || !ownerPool.scope().equals(actor.membershipScope())) {
-                throw new BusinessException("ROLE_ACCESS_DENIED", HttpStatus.FORBIDDEN);
-            }
-            if (!Objects.equals(role.getVersion(), expectedVersion)) {
-                throw new BusinessException("ROLE_VERSION_CONFLICT", HttpStatus.CONFLICT);
-            }
-            if (!"ACTIVE".equals(role.getStatus()) && !"INACTIVE".equals(role.getStatus())) {
-                throw new BusinessException("ROLE_STATUS_INVALID", HttpStatus.CONFLICT);
-            }
-            MembershipScope memberScope;
-            RoleScope roleScope;
-            try {
-                memberScope = MembershipScope.valueOf(actor.membershipScope());
-                roleScope = RoleScope.valueOf(role.getRoleScope());
-            } catch (IllegalArgumentException | NullPointerException ex) {
-                throw new BusinessException("ROLE_ACCESS_DENIED", HttpStatus.FORBIDDEN);
-            }
-            var rolePermissionScope = com.posadvance.platform.authorization.api.permission.PermissionScope.valueOf(roleScope.name());
-            if (!policy.canIncludePermissionInRole(true, memberScope, roleScope, rolePermissionScope)) {
-                throw new BusinessException("ROLE_ACCESS_DENIED", HttpStatus.FORBIDDEN);
-            }
-            if (status.name().equals(role.getStatus())) return statusResponse(role, actor.merchantId());
-            if (status == RoleStatus.INACTIVE) {
-                if (roleImpact.countRetirementDependencies(id).hasAny()) {
-                    throw new BusinessException("ROLE_RETIREMENT_REPLACEMENT_REQUIRED", HttpStatus.CONFLICT);
-                }
-            } else {
-                if (!"INACTIVE".equals(role.getStatus())) throw invalid("ROLE_STATUS_INVALID");
-                boolean usablePermission = false;
-                for (RolePermissionsAssignment observed : permissions.findLinksForRole(id)) {
-                    RolePermissionsAssignment link = permissions.lockRolePermission(id, observed.getPermissionId())
-                            .orElseThrow(() -> new BusinessException("ROLE_PERMISSION_CONFLICT", HttpStatus.CONFLICT));
-                    entityManager.refresh(link, LockModeType.PESSIMISTIC_WRITE);
-                    Permissions permission = permissions.lockById(link.getPermissionId())
-                            .orElseThrow(() -> new BusinessException("ROLE_PERMISSION_CONFLICT", HttpStatus.CONFLICT));
-                    entityManager.refresh(permission, LockModeType.PESSIMISTIC_WRITE);
-                    if (link.isActive() && permission.getStatus() == RoleStatus.ACTIVE
-                            && policy.isPermissionScopeAllowed(memberScope, roleScope, permission.getPermissionScope())) {
-                        usablePermission = true;
-                    }
-                }
-                if (!usablePermission) {
-                    throw new BusinessException("ROLE_HAS_NO_ACTIVE_PERMISSION", HttpStatus.CONFLICT);
-                }
-            }
-            String before = role.getStatus();
-            role.setStatus(status.name());
-            audits.save(RoleChangeAudit.builder().merchantId(actor.merchantId()).groupId(actor.groupId())
-                    .actorMembershipId(actor.membershipId()).actorIdentityId(actor.subject()).actorKind("MEMBERSHIP")
-                    .roleId(id).action("ROLE_STATUS_CHANGE")
-                    .beforeState("{\"status\":\"" + before + "\"}")
-                    .afterState("{\"status\":\"" + status.name() + "\"}")
-                    .correlationId(UUID.randomUUID().toString()).createdAt(Instant.now()).build());
-            entityManager.flush();
-            return statusResponse(role, actor.merchantId());
-        });
     }
 }

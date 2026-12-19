@@ -18,7 +18,7 @@ public interface MemberRoleImpactApi {
     /** Dùng khi đã khóa Role để kiểm tra dependency trước lúc vô hiệu hóa. */
     Dependencies countRetirementDependencies(String roleId);
 
-    record WorkingRoleUse(String workingId, String subject) {}
+    record WorkingRoleUse(String workingId, String subject, String workingScope, String workingSpaceId) {}
 
     List<WorkingRoleUse> currentWorkingRoleUses(String roleId);
 

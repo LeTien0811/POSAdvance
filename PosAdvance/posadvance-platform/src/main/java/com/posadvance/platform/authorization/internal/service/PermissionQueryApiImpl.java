@@ -228,9 +228,9 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
         // phân loại kèm cờ grantable/redelegable; non-owner chỉ thấy
         // REDELEGABLE. Chưa phân loại grantable=false với mọi actor.
         // SYSTEM giữ directory cũ (không lọc classification).
-        boolean verifiedOwner = "MERCHANT_OWNER".equals(actor.membershipType())
-                || "GROUP_OWNER".equals(actor.membershipType())
-                || "BUSINESS_OWNER".equals(actor.membershipType());
+        // Owner của đúng tổ chức trong WorkingContext, không chỉ theo
+        // membershipType; luồng System không dùng tín hiệu này.
+        boolean verifiedOwner = !systemDirectory && visibility.isVerifiedOwner(actor, context);
         var found = permissions.searchActiveByScopes(pattern, scopes, RoleStatus.ACTIVE,
                 !systemDirectory && !verifiedOwner, pageable);
         if (systemDirectory) {

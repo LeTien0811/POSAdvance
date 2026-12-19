@@ -48,12 +48,12 @@ class MemberRoleImpactApiImpl implements MemberRoleImpactApi {
     @Transactional(readOnly = true)
     public List<WorkingRoleUse> currentWorkingRoleUses(String roleId) {
         return jdbc.query("""
-                SELECT work.working_id, member.subject
+                SELECT work.working_id, member.subject, work.working_scope, work.working_space_id
                 FROM membership_schema.member_working_context work
                 JOIN membership_schema.membership member ON member.membership_id = work.member_id
                 WHERE work.role_id = ? AND work.working_status IN ('PENDING', 'WORKING')
                 ORDER BY work.working_id
-                """, (row, index) -> new WorkingRoleUse(row.getString(1), row.getString(2)), roleId);
+                """, (row, index) -> new WorkingRoleUse(row.getString(1), row.getString(2), row.getString(3), row.getString(4)), roleId);
     }
 
 

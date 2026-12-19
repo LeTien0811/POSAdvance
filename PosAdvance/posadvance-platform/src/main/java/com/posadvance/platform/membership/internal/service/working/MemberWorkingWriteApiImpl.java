@@ -174,9 +174,17 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
     }
 
     private void authorizeMutation(CurrentActorContext actor, String action) {
-        var decision = authorization.lockAndAuthorize(action, actor.storeId(), actor.subject());
-        if (decision == null || !decision.isAllowed() || !Objects.equals(actor.membershipId(), decision.membershipId())
-                || !Objects.equals(actor.merchantId(), decision.merchantId())) throw denied();
+        authorizeMutationAny(actor, List.of(action));
+    }
+
+    private void authorizeMutationAny(CurrentActorContext actor, List<String> actions) {
+        for (String action : actions) {
+            var decision = authorization.lockAndAuthorize(action, actor.storeId(), actor.subject());
+            if (decision != null && decision.isAllowed()
+                    && Objects.equals(actor.membershipId(), decision.membershipId())
+                    && Objects.equals(actor.merchantId(), decision.merchantId())) return;
+        }
+        throw denied();
     }
 
     private Membership lockMember(String memberId, String subject) {
@@ -186,6 +194,11 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
     }
 
     <T> T withTarget(String memberId, String scope, String spaceId, String action,
+            java.util.function.BiFunction<CurrentActorContext, Membership, T> operation) {
+        return withTarget(memberId, scope, spaceId, List.of(action), operation);
+    }
+
+    <T> T withTarget(String memberId, String scope, String spaceId, List<String> actions,
             java.util.function.BiFunction<CurrentActorContext, Membership, T> operation) {
         CurrentActorContext actor = actors.current();
         if (actor == null || actor.subject() == null || actor.subject().isBlank()
@@ -200,7 +213,7 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
             if (actorFirst) lockMember(actor.membershipId(), actor.subject());
             Membership member = lockMember(memberId, observed.subject());
             if (!actorFirst) lockMember(actor.membershipId(), actor.subject());
-            authorizeMutation(actor, action);
+            authorizeMutationAny(actor, actions);
             return operation.apply(actor, member);
         });
     }
@@ -335,9 +348,15 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
 
     private WorkingContextView modify(String workingId, String action, String reason,
             java.util.function.BiConsumer<MemberWorkingContext, Membership> change) {
+        return modify(workingId, action, List.of(action), reason, change);
+    }
+
+    private WorkingContextView modify(String workingId, String action, List<String> authorizeActions,
+            String reason, java.util.function.BiConsumer<MemberWorkingContext, Membership> change) {
         MemberWorkingContext observed = workings.findByWorkingId(required(workingId, "WORKING_REQUIRED"))
                 .orElseThrow(this::denied);
-        return withTarget(observed.getMemberId(), observed.getWorkingScope(), observed.getWorkingSpaceId(), action,
+        return withTarget(observed.getMemberId(), observed.getWorkingScope(), observed.getWorkingSpaceId(),
+                authorizeActions,
                 (actor, member) -> {
                     MemberWorkingContext work = lockWorking(workingId, member.membershipId());
                     if (!"STAFF".equals(work.getMemberType())) throw denied();
@@ -354,11 +373,16 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
     @Override
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public void replaceRetiredRoles(List<String> workingIds, String retiredRole, String replacementRole) {
-        mutateBatch(workingIds, workingId -> modify(workingId, "ROLE_ASSIGNMENT", "ROLE_RETIREMENT", (work, member) -> {
+        // Lịch sử vẫn là ROLE_ASSIGNMENT nhưng quyền thao tác là quản lý
+        // role (mã mới hoặc mã cũ chuyển đổi), khớp PATCH ngừng dùng.
+        mutateBatch(workingIds, workingId -> modify(workingId, "ROLE_ASSIGNMENT",
+                List.of("MEMBER_ROLE_MANAGE", "ROLE_MANAGEMENT"), "ROLE_RETIREMENT", (work, member) -> {
             if (!retiredRole.equals(work.getRoleId()) || "INACTIVE".equals(work.getWorkingStatus())) {
                 throw new BusinessException("ROLE_MEMBER_STATE_CONFLICT", HttpStatus.CONFLICT);
             }
-            roles.lockAssignableRole(replacementRole, member.membershipId(), work.getWorkingScope(), work.getWorkingSpaceId());
+            // Thay thế khi ngừng dùng: trần classification + capability
+            // theo actor quản lý role, không đòi ROLE_ASSIGNMENT riêng.
+            roles.lockReplacementRole(replacementRole, member.membershipId(), work.getWorkingScope(), work.getWorkingSpaceId());
             // Membership lock drains authorized writes for the old role. Keep any account restriction.
             work.changeRole(replacementRole, actors.current().membershipId());
         }), Integer.MAX_VALUE);

@@ -42,6 +42,10 @@ public class BusinessRolesResponse {
     // Lý do không sửa/đổi trạng thái được (mã ổn định cho FE dịch);
     // null khi editable. Role mẫu vẫn copyable dù có disabledReason.
     private String disabledReason;
+    // Commit 3 (PUT): phân biệt sửa metadata tại chỗ với tạo bản sao
+    // CUSTOM_<UUID> khi đổi tập permission; bản sao không tự chuyển member.
+    private boolean updatedInPlace;
+    private boolean copiedToNewRole;
     private String roleId;
     private String code;
     private String name;

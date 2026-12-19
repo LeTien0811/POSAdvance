@@ -20,9 +20,30 @@ public class RoleAuditWriteApiImpl implements RoleAuditWriteApi {
     private final CurrentActorContextProvider actors;
     private final ObjectMapper mapper;
 
+    // Audit kèm WorkingContext của actor để truy vết đúng không gian
+    // thao tác, không chỉ merchantId.
+    private java.util.Map<String, Object> actorContext() {
+        var actor = actors.current();
+        var context = new java.util.LinkedHashMap<String, Object>();
+        if (actor != null) {
+            context.put("contextType", actor.membershipScope());
+            context.put("contextId", switch (actor.membershipScope() == null ? "" : actor.membershipScope()) {
+                case "GROUP" -> actor.groupId();
+                case "STORE" -> actor.storeId();
+                default -> actor.merchantId();
+            });
+            context.put("groupId", actor.groupId());
+            context.put("merchantId", actor.merchantId());
+            context.put("storeId", actor.storeId());
+        }
+        return context;
+    }
+
     private String roleState(String roleId) {
         try {
-            return mapper.writeValueAsString(roleId == null ? Map.of() : Map.of("roleId", roleId));
+            var state = actorContext();
+            if (roleId != null) state.put("roleId", roleId);
+            return mapper.writeValueAsString(state);
         } catch (JsonProcessingException ex) {
             throw new IllegalStateException("ROLE_AUDIT_SERIALIZATION_FAILED", ex);
         }
@@ -34,7 +55,7 @@ public class RoleAuditWriteApiImpl implements RoleAuditWriteApi {
             String beforeRoleId, String afterRoleId) {
         var actor = actors.current();
         RoleChangeAudit audit = RoleChangeAudit.builder()
-                .merchantId(actor.merchantId()).actorMembershipId(actor.membershipId())
+                .merchantId(actor.merchantId()).groupId(actor.groupId()).actorMembershipId(actor.membershipId())
                 .actorIdentityId(actor.subject()).actorKind("MEMBERSHIP")
                 .targetMembershipId(targetMembershipId).roleId(roleId).action(action)
                 .beforeState(roleState(beforeRoleId)).afterState(roleState(afterRoleId))
@@ -48,8 +69,11 @@ public class RoleAuditWriteApiImpl implements RoleAuditWriteApi {
     public void recordWorkTermination(String targetMembershipId, String assignmentId) {
         var actor = actors.current();
         try {
-            String state = mapper.writeValueAsString(Map.of("assignmentId", assignmentId, "status", "TERMINATED"));
-            audits.save(RoleChangeAudit.builder().merchantId(actor.merchantId()).actorMembershipId(actor.membershipId())
+            var stateMap = actorContext();
+            stateMap.put("assignmentId", assignmentId);
+            stateMap.put("status", "TERMINATED");
+            String state = mapper.writeValueAsString(stateMap);
+            audits.save(RoleChangeAudit.builder().merchantId(actor.merchantId()).groupId(actor.groupId()).actorMembershipId(actor.membershipId())
                     .actorIdentityId(actor.subject()).actorKind("MEMBERSHIP").targetMembershipId(targetMembershipId)
                     .action("MERCHANT_ASSIGNMENT_TERMINATION").beforeState("{}").afterState(state)
                     .correlationId(java.util.UUID.randomUUID().toString()).createdAt(Instant.now()).build());
@@ -58,9 +82,16 @@ public class RoleAuditWriteApiImpl implements RoleAuditWriteApi {
         }
     }
 
-    private String invitationState(String invitationId) {
+    private String invitationState(String invitationId, String merchantId) {
         try {
-            return mapper.writeValueAsString(Map.of("invitationId", invitationId));
+            var state = actorContext();
+            if (state.isEmpty()) {
+                state.put("contextType", "MERCHANT");
+                state.put("contextId", merchantId);
+                state.put("merchantId", merchantId);
+            }
+            state.put("invitationId", invitationId);
+            return mapper.writeValueAsString(state);
         } catch (JsonProcessingException ex) {
             throw new IllegalStateException("ROLE_AUDIT_SERIALIZATION_FAILED", ex);
         }
@@ -72,7 +103,8 @@ public class RoleAuditWriteApiImpl implements RoleAuditWriteApi {
         com.posadvance.platform.common.security.SecurityUtils.requireVerifiedEmail();
         String subject = com.posadvance.platform.common.security.SecurityUtils.requireAuthenticatedJwt().getSubject();
         audits.save(RoleChangeAudit.builder().merchantId(merchantId).actorIdentityId(subject).actorKind("IDENTITY")
-                .targetMembershipId(membershipId).action(action).beforeState("{}").afterState(invitationState(invitationId))
+
+                .targetMembershipId(membershipId).action(action).beforeState("{}").afterState(invitationState(invitationId, merchantId))
                 .correlationId(java.util.UUID.randomUUID().toString()).createdAt(Instant.now()).build());
     }
 
@@ -82,9 +114,10 @@ public class RoleAuditWriteApiImpl implements RoleAuditWriteApi {
         var actor = actors.current();
         if (actor == null || !java.util.Objects.equals(merchantId, actor.merchantId()))
             throw new IllegalStateException("INVITATION_AUDIT_ACTOR_INVALID");
-        audits.save(RoleChangeAudit.builder().merchantId(merchantId).actorMembershipId(actor.membershipId())
+        audits.save(RoleChangeAudit.builder().merchantId(merchantId).groupId(actor.groupId())
+                .actorMembershipId(actor.membershipId())
                 .actorIdentityId(actor.subject()).actorKind("MEMBERSHIP").action(action).beforeState("{}")
-                .afterState(invitationState(invitationId)).correlationId(java.util.UUID.randomUUID().toString())
+                .afterState(invitationState(invitationId, merchantId)).correlationId(java.util.UUID.randomUUID().toString())
                 .createdAt(Instant.now()).build());
     }
 }

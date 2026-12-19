@@ -37,7 +37,12 @@ class CustomerRoleVisibilityTest {
     private final CustomerRoleVisibility visibility = new CustomerRoleVisibility(branches);
 
     private CurrentActorContext actor(String scope, String merchantId, String storeId, String groupId) {
-        return new CurrentActorContext(scope, "subject", "member", merchantId, "STAFF",
+        return actor(scope, merchantId, storeId, groupId, "STAFF");
+    }
+
+    private CurrentActorContext actor(String scope, String merchantId, String storeId, String groupId,
+            String membershipType) {
+        return new CurrentActorContext(scope, "subject", "member", merchantId, membershipType,
                 null, storeId, null, null, null, null, null, null, null, null, null,
                 groupId, null, null);
     }
@@ -122,6 +127,25 @@ class CustomerRoleVisibilityTest {
                 role("STORE", false, "GROUP", "g1", "STORE", "s2")));
         assertFalse(visibility.hasStewardship(group,
                 role("STORE", true, "SYSTEM", null, null, null)));
+    }
+
+    @Test
+    void verifiedOwnerMustMatchTargetOrganization() {
+        var groupOwner = actor("GROUP", null, null, "g1", "GROUP_OWNER");
+        assertTrue(visibility.isVerifiedOwner(groupOwner, "g1", "m1"));
+        assertFalse(visibility.isVerifiedOwner(groupOwner, "g2", "m1"));
+
+        var merchantOwner = actor("MERCHANT", "m1", null, null, "MERCHANT_OWNER");
+        assertTrue(visibility.isVerifiedOwner(merchantOwner, "g1", "m1"));
+        assertFalse(visibility.isVerifiedOwner(merchantOwner, "g1", "m2"));
+        assertFalse(visibility.isVerifiedOwner(merchantOwner, "g1", null));
+
+        // Owner Merchant đang ở context Store của chính Merchant vẫn là
+        // Owner đúng tổ chức; nhân viên Store tự phong thì không.
+        var ownerInStore = actor("STORE", "m1", "s1", null, "MERCHANT_OWNER");
+        assertTrue(visibility.isVerifiedOwner(ownerInStore, "g1", "m1"));
+        var staff = actor("STORE", "m1", "s1", null, "STAFF");
+        assertFalse(visibility.isVerifiedOwner(staff, "g1", "m1"));
     }
 
     @Test

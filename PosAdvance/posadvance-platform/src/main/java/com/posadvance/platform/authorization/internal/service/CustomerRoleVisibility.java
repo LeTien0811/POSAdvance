@@ -146,6 +146,31 @@ public class CustomerRoleVisibility {
     }
 
     /**
+     * Owner đã xác minh của đúng tổ chức đích: membershipType đơn thuần
+     * không đủ, id tổ chức của actor (do provider phân giải từ working
+     * đang chọn) phải khớp Group/Merchant đích. GROUP_OWNER khớp Group
+     * cha cũng là Owner của Merchant/Store trong Group đó; MERCHANT_OWNER
+     * hoặc BUSINESS_OWNER chỉ khớp chính Merchant của mình. Không có
+     * "Store Owner" tự phong.
+     */
+    public boolean isVerifiedOwner(CurrentActorContext actor, String groupId, String merchantId) {
+        if (actor == null || actor.membershipType() == null) {
+            return false;
+        }
+        return switch (actor.membershipType()) {
+            case "GROUP_OWNER" -> groupId != null && groupId.equals(actor.groupId());
+            case "MERCHANT_OWNER", "BUSINESS_OWNER" ->
+                    merchantId != null && merchantId.equals(actor.merchantId());
+            default -> false;
+        };
+    }
+
+    /** Owner đã xác minh trong WorkingContext đang chọn. */
+    public boolean isVerifiedOwner(CurrentActorContext actor, Context context) {
+        return context != null && isVerifiedOwner(actor, context.groupId(), context.merchantId());
+    }
+
+    /**
      * Stewardship sửa/đổi trạng thái: cấp sở hữu pool sửa mọi role pool;
      * cấp dưới chỉ sửa role do chính không gian đó tạo
      * (createdScope/createdSpaceId khớp context). Role mẫu và dữ liệu cũ

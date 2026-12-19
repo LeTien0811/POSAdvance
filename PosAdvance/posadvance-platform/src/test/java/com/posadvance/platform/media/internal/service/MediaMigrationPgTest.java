@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
  * QA_CORE_DB_USER/QA_CORE_DB_PASSWORD, thiếu env/DB thì tự skip
  * (skip không phải PASS). Insert kiểm chứng nằm trong transaction
  * rollback. Chưa chạy phía Muse (NOT_RUN). Owner chạy sau khi Core
- * restart để Flyway áp V5_140:
+ * restart để Flyway áp V5_140+V5_141:
  * mvn -Dtest=MediaMigrationPgTest test
  */
 class MediaMigrationPgTest {
@@ -93,6 +93,17 @@ class MediaMigrationPgTest {
             assertEquals(1, scalar(c, """
                     SELECT count(*) FROM information_schema.tables
                     WHERE table_schema='media_schema' AND table_name='media_asset'"""));
+            // V5_141: request_fingerprint phai la varchar(64) khop
+            // entity MediaAsset; char(64) o V5_140 lam Hibernate
+            // schema validation chan khoi dong Core.
+            assertEquals(1, scalar(c, """
+                    SELECT count(*) FROM information_schema.columns
+                    WHERE table_schema='media_schema'
+                      AND table_name='media_asset'
+                      AND column_name='request_fingerprint'
+                      AND data_type='character varying'
+                      AND character_maximum_length=64
+                      AND is_nullable='NO'"""));
             assertEquals(1, scalar(c, """
                     SELECT count(*) FROM pg_indexes
                     WHERE schemaname='media_schema'

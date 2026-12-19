@@ -36,11 +36,11 @@ public class LotBalance {
     @Column(name = "merchant_product_id", nullable = false, length = 255)
     private String merchantProductId;
 
-    @Column(name = "on_hand_qty", nullable = false, precision = 15, scale = 4)
+    @Column(name = "on_hand_qty", nullable = false, precision = 19, scale = 4)
     @Builder.Default
     private BigDecimal onHandQty = BigDecimal.ZERO;
 
-    @Column(name = "reserved_qty", nullable = false, precision = 15, scale = 4)
+    @Column(name = "reserved_qty", nullable = false, precision = 19, scale = 4)
     @Builder.Default
     private BigDecimal reservedQty = BigDecimal.ZERO;
 

@@ -12,6 +12,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Assumptions;
@@ -204,7 +205,9 @@ class AccountLockSuspendFoundationPgTest {
             seed(jdbc, "locked", "INACTIVE", "WORK_ENDED");
             jdbc.update("UPDATE membership_schema.membership SET status_origin='ADMIN_LOCK' WHERE membership_id='locked'");
             seed(jdbc, "suspended", "SUSPENDED", null);
-            Instant until = Instant.now().plusSeconds(3600);
+            // PostgreSQL timestamptz chỉ giữ microsecond, cắt expected
+            // về microsecond để so khớp sau vòng ghi/đọc DB.
+            Instant until = Instant.now().plusSeconds(3600).truncatedTo(ChronoUnit.MICROS);
             jdbc.update("UPDATE membership_schema.membership SET suspended_until=? WHERE membership_id='suspended'",
                     Timestamp.from(until));
             seed(jdbc, "lifecycle", "INACTIVE", "WORK_ENDED");

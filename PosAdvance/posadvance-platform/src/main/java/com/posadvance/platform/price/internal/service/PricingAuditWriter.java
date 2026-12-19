@@ -34,6 +34,17 @@ public class PricingAuditWriter {
                        String priceTier, String action, String actorMembershipId,
                        BigDecimal oldPrice, BigDecimal newPrice, String currencyCode,
                        LocalDateTime startsAt, LocalDateTime endsAt, String reason) {
+        record(merchantId, storeId, productId, unitCode, priceTier, action,
+                actorMembershipId, oldPrice, newPrice, currencyCode,
+                startsAt, endsAt, reason, null, null, null);
+    }
+
+    /** Ghi audit đầy đủ actor/context/reason/correlation (Commit 2b). */
+    public void record(String merchantId, String storeId, String productId, String unitCode,
+                       String priceTier, String action, String actorMembershipId,
+                       BigDecimal oldPrice, BigDecimal newPrice, String currencyCode,
+                       LocalDateTime startsAt, LocalDateTime endsAt, String reason,
+                       String contextType, String contextId, String correlationId) {
         if (unitCode == null || unitCode.isBlank()) {
             // Dòng legacy chưa ánh xạ đơn vị (dirty-data gate V5_145):
             // không bịa unit_code cho audit, ghi log để Owner đối soát.
@@ -56,7 +67,10 @@ public class PricingAuditWriter {
                 .startsAt(toOffset(startsAt))
                 .endsAt(toOffset(endsAt))
                 .reason(reason)
-                .correlationId(UUID.randomUUID().toString())
+                .contextType(contextType)
+                .contextId(contextId)
+                .correlationId(correlationId != null && !correlationId.isBlank()
+                        ? correlationId : UUID.randomUUID().toString())
                 .build());
     }
 
@@ -70,6 +84,18 @@ public class PricingAuditWriter {
                 startsAt == null ? null : LocalDateTime.ofInstant(startsAt, PRICING_ZONE),
                 endsAt == null ? null : LocalDateTime.ofInstant(endsAt, PRICING_ZONE),
                 reason);
+    }
+
+    public void record(String merchantId, String storeId, String productId, String unitCode,
+                       String priceTier, String action, String actorMembershipId,
+                       BigDecimal oldPrice, BigDecimal newPrice, String currencyCode,
+                       Instant startsAt, Instant endsAt, String reason,
+                       String contextType, String contextId, String correlationId) {
+        record(merchantId, storeId, productId, unitCode, priceTier, action,
+                actorMembershipId, oldPrice, newPrice, currencyCode,
+                startsAt == null ? null : LocalDateTime.ofInstant(startsAt, PRICING_ZONE),
+                endsAt == null ? null : LocalDateTime.ofInstant(endsAt, PRICING_ZONE),
+                reason, contextType, contextId, correlationId);
     }
 
     /** LocalDateTime lịch giá là giờ Asia/Ho_Chi_Minh, không phải UTC. */

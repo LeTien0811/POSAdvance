@@ -165,4 +165,28 @@ public interface ScheduledProductPricingRepository extends JpaRepository<Schedul
             @Param("storeId") String storeId,
             @Param("atTime") Instant atTime,
             @Param("atLocal") LocalDateTime atLocal);
+
+    // --- Commit 2b: lịch sắp tới + trạng thái SCHEDULED theo lô ---
+
+    /**
+     * Lịch DRAFT/ACTIVE chưa kết thúc của các cặp trên trang (một
+     * query lô): caller chọn lịch gần nhất theo (storeId, productId,
+     * unitCode), gồm cả tầng Chuỗi (storeId null) và tầng Điểm yêu
+     * cầu. Dòng legacy thiếu tz so trên cột cũ giờ Asia/Ho_Chi_Minh.
+     */
+    @Query("SELECT s FROM ScheduledProductPricing s WHERE s.merchantId = :merchantId "
+            + "AND (s.storeId IS NULL OR s.storeId = :storeId) "
+            + "AND s.status IN (com.posadvance.platform.price.internal.enums.PricingStatus.DRAFT, "
+            + "com.posadvance.platform.price.internal.enums.PricingStatus.ACTIVE) "
+            + "AND s.unitCode IN :unitCodes " + CANONICAL_PRODUCT
+            + "AND ((s.endsAt IS NOT NULL AND s.endsAt > :atTime) "
+            + "OR (s.endsAt IS NULL AND s.endsAtLegacy > :atLocal)) "
+            + "ORDER BY s.startsAt ASC NULLS LAST, s.startsAtLegacy ASC")
+    List<ScheduledProductPricing> findUpcomingByProductIdsAndUnitCodes(
+            @Param("merchantId") String merchantId,
+            @Param("storeId") String storeId,
+            @Param("productIds") Collection<String> productIds,
+            @Param("unitCodes") Collection<String> unitCodes,
+            @Param("atTime") Instant atTime,
+            @Param("atLocal") LocalDateTime atLocal);
 }

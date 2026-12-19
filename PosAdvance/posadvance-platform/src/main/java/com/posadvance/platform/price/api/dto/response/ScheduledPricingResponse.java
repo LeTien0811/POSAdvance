@@ -35,4 +35,8 @@ public class ScheduledPricingResponse {
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private Long version;
+    /** EXPIRED tính động (ACTIVE + endsAt <= now), không cron (2b). */
+    private String displayStatus;
+    private Boolean editable;
+    private String disabledReason;
 }

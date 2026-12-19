@@ -3,6 +3,7 @@ package com.posadvance.platform.price.internal.controller;
 import com.posadvance.platform.price.internal.service.PricePageables;
 
 import com.posadvance.platform.common.dto.ApiResponse;
+import com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders;
 import com.posadvance.platform.catalog.api.CatalogPermissions;
 import com.posadvance.platform.common.security.RequirePermission;
 import com.posadvance.platform.price.api.dto.request.PriceHistoryReuseRequest;
@@ -34,7 +35,7 @@ public class PriceHistoryController {
     private final ScheduledPricingService scheduledPricingService;
 
     @GetMapping
-    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",PRICING_READ", resourceType = "PRICE")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",PRICING_READ,PRICING_MANAGE", resourceType = "PRICE")
     public ResponseEntity<ApiResponse<Page<PriceHistoryResponse>>> searchHistory(
             @RequestParam(required = false) String storeId,
             @RequestParam(required = false) String merchantProductId,
@@ -52,18 +53,21 @@ public class PriceHistoryController {
     }
 
     @GetMapping("/{id}")
-    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",PRICING_READ", resourceType = "PRICE")
+    @RequirePermission(action = CatalogPermissions.PRICE_CATALOG + ",PRICING_READ,PRICING_MANAGE", resourceType = "PRICE")
     public ResponseEntity<ApiResponse<PriceHistoryResponse>> getHistoryById(@PathVariable String id) {
         PriceHistoryResponse response = priceHistoryService.getHistoryById(id);
         return ResponseEntity.ok(ApiResponse.ok(response, "Lấy thông tin bản ghi lịch sử giá thành công"));
     }
 
     @PostMapping("/{id}/reuse")
-    @RequirePermission(action = CatalogPermissions.PRICE_SCHEDULING, resourceType = "PRICE")
+    @RequirePermission(action = CatalogPermissions.PRICE_SCHEDULING + ",PRICING_MANAGE,PRICE_MANAGEMENT", resourceType = "PRICE")
     public ResponseEntity<ApiResponse<ScheduledPricingResponse>> reuseHistory(
             @PathVariable String id,
-            @Valid @RequestBody PriceHistoryReuseRequest request) {
-        ScheduledPricingResponse response = scheduledPricingService.reuseFromHistory(id, request);
+            @Valid @RequestBody PriceHistoryReuseRequest request,
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId) {
+        ScheduledPricingResponse response = scheduledPricingService.reuseFromHistory(
+                id, request, contextType, contextId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.created(response, "ReUse cấu hình giá từ lịch sử thành công"));
     }

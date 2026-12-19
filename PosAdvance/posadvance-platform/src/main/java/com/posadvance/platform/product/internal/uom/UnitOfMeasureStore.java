@@ -645,6 +645,16 @@ public class UnitOfMeasureStore {
                 """, merchantId, productId, sellingUnitCode) > 0;
     }
 
+    /** Dòng quy đổi ACTIVE của đúng Chuỗi/sản phẩm/đơn vị (2b). */
+    public boolean existsActiveConversion(String merchantId, String productId, String code) {
+        Integer count = jdbc.queryForObject("""
+                SELECT count(*) FROM product_schema.product_unit_conversions
+                WHERE merchant_id = ? AND product_id = ?
+                  AND upper(selling_unit_code) = upper(?) AND status = 'ACTIVE'
+                """, Integer.class, merchantId, productId, code);
+        return count != null && count > 0;
+    }
+
     public UUID insertConversion(String merchantId, String productId, String sellingUnitCode, String baseUnitCode,
             BigDecimal factor, String source, String actorMembershipId) {
         UUID id = UUID.randomUUID();
@@ -784,7 +794,7 @@ public class UnitOfMeasureStore {
                 """, barcode, actorMembershipId, merchantId, productId);
     }
 
-    // --- Explicit Selling Unit Prices (minimal CP-02 contract) ---
+    // --- Explicit Selling Unit Prices: CHỈ ĐỌC ĐỐI SOÁT dữ liệu cũ (2b) ---
 
     public record ExplicitSellingUnitPrice(BigDecimal salePrice, String currencyCode, String storeId) {
     }
@@ -839,24 +849,11 @@ public class UnitOfMeasureStore {
         return map;
     }
 
-    public void upsertSellingUnitPrice(String merchantId, String storeId, String productId,
-            String sellingUnitCode, BigDecimal salePrice, String currencyCode, String actorMembershipId) {
-        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        int updated = jdbc.update("""
-                UPDATE catalog_schema.product_selling_unit_prices
-                SET sale_price = ?, currency_code = ?, status = 'ACTIVE', updated_by = ?, updated_at = ?
-                WHERE merchant_id = ? AND COALESCE(store_id, '') = ? AND product_id = ? AND selling_unit_code = ?
-                """, salePrice, currencyCode, actorMembershipId, now,
-                merchantId, storeId == null ? "" : storeId, productId, sellingUnitCode);
-        if (updated == 0) {
-            jdbc.update("""
-                    INSERT INTO catalog_schema.product_selling_unit_prices
-                        (id, merchant_id, store_id, product_id, selling_unit_code, sale_price, currency_code, status, updated_by, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
-                    """, UUID.randomUUID(), merchantId, storeId, productId, sellingUnitCode,
-                    salePrice, currencyCode, actorMembershipId, now);
-        }
-    }
+    // Đợt 4 Commit 2b: đường ghi product_selling_unit_prices đã gỡ;
+    // ghi giá đơn vị bán đi qua PricingBasePriceCommandApi (một
+    // nguồn merchant/store base). Hai hàm đọc trên chỉ còn đối soát
+    // dữ liệu cũ tới commit dọn DROP bảng sau Owner UAT, không còn
+    // caller bán hàng nào đọc chúng.
 
     // --- Legacy Unmapped Units & Product Dependency Checks ---
 

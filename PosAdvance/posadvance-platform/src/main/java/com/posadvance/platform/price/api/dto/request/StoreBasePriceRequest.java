@@ -17,8 +17,7 @@ public class StoreBasePriceRequest {
     @NotBlank(message = "Mã Store không được để trống")
     private String storeId;
 
-    @NotBlank(message = "Mã sản phẩm Merchant (merchantProductId) không được để trống")
-    private String merchantProductId;
+        private String merchantProductId;
 
     @NotNull(message = "Giá gốc Store không được để trống")
     @PositiveOrZero(message = "Giá bán mặc định không được âm (giá 0 hợp lệ)")
@@ -31,4 +30,12 @@ public class StoreBasePriceRequest {
 
     /** Đơn vị bán của giá (Đợt 4); bỏ trống = đơn vị cơ sở. */
     private String unitCode;
+
+    private String productId;
+    private Long expectedVersion;
+    private String reason;
+
+    public String effectiveProductId() {
+        return productId != null && !productId.isBlank() ? productId : merchantProductId;
+    }
 }

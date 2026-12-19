@@ -243,4 +243,50 @@ public interface ProductCatalogQueryApi {
 
     /** Breakdown phụ thuộc của một Product; không tồn tại trả exists=false, số 0. */
     ProductDependencySummary countProductDependencies(String productId);
+
+    /**
+     * Một dòng nền sản phẩm/đơn vị cho bảng giá (Đợt 4 Commit 2b):
+     * Product ACTIVE thuộc đúng Chuỗi Kinh Doanh + dòng quy đổi
+     * ACTIVE. Module Product sở hữu nền này; module Price lọc trạng
+     * thái giá (CONFIGURED/NOT_CONFIGURED/SCHEDULED) trên khóa của
+     * từng trang/chunk, không query chéo product_schema và không
+     * nạp toàn bộ danh mục vào RAM.
+     */
+    record ProductUnitCandidate(
+            String productId,
+            String merchantId,
+            String name,
+            String sku,
+            String categoryId,
+            String categoryName,
+            String unitCode,
+            String unitName,
+            boolean baseUnit,
+            String productStatus,
+            String productKind,
+            boolean trackInventory,
+            String vatClassificationCode,
+            long productVersion) {
+    }
+
+    /** Tham số nền bảng giá; keyword literal locate() tên/SKU/mã đơn vị. */
+    record ProductUnitCandidateQuery(
+            String merchantId,
+            String keyword,
+            String categoryId,
+            int page,
+            int size) {
+    }
+
+    /**
+     * Trang nền sản phẩm/đơn vị ACTIVE lọc trước phân trang phía DB
+     * (keyword/category), COUNT cùng điều kiện, sắp xếp ổn định
+     * tên -> SKU -> mã đơn vị -> productId để caller quét chunk cho
+     * bộ lọc trạng thái giá vẫn đúng total/page.
+     */
+    default PageResult<ProductUnitCandidate> pageProductUnitCandidates(
+            ProductUnitCandidateQuery query) {
+        throw new UnsupportedOperationException(
+                "pageProductUnitCandidates chưa được cài đặt");
+    }
 }

@@ -101,7 +101,8 @@ class PriceGroupOwnerAccessTest {
                 InvocationTargetException.class,
                 () -> mPricing.invoke(pricingSvc, MERCHANT_ID, "member-1", FOREIGN_STORE_ID));
         BusinessException be1 = (BusinessException) ex1.getCause();
-        assertEquals(HttpStatus.FORBIDDEN, be1.getStatus());
+        // Đợt 4 Commit 2b: Điểm ngoài Chuỗi 404 anti-enumeration.
+        assertEquals(HttpStatus.NOT_FOUND, be1.getStatus());
 
         bindActor("STORE", "STORE_STAFF", false, true);
         when(merchantQueryApi.isStoreActive(MERCHANT_ID, OWN_STORE_ID)).thenReturn(true);

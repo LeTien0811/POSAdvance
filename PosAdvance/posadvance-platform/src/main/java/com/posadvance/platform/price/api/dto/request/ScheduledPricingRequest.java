@@ -22,8 +22,7 @@ public class ScheduledPricingRequest {
 
     private String storeId;
 
-    @NotBlank(message = "Mã sản phẩm Merchant (merchantProductId) không được để trống")
-    private String merchantProductId;
+        private String merchantProductId;
 
     private PricingMode pricingMode;
 
@@ -46,4 +45,13 @@ public class ScheduledPricingRequest {
 
     /** Đơn vị bán của lịch giá (Đợt 4); bỏ trống = đơn vị cơ sở. */
     private String unitCode;
+
+    private String productId;
+    /** Bắt buộc khi sửa/kích hoạt/hủy lịch đã có: thiếu 400, lệch 409. */
+    private Long expectedVersion;
+    private String reason;
+
+    public String effectiveProductId() {
+        return productId != null && !productId.isBlank() ? productId : merchantProductId;
+    }
 }

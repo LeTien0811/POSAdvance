@@ -669,6 +669,123 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
         return Map.copyOf(result);
     }
 
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResult<ProductUnitCandidate> pageProductUnitCandidates(
+            ProductUnitCandidateQuery query) {
+        if (query == null) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        String merchant = requireMerchantId(query.merchantId());
+        int page = Math.max(0, query.page());
+        int size = Math.min(Math.max(1, query.size()), 500);
+        String keyword = query.keyword() == null || query.keyword().isBlank()
+                ? "" : query.keyword().trim().toLowerCase(Locale.ROOT);
+        String categoryId = query.categoryId() == null || query.categoryId().isBlank()
+                ? null : query.categoryId().trim();
+
+        // Loc Category qua API module Category so huu (khong JOIN
+        // category_schema): lay productIds cua Category roi loc trong
+        // SQL product_schema cua module nay truoc phan trang.
+        List<String> categoryProductIds = null;
+        if (categoryId != null) {
+            categoryProductIds = categoryAssignments.getByCategoryId(categoryId)
+                    .stream().map(ProductCategoryDto::productId)
+                    .filter(id -> id != null && !id.isBlank()).distinct().toList();
+            if (categoryProductIds.isEmpty()) {
+                return new PageResult<>(List.of(), 0L, page, size);
+            }
+        }
+
+        // Nen bang gia Dot 4 Commit 2b: Product ACTIVE cua dung Chuoi
+        // + dong quy doi ACTIVE, keyword literal locate() tren
+        // ten/SKU/ma don vi, loc truoc phan trang, COUNT cung dieu
+        // kien. Gia (catalog_schema) khong JOIN o day: module Price
+        // loc trang thai gia tren khoa tung chunk.
+        StringBuilder fromWhere = new StringBuilder("""
+                FROM product_schema.products p
+                JOIN product_schema.merchant_product_assignment mpa
+                  ON mpa.product_id = p.product_id AND mpa.merchant_id = ?
+                JOIN product_schema.product_unit_conversions c
+                  ON c.merchant_id = mpa.merchant_id
+                 AND c.product_id = p.product_id AND c.status = 'ACTIVE'
+                LEFT JOIN product_schema.units_of_measure u
+                       ON u.code = upper(c.selling_unit_code)
+                LEFT JOIN product_schema.merchant_units mu
+                       ON mu.merchant_id = c.merchant_id
+                      AND mu.code = upper(c.selling_unit_code)
+                WHERE p.initial_product = false AND p.status = 'ACTIVE'
+                  AND (cast(? as varchar) = ''
+                       OR locate(cast(? as varchar), lower(p.name)) > 0
+                       OR locate(cast(? as varchar), lower(coalesce(mpa.sku, ''))) > 0
+                       OR locate(cast(? as varchar),
+                                 lower(c.selling_unit_code)) > 0)
+                """);
+        List<Object> filterParams = new ArrayList<>(
+                List.of(merchant, keyword, keyword, keyword, keyword));
+        if (categoryProductIds != null) {
+            fromWhere.append(" AND p.product_id IN (")
+                    .append(placeholders(categoryProductIds.size())).append(") ");
+            filterParams.addAll(categoryProductIds);
+        }
+        Long total = jdbc.queryForObject(
+                "SELECT count(*) " + fromWhere, Long.class, filterParams.toArray());
+        List<Object> pageParams = new ArrayList<>(filterParams);
+        pageParams.add(size);
+        pageParams.add(page * size);
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT p.product_id, p.name, p.product_kind, p.status,
+                       p.vat_classification_code, p.version,
+                       mpa.merchant_id, mpa.sku, mpa.track_inventory,
+                       upper(c.selling_unit_code) AS unit_code, c.is_base,
+                       coalesce(u.display_name, mu.display_name) AS unit_name
+                """ + fromWhere + """
+                ORDER BY lower(p.name) ASC, lower(coalesce(mpa.sku, '')) ASC,
+                         upper(c.selling_unit_code) ASC, p.product_id ASC
+                LIMIT ? OFFSET ?
+                """, pageParams.toArray());
+        if (rows.isEmpty()) {
+            return new PageResult<>(List.of(), total == null ? 0L : total, page, size);
+        }
+        // Category cua trang qua API module Category (batch, zero N+1).
+        List<String> productIds = rows.stream()
+                .map(r -> str(r, "product_id")).distinct().toList();
+        Map<String, String> categoryIdByProduct = new HashMap<>();
+        for (ProductCategoryDto dto : categoryAssignments.getByProductIds(productIds)) {
+            categoryIdByProduct.putIfAbsent(dto.productId(), dto.categoryId());
+        }
+        Set<String> categoryIds = categoryIdByProduct.values().stream()
+                .filter(id -> id != null && !id.isBlank()).collect(Collectors.toSet());
+        Map<String, CategorySummaryView> categories = categoryIds.isEmpty()
+                || !actorMerchantMatches(merchant)
+                ? Map.of()
+                : categoryQueryApi.findSummariesByIds(categoryIds);
+        List<ProductUnitCandidate> content = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            String productId = str(row, "product_id");
+            String catId = categoryIdByProduct.get(productId);
+            CategorySummaryView cat = catId == null ? null : categories.get(catId);
+            content.add(new ProductUnitCandidate(
+                    productId,
+                    str(row, "merchant_id"),
+                    str(row, "name"),
+                    str(row, "sku"),
+                    catId,
+                    cat == null ? null : cat.name(),
+                    str(row, "unit_code"),
+                    str(row, "unit_name"),
+                    bool(row, "is_base", false),
+                    str(row, "status"),
+                    str(row, "product_kind"),
+                    bool(row, "track_inventory", false),
+                    str(row, "vat_classification_code"),
+                    longVal(row, "version")));
+        }
+        return new PageResult<>(List.copyOf(content),
+                total == null ? 0L : total, page, size);
+    }
+
     @Override
     @Transactional(readOnly = true)
     public ProductDependencySummary countProductDependencies(String productId) {

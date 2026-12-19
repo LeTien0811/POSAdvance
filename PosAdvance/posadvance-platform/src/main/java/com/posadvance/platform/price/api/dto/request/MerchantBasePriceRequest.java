@@ -18,8 +18,7 @@ import com.posadvance.platform.price.internal.enums.PricingMode;
 @Builder
 public class MerchantBasePriceRequest {
 
-    @NotBlank(message = "Mã sản phẩm Merchant (merchantProductId) không được để trống")
-    private String merchantProductId;
+        private String merchantProductId;
 
     @NotNull(message = "Giá gốc không được để trống")
     @PositiveOrZero(message = "Giá bán mặc định không được âm (giá 0 hợp lệ)")
@@ -44,4 +43,16 @@ public class MerchantBasePriceRequest {
      * đã gắn trên sản phẩm.
      */
     private String unitCode;
+
+    /** Alias canonical của merchantProductId (Đợt 4); ưu tiên productId. */
+    private String productId;
+
+    /** Bắt buộc khi sửa bản ghi đã có: thiếu 400, lệch 409 (2b). */
+    private Long expectedVersion;
+
+    private String reason;
+
+    public String effectiveProductId() {
+        return productId != null && !productId.isBlank() ? productId : merchantProductId;
+    }
 }

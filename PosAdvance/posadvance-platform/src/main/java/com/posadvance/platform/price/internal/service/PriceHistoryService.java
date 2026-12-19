@@ -109,7 +109,7 @@ public class PriceHistoryService {
 
         String merchantId = SecurityUtils.getCurrentMerchantIdOptional();
         if (history.getMerchantId() != null && merchantId != null && !merchantId.equals(history.getMerchantId())) {
-            throw new BusinessException("Không có quyền truy cập lịch sử giá của Merchant khác", HttpStatus.FORBIDDEN);
+            throw new BusinessException("Không tìm thấy bản ghi lịch sử giá: " + id, HttpStatus.NOT_FOUND, "PRICE_HISTORY_NOT_FOUND");
         }
 
         return mapToResponse(history);

@@ -5,6 +5,7 @@ import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
+import com.posadvance.platform.price.api.PricingBasePriceCommandApi;
 import com.posadvance.platform.price.api.PricingQueryApi;
 import com.posadvance.platform.product.api.UnitOfMeasureApi;
 import com.posadvance.platform.product.internal.entity.Product;
@@ -61,6 +62,24 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
     // không vòng bean product <-> price.
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private PricingQueryApi pricingQueryApi;
+
+    // Đợt 4 Commit 2b: đường ghi giá đơn vị bán chuyển về một
+    // nguồn Pricing (merchant/store base) qua command API của
+    // module Price; ObjectProvider tránh vòng bean product<->price
+    // lúc khởi tạo (command impl phụ thuộc repository Price).
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.beans.factory.ObjectProvider<PricingBasePriceCommandApi>
+            pricingBasePriceCommandProvider;
+
+    private PricingBasePriceCommandApi pricingBasePriceCommand() {
+        PricingBasePriceCommandApi api = pricingBasePriceCommandProvider == null
+                ? null : pricingBasePriceCommandProvider.getIfUnique();
+        if (api == null) {
+            throw new BusinessException("PRICE_PROVIDER_UNAVAILABLE",
+                    HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        return api;
+    }
 
     private PricingQueryApi pricingQuery() {
         if (pricingQueryApi == null) {
@@ -795,24 +814,52 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
         return store.findConversionById(actor.merchantId(), product.getProductId(), conversionId).orElseThrow();
     }
 
-    /** Cấu hình giá bán tường minh cho đơn vị quy cách (tối thiểu cho hợp đồng CP-02/CP-03). */
+    /**
+     * Cấu hình giá bán tường minh cho đơn vị quy cách (CP-02/CP-03),
+     * Đợt 4 Commit 2b chuyển đường ghi về một nguồn Pricing:
+     * storeId null = giá base Chuỗi Kinh Doanh, có storeId = giá
+     * base riêng Điểm Kinh Doanh thuộc Chuỗi. Không ghi
+     * product_selling_unit_prices nữa (bảng cũ chỉ đọc đối soát
+     * tới commit dọn). API giữ nguyên chữ ký cho caller/test cũ.
+     */
     @Transactional
     public void upsertSellingUnitPrice(String storeId, String productId, String sellingUnitCode,
             BigDecimal salePrice, String currencyCode) {
         CurrentActorContext actor = requireMerchantWriteActor();
         Product product = requireOwnedProduct(actor.merchantId(), productId);
+        if (!"ACTIVE".equals(product.getStatus())) {
+            throw new BusinessException(
+                    "Sản phẩm chưa ở trạng thái đang hoạt động; kích hoạt sản phẩm trước khi cấu hình giá.",
+                    HttpStatus.CONFLICT, "PRICE_PRODUCT_INACTIVE");
+        }
         String code = normalizeCode(sellingUnitCode);
         lockAndValidateSelectableUom(actor.merchantId(), code, false);
-        // Gia 0 da cau hinh hop le, chi chan gia am/thieu.
-        if (salePrice == null || salePrice.signum() < 0) {
-            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        if (salePrice == null || salePrice.signum() < 0
+                || salePrice.stripTrailingZeros().scale() > 4) {
+            throw new BusinessException(
+                    "Giá bán không được âm và tối đa 4 chữ số thập phân (giá 0 hợp lệ).",
+                    HttpStatus.BAD_REQUEST, "PRICE_INVALID");
         }
-        if (!store.existsConversion(actor.merchantId(), product.getProductId(), code)) {
-            throw new BusinessException("PRODUCT_UNIT_CONVERSION_NOT_FOUND", HttpStatus.NOT_FOUND);
+        if (!store.existsActiveConversion(actor.merchantId(), product.getProductId(), code)) {
+            throw new BusinessException(
+                    "Đơn vị " + code + " chưa gắn trên sản phẩm hoặc không còn đang hoạt động.",
+                    HttpStatus.BAD_REQUEST, "PRICE_UNIT_NOT_ON_PRODUCT");
         }
-        String curr = (currencyCode == null || currencyCode.isBlank()) ? "VND" : currencyCode.trim().toUpperCase(Locale.ROOT);
-        store.upsertSellingUnitPrice(actor.merchantId(), storeId, product.getProductId(),
-                code, salePrice, curr, actor.membershipId());
+        String store = storeId == null || storeId.isBlank() ? null : storeId.trim();
+        if (store != null) {
+            var branch = branches.findActiveStoreBranch(store).orElse(null);
+            if (branch == null || !actor.merchantId().equals(branch.merchantId())) {
+                throw new BusinessException(
+                        "Không tìm thấy Điểm Kinh Doanh thuộc Chuỗi Kinh Doanh này.",
+                        HttpStatus.NOT_FOUND, "PRICE_STORE_NOT_FOUND");
+            }
+        }
+        String curr = (currencyCode == null || currencyCode.isBlank())
+                ? "VND" : currencyCode.trim().toUpperCase(Locale.ROOT);
+        pricingBasePriceCommand().upsertBasePrice(actor.merchantId(), store,
+                product.getProductId(), code, salePrice, curr,
+                actor.membershipId(), "MERCHANT", actor.merchantId(),
+                "Cấu hình giá đơn vị bán qua UOM");
     }
 
     // --- Public UnitOfMeasureApi Implementation (for Price, Order, Inventory) ---

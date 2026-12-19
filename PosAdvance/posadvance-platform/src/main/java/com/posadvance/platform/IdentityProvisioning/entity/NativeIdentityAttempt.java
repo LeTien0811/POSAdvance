@@ -1,7 +1,6 @@
 package com.posadvance.platform.IdentityProvisioning.entity;
 
 import jakarta.persistence.*;
-import lombok.*;
 import java.time.Instant;
 
 /**
@@ -10,9 +9,6 @@ import java.time.Instant;
  */
 @Entity
 @Table(schema = "identity_provisioning_schema", name = "native_store_identity_attempt")
-@Getter
-@Setter
-@NoArgsConstructor
 public class NativeIdentityAttempt {
     @Id
     private String operationId;

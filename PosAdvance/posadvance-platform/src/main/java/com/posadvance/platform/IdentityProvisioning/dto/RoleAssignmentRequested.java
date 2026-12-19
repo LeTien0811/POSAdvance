@@ -1,16 +1,12 @@
 package com.posadvance.platform.IdentityProvisioning.dto;
 
+import java.util.Objects;
+
 import java.util.Date;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
 
-@Data
-@NoArgsConstructor
-@AllArgsConstructor
 public class RoleAssignmentRequested {
     public static final int EVENT_VERSION = 1;
 
@@ -60,4 +56,23 @@ public class RoleAssignmentRequested {
     public RoleAssignmentData getData() { return data; }
     public void setData(RoleAssignmentData data) { this.data = data; }
 
+
+    // equals/hashCode/toString tường minh thay phần @Data của Lombok sinh tự động.
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        RoleAssignmentRequested other = (RoleAssignmentRequested) o;
+        return Objects.equals(eventId, other.eventId) && Objects.equals(eventType, other.eventType) && eventVersion == other.eventVersion && Objects.equals(occurredAt, other.occurredAt) && Objects.equals(source, other.source) && Objects.equals(correlationId, other.correlationId) && Objects.equals(data, other.data);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(eventId, eventType, eventVersion, occurredAt, source, correlationId, data);
+    }
+
+    @Override
+    public String toString() {
+        return "RoleAssignmentRequested(" + "eventId=" + eventId + ", eventType=" + eventType + ", eventVersion=" + eventVersion + ", occurredAt=" + occurredAt + ", source=" + source + ", correlationId=" + correlationId + ", data=" + data + ")";
+    }
 }

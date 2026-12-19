@@ -1,10 +1,10 @@
 package com.posadvance.platform.IdentityProvisioning.dto;
 
+import java.util.Objects;
+
 import java.time.LocalDateTime;
 
-import lombok.Data;
 
-@Data
 public class EventEnvelope {
     private String eventId;
     private String sourceService;
@@ -46,4 +46,23 @@ public class EventEnvelope {
     public String getPayload() { return payload; }
     public void setPayload(String payload) { this.payload = payload; }
 
+
+    // equals/hashCode/toString tường minh thay phần @Data của Lombok sinh tự động.
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        EventEnvelope other = (EventEnvelope) o;
+        return Objects.equals(eventId, other.eventId) && Objects.equals(sourceService, other.sourceService) && Objects.equals(aggregateType, other.aggregateType) && Objects.equals(aggregateId, other.aggregateId) && Objects.equals(aggregateVersion, other.aggregateVersion) && Objects.equals(eventType, other.eventType) && Objects.equals(eventVersion, other.eventVersion) && Objects.equals(schemaVersion, other.schemaVersion) && Objects.equals(occurredAt, other.occurredAt) && Objects.equals(traceId, other.traceId) && Objects.equals(payload, other.payload);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(eventId, sourceService, aggregateType, aggregateId, aggregateVersion, eventType, eventVersion, schemaVersion, occurredAt, traceId, payload);
+    }
+
+    @Override
+    public String toString() {
+        return "EventEnvelope(" + "eventId=" + eventId + ", sourceService=" + sourceService + ", aggregateType=" + aggregateType + ", aggregateId=" + aggregateId + ", aggregateVersion=" + aggregateVersion + ", eventType=" + eventType + ", eventVersion=" + eventVersion + ", schemaVersion=" + schemaVersion + ", occurredAt=" + occurredAt + ", traceId=" + traceId + ", payload=" + payload + ")";
+    }
 }

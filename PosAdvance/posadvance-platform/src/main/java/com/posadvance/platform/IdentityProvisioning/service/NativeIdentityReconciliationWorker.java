@@ -1,12 +1,10 @@
 package com.posadvance.platform.IdentityProvisioning.service;
 
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.*;
 
 @Component
-@RequiredArgsConstructor
 @EnableScheduling
 @ConditionalOnProperty(prefix = "identity.native-store", name = { "enabled",
         "reconciliation.enabled" }, havingValue = "true")

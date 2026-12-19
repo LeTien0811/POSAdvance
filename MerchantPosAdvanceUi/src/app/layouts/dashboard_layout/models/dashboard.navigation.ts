@@ -320,23 +320,32 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         route: '/dashboard/products/list',
         access: {
           contexts: CONTEXTS.ALL,
+          // Khớp 1-1 @RequirePermission đọc GET /api/v1/products
+          // Backend 2c: PRODUCT_READ/MANAGE song song legacy.
           anyOf: [
+            P.PRODUCT.READ,
+            P.PRODUCT.MANAGE,
             P.PRODUCT.CATALOG,
             P.PRODUCT.MANAGEMENT,
-            P.PRODUCT.ADOPTION,
-            P.PRODUCT.STORE_CONFIGURATION,
           ],
         },
         keywords: 'san pham hang hoa bien the gia ban ton kho sku barcode',
       },
       {
         id: 'product-templates',
-        label: 'Mẫu sản phẩm',
+        label: 'Sản phẩm mẫu',
         icon: 'heroSquaresPlusMini',
         route: '/dashboard/products/templates',
         access: {
           contexts: CONTEXTS.ALL,
-          anyOf: [P.PRODUCT.CATALOG, P.PRODUCT.ADOPTION, P.PRODUCT.MANAGEMENT],
+          // Khớp GET /api/v1/products/templates Backend 2c.
+          anyOf: [
+            P.PRODUCT.READ,
+            P.PRODUCT.MANAGE,
+            P.PRODUCT.CATALOG,
+            P.PRODUCT.MANAGEMENT,
+            P.PRODUCT.ADOPTION,
+          ],
         },
         keywords: 'mau san pham tham chieu template adopt dung mau',
       },
@@ -446,11 +455,25 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
       },
       {
         id: 'store-selling',
-        label: 'Bán tại cửa hàng',
+        label: 'Cài đặt tại Điểm Kinh Doanh',
         icon: 'heroBanknotesMini',
         route: '/dashboard/products/store-selling',
-        access: { contexts: CONTEXTS.MANAGEMENT, anyOf: [P.PRODUCT.CATALOG, P.PRODUCT.MANAGEMENT] },
-        keywords: 'ban tai cua hang tat ban store selling policy',
+        access: {
+          // Cả ba ngữ cảnh: Hệ Thống chỉ xem lọc Chuỗi con, Chuỗi
+          // chỉnh Điểm thuộc mình, Điểm chỉnh của chính mình.
+          // Khớp GET store-selling-settings Backend 2c gồm
+          // STORE_PRODUCT_OVERRIDE.
+          contexts: CONTEXTS.ALL,
+          anyOf: [
+            P.PRODUCT.READ,
+            P.PRODUCT.MANAGE,
+            P.PRODUCT.CATALOG,
+            P.PRODUCT.MANAGEMENT,
+            P.PRODUCT.STORE_READ,
+            P.PRODUCT.STORE_OVERRIDE,
+          ],
+        },
+        keywords: 'cai dat diem kinh doanh tat ban hien thi pos thu tu ghi chu store selling',
       },
       {
         id: 'inventory-daily-close',

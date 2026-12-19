@@ -1,0 +1,678 @@
+<header class="heading">
+  <div>
+    <p class="eyebrow">SẢN PHẨM / CATALOG</p>
+    <h1>
+      @if (mode === 'templates') { Sản phẩm mẫu }
+      @else if (mode === 'store-selling') { Cài đặt tại Điểm Kinh Doanh }
+      @else { Danh sách sản phẩm }
+    </h1>
+    <p class="muted">
+      @if (mode === 'templates') {
+        Thư viện mẫu do hệ thống cung cấp. Nhận mẫu một bước để tạo sản
+        phẩm của Chuỗi Kinh Doanh; phần mẫu chưa khai đơn vị, thuế hoặc
+        loại sản phẩm sẽ bắt buộc bổ sung khi nhận.
+      } @else if (mode === 'store-selling') {
+        Bốn trường vận hành tại từng Điểm Kinh Doanh: được bán, hiển thị
+        trên POS, thứ tự hiển thị và ghi chú riêng. Chưa có cài đặt nghĩa
+        là được bán và hiển thị.
+      } @else {
+        Sản phẩm của Chuỗi Kinh Doanh, dùng chung cho các Điểm Kinh Doanh
+        thuộc chuỗi. Ngưng hoạt động thay cho xóa.
+      }
+    </p>
+  </div>
+  <div class="actions">
+    <button class="btn-md btn-secondary" type="button" (click)="load()"
+      [disabled]="loading()">Làm mới</button>
+    @if (mode === 'list' && canCreate()) {
+      <button class="btn-md btn-primary" type="button" (click)="openCreate()"
+        [disabled]="loading() || saving() || detailLoading()">Tạo sản phẩm</button>
+    }
+    @if (mode === 'list' && isStore()) {
+      <a class="btn-md btn-primary" routerLink="../store-selling">
+        Cài đặt tại Điểm Kinh Doanh</a>
+    }
+  </div>
+</header>
+
+<section class="pos-card">
+  @if (banner()) {
+    <div class="notice" role="status">{{ banner() }}</div>
+  }
+  @if (isGroup()) {
+    <div class="toolbar">
+      <label class="child-filter">
+        Chuỗi Kinh Doanh con
+        <select [ngModel]="childMerchantId()"
+          (ngModelChange)="selectChildMerchant($event)"
+          [disabled]="childLoading()"
+          aria-label="Lọc theo Chuỗi Kinh Doanh con">
+          <option value="">Chưa chọn Chuỗi Kinh Doanh con</option>
+          @for (child of childMerchants(); track child.id) {
+            <option [value]="child.id">{{ child.name }}</option>
+          }
+        </select>
+      </label>
+      @if (childLoading()) {
+        <span class="muted">Đang tải Chuỗi Kinh Doanh con…</span>
+      }
+      @if (childError()) {
+        <span class="error-text" role="alert">{{ childError() }}</span>
+        <button class="btn-sm btn-secondary" type="button"
+          (click)="retryChildMerchants()">Thử lại</button>
+      }
+    </div>
+  }
+
+  @if (mode === 'store-selling') {
+    <div class="toolbar">
+      <label class="child-filter">
+        Điểm Kinh Doanh
+        <select [ngModel]="selectedStoreId()"
+          (ngModelChange)="selectStore($event)"
+          [disabled]="isStore() || needsChildMerchant()"
+          aria-label="Chọn Điểm Kinh Doanh">
+          <option value="">Chưa chọn Điểm Kinh Doanh</option>
+          @for (store of storeOptions(); track store.id) {
+            <option [value]="store.id">{{ store.name }}</option>
+          }
+        </select>
+      </label>
+      @if (isStore()) {
+        <span class="muted">Chỉ chỉnh cài đặt của chính điểm này.</span>
+      }
+    </div>
+  }
+
+  <div class="toolbar">
+    @if (mode === 'list' && !isStore()) {
+      <div class="levels" role="group" aria-label="Lọc trạng thái">
+        <button type="button" [class.active]="statusFilter() === ''"
+          (click)="selectStatus('')">Tất cả</button>
+        <button type="button" [class.active]="statusFilter() === 'ACTIVE'"
+          (click)="selectStatus('ACTIVE')">Đang hoạt động</button>
+        <button type="button" [class.active]="statusFilter() === 'INACTIVE'"
+          (click)="selectStatus('INACTIVE')">Đã ngưng</button>
+      </div>
+    }
+    @if (mode === 'list') {
+      <label class="child-filter">
+        Loại
+        <select [ngModel]="kindFilter()" (ngModelChange)="selectKind($event)"
+          aria-label="Lọc loại sản phẩm">
+          <option value="">Tất cả</option>
+          <option value="GOODS">Hàng hóa</option>
+          <option value="SERVICE">Dịch vụ</option>
+        </select>
+      </label>
+      <label class="child-filter">
+        Danh mục
+        <select [ngModel]="categoryFilter()"
+          (ngModelChange)="selectCategory($event)"
+          aria-label="Lọc danh mục">
+          <option value="">Tất cả danh mục</option>
+          @for (category of categoryOptions(); track category.categoryId) {
+            <option [value]="category.categoryId">{{ category.name }}</option>
+          }
+        </select>
+      </label>
+    }
+    <form class="search" (ngSubmit)="submitSearch()">
+      <input aria-label="Tìm kiếm sản phẩm"
+        [placeholder]="mode === 'templates'
+          ? 'Tìm theo tên hoặc mã mẫu'
+          : 'Tìm theo tên, SKU, barcode'"
+        [(ngModel)]="searchText" name="search">
+      <button class="btn-md btn-primary" type="submit"
+        [disabled]="loading()">Tìm kiếm</button>
+    </form>
+  </div>
+
+  <p class="muted">
+    {{ loading() ? 'Đang tải từ Backend'
+      : (loaded() ? total() + (mode === 'templates' ? ' Sản phẩm mẫu' : ' sản phẩm')
+        : 'Chưa xác minh dữ liệu') }}
+  </p>
+  @if (error()) { <div class="notice error" role="alert">{{ error() }}</div> }
+  @if (notice()) { <div class="notice" role="status">{{ notice() }}</div> }
+  @if (optionsError() && mode !== 'store-selling') {
+    <div class="notice error" role="alert">
+      {{ optionsError() }}
+      <button class="btn-sm btn-secondary" type="button"
+        (click)="retryOptions()">Tải lại danh mục chọn</button>
+    </div>
+  }
+
+  @if (needsChildMerchant()) {
+    <div class="notice" role="status">
+      Hãy chọn một Chuỗi Kinh Doanh con ở trên để xem dữ liệu của chuỗi đó.
+      Hệ thống không tự chọn chuỗi đầu tiên và không trộn số liệu các chuỗi.
+    </div>
+  } @else if (needsStore()) {
+    <div class="notice" role="status">
+      Hãy chọn Điểm Kinh Doanh để xem và chỉnh cài đặt bán tại điểm đó.
+    </div>
+  } @else if (mode === 'templates') {
+    @if (loaded() || loading()) {
+      <p-table [value]="templates()" [rowHover]="true" [scrollable]="true"
+        [loading]="loading()" [tableStyle]="{ 'min-width': '68rem' }">
+        <ng-template pTemplate="header"><tr>
+          <th>Sản phẩm mẫu</th><th>Danh mục</th><th>Đơn vị cơ sở</th>
+          <th>Thuế VAT</th><th>Loại</th><th>Trạng thái nhận mẫu</th>
+          @if (canAdopt()) { <th>Thao tác</th> }
+        </tr></ng-template>
+        <ng-template pTemplate="body" let-item><tr>
+          <td>
+            <div class="product-cell">
+              @if (thumbnail(item); as src) {
+                <img class="thumb" [src]="src" [alt]="item.name">
+              }
+              <div>
+                <span class="subject">{{ item.name }}</span>
+                <span class="code">{{ item.templateCode || '—' }}</span>
+                @if (item.description) {
+                  <span class="description">{{ item.description }}</span>
+                }
+                @if (missingAdoptFields(item).length) {
+                  <span class="description">
+                    Mẫu chưa khai {{ missingAdoptFields(item).join(', ') }};
+                    cần bổ sung khi nhận mẫu.
+                  </span>
+                }
+              </div>
+            </div>
+          </td>
+          <td>{{ item.categoryName || 'Chưa khai' }}</td>
+          <td>{{ item.baseUomName || item.baseUomCode || 'Chưa khai' }}</td>
+          <td>{{ item.vatClassificationCode || 'Chưa khai' }}</td>
+          <td>{{ item.productKind ? (kindLabels[item.productKind] || item.productKind) : 'Chưa khai' }}</td>
+          <td>
+            <span class="pos-status-text"
+              [class.pos-status-text--active]="!item.alreadyAdopted"
+              [class.pos-status-text--inactive]="item.alreadyAdopted">
+              {{ item.alreadyAdopted ? 'Đã nhận mẫu' : 'Chưa nhận mẫu' }}
+            </span>
+          </td>
+          @if (canAdopt()) {
+            <td>
+              <button class="btn-sm btn-primary" type="button"
+                (click)="openAdopt(item)"
+                [disabled]="item.alreadyAdopted || saving() || optionsLoading()">
+                Nhận mẫu</button>
+            </td>
+          }
+        </tr></ng-template>
+        <ng-template pTemplate="emptymessage"><tr>
+          <td colspan="7">Không có Sản phẩm mẫu phù hợp.</td>
+        </tr></ng-template>
+      </p-table>
+    }
+  } @else if (loaded() || loading()) {
+    <p-table [value]="rows()" [lazy]="true" (onLazyLoad)="onLazyLoad($event)"
+      [paginator]="true" [rows]="size()" [first]="page() * size()"
+      [totalRecords]="total()" [rowsPerPageOptions]="[10, 20, 50]"
+      [rowHover]="true" [scrollable]="true" [loading]="loading()"
+      [tableStyle]="{ 'min-width': '72rem' }">
+      <ng-template pTemplate="header"><tr>
+        <th>Sản phẩm</th><th>Danh mục</th><th>Đơn vị cơ sở</th>
+        <th>Thuế VAT</th><th>Loại</th><th>Trạng thái</th>
+        @if (mode === 'store-selling') {
+          <th>Được bán</th><th>Hiển thị POS</th><th>Thứ tự</th>
+          <th>Ghi chú riêng</th>
+          @if (canWriteStoreSetting()) { <th>Thao tác</th> }
+        } @else {
+          <th>Thao tác</th>
+        }
+      </tr></ng-template>
+      <ng-template pTemplate="body" let-item><tr>
+        <td>
+          <div class="product-cell">
+            @if (thumbnail(item); as src) {
+              <img class="thumb" [src]="src" [alt]="item.name">
+            }
+            <div>
+              <span class="subject">{{ item.name }}</span>
+              <span class="code">
+                SKU {{ item.sku || '—' }} · Barcode {{ item.barcode || '—' }}
+              </span>
+              @if (item.sourceProductId) {
+                <span class="description">Nhận từ Sản phẩm mẫu hệ thống</span>
+              }
+            </div>
+          </div>
+        </td>
+        <td>{{ item.categoryName || '—' }}</td>
+        <td>{{ item.baseUomName || item.baseUomCode || '—' }}</td>
+        <td>{{ item.vatClassificationCode || '—' }}</td>
+        <td>{{ item.productKind ? (kindLabels[item.productKind] || item.productKind) : '—' }}</td>
+        <td>
+          <span class="pos-status-text"
+            [class.pos-status-text--active]="item.status === 'ACTIVE'"
+            [class.pos-status-text--inactive]="item.status !== 'ACTIVE'">
+            {{ statusLabel(item.status) }}</span>
+        </td>
+        @if (mode === 'store-selling') {
+          <td>
+            <input type="checkbox" aria-label="Được bán tại Điểm Kinh Doanh"
+              [(ngModel)]="settingDraft(item).sellingEnabled"
+              [disabled]="!canWriteStoreSetting() || item.status !== 'ACTIVE'">
+            @if (item.status !== 'ACTIVE') {
+              <span class="description">Sản phẩm đã ngưng, không bật bán được.</span>
+            }
+          </td>
+          <td>
+            <input type="checkbox" aria-label="Hiển thị trên POS"
+              [(ngModel)]="settingDraft(item).posVisible"
+              [disabled]="!canWriteStoreSetting()">
+          </td>
+          <td>
+            <input class="small-input" type="number" step="1"
+              aria-label="Thứ tự hiển thị"
+              [(ngModel)]="settingDraft(item).displayOrder"
+              [disabled]="!canWriteStoreSetting()">
+          </td>
+          <td>
+            <input aria-label="Ghi chú riêng tại Điểm Kinh Doanh"
+              maxlength="500" placeholder="Ghi chú riêng"
+              [(ngModel)]="settingDraft(item).localNote"
+              [disabled]="!canWriteStoreSetting()">
+          </td>
+          @if (canWriteStoreSetting()) {
+            <td>
+              <button class="btn-sm btn-primary" type="button"
+                (click)="submitStoreSetting(item)"
+                [disabled]="savingSettingId() === item.productId">
+                {{ savingSettingId() === item.productId ? 'Đang lưu…' : 'Lưu' }}
+              </button>
+            </td>
+          }
+        } @else {
+          <td><div class="actions">
+            @if (canManageCatalog()) {
+              <button class="btn-sm btn-secondary" type="button"
+                (click)="openEdit(item)"
+                [disabled]="saving() || detailLoading()">Sửa</button>
+            }
+            @if (item.productKind !== 'SERVICE') {
+              <button class="btn-sm btn-secondary" type="button"
+                (click)="openUnits(item)"
+                [disabled]="saving() || detailLoading()">Đa đơn vị</button>
+            }
+            @if (canManageCatalog()) {
+              <button class="btn-sm btn-secondary" type="button"
+                (click)="openStatus(item)"
+                [disabled]="saving() || detailLoading()">
+                {{ item.status === 'ACTIVE' ? 'Ngưng' : 'Kích hoạt' }}</button>
+            }
+          </div></td>
+        }
+      </tr></ng-template>
+      <ng-template pTemplate="emptymessage"><tr>
+        <td colspan="11">Không có sản phẩm phù hợp.</td>
+      </tr></ng-template>
+    </p-table>
+  }
+</section>
+
+<p-dialog
+  [header]="formMode() === 'adopt' ? 'Nhận Sản phẩm mẫu'
+    : formMode() === 'edit' ? 'Sửa sản phẩm' : 'Tạo sản phẩm'"
+  [visible]="formOpen()" (visibleChange)="$event || closeForm()"
+  [modal]="true" [closable]="!saving() && !uploading()"
+  [style]="{ width: '42rem', maxWidth: '96vw' }">
+  <div class="editor">
+    @if (formMode() === 'adopt' && adoptTemplate(); as template) {
+      <div class="notice" role="status">
+        Đang nhận mẫu "{{ template.name }}". Thông tin mẫu đã khai được
+        điền sẵn; phần còn thiếu bắt buộc bổ sung. Ảnh mẫu kế thừa chỉ
+        xem, không sửa tại đây. Nhận mẫu không tạo tồn kho hay giá bán.
+        @if (missingAdoptFields(template).length) {
+          <br>Mẫu chưa khai: {{ missingAdoptFields(template).join(', ') }}.
+        }
+      </div>
+    }
+    @if (optionsLoading()) {
+      <p class="muted">Đang tải danh mục, đơn vị và thuế VAT để chọn…</p>
+    }
+    @if (optionsError()) {
+      <div class="notice error" role="alert">
+        {{ optionsError() }}
+        <button class="btn-sm btn-secondary" type="button"
+          (click)="retryOptions()">Tải lại</button>
+      </div>
+    }
+    <label>Tên sản phẩm *
+      <input [(ngModel)]="formName" maxlength="255">
+    </label>
+    <label>Mô tả
+      <textarea [(ngModel)]="formDescription" rows="3"></textarea>
+    </label>
+    <div class="grid-2">
+      <label>SKU của Chuỗi Kinh Doanh *
+        <input [(ngModel)]="formSku" maxlength="64">
+      </label>
+      <label>Barcode đơn vị cơ sở
+        <input [(ngModel)]="formBarcode" maxlength="64">
+      </label>
+      <label>Danh mục *
+        <select [(ngModel)]="formCategoryId">
+          <option value="">Chọn danh mục</option>
+          @for (category of categoryOptions(); track category.categoryId) {
+            <option [value]="category.categoryId">
+              {{ category.name }}
+              ({{ category.scope === 'SYSTEM' ? 'Hệ thống' : 'Chuỗi Kinh Doanh' }})
+            </option>
+          }
+        </select>
+      </label>
+      <label>Đơn vị cơ sở *
+        <select [(ngModel)]="formBaseUomCode" [disabled]="baseUomLocked()">
+          <option value="">Chọn đơn vị cơ sở</option>
+          @for (unit of uomOptions(); track unit.code) {
+            <option [value]="unit.code">
+              {{ unit.displayName }} ({{ unit.code }} · {{ uomSourceLabel(unit.source) }})
+            </option>
+          }
+        </select>
+        <span class="hint">
+          Gồm đơn vị hệ thống và đơn vị riêng của đúng Chuỗi Kinh Doanh;
+          mã đơn vị tối đa 32 ký tự.
+          @if (baseUomLocked()) {
+            <br>Sản phẩm đã phát sinh giao dịch nên đơn vị cơ sở bị khóa,
+            không đổi được.
+          }
+        </span>
+      </label>
+      <label>Phân loại thuế VAT *
+        <select [(ngModel)]="formVatCode">
+          <option value="">Chọn phân loại thuế VAT</option>
+          @for (vat of vatOptions(); track vat.code) {
+            <option [value]="vat.code">
+              {{ vat.name }} ({{ vat.code }}{{ vat.ratePercent !== null ? ' · ' + vat.ratePercent + '%' : '' }})
+            </option>
+          }
+        </select>
+      </label>
+      <label>Loại sản phẩm *
+        <select [ngModel]="formKind" (ngModelChange)="onKindChange($event)"
+          [disabled]="kindLocked()">
+          <option value="">Chọn loại sản phẩm</option>
+          @for (kind of kindOptions; track kind.code) {
+            <option [value]="kind.code">{{ kind.label }}</option>
+          }
+        </select>
+        @if (kindLocked()) {
+          <span class="hint">
+            Sản phẩm đã phát sinh giao dịch nên loại sản phẩm bị khóa,
+            không đổi được.
+          </span>
+        }
+        @if (formKind === 'SERVICE') {
+          <span class="hint">
+            Dịch vụ không theo dõi tồn kho và không dùng đa đơn vị.
+          </span>
+        }
+      </label>
+    </div>
+    <label class="option-row">
+      <input type="checkbox" [(ngModel)]="formTrackInventory"
+        [disabled]="formKind === 'SERVICE'">
+      Theo dõi tồn kho
+    </label>
+    @if (formMode() === 'adopt') {
+      <div>
+        <p class="field-label">Ảnh kế thừa từ Sản phẩm mẫu (chỉ xem)</p>
+        @if (imageValue(); as image) {
+          <img class="preview" [src]="image.secureUrl" alt="Ảnh Sản phẩm mẫu">
+        } @else {
+          <p class="muted">Mẫu chưa có ảnh.</p>
+        }
+      </div>
+    } @else {
+      <div>
+        <p class="field-label">Ảnh sản phẩm</p>
+        <app-image-uploader
+          [value]="imageValue()"
+          [uploadHandler]="imageUploadHandler"
+          [contextKey]="workspace()?.type + ':' + workspace()?.id"
+          [disabled]="saving()"
+          (valueChange)="onImageValueChange($event)"
+          (uploadingChange)="onUploadingChange($event)">
+        </app-image-uploader>
+        @if (uploading()) {
+          <p class="muted">Đang tải ảnh lên, nút Lưu tạm khóa…</p>
+        }
+      </div>
+    }
+    <label>Lý do (tùy chọn, tối đa 500 ký tự)
+      <input [ngModel]="reason()" (ngModelChange)="reason.set($event)"
+        maxlength="500">
+    </label>
+    @if (formError()) {
+      <div class="notice error" role="alert">{{ formError() }}</div>
+    }
+    <div class="actions">
+      <button class="btn-md btn-secondary" type="button" (click)="closeForm()"
+        [disabled]="saving() || uploading()">Hủy</button>
+      <button class="btn-md btn-primary" type="button" (click)="submitForm()"
+        [disabled]="formLocked()">
+        {{ saving() ? 'Đang lưu…'
+          : formMode() === 'adopt' ? 'Nhận mẫu' : 'Lưu sản phẩm' }}
+      </button>
+    </div>
+  </div>
+</p-dialog>
+
+<p-dialog
+  [header]="statusTarget()?.status === 'ACTIVE'
+    ? 'Ngưng sản phẩm' : 'Kích hoạt lại sản phẩm'"
+  [visible]="statusOpen()"
+  (visibleChange)="$event || statusOpen.set(false)"
+  [modal]="true" [closable]="!saving()"
+  [style]="{ width: '34rem', maxWidth: '94vw' }">
+  @if (statusTarget(); as target) {
+    <div class="editor">
+      <p>
+        {{ target.status === 'ACTIVE'
+          ? 'Ngưng "' + target.name + '"? Sản phẩm không bị xóa, lịch sử giao dịch giữ nguyên.'
+          : 'Kích hoạt lại "' + target.name + '"? Cài đặt bán tại Điểm Kinh Doanh đã tắt trước đó không tự bật lại.' }}
+      </p>
+      @if (target.stockOnHand !== null && target.stockOnHand !== undefined) {
+        <p class="muted">Tồn kho hiện tại: {{ target.stockOnHand }}.</p>
+      }
+      <label>Lý do (tùy chọn, tối đa 500 ký tự)
+        <input [ngModel]="reason()" (ngModelChange)="reason.set($event)"
+          maxlength="500">
+      </label>
+      @if (statusError()) {
+        <div class="notice error" role="alert">{{ statusError() }}</div>
+      }
+      <div class="actions">
+        <button class="btn-md btn-secondary" type="button"
+          (click)="statusOpen.set(false)" [disabled]="saving()">Hủy</button>
+        <button class="btn-md btn-primary" type="button"
+          (click)="submitStatus()" [disabled]="saving()">
+          {{ saving() ? 'Đang lưu…'
+            : target.status === 'ACTIVE' ? 'Ngưng sản phẩm' : 'Kích hoạt lại' }}
+        </button>
+      </div>
+    </div>
+  }
+</p-dialog>
+
+<p-dialog header="Đa đơn vị"
+  [visible]="unitsOpen()" (visibleChange)="$event || closeUnits()"
+  [modal]="true" [closable]="!saving()"
+  [style]="{ width: '58rem', maxWidth: '97vw' }">
+  @if (unitsProduct(); as product) {
+    <div class="editor">
+      <p>
+        Sản phẩm <strong>{{ product.name }}</strong> · đơn vị cơ sở
+        <strong>{{ product.baseUomName || product.baseUomCode }}</strong>.
+        Đơn vị cơ sở là đơn vị tồn kho nhỏ nhất, hệ số luôn bằng 1 và
+        không ngưng được. Đơn vị phụ có hệ số từ 1 trở lên.
+      </p>
+      @if (product.hasTransaction) {
+        <div class="notice" role="status">
+          Sản phẩm đã phát sinh giao dịch: đơn vị cơ sở và hệ số của đơn
+          vị đã dùng bị khóa để không sai lệch lịch sử.
+        </div>
+      }
+      @if (showMultiUnit()) {
+        <div class="unit-table">
+          <div class="unit-head">
+            <span>Đơn vị</span><span>Hệ số</span><span>Barcode</span>
+            <span>Mặc định bán</span><span>Mặc định nhập</span>
+            <span>Trạng thái</span><span>Thao tác</span>
+          </div>
+          @for (unit of unitDrafts(); track unit.code) {
+            <div class="unit-row">
+              <span>
+                <span class="subject">{{ unit.name }}</span>
+                <span class="code">
+                  {{ unit.code }}{{ unit.isBase ? ' · Đơn vị cơ sở' : '' }}
+                </span>
+                @if (unit.referencedByOrders) {
+                  <span class="description">
+                    Đã phát sinh giao dịch, hệ số bị khóa.
+                  </span>
+                }
+              </span>
+              <input type="number" step="any" min="1" aria-label="Hệ số quy đổi"
+                [(ngModel)]="unit.factor"
+                [disabled]="unit.isBase || unit.referencedByOrders || !canManageCatalog()">
+              <input aria-label="Barcode đơn vị" maxlength="64"
+                [(ngModel)]="unit.barcode" [disabled]="!canManageCatalog()">
+              <input type="checkbox" aria-label="Mặc định bán"
+                [(ngModel)]="unit.defaultSelling"
+                [disabled]="!canManageCatalog() || unit.status !== 'ACTIVE'">
+              <input type="checkbox" aria-label="Mặc định nhập"
+                [(ngModel)]="unit.defaultPurchasing"
+                [disabled]="!canManageCatalog() || unit.status !== 'ACTIVE'">
+              <span class="pos-status-text"
+                [class.pos-status-text--active]="unit.status === 'ACTIVE'"
+                [class.pos-status-text--inactive]="unit.status !== 'ACTIVE'">
+                {{ statusLabel(unit.status) }}</span>
+              <span class="actions">
+                @if (canManageCatalog()) {
+                  <button class="btn-sm btn-secondary" type="button"
+                    (click)="submitUnitRow(unit)" [disabled]="saving()">
+                    Lưu</button>
+                  <button class="btn-sm btn-secondary" type="button"
+                    (click)="openUnitStatus(unit)"
+                    [disabled]="saving() || unit.isBase">
+                    {{ unit.status === 'ACTIVE' ? 'Ngưng' : 'Kích hoạt' }}
+                  </button>
+                }
+              </span>
+            </div>
+          }
+        </div>
+
+        @if (unitStatusTarget(); as target) {
+          <div class="notice" role="status">
+            <p>
+              {{ target.status === 'ACTIVE'
+                ? 'Ngưng đơn vị ' + target.code + '?'
+                : 'Kích hoạt lại đơn vị ' + target.code + '?' }}
+              @if (target.status === 'ACTIVE'
+                && (target.defaultSelling || target.defaultPurchasing)) {
+                Đơn vị này đang là mặc định
+                {{ target.defaultSelling ? 'bán' : '' }}{{ target.defaultSelling && target.defaultPurchasing ? ' và ' : '' }}{{ target.defaultPurchasing ? 'nhập' : '' }},
+                cần chọn đơn vị thay thế bên dưới.
+              }
+            </p>
+            @if (target.status === 'ACTIVE' && target.defaultSelling) {
+              <label>Đơn vị mặc định bán thay thế *
+                <select [(ngModel)]="replacementSellingCode">
+                  <option value="">Chọn đơn vị thay thế</option>
+                  @for (option of replacementOptions(); track option.code) {
+                    <option [value]="option.code">
+                      {{ option.name }} ({{ option.code }})
+                      {{ option.isBase ? '· Đơn vị cơ sở' : '' }}
+                    </option>
+                  }
+                </select>
+              </label>
+            }
+            @if (target.status === 'ACTIVE' && target.defaultPurchasing) {
+              <label>Đơn vị mặc định nhập thay thế *
+                <select [(ngModel)]="replacementPurchasingCode">
+                  <option value="">Chọn đơn vị thay thế</option>
+                  @for (option of replacementOptions(); track option.code) {
+                    <option [value]="option.code">
+                      {{ option.name }} ({{ option.code }})
+                      {{ option.isBase ? '· Đơn vị cơ sở' : '' }}
+                    </option>
+                  }
+                </select>
+              </label>
+            }
+            <div class="actions">
+              <button class="btn-sm btn-secondary" type="button"
+                (click)="unitStatusTarget.set(null)"
+                [disabled]="saving()">Hủy</button>
+              <button class="btn-sm btn-primary" type="button"
+                (click)="submitUnitStatus()" [disabled]="saving()">
+                {{ target.status === 'ACTIVE' ? 'Ngưng đơn vị' : 'Kích hoạt đơn vị' }}
+              </button>
+            </div>
+          </div>
+        }
+
+        @if (canManageCatalog()) {
+          <h2>Thêm đơn vị phụ</h2>
+          <div class="grid-2">
+            <label>Đơn vị phụ *
+              <select [(ngModel)]="newUnitCode">
+                <option value="">Chọn đơn vị phụ</option>
+                @for (unit of addableUomOptions(); track unit.code) {
+                  <option [value]="unit.code">
+                    {{ unit.displayName }} ({{ unit.code }} · {{ uomSourceLabel(unit.source) }})
+                  </option>
+                }
+              </select>
+              <span class="hint">
+                Gồm đơn vị hệ thống và đơn vị riêng của đúng Chuỗi Kinh
+                Doanh; mã tối đa 32 ký tự.
+              </span>
+            </label>
+            <label>Hệ số quy đổi *
+              <input type="number" step="any" min="1"
+                [(ngModel)]="newUnitFactor"
+                placeholder="Ví dụ Thùng = 24 Lon thì nhập 24">
+              <span class="hint">
+                Không nhỏ hơn 1{{ baseAllowFractional() ? '' : '; đơn vị cơ sở không thập phân nên phải là số nguyên' }}.
+              </span>
+            </label>
+            <label>Barcode đơn vị phụ
+              <input [(ngModel)]="newUnitBarcode" maxlength="64">
+            </label>
+            <div>
+              <label class="option-row">
+                <input type="checkbox" [(ngModel)]="newUnitDefaultSelling">
+                Mặc định bán
+              </label>
+              <label class="option-row">
+                <input type="checkbox" [(ngModel)]="newUnitDefaultPurchasing">
+                Mặc định nhập
+              </label>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="btn-md btn-primary" type="button"
+              (click)="submitNewUnit()" [disabled]="saving() || optionsLoading() || !!optionsError()">
+              Thêm đơn vị phụ</button>
+          </div>
+        }
+      }
+      @if (unitsError()) {
+        <div class="notice error" role="alert">{{ unitsError() }}</div>
+      }
+      <div class="actions">
+        <button class="btn-md btn-secondary" type="button"
+          (click)="closeUnits()" [disabled]="saving()">Đóng</button>
+      </div>
+    </div>
+  }
+</p-dialog>

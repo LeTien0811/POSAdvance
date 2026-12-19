@@ -7,7 +7,6 @@ import { Transactions } from './features/dashboard/pages/transactions/main.compo
 import { Forbidden } from './features/forbidden/pages/main.component';
 import { ServerErrorComponent } from './features/server_error/pages/server-error.component';
 import { authGuard, permissionGuard, wizardGuard } from './core/guards/auth.guard';
-import { ProductListPage } from './features/dashboard/pages/products/pages/product-list/product-list.page';
 import { InventoryListPage } from './features/dashboard/pages/products/pages/inventory-list/inventory-list.page';
 import { PricingHubPage } from './features/dashboard/pages/products/pages/pricing-hub/pricing-hub.page';
 import { OrdersListPage } from './features/dashboard/pages/orders/pages/orders-list/orders-list.page';
@@ -148,8 +147,14 @@ export const routes: Routes = [
             pathMatch: 'full',
           },
           {
+            // Danh sách sản phẩm Đợt 3B Commit 4: ba ngữ cảnh
+            // Hệ Thống/Chuỗi/Điểm Kinh Doanh, guard quyền theo
+            // policy điều hướng khớp PRODUCT_READ/MANAGE Backend.
             path: 'list',
-            component: ProductListPage,
+            loadChildren: () =>
+              import('./features/dashboard/pages/products/pages/merchant-products/merchant-products.routes').then(
+                (m) => m.merchantProductListRoutes,
+              ),
           },
           {
             path: 'inventory',
@@ -183,10 +188,12 @@ export const routes: Routes = [
               ),
           },
           {
+            // Thư viện Sản phẩm mẫu, nhận mẫu một bước qua
+            // POST /api/v1/products/adopt (không còn endpoint mẫu cũ).
             path: 'templates',
-            loadComponent: () =>
-              import('./features/dashboard/pages/products/pages/product-templates/product-templates.page').then(
-                (m) => m.ProductTemplatesPage,
+            loadChildren: () =>
+              import('./features/dashboard/pages/products/pages/merchant-products/merchant-products.routes').then(
+                (m) => m.merchantProductTemplateRoutes,
               ),
           },
           {
@@ -226,10 +233,12 @@ export const routes: Routes = [
               ),
           },
           {
+            // Cài đặt tại Điểm Kinh Doanh bốn trường; Điểm chỉ sửa
+            // của chính mình bằng STORE_PRODUCT_OVERRIDE.
             path: 'store-selling',
-            loadComponent: () =>
-              import('./features/dashboard/pages/products/pages/store-selling/store-selling.page').then(
-                (m) => m.StoreSellingPage,
+            loadChildren: () =>
+              import('./features/dashboard/pages/products/pages/merchant-products/merchant-products.routes').then(
+                (m) => m.merchantStoreSellingRoutes,
               ),
           },
           {

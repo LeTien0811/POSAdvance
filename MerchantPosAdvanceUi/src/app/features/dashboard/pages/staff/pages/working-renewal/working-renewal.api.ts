@@ -51,6 +51,9 @@ export interface RenewalView {
   cancelledBy: string | null;
   cancellationReason: string | null;
   cancelledAt: string | null;
+  /** Người lập đơn; createdByMe do Backend tính theo actor (commit 6/6). */
+  createdBy?: string | null;
+  createdByMe?: boolean;
 }
 
 /** Lập/sửa đơn: roleId bỏ trống để Backend giữ nguyên role kỳ cũ. */

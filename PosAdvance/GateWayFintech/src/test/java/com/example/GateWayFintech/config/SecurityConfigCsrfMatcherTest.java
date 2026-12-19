@@ -7,6 +7,9 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
+import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
+import org.springframework.mock.web.server.MockServerWebExchange;
+import org.springframework.security.oauth2.client.registration.ReactiveClientRegistrationRepository;
 import org.springframework.http.server.RequestPath;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
@@ -45,6 +48,33 @@ class SecurityConfigCsrfMatcherTest {
         assertTrue(matches(HttpMethod.DELETE, "/internal/session-revoke"));
         assertTrue(matches(HttpMethod.POST, "/internal/session-revoke/extra"));
         assertTrue(matches(HttpMethod.POST, "/internal/other"));
+    }
+
+    @Test
+    void patchRenewalEditRequiresCsrf() {
+        // Commit 6/6: PATCH sửa đơn gia hạn là mutation, không được miễn CSRF.
+        assertTrue(matches(HttpMethod.PATCH, "/api/v1/memberships/working/renewals/renewal-1"));
+        assertTrue(SecurityConfig.requiresCsrfProtection(
+                HttpMethod.PATCH, "/api/v1/memberships/working/renewals/renewal-1"));
+    }
+
+    @Test
+    void corsAllowsPatchContextAndIdempotencyHeaders() {
+        // Facade mời gửi Idempotency-Key + X-Context-*/X-Merchant-Id, sửa gia
+        // hạn dùng PATCH: thiếu một trong các mục này preflight chặn FE.
+        var config = new SecurityConfig(
+                mock(ReactiveClientRegistrationRepository.class),
+                "http://localhost:4200", "http://localhost:4201");
+        var exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.options("/api/v1/membership-invitations").build());
+        var cors = config.corsConfigurationSource().getCorsConfiguration(exchange);
+        org.junit.jupiter.api.Assertions.assertNotNull(cors);
+        assertTrue(cors.getAllowedMethods().contains("PATCH"));
+        assertTrue(cors.getAllowedHeaders().contains("Idempotency-Key"));
+        assertTrue(cors.getAllowedHeaders().contains("X-Context-Type"));
+        assertTrue(cors.getAllowedHeaders().contains("X-Context-Id"));
+        assertTrue(cors.getAllowedHeaders().contains("X-Merchant-Id"));
+        assertTrue(cors.getAllowedHeaders().contains("X-XSRF-TOKEN"));
     }
 
     @Test

@@ -898,6 +898,18 @@ public class WorkingRenewalService {
                 row.getSignedAt(),
                 row.getDecidedAt(), row.getDecidedBy(), row.getDecisionReason(), row.getNewWorkingId(),
                 row.getPreviousRenewalId(), row.getVersion(),
-                row.getCancelledBy(), row.getCancellationReason(), row.getCancelledAt());
+                row.getCancelledBy(), row.getCancellationReason(), row.getCancelledAt(),
+                row.getCreatedBy(), createdByMe(row));
+    }
+
+    /** Actor hiện tại có phải người lập đơn không; không có actor thì false. */
+    private boolean createdByMe(MemberWorkingRenewal row) {
+        try {
+            var actor = actors.current();
+            return actor != null && actor.membershipId() != null
+                    && actor.membershipId().equals(row.getCreatedBy());
+        } catch (RuntimeException ex) {
+            return false;
+        }
     }
 }

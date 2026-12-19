@@ -588,6 +588,22 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
                 true, (work, member) -> {
                     if ("INACTIVE".equals(work.getWorkingStatus())) throw new BusinessException("WORKING_STATE_INVALID", HttpStatus.CONFLICT);
                     work.changeStatus("INACTIVE", actors.current().membershipId());
+                    // Terminate hủy mọi đơn gia hạn còn sống của kỳ (kể cả
+                    // APPROVED chưa APPLIED, DEC-04) cùng transaction: kỳ đã
+                    // chấm dứt chủ động không được scheduler áp dụng gia hạn
+                    // về sau. Thư xếp hàng của đơn sẽ fail-closed khi resolve
+                    // vì source đã CANCELLED; không REVOKE phiên (REFRESH ở
+                    // modify), tránh đá phiên System của cùng người.
+                    jdbc.update("""
+                            UPDATE membership_schema.member_working_renewal
+                               SET status = 'CANCELLED', cancelled_by = ?,
+                                   cancellation_reason = ?, cancelled_at = now(),
+                                   version = version + 1, updated_at = now()
+                             WHERE working_id = ?
+                               AND status IN ('DRAFT', 'PENDING_SIGNATURE',
+                                              'PENDING_APPROVAL', 'APPROVED')
+                            """, actors.current().membershipId(),
+                            "Kỳ làm việc đã bị chấm dứt: " + requiredReason, work.getWorkingId());
                     markMemberWithoutWork(member);
                     roleAudit.recordWorkTermination(member.membershipId(), work.getWorkingId());
                 });

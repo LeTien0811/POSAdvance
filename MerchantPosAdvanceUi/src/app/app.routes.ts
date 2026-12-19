@@ -436,11 +436,15 @@ export const routes: Routes = [
               ).then((m) => m.roleManagementRoutes),
           },
           {
+            // Thu hẹp trải nghiệm mời (commit 6/6): form mời + danh sách/
+            // gửi lại/thu hồi đã nằm trong danh bạ kỳ làm việc theo
+            // WorkingContext; route cũ chỉ redirect để không còn hai màn
+            // hình mời lệch nhau. File staff-invitations.page giữ lại
+            // (không xóa lớn trong đợt kiểm chứng), accept route riêng
+            // /staff-invitation/:id và /store-invitation/:id không đổi.
             path: 'invitations',
-            loadComponent: () =>
-              import('./features/dashboard/pages/staff/pages/staff-invitations/staff-invitations.page').then(
-                (m) => m.StaffInvitationsPage,
-              ),
+            redirectTo: 'directory',
+            pathMatch: 'full',
           },
         ],
       },

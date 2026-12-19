@@ -716,17 +716,8 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         },
         keywords: 'gia han ky lam viec renewal ky xac nhan cua toi',
       },
-      {
-        id: 'staff-invitations',
-        label: 'Lời mời nhân viên',
-        icon: 'matPerson2',
-        route: '/dashboard/staff/invitations',
-        access: {
-          contexts: CONTEXTS.ALL,
-          allOf: [P.MEMBERSHIP.INVITATION, P.AUTHORIZATION.ROLE_ASSIGN],
-        },
-        keywords: 'loi moi invite nhan vien email thanh vien',
-      },
+      // Mục 'Lời mời nhân viên' cũ đã bỏ (commit 6/6): mời nằm trong
+      // danh bạ nhân viên theo WorkingContext, route cũ redirect về đó.
       {
         id: 'role-management',
         label: 'Vai trò & Phân quyền',

@@ -4,7 +4,6 @@ import com.posadvance.platform.category.api.MerchantCategoryAssignmentQueryApi;
 import com.posadvance.platform.category.api.dto.MerchantCategoryDto;
 import com.posadvance.platform.category.internal.entity.MerchantCategoryAssignment;
 import com.posadvance.platform.category.internal.repository.MerchantCategoryRepository;
-import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
 import org.springframework.http.HttpStatus;
@@ -50,12 +49,14 @@ public class MerchantCategoryAssignmentQueryApiImpl implements MerchantCategoryA
         if (merchantId == null || merchantId.isBlank()) {
             return List.of();
         }
-        // Controller-facing read: merchantId must be the actor's own merchant,
-        // never a client-declared tenant. Internal batch reads above remain
-        // caller-responsibility (see report).
-        CurrentActorContext actor = catProvider.current();
-        if (actor == null || actor.merchantId() == null
-                || !actor.merchantId().equals(merchantId.trim())) {
+        // GET assignments còn giữ phải ép phạm vi actor (Commit 4/7,
+        // 2c, mục 4.3): chỉ MERCHANT/STORE đọc assignments của chính
+        // Merchant trong WorkingContext; GROUP không đọc qua đường này
+        // (danh sách Category GROUP lọc Merchant con ở GET /categories),
+        // merchantId client khai khác Merchant của context bị 403.
+        // Internal batch reads above remain caller-responsibility.
+        CategoryWorkingContext context = CategoryWorkingContext.resolve(catProvider.current());
+        if (context.isGroup() || !context.merchantId().equals(merchantId.trim())) {
             throw new BusinessException("CATEGORY_ACCESS_DENIED", HttpStatus.FORBIDDEN);
         }
         return repository.findByMerchantId(merchantId).stream()

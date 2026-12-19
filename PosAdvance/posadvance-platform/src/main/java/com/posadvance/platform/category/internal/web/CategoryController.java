@@ -4,10 +4,11 @@ import com.posadvance.platform.category.api.CategoryQueryApi;
 import com.posadvance.platform.category.api.SystemCategoryApi;
 import com.posadvance.platform.category.api.CategoryWriteApi;
 import com.posadvance.platform.category.api.MerchantCategoryAssignmentQueryApi;
-import com.posadvance.platform.category.api.MerchantCategoryAssignmentWriteApi;
+import com.posadvance.platform.category.api.dto.CategoryCopyCustomizeRequest;
 import com.posadvance.platform.category.api.dto.CategoryReplacementPreview;
 import com.posadvance.platform.category.api.dto.CategoryReplacementRequest;
 import com.posadvance.platform.category.api.dto.CategoryResponse;
+import com.posadvance.platform.category.api.dto.CategoryStatusRequest;
 import com.posadvance.platform.category.api.dto.ManagerCategoryMerchantRequest;
 import com.posadvance.platform.category.api.dto.MerchantCategoryDto;
 import com.posadvance.platform.category.api.dto.SystemCategoryResponse;
@@ -37,18 +38,26 @@ public class CategoryController {
     private final SystemCategoryApi systemCategoryApi;
     private final CategoryWriteApi categoryWriteApi;
     private final MerchantCategoryAssignmentQueryApi merchantCategoryQueryApi;
-    private final MerchantCategoryAssignmentWriteApi merchantCategoryWriteApi;
 
+    // Danh sách Customer theo ma trận WorkingContext (Commit 4/7, 2c,
+    // mục 4.2/4.3): GROUP chỉ đọc + lọc Merchant con thuộc Group qua
+    // merchantId (tab SYSTEM chưa chọn con productCount null, tab
+    // MERCHANT chưa chọn 400), MERCHANT ghi, STORE chỉ đọc. source là
+    // SYSTEM|MERCHANT; lọc context trước phân trang ở service.
     @GetMapping
     @RequirePermission(action = "CATEGORY_READ,CATEGORY_MANAGE,CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
     public ResponseEntity<ApiResponse<Page<CategoryResponse>>> search(
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String source,
+            @RequestParam(required = false) String merchantId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(defaultValue = "sortOrder,asc") String sort) {
         int validSize = Math.min(Math.max(1, size), 100);
         Pageable pageable = PageRequest.of(Math.max(0, page), validSize, parseCategorySort(sort));
-        return ResponseEntity.ok(ApiResponse.ok(categoryQueryApi.searchForMerchant(keyword, pageable)));
+        return ResponseEntity.ok(ApiResponse.ok(
+                categoryQueryApi.search(keyword, status, source, merchantId, pageable)));
     }
 
     // Quản trị Category SYSTEM (Commit 3/7, 2b): bắt buộc actor miền
@@ -103,8 +112,11 @@ public class CategoryController {
 
     @GetMapping("/{categoryId}")
     @RequirePermission(action = "CATEGORY_READ,CATEGORY_MANAGE,CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
-    public ResponseEntity<ApiResponse<CategoryResponse>> detail(@PathVariable String categoryId) {
-        return ResponseEntity.ok(ApiResponse.ok(categoryQueryApi.detail(categoryId)));
+    public ResponseEntity<ApiResponse<CategoryResponse>> detail(
+            @PathVariable String categoryId,
+            @RequestParam(required = false) String merchantId) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                categoryQueryApi.detail(categoryId, merchantId)));
     }
 
     @PostMapping
@@ -115,49 +127,68 @@ public class CategoryController {
     }
 
     @PutMapping("/{categoryId}")
-    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_UPDATE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<CategoryResponse>> update(
             @PathVariable String categoryId,
             @RequestBody ManagerCategoryMerchantRequest request) {
         return ResponseEntity.ok(ApiResponse.ok(categoryWriteApi.updateCategory(request, categoryId)));
     }
 
+    // Kích hoạt/ngưng Category riêng: expectedVersion bắt buộc (thiếu
+    // 400, lệch 409), reason tùy chọn tối đa 500 (mục 4.4).
+    @PatchMapping("/{categoryId}/status")
+    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_UPDATE,CATEGORY_DELETE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    public ResponseEntity<ApiResponse<CategoryResponse>> changeStatus(
+            @PathVariable String categoryId,
+            @RequestBody CategoryStatusRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                categoryWriteApi.changeStatus(categoryId, request)));
+    }
+
     @PatchMapping("/{categoryId}/inactive")
-    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
-    public ResponseEntity<ApiResponse<Void>> inActive(@PathVariable String categoryId) {
-        categoryWriteApi.inActiveCategory(categoryId);
-        return ResponseEntity.ok(ApiResponse.ok(null));
+    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_UPDATE,CATEGORY_DELETE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    public ResponseEntity<ApiResponse<CategoryResponse>> inActive(
+            @PathVariable String categoryId,
+            @RequestBody(required = false) CategoryStatusRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                categoryWriteApi.inActiveCategory(categoryId, request)));
     }
 
     @PatchMapping("/{categoryId}/active")
-    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
-    public ResponseEntity<ApiResponse<Void>> active(@PathVariable String categoryId) {
-        categoryWriteApi.activeCategory(categoryId);
-        return ResponseEntity.ok(ApiResponse.ok(null));
+    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_UPDATE,CATEGORY_DELETE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    public ResponseEntity<ApiResponse<CategoryResponse>> active(
+            @PathVariable String categoryId,
+            @RequestBody(required = false) CategoryStatusRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                categoryWriteApi.activeCategory(categoryId, request)));
+    }
+
+    // Phương án C copy-on-customize (mục 4.1): thay adopt/use-initial
+    // đã gỡ. Nguồn SYSTEM ACTIVE, mã bản sao không SYS_, chỉ chuyển
+    // productIds được chọn sau khử trùng.
+    @PostMapping("/{categoryId}/copy-customize")
+    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_CREATE,CATEGORY_ADOPTION,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    public ResponseEntity<ApiResponse<CategoryResponse>> copyCustomize(
+            @PathVariable String categoryId,
+            @RequestBody CategoryCopyCustomizeRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                categoryWriteApi.copyCustomize(categoryId, request)));
     }
 
     @GetMapping("/{categoryId}/replacement-preview")
-    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_UPDATE,CATEGORY_DELETE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<CategoryReplacementPreview>> replacementPreview(
             @PathVariable String categoryId) {
         return ResponseEntity.ok(ApiResponse.ok(categoryWriteApi.previewReplacement(categoryId)));
     }
 
     @PostMapping("/{categoryId}/replace-and-inactivate")
-    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_UPDATE,CATEGORY_DELETE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<Integer>> replaceAndInactivate(
             @PathVariable String categoryId,
             @RequestBody CategoryReplacementRequest request) {
-        int moved = categoryWriteApi.replaceAndInactivate(
-                categoryId, request == null ? null : request.replacementCategoryId());
+        int moved = categoryWriteApi.replaceAndInactivate(categoryId, request);
         return ResponseEntity.ok(ApiResponse.ok(moved));
-    }
-
-    @PostMapping("/{categoryId}/use-initial")
-    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_ADOPTION,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
-    public ResponseEntity<ApiResponse<Void>> useInitialCategory(@PathVariable String categoryId) {
-        categoryWriteApi.useInitialCategory(categoryId);
-        return ResponseEntity.ok(ApiResponse.ok(null));
     }
 
     @GetMapping("/merchant-assignments")
@@ -167,20 +198,10 @@ public class CategoryController {
         return ResponseEntity.ok(ApiResponse.ok(merchantCategoryQueryApi.getByMerchant(merchantId)));
     }
 
-    @PostMapping("/merchant-assignments")
-    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_ADOPTION,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
-    public ResponseEntity<ApiResponse<MerchantCategoryDto>> createMerchantAssignment(
-            @RequestParam String merchantId,
-            @RequestParam String categoryId) {
-        return ResponseEntity.ok(ApiResponse.ok(merchantCategoryWriteApi.createMerchantAssignment(merchantId, categoryId)));
-    }
-
-    @PutMapping("/merchant-assignments")
-    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_ADOPTION,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
-    public ResponseEntity<ApiResponse<MerchantCategoryDto>> updateMerchantAssignment(
-            @RequestBody MerchantCategoryDto request) {
-        return ResponseEntity.ok(ApiResponse.ok(merchantCategoryWriteApi.updateMerchantAssignment(request)));
-    }
+    // Commit 4/7 (2c): POST/PUT /merchant-assignments và
+    // /{id}/use-initial đã gỡ dứt điểm ở Backend (mô hình adopt chấm
+    // dứt, thay bằng copy-customize); FE thay caller ở Commit 6. GET
+    // assignments giữ lại và ép phạm vi actor ở service.
 
     // LOCAL-CAT-01: Category sort allowlist. ManagePage.parseSort only allows
     // joinedAt/effectiveFrom/effectiveTo, none of which exist on Category, so it

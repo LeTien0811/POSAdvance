@@ -34,7 +34,8 @@ class CategoryDependencyCommit2aTest {
             mock(ProductCategoryDependencyApi.class);
     private final CurrentActorContextProvider actors = mock(CurrentActorContextProvider.class);
     private final CategoryQueryApiImpl query =
-            new CategoryQueryApiImpl(categories, dependencies, actors);
+            new CategoryQueryApiImpl(categories, dependencies, actors,
+            mock(com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi.class));
 
     @Test
     void findSummariesByIdsEmptyGuardNeverQueries() {

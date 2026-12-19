@@ -14,9 +14,24 @@ import org.springframework.data.domain.Pageable;
 
 public interface CategoryQueryApi  {
 
-    // Tim tat ca cac category bao gom Hẹ Thong Va Cho Merchant -> Chi trong merchant
+    /**
+     * Danh sách Customer theo ma trận WorkingContext (Commit 4/7, 2c,
+     * mục 4.2/4.3): GROUP chỉ đọc (lọc Merchant con thuộc Group qua
+     * {@code merchantId}, tab SYSTEM chưa chọn Merchant con thì
+     * productCount null, tab MERCHANT chưa chọn bị 400), MERCHANT thấy
+     * SYSTEM ACTIVE + riêng của mình, STORE chỉ đọc SYSTEM ACTIVE +
+     * riêng ACTIVE của Merchant chủ quản. {@code source} là
+     * SYSTEM|MERCHANT hoặc null (cả hai theo ma trận); lọc context
+     * trước phân trang, tìm kiếm literal locate(). Ngoài GROUP,
+     * {@code merchantId} client gửi bị bỏ qua (không tin tenant client
+     * khai).
+     */
+    Page<CategoryResponse> search(String keyword, String status, String source,
+                                  String merchantId, Pageable pageable);
+
+    /** Tương thích caller cũ: danh sách không lọc status/nguồn. */
     Page<CategoryResponse> searchForMerchant(String keyWork, Pageable pageAble);
-    
+
     // Danh sách/CRUD Category SYSTEM ở SystemCategoryApi (Commit 3/7, 2b).
 
     List<String>  findCategoryIdsByActivityCode(String activityCode);
@@ -73,6 +88,14 @@ public interface CategoryQueryApi  {
     void validateCategoryAccess(String categoryId, String merchantId);
 
     boolean existsById(String categoryId);
-    // xem chi tiet category
+
+    /** Chi tiết theo ma trận WorkingContext; Merchant khác trả 404. */
     CategoryResponse detail(String categoryId);
+
+    /**
+     * Chi tiết kèm lọc Merchant con khi GROUP (productCount theo đúng
+     * Merchant con đã validate thuộc Group; chưa chọn thì Category
+     * SYSTEM có productCount null).
+     */
+    CategoryResponse detail(String categoryId, String merchantId);
 }

@@ -19,20 +19,39 @@ import java.util.Optional;
 public interface CategoryRepository extends JpaRepository<Category, String>,
           JpaSpecificationExecutor<Category> {
 
-     // Commit 1 Category dot 1: ownership doc tu owner_merchant_id, khong
-     // con join assignment ownership/adopt. Merchant thay Category SYSTEM
-     // dung chung + Category rieng cua dung Merchant do.
+     // Danh sách Customer theo WorkingContext (Commit 4/7, 2c, mục
+     // 4.2/4.3): lọc context + status + nguồn SYSTEM|MERCHANT TRƯỚC
+     // phân trang, tìm kiếm literal locate() trên name/code/description
+     // (keyword đã trim + lower ở service, %/_ không thành wildcard).
+     // SYSTEM chỉ ACTIVE ở đường Customer; Category riêng lọc đúng
+     // ownerMerchantId đã validate (Merchant của context, hoặc Merchant
+     // con thuộc Group), ownActiveOnly=true cho ngữ cảnh STORE.
+     // includeSystem/includeOwn do service suy từ ma trận + tab nguồn;
+     // ownerMerchantId null khi GROUP chưa chọn Merchant con thì nhánh
+     // riêng không khớp dòng nào.
      @Query("""
-               select c
-               from Category c
-               where (c.initialCategory = true or c.ownerMerchantId = :merchantId)
-                 and (cast(:keyword as string) is null
-                      or lower(c.name) like lower(concat('%', cast(:keyword as string), '%')) escape '\\'
-                      or lower(c.code) like lower(concat('%', cast(:keyword as string), '%')) escape '\\')
+               select c from Category c
+               where (cast(:keyword as string) is null
+                      or locate(cast(:keyword as string), lower(c.name)) > 0
+                      or locate(cast(:keyword as string), lower(c.code)) > 0
+                      or locate(cast(:keyword as string),
+                                lower(coalesce(c.description, ''))) > 0)
+                 and (cast(:status as string) is null
+                      or c.status = cast(:status as string))
+                 and ((:includeSystem = true
+                       and c.initialCategory = true and c.status = 'ACTIVE')
+                      or (:includeOwn = true
+                          and c.initialCategory = false
+                          and c.ownerMerchantId = cast(:ownerMerchantId as string)
+                          and (:ownActiveOnly = false or c.status = 'ACTIVE')))
                """)
-     Page<Category> searchForMerchant(
-               @Param("merchantId") String merchantId,
+     Page<Category> searchForContext(
+               @Param("ownerMerchantId") String ownerMerchantId,
+               @Param("includeSystem") boolean includeSystem,
+               @Param("includeOwn") boolean includeOwn,
+               @Param("ownActiveOnly") boolean ownActiveOnly,
                @Param("keyword") String keyword,
+               @Param("status") String status,
                Pageable pageable);
 
      // Danh sách SYSTEM (Commit 3/7, 2b): tìm kiếm literal locate()

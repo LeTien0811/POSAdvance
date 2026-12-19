@@ -31,13 +31,14 @@ class CategoryScopeSecurityTest {
     private final ProductCategoryDependencyApi productAssignments = mock(ProductCategoryDependencyApi.class);
     private final CurrentActorContextProvider actors = mock(CurrentActorContextProvider.class);
     private final CategoryQueryApiImpl query = new CategoryQueryApiImpl(categories, productAssignments,
-            actors);
+            actors, mock(com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi.class));
     private final ProductCategoryDependencyApi productCategoryApi = mock(ProductCategoryDependencyApi.class);
 
     private final CategoryWriteApiWriteImpl write = new CategoryWriteApiWriteImpl(
             categories,
             actors,
-            productCategoryApi);
+            productCategoryApi,
+            mock(CategoryAuditWriter.class));
 
     private CurrentActorContext actor(String merchantId) {
         return new CurrentActorContext("MERCHANT", "subject-1", "member-1", merchantId,
@@ -86,7 +87,7 @@ class CategoryScopeSecurityTest {
     void updateOtherMerchantCategoryLooksNotFound() {
         when(actors.current()).thenReturn(actor("merchant-1"));
         when(categories.findByCategoryIdForUpdate("cat-1")).thenReturn(Optional.of(merchantCategory()));
-        var request = new ManagerCategoryMerchantRequest(null, null, "New name", null, null, null);
+        var request = new ManagerCategoryMerchantRequest(null, null, "New name", null, null, null, 0L);
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> write.updateCategory(request, "cat-1"));
         assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());

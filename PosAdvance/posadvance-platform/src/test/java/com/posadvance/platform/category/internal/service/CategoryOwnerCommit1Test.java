@@ -45,9 +45,11 @@ class CategoryOwnerCommit1Test {
             mock(ProductCategoryDependencyApi.class);
     private final CurrentActorContextProvider actors = mock(CurrentActorContextProvider.class);
     private final CategoryQueryApiImpl query =
-            new CategoryQueryApiImpl(categories, productAssignments, actors);
+            new CategoryQueryApiImpl(categories, productAssignments, actors,
+                    mock(com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi.class));
     private final CategoryWriteApiWriteImpl write = new CategoryWriteApiWriteImpl(
-            categories, actors, mock(ProductCategoryDependencyApi.class));
+            categories, actors, mock(ProductCategoryDependencyApi.class),
+            mock(CategoryAuditWriter.class));
 
     private CurrentActorContext actor() {
         return new CurrentActorContext(
@@ -84,7 +86,8 @@ class CategoryOwnerCommit1Test {
 
         // Đọc danh sách + chi tiết ngay sau tạo qua owner_merchant_id.
         Category own = ownCategory();
-        when(categories.searchForMerchant(eq("merchant-1"), isNull(), any()))
+        when(categories.searchForContext(eq("merchant-1"), eq(true), eq(true),
+                eq(false), isNull(), isNull(), any()))
                 .thenReturn(new PageImpl<>(List.of(own), PageRequest.of(0, 10), 1));
         when(productAssignments.countProductsByCategoryIdsForMerchant("merchant-1", List.of("cat-own")))
                 .thenReturn(java.util.Map.of());
@@ -122,16 +125,12 @@ class CategoryOwnerCommit1Test {
     }
 
     @Test
-    void useInitialIsNoOpAndNeverInsertsAdopt() {
-        when(actors.current()).thenReturn(actor());
-        Category system = Category.builder().categoryId("cat-sys").code("SYS_FOOD")
-                .name("Hệ thống").status("ACTIVE").initialCategory(true).build();
-        when(categories.findByCategoryId("cat-sys")).thenReturn(Optional.of(system));
-
-        write.useInitialCategory("cat-sys");
-
-        verify(categories, never()).save(any());
-        verify(categories, never()).saveAndFlush(any());
+    void useInitialEndpointRemovedInCommit4() {
+        // Commit 4/7 (2c): use-initial gỡ dứt điểm ở Backend, thay
+        // bằng copy-customize; không còn method trên WriteApi.
+        assertThrows(NoSuchMethodException.class, () ->
+                com.posadvance.platform.category.api.CategoryWriteApi.class
+                        .getMethod("useInitialCategory", String.class));
     }
 
     @Test

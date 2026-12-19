@@ -4,7 +4,6 @@ import com.posadvance.platform.category.api.CategoryQueryApi;
 import com.posadvance.platform.category.api.SystemCategoryApi;
 import com.posadvance.platform.category.api.CategoryWriteApi;
 import com.posadvance.platform.category.api.MerchantCategoryAssignmentQueryApi;
-import com.posadvance.platform.category.api.MerchantCategoryAssignmentWriteApi;
 import com.posadvance.platform.common.exception.BusinessException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -30,14 +29,13 @@ class CategoryControllerSortTest {
             queryApi,
             mock(SystemCategoryApi.class),
             mock(CategoryWriteApi.class),
-            mock(MerchantCategoryAssignmentQueryApi.class),
-            mock(MerchantCategoryAssignmentWriteApi.class));
+            mock(MerchantCategoryAssignmentQueryApi.class));
 
     private Pageable captureMerchantPageable(String sort, int page, int size) {
-        when(queryApi.searchForMerchant(any(), any())).thenReturn(Page.empty());
-        controller.search(null, page, size, sort);
+        when(queryApi.search(any(), any(), any(), any(), any())).thenReturn(Page.empty());
+        controller.search(null, null, null, null, page, size, sort);
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(queryApi).searchForMerchant(isNull(), captor.capture());
+        verify(queryApi).search(isNull(), isNull(), isNull(), isNull(), captor.capture());
         return captor.getValue();
     }
 
@@ -58,7 +56,7 @@ class CategoryControllerSortTest {
     @Test
     void arbitrarySortFieldIsRejectedWithBadField() {
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> controller.search(null, 0, 10, "joinedAt,asc"));
+                () -> controller.search(null, null, null, null, 0, 10, "joinedAt,asc"));
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
         assertEquals("BAD_FIELD", ex.getMessage());
     }

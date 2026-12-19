@@ -3,12 +3,12 @@ package com.posadvance.platform.category.internal.service;
 import com.posadvance.platform.category.api.CategoryQueryApi;
 import com.posadvance.platform.category.api.dto.CategoryResponse;
 import com.posadvance.platform.category.api.dto.CategorySummaryView;
-import com.posadvance.platform.category.api.enums.ScopeEnum;
 import com.posadvance.platform.category.internal.entity.Category;
 import com.posadvance.platform.category.internal.repository.CategoryRepository;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
 import com.posadvance.platform.product.api.ProductCategoryDependencyApi;
 import com.posadvance.platform.product.api.spi.CategoryLookupSpi;
 
@@ -39,50 +39,176 @@ public class CategoryQueryApiImpl implements CategoryQueryApi {
     private final CategoryRepository repository;
     private final ProductCategoryDependencyApi productCategoryDependencyApi;
     private final CurrentActorContextProvider catProvider;
+    private final OrganizationBranchApi organizationBranchApi;
 
     @Override
-    public Page<CategoryResponse> searchForMerchant(String search, Pageable pageAble) {
-        CurrentActorContext currentActor = catProvider.current();
-        requireMerchantActor(currentActor);
+    public Page<CategoryResponse> search(String search, String status, String source,
+                                         String merchantId, Pageable pageAble) {
+        CategoryWorkingContext context = CategoryWorkingContext.resolve(catProvider.current());
         String keyword = normalizeKeyword(search);
+        String statusFilter = normalizeStatusFilter(status);
+        String sourceFilter = normalizeSourceFilter(source);
 
-        Page<Category> found = repository.searchForMerchant(currentActor.merchantId(), keyword, pageAble);
+        // Ma trận mục 4.2: ownerMerchantId là Merchant mà Category
+        // riêng + productCount được tính theo; countMerchantId null
+        // nghĩa productCount null (GROUP tab SYSTEM chưa chọn con).
+        String ownerMerchantId;
+        String countMerchantId;
+        boolean includeSystem = !"MERCHANT".equals(sourceFilter);
+        boolean includeOwn = !"SYSTEM".equals(sourceFilter);
+        boolean ownActiveOnly = context.isStore();
+        if (context.isGroup()) {
+            String childMerchantId = resolveGroupChildMerchant(context, merchantId);
+            if (childMerchantId == null && "MERCHANT".equals(sourceFilter)) {
+                // Tab doanh nghiệp ở GROUP phải chọn Merchant con mới
+                // nạp danh sách riêng; không tự chọn Merchant đầu tiên.
+                throw new BusinessException(
+                        "Chọn một doanh nghiệp thuộc Nhóm để xem danh mục riêng của doanh nghiệp đó.",
+                        HttpStatus.BAD_REQUEST, "CATEGORY_MERCHANT_FILTER_REQUIRED");
+            }
+            ownerMerchantId = childMerchantId;
+            countMerchantId = childMerchantId;
+            includeOwn = includeOwn && childMerchantId != null;
+        } else {
+            // MERCHANT/STORE: Merchant từ WorkingContext đã xác thực,
+            // bỏ qua merchantId client gửi.
+            ownerMerchantId = context.merchantId();
+            countMerchantId = context.merchantId();
+        }
+
+        // Lọc context/status/nguồn/keyword trong SQL trước phân trang.
+        Page<Category> found = repository.searchForContext(
+                ownerMerchantId, includeSystem, includeOwn, ownActiveOnly,
+                keyword, statusFilter, pageAble);
         List<String> cateIds = found.getContent().stream()
                 .map(Category::getCategoryId)
                 .toList();
 
-        // productCount = Product ACTIVE của đúng Merchant (Commit 2a):
-        // một query GROUP BY qua contract Product trên assignment
-        // canonical, guard rỗng trong implementation, không đếm xuyên
-        // tenant như cách gom assignment cũ, zero N+1 theo trang.
-        Map<String, Long> productCountByCategoryId = productCategoryDependencyApi
-                .countProductsByCategoryIdsForMerchant(currentActor.merchantId(), cateIds);
+        // productCount = Product ACTIVE của đúng Merchant (một query
+        // GROUP BY qua contract Product, guard rỗng trong
+        // implementation, zero N+1); chưa có Merchant để đếm thì null
+        // và không bắn query đếm.
+        Map<String, Long> counted = countMerchantId == null
+                ? Map.of()
+                : productCategoryDependencyApi.countProductsByCategoryIdsForMerchant(
+                        countMerchantId, cateIds);
+        Map<String, Long> productCountByCategoryId = counted == null ? Map.of() : counted;
 
-        return found.map(category -> toCategoryResponse(
+        return found.map(category -> context.toResponse(
                 category,
-                currentActor.merchantId(),
-                productCountByCategoryId.getOrDefault(category.getCategoryId(), 0L)));
+                countMerchantId == null ? null
+                        : productCountByCategoryId.getOrDefault(
+                                category.getCategoryId(), 0L)));
+    }
+
+    @Override
+    public Page<CategoryResponse> searchForMerchant(String search, Pageable pageAble) {
+        return search(search, null, null, null, pageAble);
     }
 
     @Override
     public CategoryResponse detail(String categoryId) {
+        return detail(categoryId, null);
+    }
+
+    @Override
+    public CategoryResponse detail(String categoryId, String merchantId) {
         if (categoryId == null || categoryId.isBlank()) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
-        CurrentActorContext actor = catProvider.current();
-        requireMerchantActor(actor);
-        Category category = repository.findByCategoryId(categoryId)
+        CategoryWorkingContext context = CategoryWorkingContext.resolve(catProvider.current());
+        Category category = repository.findByCategoryId(categoryId.trim())
                 .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
-        // No existence leak across tenants: another Merchant's category
-        // looks exactly like a missing one.
-        if (!category.isInitialCategory()
-                && !actor.merchantId().equals(category.getOwnerMerchantId())) {
+        requireVisible(context, category);
+
+        // Merchant để đếm productCount: GROUP theo Merchant con đã
+        // validate (chưa chọn + Category SYSTEM -> null; Category
+        // riêng thì đếm theo chính Merchant sở hữu thuộc Group),
+        // MERCHANT/STORE theo Merchant của WorkingContext.
+        String countMerchantId;
+        if (context.isGroup()) {
+            String childMerchantId = resolveGroupChildMerchant(context, merchantId);
+            countMerchantId = childMerchantId != null ? childMerchantId
+                    : (category.isInitialCategory() ? null : category.getOwnerMerchantId());
+        } else {
+            countMerchantId = context.merchantId();
+        }
+        Long productCount = null;
+        if (countMerchantId != null) {
+            Map<String, Long> counts = productCategoryDependencyApi
+                    .countProductsByCategoryIdsForMerchant(
+                            countMerchantId, List.of(category.getCategoryId()));
+            productCount = counts == null ? 0L
+                    : counts.getOrDefault(category.getCategoryId(), 0L);
+        }
+        return context.toResponse(category, productCount);
+    }
+
+    /**
+     * Hiển thị theo ma trận: SYSTEM chỉ ACTIVE ở đường Customer;
+     * Category riêng chỉ Merchant sở hữu (MERCHANT mọi trạng thái,
+     * STORE chỉ ACTIVE) hoặc Merchant con thuộc Group. Ngoài phạm vi
+     * trả 404 như không tồn tại (anti-enumeration).
+     */
+    private void requireVisible(CategoryWorkingContext context, Category category) {
+        if (category.isInitialCategory()) {
+            if (!"ACTIVE".equals(category.getStatus())) {
+                throw new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND);
+            }
+            return;
+        }
+        boolean visible;
+        if (context.isGroup()) {
+            visible = organizationBranchApi.findActiveMerchantIdsInGroup(context.groupId())
+                    .contains(category.getOwnerMerchantId());
+        } else if (context.isStore()) {
+            visible = context.merchantId().equals(category.getOwnerMerchantId())
+                    && "ACTIVE".equals(category.getStatus());
+        } else {
+            visible = context.merchantId().equals(category.getOwnerMerchantId());
+        }
+        if (!visible) {
             throw new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND);
         }
-        long productCount = productCategoryDependencyApi
-                .countProductsByCategoryIdsForMerchant(actor.merchantId(), List.of(categoryId))
-                .getOrDefault(categoryId, 0L);
-        return toCategoryResponse(category, actor.merchantId(), productCount);
+    }
+
+    /**
+     * Merchant con được lọc ở GROUP là bộ lọc client chọn, không phải
+     * tenant claim: bắt buộc thuộc Group của WorkingContext (qua API
+     * module Merchant sở hữu), ngoài Group trả 404 không lộ tồn tại.
+     */
+    private String resolveGroupChildMerchant(CategoryWorkingContext context, String merchantId) {
+        if (merchantId == null || merchantId.isBlank()) {
+            return null;
+        }
+        String childMerchantId = merchantId.trim();
+        if (!organizationBranchApi.findActiveMerchantIdsInGroup(context.groupId())
+                .contains(childMerchantId)) {
+            throw new BusinessException("CATEGORY_MERCHANT_NOT_FOUND", HttpStatus.NOT_FOUND);
+        }
+        return childMerchantId;
+    }
+
+    private String normalizeStatusFilter(String status) {
+        if (status == null || status.isBlank()) {
+            return null;
+        }
+        String normalized = status.trim().toUpperCase(Locale.ROOT);
+        if (!"ACTIVE".equals(normalized) && !"INACTIVE".equals(normalized)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        return normalized;
+    }
+
+    private String normalizeSourceFilter(String source) {
+        if (source == null || source.isBlank()) {
+            return null;
+        }
+        String normalized = source.trim().toUpperCase(Locale.ROOT);
+        if (!"SYSTEM".equals(normalized) && !"MERCHANT".equals(normalized)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        return normalized;
     }
 
     @Override
@@ -220,27 +346,9 @@ public class CategoryQueryApiImpl implements CategoryQueryApi {
         if (search == null || search.isBlank()) {
             return null;
         }
-        // Escape LIKE wildcards; repository declares ESCAPE '\\'.
-        return search.trim().toLowerCase(Locale.ROOT)
-                .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
-    }
-
-    private CategoryResponse toCategoryResponse(Category category, String merchantId, long productCount) {
-        return CategoryResponse.builder()
-                .categoryId(category.getCategoryId())
-                .code(category.getCode())
-                .scope(category.isInitialCategory() ? ScopeEnum.SYSTEM : ScopeEnum.MERCHANT)
-                .merchantId(category.isInitialCategory() ? null : category.getOwnerMerchantId())
-                .activityCode(category.getActivityCode())
-                .name(category.getName())
-                .description(category.getDescription())
-                .status(category.getStatus())
-                .sortOrder(category.getSortOrder())
-                .version(category.getVersion())
-                .productCount(productCount)
-                .createdAt(category.getCreatedAt())
-                .updatedAt(category.getUpdatedAt())
-                .build();
+        // locate() literal trong repository: %/_ của từ khóa là ký tự
+        // thường, không escape kiểu LIKE.
+        return search.trim().toLowerCase(Locale.ROOT);
     }
 
 }

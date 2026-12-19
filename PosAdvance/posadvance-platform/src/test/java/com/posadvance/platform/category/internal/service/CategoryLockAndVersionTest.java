@@ -27,7 +27,7 @@ class CategoryLockAndVersionTest {
     private final CurrentActorContextProvider actorProvider = mock(CurrentActorContextProvider.class);
     private final CategoryWriteApiWriteImpl service = new CategoryWriteApiWriteImpl(
             categoryRepository, actorProvider,
-            mock(ProductCategoryDependencyApi.class));
+            mock(ProductCategoryDependencyApi.class), mock(CategoryAuditWriter.class));
 
     private Category category(String status, boolean initial, long version) {
         return Category.builder()

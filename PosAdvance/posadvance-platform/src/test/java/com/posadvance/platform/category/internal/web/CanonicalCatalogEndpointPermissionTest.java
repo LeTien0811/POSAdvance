@@ -41,7 +41,16 @@ class CanonicalCatalogEndpointPermissionTest {
         assertTrue(actions(CategoryController.class, "create").contains("CATEGORY_CREATE"));
         assertTrue(actions(ProductController.class, "create").contains("PRODUCT_CREATE"));
         assertFalse(actions(CategoryController.class, "inActive").contains("CATEGORY_CREATE"));
-        assertFalse(actions(CategoryController.class, "useInitialCategory").contains("CATEGORY_CREATE"));
+        // Commit 4/7 (2c): use-initial + POST/PUT merchant-assignments
+        // đã gỡ; copy-customize/status theo CATEGORY_MANAGE song song legacy.
+        assertTrue(actions(CategoryController.class, "copyCustomize").contains("CATEGORY_MANAGE"));
+        assertFalse(actions(CategoryController.class, "copyCustomize").contains("CATEGORY_READ"));
+        assertTrue(actions(CategoryController.class, "changeStatus").contains("CATEGORY_MANAGE"));
+        assertFalse(actions(CategoryController.class, "changeStatus").contains("CATEGORY_READ"));
+        assertTrue(java.util.Arrays.stream(CategoryController.class.getDeclaredMethods())
+                .noneMatch(m -> m.getName().equals("useInitialCategory")
+                        || m.getName().equals("createMerchantAssignment")
+                        || m.getName().equals("updateMerchantAssignment")));
         assertFalse(actions(ProductController.class, "deactivate").contains("PRODUCT_CREATE"));
         assertFalse(actions(ProductController.class, "adoptTemplate").contains("PRODUCT_CREATE"));
         assertTrue(actions(CategoryController.class, "update").contains("CATEGORY_MANAGEMENT"));

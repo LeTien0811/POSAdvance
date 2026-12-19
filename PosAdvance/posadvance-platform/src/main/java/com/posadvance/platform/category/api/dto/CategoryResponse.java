@@ -25,7 +25,18 @@ public class CategoryResponse {
     private String status;
     private Integer sortOrder;
     private Long version;
-    private long productCount;
+    // Product ACTIVE của đúng Merchant theo WorkingContext (Commit
+    // 4/7, 2c): null khi GROUP xem tab SYSTEM mà chưa chọn Merchant
+    // con (FE ẩn cột/hiện "—"), không tự chọn Merchant đầu tiên.
+    private Long productCount;
+    // Cờ Backend tính theo ma trận WorkingContext (mục 4.2): FE chỉ
+    // phản ánh, không tự suy quyền ghi từ scope/merchantId client.
+    private boolean editable;
+    private boolean copyable;
+    private boolean statusEditable;
+    private String disabledReason;
+    // Chỉ có ở response copy-customize: số Product duy nhất đã chuyển.
+    private Integer movedProductCount;
     private String createdByMembershipId;
     private String updatedByMembershipId;
     private LocalDateTime createdAt;

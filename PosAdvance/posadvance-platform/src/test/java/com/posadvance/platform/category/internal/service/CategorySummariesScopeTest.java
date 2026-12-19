@@ -26,7 +26,8 @@ class CategorySummariesScopeTest {
             mock(ProductCategoryDependencyApi.class);
     private final CurrentActorContextProvider actors = mock(CurrentActorContextProvider.class);
     private final CategoryQueryApiImpl query =
-            new CategoryQueryApiImpl(categories, productAssignments, actors);
+            new CategoryQueryApiImpl(categories, productAssignments, actors,
+            mock(com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi.class));
 
     @Test
     void summariesExcludeOtherMerchantCategory() {

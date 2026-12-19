@@ -635,10 +635,17 @@ export class RoleManagementPage {
     this.code.set(role?.code ?? '');
     this.name.set(role?.name ?? '');
     this.description.set(role?.description ?? '');
-    // Quyền PROTECTED/capability chưa chọn được chọn sẵn nhưng vô hiệu hóa
-    // kèm lý do: sửa metadata Backend giữ nguyên, sao chép Backend loại ra.
+    // Sửa metadata: quyền PROTECTED/capability chưa chọn được chọn sẵn nhưng
+    // vô hiệu hóa kèm lý do để Backend giữ nguyên link hiện hữu. Sao chép:
+    // bỏ chọn sẵn các quyền không cấp được (PROTECTED/capability chưa bật)
+    // nhưng vẫn hiện trong catalog kèm lý do, tránh hiểu nhầm bản sao sẽ
+    // mang theo quyền ngoài trần của actor.
     const existing = role?.permissions ?? [];
-    this.selectedIds.set(existing.map((permission) => permission.permissionId));
+    this.selectedIds.set(
+      existing
+        .filter((permission) => mode !== 'copy' || this.canSelectPermission(permission))
+        .map((permission) => permission.permissionId),
+    );
     this.originalIds.set(existing.map((permission) => permission.permissionId));
     this.originalGrantableIds.set(
       existing

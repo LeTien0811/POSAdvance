@@ -17,6 +17,10 @@ public class RoleChangeAudit {
     @GeneratedValue(strategy = GenerationType.UUID)
     private String auditId;
 
+    // Audit ở WorkingContext GROUP không có Merchant đích: merchantId null,
+    // groupId là phạm vi tổ chức của bản ghi (V5_134). Audit Merchant/Store
+    // vẫn ghi merchantId như cũ; DB chặn cả hai cùng null.
+    @Column(nullable = true)
     private String merchantId;
 
     private String groupId;

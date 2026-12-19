@@ -195,7 +195,7 @@ describe('RoleManagementPage (customer role theo WorkingContext)', () => {
     expect(api.listRoles).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 }));
   });
 
-  it('sao chép: quyền PROTECTED/capability chọn sẵn, vô hiệu hóa kèm lý do, banner bản sao giữ sau load', () => {
+  it('sao chép: quyền PROTECTED/capability bỏ chọn sẵn, vô hiệu hóa kèm lý do, banner bản sao giữ sau load', () => {
     const protectedPerm = permission({
       permissionId: 'perm-protected',
       code: 'MEMBER_ROLE_MANAGE',
@@ -232,7 +232,7 @@ describe('RoleManagementPage (customer role theo WorkingContext)', () => {
     );
 
     component.openCopy(template);
-    expect(component.selectedIds()).toEqual(['perm-1', 'perm-protected', 'perm-capability']);
+    expect(component.selectedIds()).toEqual(['perm-1']);
     expect(component.catalog().map((p) => p.permissionId)).toContain('perm-protected');
     expect(component.permissionReason(protectedPerm)).toContain('chủ sở hữu');
     expect(component.permissionReason(capabilityPerm)).toContain('Kế toán');

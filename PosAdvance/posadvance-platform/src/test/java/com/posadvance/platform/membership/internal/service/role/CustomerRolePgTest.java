@@ -1,6 +1,7 @@
 package com.posadvance.platform.membership.internal.service.role;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.InputStream;
@@ -132,11 +133,29 @@ class CustomerRolePgTest {
                 CREATE TABLE membership_schema.member_working_renewal (
                     role_id text, status text)
                 """);
+        // Schema audit toi thieu dung trang thai truoc V5_134: merchant_id
+        // NOT NULL (V5_13), group_id da co (V5_37).
+        jdbc.execute("""
+                CREATE TABLE authorization_schema.role_change_audit (
+                    audit_id text PRIMARY KEY, merchant_id text NOT NULL,
+                    group_id text, actor_membership_id text, action text NOT NULL,
+                    before_state jsonb NOT NULL DEFAULT '{}',
+                    after_state jsonb NOT NULL DEFAULT '{}',
+                    correlation_id text NOT NULL,
+                    created_at timestamptz NOT NULL DEFAULT now())
+                """);
     }
 
     private void runMigrationV5133(JdbcTemplate jdbc) throws Exception {
         try (InputStream in = getClass().getResourceAsStream(
                 "/db/migration/V5_133__member_role_permissions_and_merchant_owner_seed.sql")) {
+            jdbc.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+    }
+
+    private void runMigrationV5134(JdbcTemplate jdbc) throws Exception {
+        try (InputStream in = getClass().getResourceAsStream(
+                "/db/migration/V5_134__role_audit_group_scope_merchant_nullable.sql")) {
             jdbc.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
         }
     }
@@ -354,4 +373,46 @@ class CustomerRolePgTest {
                     uses.stream().map(use -> use.workingId()).toList());
         });
     }
+    @Test
+    void v5134AllowsGroupRoleAuditWithoutMerchantButRequiresScope() throws Exception {
+        withTempDb(jdbc -> {
+            runMigrationV5134(jdbc);
+            // Chay lai khong loi (constraint da ton tai thi bo qua).
+            runMigrationV5134(jdbc);
+
+            // Tao role tai WorkingContext GROUP: merchant_id NULL, group_id
+            // la pham vi to chuc dung nghia.
+            jdbc.update("""
+                    INSERT INTO authorization_schema.role_change_audit
+                        (audit_id, merchant_id, group_id, actor_membership_id,
+                         action, correlation_id)
+                    VALUES ('audit-group', NULL, 'g1', 'member-1',
+                            'ROLE_CREATE', 'corr-group')
+                    """);
+            assertEquals(1, count(jdbc, """
+                    SELECT count(*) FROM authorization_schema.role_change_audit
+                    WHERE audit_id = 'audit-group' AND merchant_id IS NULL
+                      AND group_id = 'g1'
+                    """));
+
+            // Audit Merchant cu van ghi merchant_id nhu truoc.
+            jdbc.update("""
+                    INSERT INTO authorization_schema.role_change_audit
+                        (audit_id, merchant_id, group_id, actor_membership_id,
+                         action, correlation_id)
+                    VALUES ('audit-merchant', 'm1', 'g1', 'member-1',
+                            'ROLE_CREATE', 'corr-merchant')
+                    """);
+
+            // Khong pham vi to chuc nao thi van bi chan.
+            assertThrows(Exception.class, () -> jdbc.update("""
+                    INSERT INTO authorization_schema.role_change_audit
+                        (audit_id, merchant_id, group_id, actor_membership_id,
+                         action, correlation_id)
+                    VALUES ('audit-no-scope', NULL, NULL, 'member-1',
+                            'ROLE_CREATE', 'corr-no-scope')
+                    """));
+        });
+    }
+
 }

@@ -135,7 +135,17 @@
             <div class="flex gap-2 flex-wrap">
               <button type="button" class="btn-sm border border-greyScale-200" (click)="openView(role)">Xem</button>
               @if (canManage() && role.copyable) {
-                <button type="button" class="btn-sm border border-greyScale-200" (click)="openCopy(role)">Sao chép</button>
+                <button
+                  type="button"
+                  class="btn-sm"
+                  [class.bg-primary-300]="role.sourceKind === 'SYSTEM_TEMPLATE'"
+                  [class.text-white]="role.sourceKind === 'SYSTEM_TEMPLATE'"
+                  [class.border]="role.sourceKind !== 'SYSTEM_TEMPLATE'"
+                  [class.border-greyScale-200]="role.sourceKind !== 'SYSTEM_TEMPLATE'"
+                  (click)="openCopy(role)"
+                >
+                  {{ role.sourceKind === 'SYSTEM_TEMPLATE' ? 'Sao chép tạo role mới' : 'Sao chép' }}
+                </button>
               }
               @if (canManage() && role.editable) {
                 <button type="button" class="btn-sm border border-greyScale-200" (click)="openEdit(role)">Sửa</button>
@@ -335,8 +345,8 @@
                           @if (selectedIds().includes(permission.permissionId) && editorMode() === 'edit') {
                             Quyền hiện hữu này được giữ nguyên khi sửa thông tin.
                           }
-                          @if (selectedIds().includes(permission.permissionId) && editorMode() === 'copy') {
-                            Quyền này sẽ không được đưa vào bản sao.
+                          @if (editorMode() === 'copy') {
+                            Quyền này đã được bỏ chọn và sẽ không được đưa vào bản sao.
                           }
                         </span>
                       }
@@ -352,6 +362,14 @@
       </div>
     }
 
+    @if (editorMode() === 'view' && canManage() && selected()?.copyable) {
+      <div class="flex justify-end gap-2 mt-5">
+        <button type="button" class="btn-md border border-greyScale-200" (click)="closeEditor()">Đóng</button>
+        <button type="button" class="btn-md bg-primary-300 text-white" (click)="openCopy(selected()!)">
+          Sao chép tạo role mới
+        </button>
+      </div>
+    }
     @if (canEditForm()) {
       <div class="flex justify-end gap-2 mt-5">
         <button type="button" class="btn-md border border-greyScale-200" (click)="closeEditor()">Hủy</button>

@@ -109,6 +109,10 @@ class WorkspaceViewControllerTest {
                 com.posadvance.platform.authorization.api.dto.permission.PermissionsResponse.builder()
                         .code("PRODUCT_CATALOG").status("ACTIVE")
                         .permissionScope(com.posadvance.platform.authorization.api.permission.PermissionScope.BUSINESS)
+                        .build(),
+                com.posadvance.platform.authorization.api.dto.permission.PermissionsResponse.builder()
+                        .code("MEMBER_ROLE_MANAGE").status("ACTIVE")
+                        .permissionScope(com.posadvance.platform.authorization.api.permission.PermissionScope.BUSINESS)
                         .build()));
 
         var result = controller.resolve(null, "STORE", "s1");
@@ -120,6 +124,10 @@ class WorkspaceViewControllerTest {
         assertTrue(result.views().stream().anyMatch(view -> view.id().equals("STORE_OVERVIEW")));
         assertTrue(result.views().stream().anyMatch(view -> view.id().equals("PRODUCTS")));
         assertTrue(result.views().stream().noneMatch(view -> view.id().equals("GROUP_WORKSPACE")));
+        // Quyền BUSINESS quản lý role phải còn ở context STORE để FE hiện
+        // nút Sao chép role mẫu (canManage), kèm READ suy ra từ MANAGE.
+        assertTrue(result.workingContext().permissions().contains("MEMBER_ROLE_MANAGE"));
+        assertTrue(result.workingContext().permissions().contains("MEMBER_ROLE_READ"));
     }
 
     @Test

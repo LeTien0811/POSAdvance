@@ -393,7 +393,13 @@ public class WorkspaceViewController {
                     || scope == com.posadvance.platform.authorization.api.permission.PermissionScope.MERCHANT;
             case "MERCHANT" -> scope == com.posadvance.platform.authorization.api.permission.PermissionScope.MERCHANT
                     || scope == com.posadvance.platform.authorization.api.permission.PermissionScope.BUSINESS;
-            case "STORE" -> scope == com.posadvance.platform.authorization.api.permission.PermissionScope.STORE;
+            // BUSINESS (MEMBER_*/MEMBER_ROLE_*) dùng chung mọi WorkingContext
+            // nghiệp vụ: ở STORE vẫn phải công bố MEMBER_ROLE_MANAGE/
+            // ROLE_MANAGEMENT để FE hiện thao tác sao chép/quản lý role STORE,
+            // khớp PermissionQueryApiImpl.allowedScopes(STORE). Backend vẫn
+            // enforce quyền + stewardship ở từng endpoint.
+            case "STORE" -> scope == com.posadvance.platform.authorization.api.permission.PermissionScope.STORE
+                    || scope == com.posadvance.platform.authorization.api.permission.PermissionScope.BUSINESS;
             default -> false;
         };
     }

@@ -55,12 +55,16 @@ describe('PromotionListApi contract 2b', () => {
   beforeEach(() => {
     calls = [];
     const record = (method: string) =>
-      (url: string, a?: unknown, _h?: unknown, o?: { context?: HttpContext }) => {
+      (url: string, a?: unknown, h?: unknown, o?: { context?: HttpContext }) => {
+        // ApiService.delete(path, headers, options): context ở tham số 3;
+        // get/post/put(path, params|body, headers, options): tham số 4.
+        const options = (method === 'DELETE' ? h : o) as
+          { context?: HttpContext } | undefined;
         calls.push({
           method, url,
           body: method === 'GET' || method === 'DELETE' ? undefined : a,
           params: method === 'GET' ? a : undefined,
-          context: o?.context,
+          context: options?.context,
         });
         return of({ data: method === 'GET'
           ? { content: [DRAFT], totalElements: 1 }

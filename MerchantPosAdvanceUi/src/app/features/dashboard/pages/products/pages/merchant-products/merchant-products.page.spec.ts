@@ -460,7 +460,8 @@ describe('MerchantProductsPage three contexts and guards', () => {
     });
     page.submitForm();
     expect(api.adoptCalls.length).toBe(0);
-    expect(page.formError()).toContain('SKU');
+    // SKU trống hợp lệ (Backend tự sinh); thiếu đơn vị cơ sở mới chặn.
+    expect(page.formError()).toContain('đơn vị cơ sở');
     page.formSku = 'CF-1';
     page.formBaseUomCode = 'LON';
     page.formVatCode = 'VAT_10';

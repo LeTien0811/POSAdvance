@@ -1,7 +1,7 @@
 import { HttpContext } from '@angular/common/http';
 import { WritableSignal, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Observable, Subject, of, throwError } from 'rxjs';
+import { Observable, Subject, firstValueFrom, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { WORKSPACE_CONTEXT_TARGET } from '../../../../../../core/auth-http-context';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
@@ -119,12 +119,16 @@ describe('PricingHubApi contract 2b', () => {
       return { data: 'ok' };
     };
     const record = (method: string) =>
-      (url: string, a?: unknown, _h?: unknown, o?: { context?: HttpContext }) => {
+      (url: string, a?: unknown, h?: unknown, o?: { context?: HttpContext }) => {
+        // ApiService.delete(path, headers, options): context ở tham số 3;
+        // get/post/put(path, params|body, headers, options): tham số 4.
+        const options = (method === 'DELETE' ? h : o) as
+          { context?: HttpContext } | undefined;
         calls.push({
           method, url,
           body: method === 'GET' || method === 'DELETE' ? undefined : a,
           params: method === 'GET' ? a : undefined,
-          context: o?.context,
+          context: options?.context,
         });
         return of(fixtureFor(method, url));
       };
@@ -233,7 +237,7 @@ describe('PricingHubApi contract 2b', () => {
     expect([...PRICING_BULK_PERMISSIONS]).toContain('BULK_PRICE_MANAGEMENT');
   });
 
-  it('targets/categories unwrap envelope and throw on bad shape', () => {
+  it('targets/categories unwrap envelope and throw on bad shape', async () => {
     let total = -1;
     api.childMerchants({ type: 'GROUP', id: 'g-1' }, 0, 100)
       .subscribe((page) => total = page.total);
@@ -243,29 +247,32 @@ describe('PricingHubApi contract 2b', () => {
       .subscribe((page) => categoryId = page.rows[0].categoryId);
     expect(categoryId).toBe('c-1');
     malformed = true;
-    expect(() => api.childMerchants(
-      { type: 'GROUP', id: 'g-1' }, 0, 100).subscribe())
-      .toThrow(INCOMPLETE_PAGE_LOAD);
-    expect(() => api.categories(WORKSPACE, 'MERCHANT', 0, 100).subscribe())
-      .toThrow();
+    await expect(firstValueFrom(api.childMerchants(
+      { type: 'GROUP', id: 'g-1' }, 0, 100)))
+      .rejects.toThrow(INCOMPLETE_PAGE_LOAD);
+    await expect(firstValueFrom(
+      api.categories(WORKSPACE, 'MERCHANT', 0, 100)))
+      .rejects.toThrow();
   });
 
-  it('bulk/schedule responses are validated, not blindly cast', () => {
+  it('bulk/schedule responses are validated, not blindly cast', async () => {
     let preview: BulkPreview | undefined;
     api.bulkPreview(WORKSPACE, { items: [] })
       .subscribe((value) => preview = value);
     expect(preview?.validCount).toBe(1);
     malformed = true;
-    expect(() => api.bulkPreview(WORKSPACE, { items: [] }).subscribe())
-      .toThrow('không đúng hợp đồng');
-    expect(() => api.bulkCommit(WORKSPACE, { items: [] }).subscribe())
-      .toThrow('không đúng hợp đồng');
-    expect(() => api.createSchedule(WORKSPACE, {
+    await expect(firstValueFrom(
+      api.bulkPreview(WORKSPACE, { items: [] })))
+      .rejects.toThrow('không đúng hợp đồng');
+    await expect(firstValueFrom(
+      api.bulkCommit(WORKSPACE, { items: [] })))
+      .rejects.toThrow('không đúng hợp đồng');
+    await expect(firstValueFrom(api.createSchedule(WORKSPACE, {
       productId: 'p-1', merchantProductId: 'p-1', unitCode: 'LON',
       pricingMode: 'MANUAL', baseSalePrice: 1,
       startsAt: '2026-12-20T08:00:00', endsAt: '2026-12-21T08:00:00',
       status: 'DRAFT',
-    }).subscribe()).toThrow('không đúng hợp đồng');
+    }))).rejects.toThrow('không đúng hợp đồng');
   });
 });
 

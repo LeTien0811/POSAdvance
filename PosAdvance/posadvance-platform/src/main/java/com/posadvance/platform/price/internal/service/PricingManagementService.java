@@ -1,7 +1,6 @@
 package com.posadvance.platform.price.internal.service;
 
 import com.posadvance.platform.authorization.api.AuthorizationApi;
-import com.posadvance.platform.authorization.api.dto.authorization.AuthorizationDecisionDto;
 import com.posadvance.platform.catalog.api.CatalogPermissions;
 import com.posadvance.platform.category.api.CategoryQueryApi;
 import com.posadvance.platform.common.exception.BusinessException;
@@ -675,7 +674,7 @@ public class PricingManagementService {
                 if (pricingAuditWriter != null) {
                     pricingAuditWriter.record(merchantId, request.storeId(), item.productId(),
                             unitCode, "STORE_BASE", "BULK", membershipId, item.currentPrice(),
-                            item.newPrice(), "VND", null, null, request.reason());
+                            item.newPrice(), "VND", (LocalDateTime) null, null, request.reason());
                 }
 
                 // Audit Trail
@@ -725,7 +724,7 @@ public class PricingManagementService {
                 if (pricingAuditWriter != null) {
                     pricingAuditWriter.record(merchantId, null, item.productId(),
                             unitCode, "MERCHANT_BASE", "BULK", membershipId, item.currentPrice(),
-                            item.newPrice(), "VND", null, null, request.reason());
+                            item.newPrice(), "VND", (LocalDateTime) null, null, request.reason());
                 }
 
                 // Audit Trail

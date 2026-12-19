@@ -36,11 +36,17 @@ export const PRICING_READ_PERMISSIONS = [
 ] as const;
 
 /**
- * Quyền ghi giá base/lịch: PRICING_MANAGE song song legacy
- * PRICE_MANAGEMENT/PRICE_SCHEDULING. Backend vẫn ép WorkingContext
- * cấp Chuỗi Kinh Doanh, Hệ Thống/Điểm ghi trả 403.
+ * Quyền ghi giá base khớp @RequirePermission Backend: chỉ
+ * PRICING_MANAGE song song legacy PRICE_MANAGEMENT (không gồm
+ * PRICE_SCHEDULING). Backend vẫn ép WorkingContext cấp Chuỗi
+ * Kinh Doanh, Hệ Thống/Điểm ghi trả 403.
  */
-export const PRICING_MANAGE_PERMISSIONS = [
+export const PRICING_BASE_PERMISSIONS = [
+  'PRICING_MANAGE', 'PRICE_MANAGEMENT',
+] as const;
+
+/** Quyền ghi lịch giá Backend: base + legacy PRICE_SCHEDULING. */
+export const PRICING_SCHEDULE_PERMISSIONS = [
   'PRICING_MANAGE', 'PRICE_MANAGEMENT', 'PRICE_SCHEDULING',
 ] as const;
 
@@ -152,20 +158,6 @@ export interface PricingMatrixRow {
     readonly isOverride: boolean;
     readonly priceSource: string | null;
   }> | null;
-}
-
-/** Chênh lệch đồng bộ giá hiện hữu (tab Đồng bộ giá). */
-export interface PricingSyncDiff {
-  readonly productId: string;
-  readonly productName: string;
-  readonly sku: string | null;
-  readonly storeId: string;
-  readonly storeName: string | null;
-  readonly currentStorePrice: number | null;
-  readonly sourceMerchantPrice: number | null;
-  readonly priceDifference: number | null;
-  readonly percentageDiff: number | null;
-  readonly hasPendingUpdate: boolean;
 }
 
 /** Danh mục chọn cho bộ lọc Category. */
@@ -293,6 +285,50 @@ function toPage<T>(payload: unknown): PricingPage<T> {
 
 function toItem<T>(payload: unknown): T {
   return unwrapData(payload) as T;
+}
+
+function contractError(what: string): Error {
+  return new Error('Backend trả ' + what + ' không đúng hợp đồng.');
+}
+
+/** Validate tối thiểu lịch giá trả về, không cast mù. */
+function toScheduleItem(payload: unknown): ScheduledPriceItem {
+  const data = unwrapData(payload);
+  if (!isRecord(data)
+    || typeof data['id'] !== 'string' || !data['id']
+    || typeof data['startsAt'] !== 'string' || !data['startsAt']
+    || typeof data['status'] !== 'string' || !data['status']) {
+    throw contractError('lịch giá');
+  }
+  return data as unknown as ScheduledPriceItem;
+}
+
+/** Validate tối thiểu kết quả xem trước bulk. */
+function toBulkPreview(payload: unknown): BulkPreview {
+  const data = unwrapData(payload);
+  if (!isRecord(data) || !Array.isArray(data['items'])
+    || typeof data['totalCount'] !== 'number'
+    || typeof data['validCount'] !== 'number'
+    || typeof data['invalidCount'] !== 'number') {
+    throw contractError('kết quả xem trước điều chỉnh hàng loạt');
+  }
+  return data as unknown as BulkPreview;
+}
+
+/** Validate tối thiểu kết quả áp dụng bulk. */
+function toBulkCommit(
+  payload: unknown,
+): { committedCount: number; message: string } {
+  const data = unwrapData(payload);
+  if (!isRecord(data)
+    || typeof data['committedCount'] !== 'number'
+    || typeof data['message'] !== 'string') {
+    throw contractError('kết quả điều chỉnh hàng loạt');
+  }
+  return {
+    committedCount: data['committedCount'],
+    message: data['message'],
+  };
 }
 
 function errorBody(error: unknown): Record<string, unknown> | null {
@@ -764,7 +800,7 @@ export class PricingHubApi {
   ): Observable<ScheduledPriceItem> {
     return this.api.post<unknown>('/api/v1/catalog/prices/schedules',
       payload, undefined, this.context(workspace))
-      .pipe(map((result) => toItem<ScheduledPriceItem>(result)));
+      .pipe(map(toScheduleItem));
   }
 
   /** Sửa lịch chưa chạy, expectedVersion bắt buộc trong payload. */
@@ -776,7 +812,7 @@ export class PricingHubApi {
     return this.api.put<unknown>(
       '/api/v1/catalog/prices/schedules/' + encodeURIComponent(scheduleId),
       payload, undefined, this.context(workspace))
-      .pipe(map((result) => toItem<ScheduledPriceItem>(result)));
+      .pipe(map(toScheduleItem));
   }
 
   /** Kích hoạt/hủy/dừng sớm lịch, expectedVersion bắt buộc. */
@@ -795,7 +831,7 @@ export class PricingHubApi {
       '/api/v1/catalog/prices/schedules/' + encodeURIComponent(scheduleId)
         + '/' + action + '?' + query.toString(),
       {}, undefined, this.context(workspace))
-      .pipe(map((result) => toItem<ScheduledPriceItem>(result)));
+      .pipe(map(toScheduleItem));
   }
 
   /** Xem trước bulk items (dry run), không ghi dữ liệu. */
@@ -805,7 +841,7 @@ export class PricingHubApi {
   ): Observable<BulkPreview> {
     return this.api.post<unknown>('/api/v1/pricing-management/bulk/preview',
       payload, undefined, this.context(workspace))
-      .pipe(map((result) => toItem<BulkPreview>(result)));
+      .pipe(map(toBulkPreview));
   }
 
   /** Áp dụng bulk items nguyên tử toàn lô. */
@@ -815,37 +851,7 @@ export class PricingHubApi {
   ): Observable<{ committedCount: number; message: string }> {
     return this.api.post<unknown>('/api/v1/pricing-management/bulk/commit',
       payload, undefined, this.context(workspace))
-      .pipe(map((result) =>
-        toItem<{ committedCount: number; message: string }>(result)));
-  }
-
-  /** Chênh lệch đồng bộ giá hiện hữu theo Điểm Kinh Doanh. */
-  syncDiffs(
-    workspace: PricingWorkspaceRef,
-    storeId: string,
-  ): Observable<readonly PricingSyncDiff[]> {
-    const params = storeId.trim() ? { storeId: storeId.trim() } : undefined;
-    return this.api
-      .get<unknown>('/api/v1/pricing-management/sync-diff', params,
-        undefined, this.context(workspace))
-      .pipe(map((payload) => {
-        const data = unwrapData(payload);
-        return Array.isArray(data) ? data as readonly PricingSyncDiff[] : [];
-      }));
-  }
-
-  /** Phê duyệt/từ chối đồng bộ giá hiện hữu. */
-  resolveSyncDiff(
-    workspace: PricingWorkspaceRef,
-    payload: {
-      readonly productId: string;
-      readonly storeId: string;
-      readonly action: 'APPROVE' | 'REJECT';
-      readonly overridePrice?: number;
-    },
-  ): Observable<unknown> {
-    return this.api.post<unknown>('/api/v1/pricing-management/sync-diff/resolve',
-      payload, undefined, this.context(workspace)).pipe(map(toItem));
+      .pipe(map(toBulkCommit));
   }
 
   /** Một trang danh mục chọn; nạp đủ bằng collectAllPages ở trang. */
@@ -863,7 +869,17 @@ export class PricingHubApi {
     return this.api
       .get<unknown>('/api/v1/categories', params, undefined,
         this.context(workspace))
-      .pipe(map((payload) => toPage<PricingCategoryOption>(payload)));
+      .pipe(map((payload) => {
+        const page = toPage<PricingCategoryOption>(payload);
+        // DTO Backend CategoryResponse dùng categoryId (không phải id).
+        for (const row of page.rows) {
+          if (!row || typeof row.categoryId !== 'string' || !row.categoryId
+            || typeof row.name !== 'string') {
+            throw new Error(INCOMPLETE_PAGE_LOAD);
+          }
+        }
+        return page;
+      }));
   }
 
   /** Chuỗi Kinh Doanh con khi đang ở Hệ Thống Kinh Doanh. */
@@ -891,13 +907,20 @@ export class PricingHubApi {
     size: number,
   ): Observable<PricingPage<WorkspaceTarget>> {
     return this.api
-      .get<{ items?: WorkspaceTarget[]; totalElements?: number }>(
+      .get<unknown>(
         '/api/v1/authorization/views/workspace-targets',
         { type, keyword: '', page, size },
         undefined, this.context(workspace))
-      .pipe(map((result) => ({
-        rows: result?.items ?? [],
-        total: result?.totalElements ?? 0,
-      })));
+      .pipe(map((payload) => {
+        const data = unwrapData(payload);
+        if (!isRecord(data) || !Array.isArray(data['items'])
+          || typeof data['totalElements'] !== 'number') {
+          throw new Error(INCOMPLETE_PAGE_LOAD);
+        }
+        return {
+          rows: data['items'] as readonly WorkspaceTarget[],
+          total: data['totalElements'],
+        };
+      }));
   }
 }

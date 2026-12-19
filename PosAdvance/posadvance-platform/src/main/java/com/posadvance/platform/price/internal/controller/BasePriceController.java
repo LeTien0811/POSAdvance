@@ -2,7 +2,6 @@ package com.posadvance.platform.price.internal.controller;
 
 import com.posadvance.platform.price.internal.service.PricePageables;
 
-import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.dto.ApiResponse;
 import com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders;
 import com.posadvance.platform.catalog.api.CatalogPermissions;
@@ -18,7 +17,6 @@ import com.posadvance.platform.price.internal.service.BasePriceService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

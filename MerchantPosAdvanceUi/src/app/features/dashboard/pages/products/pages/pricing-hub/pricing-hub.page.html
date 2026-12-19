@@ -67,8 +67,6 @@
         (click)="selectTab('SCHEDULED')">Lịch giá</button>
       <button type="button" [class.active]="tab() === 'MATRIX'"
         (click)="selectTab('MATRIX')">Ma trận Điểm Kinh Doanh</button>
-      <button type="button" [class.active]="tab() === 'SYNC_DIFF'"
-        (click)="selectTab('SYNC_DIFF')">Đồng bộ giá</button>
     </div>
     <form class="search" (ngSubmit)="submitSearch()">
       <input aria-label="Tìm kiếm sản phẩm" placeholder="Tìm tên, SKU, mã đơn vị"
@@ -314,7 +312,7 @@
               Sửa lịch
             </button>
           }
-          @if (canManage() && schedule.status === 'DRAFT') {
+          @if (canManageSchedule() && schedule.status === 'DRAFT') {
             <button class="btn-sm btn-secondary" type="button"
               (click)="scheduleAction(schedule.id, schedule.version, 'activate')"
               [disabled]="saving()">Kích hoạt</button>
@@ -322,12 +320,12 @@
               (click)="scheduleAction(schedule.id, schedule.version, 'cancel')"
               [disabled]="saving()">Hủy lịch</button>
           }
-          @if (canManage() && scheduleRunning(schedule)) {
+          @if (canManageSchedule() && scheduleRunning(schedule)) {
             <button class="btn-sm btn-secondary" type="button"
               (click)="scheduleAction(schedule.id, schedule.version, 'early-stop')"
               [disabled]="saving()">Dừng sớm</button>
           }
-          @if (canManage() && schedule.status === 'ACTIVE'
+          @if (canManageSchedule() && schedule.status === 'ACTIVE'
             && !scheduleRunning(schedule)
             && schedule.displayStatus !== 'EXPIRED') {
             <button class="btn-sm btn-secondary" type="button"
@@ -362,7 +360,7 @@
       <ng-template pTemplate="header"><tr>
         <th>Sản phẩm / Đơn vị</th><th>Giá Chuỗi Kinh Doanh</th>
         @for (storeId of matrixStoreIds(); track storeId) {
-          <th>Điểm Kinh Doanh</th>
+          <th>{{ matrixStoreName(storeId) }}</th>
         }
       </tr></ng-template>
       <ng-template pTemplate="body" let-row><tr>
@@ -386,55 +384,7 @@
         }
       </tr></ng-template>
       <ng-template pTemplate="emptymessage"><tr>
-        <td colspan="3" class="muted">Không có dữ liệu ma trận giá.</td>
-      </tr></ng-template>
-    </p-table>
-  } @else {
-    <div class="toolbar">
-      @if (!isStore()) {
-        <label class="child-filter">
-          Điểm Kinh Doanh
-          <select [ngModel]="syncStoreId()"
-            (ngModelChange)="selectSyncStore($event)"
-            aria-label="Chọn Điểm Kinh Doanh đồng bộ giá">
-            <option value="">Tất cả Điểm Kinh Doanh</option>
-            @for (store of storeOptions(); track store.id) {
-              <option [value]="store.id">{{ store.name }}</option>
-            }
-          </select>
-        </label>
-      }
-    </div>
-    <p-table [value]="syncRows()" [rowHover]="true" [scrollable]="true"
-      [loading]="loading()" [tableStyle]="{ 'min-width': '64rem' }">
-      <ng-template pTemplate="header"><tr>
-        <th>Sản phẩm</th><th>Điểm Kinh Doanh</th><th>Giá tại Điểm</th>
-        <th>Giá Chuỗi Kinh Doanh</th><th>Chênh lệch</th><th>Thao tác</th>
-      </tr></ng-template>
-      <ng-template pTemplate="body" let-diff><tr>
-        <td>
-          <span class="subject">{{ diff.productName }}</span>
-          <span class="code">{{ diff.sku || '—' }}</span>
-        </td>
-        <td>{{ diff.storeName || 'Điểm Kinh Doanh' }}</td>
-        <td>{{ formatMoney(diff.currentStorePrice, 'VND') }}</td>
-        <td>{{ formatMoney(diff.sourceMerchantPrice, 'VND') }}</td>
-        <td>{{ formatMoney(diff.priceDifference, 'VND') }}</td>
-        <td>
-          @if (canManage() && diff.hasPendingUpdate) {
-            <div class="actions">
-              <button class="btn-sm btn-primary" type="button"
-                (click)="resolveSync(diff, 'APPROVE')"
-                [disabled]="resolvingSync()">Đồng bộ</button>
-              <button class="btn-sm btn-secondary" type="button"
-                (click)="resolveSync(diff, 'REJECT')"
-                [disabled]="resolvingSync()">Giữ giá Điểm</button>
-            </div>
-          }
-        </td>
-      </tr></ng-template>
-      <ng-template pTemplate="emptymessage"><tr>
-        <td colspan="6" class="muted">Không có chênh lệch giá cần đồng bộ.</td>
+        <td [attr.colspan]="2 + matrixStoreIds().length" class="muted">Không có dữ liệu ma trận giá.</td>
       </tr></ng-template>
     </p-table>
   }
@@ -442,6 +392,7 @@
 
 <p-dialog [visible]="editorOpen()" (visibleChange)="$event || closeEditor()"
   [modal]="true" [draggable]="false" [resizable]="false"
+  [closable]="!saving()"
   [style]="{ width: 'min(34rem, 94vw)' }"
   [header]="editorMode() === 'BASE' ? 'Cấu hình giá bán'
     : editorMode() === 'EDIT_SCHEDULE' ? 'Sửa lịch giá' : 'Hẹn lịch giá'">
@@ -512,9 +463,6 @@
       <input [(ngModel)]="formReason" name="formReason"
         placeholder="Ghi vào lịch sử thay đổi giá">
     </label>
-    @if (optionsError()) {
-      <p class="error-text" role="alert">{{ optionsError() }}</p>
-    }
     @if (formError()) {
       <p class="error-text" role="alert">{{ formError() }}</p>
     }
@@ -576,6 +524,7 @@
 
 <p-dialog [visible]="bulkOpen()" (visibleChange)="$event || closeBulk()"
   [modal]="true" [draggable]="false" [resizable]="false"
+  [closable]="!bulkBusy()"
   [style]="{ width: 'min(52rem, 96vw)' }"
   header="Điều chỉnh giá hàng loạt">
   <div class="editor">
@@ -586,7 +535,7 @@
     </p>
     <label>
       Phạm vi áp dụng
-      <select [(ngModel)]="bulkScope" name="bulkScope">
+      <select [ngModel]="bulkScope" (ngModelChange)="bulkScope = $event; invalidateBulkPreview()" name="bulkScope">
         <option value="MERCHANT">Chuỗi Kinh Doanh</option>
         <option value="STORE">Điểm Kinh Doanh</option>
       </select>
@@ -594,7 +543,7 @@
     @if (bulkScope === 'STORE') {
       <label>
         Điểm Kinh Doanh
-        <select [(ngModel)]="bulkStoreId" name="bulkStoreId">
+        <select [ngModel]="bulkStoreId" (ngModelChange)="bulkStoreId = $event; invalidateBulkPreview()" name="bulkStoreId">
           <option value="">Chọn Điểm Kinh Doanh</option>
           @for (store of storeOptions(); track store.id) {
             <option [value]="store.id">{{ store.name }}</option>
@@ -604,7 +553,7 @@
     }
     <label>
       Kiểu điều chỉnh
-      <select [(ngModel)]="bulkAdjustmentType" name="bulkAdjustmentType">
+      <select [ngModel]="bulkAdjustmentType" (ngModelChange)="bulkAdjustmentType = $event; invalidateBulkPreview()" name="bulkAdjustmentType">
         <option value="PERCENTAGE_INCREASE">Tăng theo phần trăm</option>
         <option value="PERCENTAGE_DECREASE">Giảm theo phần trăm</option>
         <option value="FIXED_AMOUNT_INCREASE">Tăng số tiền cố định</option>
@@ -614,12 +563,13 @@
     </label>
     <label>
       Giá trị điều chỉnh
-      <input type="number" step="any" [(ngModel)]="bulkAdjustmentValue"
+      <input type="number" step="any" [ngModel]="bulkAdjustmentValue"
+        (ngModelChange)="bulkAdjustmentValue = $event; invalidateBulkPreview()"
         name="bulkAdjustmentValue" inputmode="decimal">
     </label>
     <label>
       Làm tròn
-      <select [(ngModel)]="bulkRoundingMode" name="bulkRoundingMode">
+      <select [ngModel]="bulkRoundingMode" (ngModelChange)="bulkRoundingMode = $event; invalidateBulkPreview()" name="bulkRoundingMode">
         <option value="NONE">Không làm tròn</option>
         <option value="ROUND_TO_100">Tròn 100</option>
         <option value="ROUND_TO_500">Tròn 500</option>
@@ -664,7 +614,7 @@
         (click)="closeBulk()" [disabled]="bulkBusy()">Hủy bỏ</button>
       <button class="btn-md btn-secondary" type="button"
         (click)="previewBulk()"
-        [disabled]="bulkBusy() || optionsLoading() || !!optionsError()">
+        [disabled]="bulkBusy()">
         {{ bulkBusy() ? 'Đang tính…' : 'Xem trước' }}
       </button>
       <button class="btn-md btn-primary" type="button"

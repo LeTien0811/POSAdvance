@@ -351,24 +351,21 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
       },
       {
         id: 'product-pricing',
-        label: 'Giá bán & Khuyến mãi',
+        label: 'Giá bán',
         icon: 'heroReceiptPercentMini',
         route: '/dashboard/products/pricing',
         access: {
           contexts: CONTEXTS.ALL,
-          // Khớp mã quyền đọc/ghi Backend 2b: PRICING_READ/MANAGE
-          // song song legacy PRICE_CATALOG/PRICE_MANAGEMENT/
-          // PRICE_SCHEDULING/BULK_PRICE_MANAGEMENT.
+          // Khớp mã quyền đọc Backend: PRICING_READ/MANAGE song
+          // song legacy PRICE_CATALOG. Quyền chỉ ghi (base/lịch/
+          // bulk) không mở được bảng giá nên không đưa vào menu.
           anyOf: [
             P.PRICING.READ,
             P.PRICING.MANAGE,
             P.PRICING.CATALOG,
-            P.PRICING.MANAGEMENT,
-            P.PRICING.SCHEDULING,
-            P.PRICING.BULK_PRICE_MANAGEMENT,
           ],
         },
-        keywords: 'gia ban bang gia khuyen mai voucher discount gia ban le',
+        keywords: 'gia ban bang gia gia ban le',
       },
     ],
   },

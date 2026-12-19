@@ -45,6 +45,16 @@
 -- DUNG phan rang buoc lien quan, khong auto-repair, khong gan mac
 -- dinh bia. DB sach dat du CHECK/partial unique theo ke hoach.
 
+-- Luu y van hanh: entity 3B (sku/source_product_id/version tren
+-- merchant_product_assignment, cot moi products/conversions/store
+-- settings, product_change_audit) chi khop DB sau khi Flyway chay
+-- migration nay. PgTest tat Flyway (spring.flyway.enabled=false) va
+-- validate schema tren DB QA, nen phai sao luu DB + restart Core cho
+-- Flyway chay V5_143/V5_144 TRUOC khi chay mvn test; chay test truoc
+-- se loi missing column [sku] du code dung. ADD COLUMN/CREATE o muc
+-- 1 va 6 dung IF NOT EXISTS de DB da co mot phan cot (fresh DB lech)
+-- khong chan migration; phan backfill/rename van chi chay mot lan.
+
 SET LOCAL lock_timeout = '5s';
 
 LOCK TABLE product_schema.products,
@@ -62,31 +72,31 @@ IN SHARE ROW EXCLUSIVE MODE;
 -- 1. Cot moi (additive). initial_product_flag la cot tam: chua ghi
 -- boolean vao initial_product goc vi cot do van la String.
 ALTER TABLE product_schema.products
-    ADD COLUMN initial_product_flag boolean NOT NULL DEFAULT false,
-    ADD COLUMN template_code varchar(64),
-    ADD COLUMN business_activity_code varchar(64),
-    ADD COLUMN image_url varchar(1024),
-    ADD COLUMN base_uom_code varchar(32),
-    ADD COLUMN vat_classification_code varchar(32);
+    ADD COLUMN IF NOT EXISTS initial_product_flag boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS template_code varchar(64),
+    ADD COLUMN IF NOT EXISTS business_activity_code varchar(64),
+    ADD COLUMN IF NOT EXISTS image_url varchar(1024),
+    ADD COLUMN IF NOT EXISTS base_uom_code varchar(32),
+    ADD COLUMN IF NOT EXISTS vat_classification_code varchar(32);
 ALTER TABLE product_schema.products
     ALTER COLUMN unit_code DROP NOT NULL;
 
 ALTER TABLE product_schema.merchant_product_assignment
-    ADD COLUMN source_product_id varchar(255),
-    ADD COLUMN sku varchar(64),
-    ADD COLUMN version bigint NOT NULL DEFAULT 0;
+    ADD COLUMN IF NOT EXISTS source_product_id varchar(255),
+    ADD COLUMN IF NOT EXISTS sku varchar(64),
+    ADD COLUMN IF NOT EXISTS version bigint NOT NULL DEFAULT 0;
 
 ALTER TABLE product_schema.product_unit_conversions
-    ADD COLUMN is_base boolean NOT NULL DEFAULT false,
-    ADD COLUMN barcode varchar(64),
-    ADD COLUMN is_default_selling boolean NOT NULL DEFAULT false,
-    ADD COLUMN is_default_purchasing boolean NOT NULL DEFAULT false;
+    ADD COLUMN IF NOT EXISTS is_base boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS barcode varchar(64),
+    ADD COLUMN IF NOT EXISTS is_default_selling boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS is_default_purchasing boolean NOT NULL DEFAULT false;
 
 ALTER TABLE catalog_schema.store_product_selling_settings
-    ADD COLUMN pos_visible boolean NOT NULL DEFAULT true,
-    ADD COLUMN display_order integer,
-    ADD COLUMN local_note varchar(500),
-    ADD COLUMN version bigint NOT NULL DEFAULT 0;
+    ADD COLUMN IF NOT EXISTS pos_visible boolean NOT NULL DEFAULT true,
+    ADD COLUMN IF NOT EXISTS display_order integer,
+    ADD COLUMN IF NOT EXISTS local_note varchar(500),
+    ADD COLUMN IF NOT EXISTS version bigint NOT NULL DEFAULT 0;
 
 -- Go FK chan don vi rieng cua Merchant (chi FK toi units_of_measure
 -- tren dung cac cot nay; ghi NOTICE tung FK da go).
@@ -506,7 +516,7 @@ ALTER TABLE catalog_schema.store_product_selling_settings
         PRIMARY KEY (merchant_id, store_id, product_id);
 
 -- 6. Audit append-only (mau category/uom audit).
-CREATE TABLE product_schema.product_change_audit (
+CREATE TABLE IF NOT EXISTS product_schema.product_change_audit (
     audit_id varchar(255) PRIMARY KEY,
     product_id varchar(255) NOT NULL,
     merchant_id varchar(255),
@@ -525,13 +535,14 @@ CREATE TABLE product_schema.product_change_audit (
     correlation_id varchar(255),
     created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_product_audit_product_time
+CREATE INDEX IF NOT EXISTS idx_product_audit_product_time
     ON product_schema.product_change_audit (product_id, created_at DESC);
-CREATE INDEX idx_product_audit_actor_time
+CREATE INDEX IF NOT EXISTS idx_product_audit_actor_time
     ON product_schema.product_change_audit (actor_membership_id, created_at DESC);
-CREATE FUNCTION product_schema.reject_product_audit_mutation() RETURNS trigger
+CREATE OR REPLACE FUNCTION product_schema.reject_product_audit_mutation() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN RAISE EXCEPTION 'Product audit is append-only'; END; $$;
+DROP TRIGGER IF EXISTS product_audit_immutable ON product_schema.product_change_audit;
 CREATE TRIGGER product_audit_immutable
     BEFORE UPDATE OR DELETE ON product_schema.product_change_audit
     FOR EACH ROW EXECUTE FUNCTION product_schema.reject_product_audit_mutation();
@@ -688,14 +699,14 @@ BEGIN
         CHECK (NOT is_base OR conversion_factor = 1);
 END $$;
 
-CREATE INDEX idx_products_initial_status
+CREATE INDEX IF NOT EXISTS idx_products_initial_status
     ON product_schema.products (initial_product, status);
-CREATE INDEX idx_mpa_merchant_source
+CREATE INDEX IF NOT EXISTS idx_mpa_merchant_source
     ON product_schema.merchant_product_assignment (merchant_id, source_product_id);
-CREATE INDEX idx_puc_merchant_barcode
+CREATE INDEX IF NOT EXISTS idx_puc_merchant_barcode
     ON product_schema.product_unit_conversions (merchant_id, lower(barcode))
     WHERE status = 'ACTIVE' AND barcode IS NOT NULL;
-CREATE INDEX idx_puc_product_status
+CREATE INDEX IF NOT EXISTS idx_puc_product_status
     ON product_schema.product_unit_conversions (product_id, status);
 
 -- 8. STORE_PRODUCT_OVERRIDE: da seed V5_13, phan loai STORE/

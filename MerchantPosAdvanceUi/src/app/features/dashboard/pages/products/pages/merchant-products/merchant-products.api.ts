@@ -207,7 +207,7 @@ export interface MerchantProductVatOption {
 export interface MerchantProductCreatePayload {
   readonly name: string;
   readonly description: string | null;
-  readonly sku: string;
+  readonly sku: string | null;
   readonly barcode: string | null;
   readonly categoryId: string;
   readonly baseUomCode: string;
@@ -247,7 +247,7 @@ export interface MerchantProductAdoptPayload {
   readonly templateId: string;
   readonly name: string;
   readonly description: string | null;
-  readonly sku: string;
+  readonly sku: string | null;
   readonly barcode: string | null;
   readonly categoryId: string;
   readonly baseUomCode: string;
@@ -341,9 +341,7 @@ export function validateMerchantProductForm(input: {
 }): string {
   if (!input.name.trim()) return 'Cần nhập tên sản phẩm.';
   if (input.name.trim().length > 255) return 'Tên sản phẩm tối đa 255 ký tự.';
-  if (!input.sku.trim()) {
-    return 'Cần nhập SKU của Chuỗi Kinh Doanh (mẫu hệ thống không có SKU).';
-  }
+  // SKU de trong: Backend tu sinh duy nhat trong Chuoi Kinh Doanh.
   if (input.sku.trim().length > 64) return 'SKU tối đa 64 ký tự.';
   if (input.barcode.trim().length > 64) return 'Barcode tối đa 64 ký tự.';
   if (!input.categoryId.trim()) return 'Cần chọn danh mục.';
@@ -434,7 +432,7 @@ function toItem<T>(payload: unknown, key: string): T {
 function errorCode(error: unknown): string {
   const body = isRecord(error) ? error['error'] : null;
   if (!isRecord(body)) return '';
-  for (const key of ['code', 'errorCode', 'error']) {
+  for (const key of ['code', 'errorCode', 'error', 'status']) {
     const value = body[key];
     if (typeof value === 'string' && value) return value;
   }
@@ -497,6 +495,12 @@ export function describeMerchantProductError(error: unknown): string {
       return 'Cần chọn đơn vị cơ sở (400); mẫu chưa khai thì Chuỗi Kinh Doanh phải bổ sung khi nhận mẫu.';
     case 'PRODUCT_VAT_REQUIRED':
       return 'Cần chọn phân loại thuế VAT (400); mẫu chưa khai thì Chuỗi Kinh Doanh phải bổ sung khi nhận mẫu.';
+    case 'PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY':
+      return 'Chuỗi Kinh Doanh chưa có hoạt động kinh doanh tương ứng với loại sản phẩm này (400). '
+        + 'Bổ sung hoạt động bán Hàng hóa hoặc cung cấp Dịch vụ trong cấu hình Chuỗi Kinh Doanh rồi thử lại.';
+    case 'BUSINESS_CAPABILITY_UNCONFIGURED':
+      return 'Chuỗi Kinh Doanh chưa cấu hình hoạt động kinh doanh (409). '
+        + 'Hoàn thiện cấu hình hoạt động kinh doanh trước khi tạo hoặc nhận sản phẩm.';
     case 'PRODUCT_KIND_REQUIRED':
     case 'PRODUCT_KIND_INVALID':
       return 'Cần chọn loại sản phẩm Hàng hóa hoặc Dịch vụ (400).';
@@ -851,4 +855,22 @@ export class MerchantProductsApi {
         };
       }));
   }
+}
+
+/** Tự tạo SKU gợi ý từ tên sản phẩm; người dùng sửa được trước khi lưu. */
+export function generateMerchantProductSku(name: string): string {
+  const slug = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd').toUpperCase().replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '').slice(0, 40) || 'SAN-PHAM';
+  const suffix = Math.random().toString(36).slice(2, 8).toUpperCase();
+  return (slug + '-' + suffix).slice(0, 64);
+}
+
+/** Barcode nội bộ EAN-13 dải 200 (lưu hành hạn chế), có số kiểm tra. */
+export function generateInternalBarcode(): string {
+  let body = '200';
+  while (body.length < 12) body += Math.floor(Math.random() * 10);
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += Number(body[i]) * (i % 2 === 0 ? 1 : 3);
+  return body + String((10 - (sum % 10)) % 10);
 }

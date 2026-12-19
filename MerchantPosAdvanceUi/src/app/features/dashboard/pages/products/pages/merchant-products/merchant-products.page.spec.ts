@@ -18,6 +18,8 @@ import {
   MerchantProductsApi,
   collectAllPages,
   describeMerchantProductError,
+  generateInternalBarcode,
+  generateMerchantProductSku,
   imageActionFor,
   merchantProductAccess,
   missingAdoptFields,
@@ -206,7 +208,7 @@ describe('MerchantProductsApi contract Backend 2c', () => {
       name: 'Cà phê', sku: '', barcode: '', categoryId: 'c-1',
       baseUomCode: 'LON', vatClassificationCode: 'VAT_10',
       productKind: 'GOODS', reason: '',
-    })).toContain('SKU');
+    })).toBe(''); // SKU trống: Backend tự sinh
     expect(validateMerchantProductForm({
       name: 'Cà phê', sku: 'CF-1', barcode: '', categoryId: 'c-1',
       baseUomCode: 'X'.repeat(33), vatClassificationCode: 'VAT_10',
@@ -241,6 +243,17 @@ describe('MerchantProductsApi contract Backend 2c', () => {
     expect(describeMerchantProductError({
       status: 409, error: { code: 'PRODUCT_INACTIVE_CANNOT_ENABLE_SELLING' },
     })).toContain('đã ngưng');
+    // Backend trả mã lỗi ở field status, không phải code.
+    expect(describeMerchantProductError({
+      status: 400,
+      error: { status: 'PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY' },
+    })).toContain('hoạt động kinh doanh');
+    expect(generateMerchantProductSku('Cà Phê Pha Máy'))
+      .toMatch(/^CA-PHE-PHA-MAY-[A-Z0-9]{6}$/);
+    const barcode = generateInternalBarcode();
+    expect(barcode).toMatch(/^200\d{10}$/);
+    expect(merchantProductContextBanner(null, 'list'))
+      .toContain('Chuỗi Kinh Doanh');
   });
 
   it('collectAllPages stops at total and rejects incomplete loads', () => {

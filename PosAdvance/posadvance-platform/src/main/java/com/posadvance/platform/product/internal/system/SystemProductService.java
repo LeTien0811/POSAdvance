@@ -169,7 +169,9 @@ public class SystemProductService {
             throw err("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
         String reason = requireReason(request.reason());
-        String templateCode = trimToNull(request.templateCode());
+        String rawTemplateCode = trimToNull(request.templateCode());
+        String templateCode = rawTemplateCode == null ? null
+                : rawTemplateCode.toUpperCase(Locale.ROOT);
         if (templateCode == null) {
             throw err("PRODUCT_TEMPLATE_CODE_REQUIRED", HttpStatus.BAD_REQUEST);
         }
@@ -215,9 +217,16 @@ public class SystemProductService {
                     .status("ACTIVE")
                     .build());
         } catch (DataIntegrityViolationException ex) {
-            // Partial unique lower(template_code) WHERE initial_product
-            // la chot race song song: mot thang mot 409, khong 500.
-            throw err("PRODUCT_TEMPLATE_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+            // Chi gan nhan trung ma khi dung partial unique
+            // uk_products_template_code; loi CHECK/cot khac khong duoc
+            // ngu trang thanh 409 trung ma (UAT 3B SYS_01TEST).
+            String cause = String.valueOf(ex.getMostSpecificCause().getMessage());
+            if (cause.contains("uk_products_template_code")
+                    || products.existsSystemTemplateCodeIgnoreCase(templateCode)) {
+                throw err("PRODUCT_TEMPLATE_CODE_ALREADY_EXISTS",
+                        HttpStatus.CONFLICT);
+            }
+            throw ex;
         }
         categoryAssignmentWriteApi.upsertSystemProductCategory(productId, categoryId);
         auditWriter.write(actor.membershipId(), "SYSTEM", "SYSTEM", null, null,

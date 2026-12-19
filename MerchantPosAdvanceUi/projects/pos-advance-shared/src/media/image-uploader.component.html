@@ -1,0 +1,59 @@
+<div
+  class="image-uploader"
+  (drop)="onDrop($event)"
+  (dragover)="onDragOver($event)"
+>
+  @if (previewSrc(); as src) {
+    <img class="image-uploader__preview" [src]="src" alt="Ảnh sản phẩm" />
+  } @else {
+    <div class="image-uploader__placeholder">Chưa có ảnh sản phẩm</div>
+  }
+
+  @if (isLegacyReadOnly()) {
+    <p class="image-uploader__note">
+      Ảnh hiện tại chỉ hiển thị; chọn ảnh mới để thay hoặc gỡ ảnh.
+    </p>
+  }
+  @if (uploading()) {
+    <p class="image-uploader__note" aria-live="polite">Đang upload ảnh…</p>
+  }
+  @if (errorMessage(); as message) {
+    <p class="image-uploader__error" role="alert">{{ message }}</p>
+  }
+
+  <div class="image-uploader__actions">
+    <label class="btn-sm btn-secondary image-uploader__choose">
+      {{ previewSrc() ? 'Thay ảnh' : 'Chọn ảnh' }}
+      <input
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        [disabled]="disabled() || uploading()"
+        (change)="onFileInput($event)"
+        hidden
+      />
+    </label>
+    @if (canRetry()) {
+      <button
+        type="button"
+        class="btn-sm btn-secondary"
+        [disabled]="disabled() || uploading()"
+        (click)="retry()"
+      >
+        Thử lại
+      </button>
+    }
+    @if (previewSrc() || uploading()) {
+      <button
+        type="button"
+        class="btn-sm btn-secondary"
+        [disabled]="disabled()"
+        (click)="remove()"
+      >
+        Gỡ ảnh
+      </button>
+    }
+  </div>
+  <p class="image-uploader__hint">
+    JPEG/PNG/WebP tĩnh, tối đa 2 MB. Kéo thả file vào đây hoặc chọn ảnh.
+  </p>
+</div>

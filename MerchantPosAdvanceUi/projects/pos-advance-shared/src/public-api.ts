@@ -7,3 +7,6 @@ export * from './state/portal-state.component';
 export * from './pagination/page-request';
 export * from './http/api-error';
 export * from './availability/ai-availability';
+// Media Dot 2 Commit 2: uploader + thumbnail dung chung hai portal.
+export * from './media/image-uploader.component';
+export * from './media/product-image-thumbnail';

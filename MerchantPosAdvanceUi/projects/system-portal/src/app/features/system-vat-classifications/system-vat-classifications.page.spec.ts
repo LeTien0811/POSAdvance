@@ -133,6 +133,9 @@ describe('SystemVatClassificationsPageComponent guards', () => {
 
   function createPage(actions: readonly string[] = ['READ', 'MANAGE']): SystemVatClassificationsPageComponent {
     api = new FakeVatApi();
+    // Một test tạo hai page với quyền khác nhau: reset module đã instantiate
+    // trước khi cấu hình lại, tránh lỗi configureTestingModule lần hai.
+    TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
         { provide: SystemVatClassificationsApi, useValue: api },

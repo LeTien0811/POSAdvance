@@ -62,12 +62,41 @@ function decideAccess(
   return router.createUrlTree(['/blocked-authorization']);
 }
 
+interface GuardHttpError {
+  readonly status?: number;
+  readonly error?: unknown;
+}
+
+/** Đọc thân lỗi Backend dạng object; thân không phải object thì coi như rỗng. */
+function errorBody(error: GuardHttpError): Record<string, unknown> {
+  return typeof error?.error === 'object' && error.error !== null
+    ? (error.error as Record<string, unknown>)
+    : {};
+}
+
 /** Ánh xạ lỗi HTTP sang trạng thái chặn rõ ràng, tách biệt hoàn toàn 401 và 403. */
-function decideError(error: { status?: number }, router: Router): UrlTree {
+function decideError(error: GuardHttpError, router: Router): UrlTree {
   if (error?.status === 401) {
     return router.createUrlTree(['/login-required']);
   }
   if (error?.status === 403) {
+    // Mã nghiệp vụ nằm ở trường status của ErrorResponse Backend.
+    const body = errorBody(error);
+    const code = evidenceText(body['status'] ?? body['code']);
+    if (code === 'ACCOUNT_LOCKED') {
+      return router.createUrlTree(['/account-locked']);
+    }
+    if (code === 'ACCOUNT_SUSPENDED') {
+      const details = typeof body['details'] === 'object' && body['details'] !== null
+        ? (body['details'] as Record<string, unknown>)
+        : {};
+      const until = details['suspendedUntil'] ?? body['suspendedUntil'];
+      return typeof until === 'string' && until.trim()
+        ? router.createUrlTree(['/account-suspended'], {
+            queryParams: { until: until.trim() },
+          })
+        : router.createUrlTree(['/account-suspended']);
+    }
     return router.createUrlTree(['/forbidden']);
   }
   if (error?.status === 404) {
@@ -98,7 +127,7 @@ export const systemAuthGuard: CanActivateFn = (): Observable<boolean | UrlTree> 
         if (decision === true) session.setViews(evidence); else session.clear();
         return decision;
       }),
-      catchError((error: { status?: number; error?: unknown }) => {
+      catchError((error: GuardHttpError) => {
         session.clear();
         return of(decideError(error, router));
       }),

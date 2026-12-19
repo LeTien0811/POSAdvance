@@ -135,6 +135,9 @@ describe('SystemUnitsPageComponent guards', () => {
 
   function createPage(actions: readonly string[] = ['READ', 'MANAGE']): SystemUnitsPageComponent {
     api = new FakeUnitsApi();
+    // Một test tạo hai page với quyền khác nhau: reset module đã instantiate
+    // trước khi cấu hình lại, tránh lỗi configureTestingModule lần hai.
+    TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
         { provide: SystemUnitsApi, useValue: api },

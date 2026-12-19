@@ -41,27 +41,29 @@ public interface ProductRepository extends JpaRepository<Product, String>, JpaSp
      * Danh sach mau SYSTEM loc truoc phan trang, tim literal locate()
      * tren ten/template_code (khong wildcard LIKE). Chi initial_product
      * = true; san pham Merchant khong bao gio lo qua duong System.
+     * Cast tham so nullable as string: khong cast, PostgreSQL suy
+     * kieu keyword null thanh bytea va position(text, bytea) loi 500.
      */
     @Query(value = """
             select p from Product p
             where p.initialProduct = true
-              and (:status is null or p.status = :status)
-              and (:businessActivityCode is null
-                   or p.businessActivityCode = :businessActivityCode)
-              and (:keyword is null
-                   or locate(:keyword, lower(p.name)) > 0
-                   or locate(:keyword, lower(p.templateCode)) > 0)
+              and (cast(:status as string) is null or p.status = cast(:status as string))
+              and (cast(:businessActivityCode as string) is null
+                   or p.businessActivityCode = cast(:businessActivityCode as string))
+              and (cast(:keyword as string) is null
+                   or locate(cast(:keyword as string), lower(p.name)) > 0
+                   or locate(cast(:keyword as string), lower(p.templateCode)) > 0)
             order by p.name asc, p.templateCode asc
             """,
             countQuery = """
             select count(p) from Product p
             where p.initialProduct = true
-              and (:status is null or p.status = :status)
-              and (:businessActivityCode is null
-                   or p.businessActivityCode = :businessActivityCode)
-              and (:keyword is null
-                   or locate(:keyword, lower(p.name)) > 0
-                   or locate(:keyword, lower(p.templateCode)) > 0)
+              and (cast(:status as string) is null or p.status = cast(:status as string))
+              and (cast(:businessActivityCode as string) is null
+                   or p.businessActivityCode = cast(:businessActivityCode as string))
+              and (cast(:keyword as string) is null
+                   or locate(cast(:keyword as string), lower(p.name)) > 0
+                   or locate(cast(:keyword as string), lower(p.templateCode)) > 0)
             """)
     Page<Product> searchSystemTemplates(
             @Param("keyword") String keyword,

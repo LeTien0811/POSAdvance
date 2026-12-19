@@ -22,7 +22,6 @@ import { MoneyOverviewPage } from './features/dashboard/pages/settlements/pages/
 import { TransactionHistoryPage } from './features/dashboard/pages/settlements/pages/ledger-history/transaction-history.page';
 import { SetupWizardPage } from './features/setup_wizard/setup-wizard.page';
 import { StoreListPage } from './features/dashboard/pages/stores/pages/store-list/store-list.page';
-import { StaffDirectoryPage } from './features/dashboard/pages/staff/pages/staff-directory/staff-directory.page';
 
 export const routes: Routes = [
   {
@@ -413,8 +412,12 @@ export const routes: Routes = [
             pathMatch: 'full',
           },
           {
+            // Danh bạ kỳ làm việc + mời theo WorkingContext (commit 4/6).
             path: 'directory',
-            component: StaffDirectoryPage,
+            loadChildren: () =>
+              import(
+                './features/dashboard/pages/staff/pages/working-directory/working-directory.routes'
+              ).then((m) => m.workingDirectoryRoutes),
           },
           {
             path: 'roles',

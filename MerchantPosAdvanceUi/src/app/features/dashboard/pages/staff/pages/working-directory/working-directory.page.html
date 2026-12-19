@@ -1,0 +1,342 @@
+<section class="wd-page">
+  <header class="wd-head">
+    <div>
+      <nav class="wd-breadcrumb" aria-label="Không gian làm việc">
+        @for (item of breadcrumb(); track $index) {
+          <span>{{ item }}</span>@if (!$last) { <span aria-hidden="true">›</span> }
+        }
+      </nav>
+      <h1>Danh bạ nhân viên</h1>
+      <p>Kỳ làm việc, vai trò và tổ chức của thành viên trong không gian đang chọn.</p>
+    </div>
+    <div class="wd-actions">
+      <button type="button" class="wd-btn" (click)="toggleInviteList()">Lời mời đã gửi</button>
+      @if (canInvite()) {
+        <button type="button" class="wd-btn wd-btn-primary" (click)="openInvite()">Mời thành viên</button>
+      }
+    </div>
+  </header>
+
+  @if (!workspace()) {
+    <p class="wd-empty">Hãy chọn không gian làm việc để xem danh bạ.</p>
+  } @else if (!canRead()) {
+    <p class="wd-empty">Bạn không có quyền xem danh bạ nhân viên trong không gian này.</p>
+  } @else {
+    @if (notice()) { <p role="status" class="wd-notice">{{ notice() }}</p> }
+    @if (error()) {
+      <div role="alert" class="wd-error">{{ error() }}
+        <button type="button" class="wd-btn" (click)="load()">Thử lại</button>
+      </div>
+    }
+    @if (targetsIncomplete()) {
+      <div role="alert" class="wd-error">
+        Danh sách tổ chức con chưa nạp trọn nên chưa thể mời hoặc lọc theo tổ chức con.
+        <button type="button" class="wd-btn" (click)="retryTargets()">Nạp lại tổ chức</button>
+      </div>
+    }
+
+    <div class="wd-filters">
+      <app-search-bar class="wd-search" placeholder="Tìm tên, email hoặc số điện thoại" (search)="search($event)" />
+      <label class="wd-field">Cấp tổ chức
+        <select [ngModel]="levelFilter()" (ngModelChange)="onLevelFilter($event)">
+          <option value="">Tất cả cấp</option>
+          @for (level of inviteScopes(); track level) {
+            <option [value]="level">{{ scopeLabel(level) }}</option>
+          }
+        </select>
+      </label>
+      @if (workspace()?.type !== 'STORE') {
+        <label class="wd-field">Tổ chức con
+          <select [ngModel]="childFilter()" (ngModelChange)="onChildFilter($event)"
+                  [disabled]="targetsLoading() || targetsIncomplete()">
+            <option value="">Tất cả tổ chức</option>
+            @for (target of childOptions(); track target.type + ':' + target.id) {
+              <option [value]="target.id">{{ target.name }} ({{ scopeLabel(target.type) }})</option>
+            }
+          </select>
+        </label>
+      }
+      <label class="wd-field">Trạng thái kỳ
+        <select [ngModel]="statusFilter()" (ngModelChange)="onStatusFilter($event)">
+          <option value="">Tất cả</option>
+          <option value="PENDING">Sắp bắt đầu</option>
+          <option value="WORKING">Đang làm việc</option>
+          <option value="INACTIVE">Đã kết thúc</option>
+        </select>
+      </label>
+    </div>
+
+    @if (inviteListOpen()) {
+      <section class="wd-panel" aria-label="Lời mời đã gửi">
+        <h2>Lời mời đã gửi</h2>
+        @if (inviteListError()) { <p role="alert" class="wd-error">{{ inviteListError() }}</p> }
+        @if (inviteListLoading()) {
+          <p-skeleton height="4rem" />
+        } @else if (!inviteRows().length) {
+          <p class="wd-empty">Chưa có lời mời nào trong không gian này.</p>
+        } @else {
+          <ul class="wd-invite-list">
+            @for (invitation of inviteRows(); track invitation.invitationId) {
+              <li>
+                <span>
+                  <strong>{{ invitation.firstName }} {{ invitation.lastName }}</strong>
+                  <small>{{ invitation.email }} · {{ invitation.status }} · hết hạn {{ formatDate(invitation.expiresAt) }}</small>
+                </span>
+                @if (invitation.status === 'PENDING' && canInvite()) {
+                  <span class="wd-row-actions">
+                    <button type="button" class="wd-btn" [disabled]="inviteBusyId() === invitation.invitationId"
+                            (click)="changeInvitation(invitation, 'reissue')">Gửi lại</button>
+                    <button type="button" class="wd-btn" [disabled]="inviteBusyId() === invitation.invitationId"
+                            (click)="changeInvitation(invitation, 'revoke')">Thu hồi</button>
+                  </span>
+                }
+              </li>
+            }
+          </ul>
+          <p class="wd-hint">Chỉ gửi lại được lời mời đang chờ chấp nhận, tối đa một lần mỗi 5 phút; liên kết cũ sẽ mất hiệu lực.</p>
+        }
+      </section>
+    }
+
+    <p-table [value]="rows()" [lazy]="true" [paginator]="true" [rows]="size()"
+             [first]="page() * size()" [totalRecords]="total()" [loading]="loading()"
+             [rowsPerPageOptions]="[10, 20, 50]" (onLazyLoad)="onLazyLoad($event)">
+      <ng-template pTemplate="header">
+        <tr>
+          <th>Thành viên</th><th>Vai trò</th><th>Tổ chức</th>
+          <th>Bắt đầu</th><th>Kết thúc dự kiến</th><th>Trạng thái kỳ</th><th>Thành viên</th><th></th>
+        </tr>
+      </ng-template>
+      <ng-template pTemplate="body" let-entry>
+        <tr>
+          <td>
+            <strong>{{ memberName(entry) }}</strong>
+            <small class="wd-sub">{{ entry.email || entry.phone || '' }}</small>
+          </td>
+          <td>
+            <strong>{{ entry.roleName || 'Chưa có vai trò' }}</strong>
+            @if (entry.roleCode) { <small class="wd-sub">{{ entry.roleCode }}</small> }
+          </td>
+          <td>
+            <strong>{{ entry.organizationName || scopeLabel(entry.workingScope) }}</strong>
+            <small class="wd-sub">{{ scopeLabel(entry.workingScope) }}</small>
+          </td>
+          <td>{{ formatDate(entry.workingStart) }}</td>
+          <td>{{ entry.workingEnd ? formatDate(entry.workingEnd) : 'Không thời hạn' }}</td>
+          <td>
+            <span class="wd-badge" [class.wd-badge-active]="entry.effectiveStatus === 'WORKING'"
+                  [class.wd-badge-pending]="entry.effectiveStatus === 'PENDING'">
+              {{ workingStatusLabel(entry) }}
+            </span>
+            @if (entry.overdueWarning) {
+              <small class="wd-sub wd-warn">Đã quá ngày kết thúc, đang chờ hệ thống cập nhật</small>
+            }
+            @if (entry.canRenew) { <small class="wd-sub">Có thể gia hạn</small> }
+          </td>
+          <td>
+            @if (entry.membershipBadgeLabel) {
+              <span class="wd-badge wd-badge-member">{{ entry.membershipBadgeLabel }}</span>
+            } @else { — }
+          </td>
+          <td>
+            <button type="button" class="wd-btn" (click)="openDetail(entry)">Chi tiết</button>
+          </td>
+        </tr>
+      </ng-template>
+      <ng-template pTemplate="emptymessage">
+        <tr><td colspan="8" class="wd-empty">Không có thành viên nào khớp bộ lọc.</td></tr>
+      </ng-template>
+    </p-table>
+  }
+</section>
+
+<p-dialog [visible]="detailOpen()" (visibleChange)="!$event && closeDetail()" [modal]="true"
+          [style]="{ width: '720px', maxWidth: '94vw' }" header="Chi tiết kỳ làm việc">
+  @if (detailLoading() && !detail()) {
+    <p-skeleton height="8rem" />
+  } @else if (detail(); as current) {
+    <div class="wd-detail">
+      <p><strong>{{ memberName(current.entry) }}</strong>
+        <small class="wd-sub">{{ current.entry.email || '' }} {{ current.entry.phone || '' }}</small></p>
+      <dl class="wd-grid">
+        <div><dt>Vai trò</dt><dd>{{ current.entry.roleName || '—' }}
+          @if (current.entry.roleCode) { <small class="wd-sub">{{ current.entry.roleCode }}</small> }</dd></div>
+        <div><dt>Tổ chức</dt><dd>{{ current.entry.organizationName || scopeLabel(current.entry.workingScope) }}
+          ({{ scopeLabel(current.entry.workingScope) }})</dd></div>
+        <div><dt>Kỳ làm việc</dt><dd>{{ formatDate(current.entry.workingStart) }} –
+          {{ current.entry.workingEnd ? formatDate(current.entry.workingEnd) : 'Không thời hạn' }}
+          · {{ current.entry.timeZoneId }}</dd></div>
+        <div><dt>Trạng thái kỳ</dt><dd>{{ workingStatusLabel(current.entry) }}
+          @if (current.entry.overdueWarning) { <span class="wd-warn">(đã quá hạn)</span> }</dd></div>
+        <div><dt>Trạng thái thành viên</dt><dd>{{ current.entry.membershipBadgeLabel || '—' }}</dd></div>
+      </dl>
+
+      @if (current.liveRenewal; as renewal) {
+        <p class="wd-notice">Đơn gia hạn đang xử lý: {{ renewalStatusLabel(renewal.status) }},
+          kỳ mới {{ formatDate(renewal.workingStart) }} –
+          {{ renewal.workingEnd ? formatDate(renewal.workingEnd) : 'Không thời hạn' }}.
+          Thao tác gia hạn sẽ mở ở bước tiếp theo.</p>
+      } @else if (current.entry.canRenew) {
+        <p class="wd-hint">Kỳ này có thể gia hạn; chức năng tạo đơn gia hạn sẽ mở ở bước tiếp theo.</p>
+        <button type="button" class="wd-btn" disabled title="Gia hạn mở ở commit 5">Gia hạn kỳ làm việc</button>
+      }
+
+      @if (current.entry.disabledReason) {
+        <p class="wd-hint">{{ disabledReasonLabel(current.entry.disabledReason) }}</p>
+      }
+      @if (detailError()) { <p role="alert" class="wd-error">{{ detailError() }}</p> }
+
+      @if (current.entry.editable || current.entry.canChangeRole
+           || current.entry.canSuspend || current.entry.canActivateMember || current.entry.canTerminate) {
+        <label class="wd-field">Lý do thao tác
+          <textarea rows="2" [ngModel]="actionReason()" (ngModelChange)="actionReason.set($event)"
+                    placeholder="Nhập lý do, sẽ ghi vào lịch sử kỳ"></textarea>
+        </label>
+      }
+
+      @if (current.entry.editable) {
+        <fieldset class="wd-fieldset">
+          <legend>Sửa kỳ làm việc</legend>
+          <div class="wd-form-grid">
+            <label class="wd-field">Ngày bắt đầu
+              <input type="date" [ngModel]="termStart()" (ngModelChange)="termStart.set($event)" />
+            </label>
+            <label class="wd-field">Ngày kết thúc (để trống = không thời hạn)
+              <input type="date" [ngModel]="termEnd()" (ngModelChange)="termEnd.set($event)" />
+            </label>
+            <label class="wd-field">Múi giờ
+              <input [ngModel]="termTimeZone()" (ngModelChange)="termTimeZone.set($event)" />
+            </label>
+          </div>
+          <p class="wd-hint">Chỉ sửa trực tiếp khi rút ngắn kỳ, đổi múi giờ hoặc kỳ chưa bắt đầu.
+            Kéo dài kỳ phải qua đơn gia hạn có xác nhận của thành viên.</p>
+          @if (termExtensionBlocked()) {
+            <p class="wd-warn">Ngày kết thúc mới dài hơn kỳ hiện tại: hãy dùng đơn gia hạn thay vì sửa trực tiếp.</p>
+          }
+          <button type="button" class="wd-btn wd-btn-primary" [disabled]="saving()" (click)="saveTerm()">
+            Lưu kỳ làm việc</button>
+        </fieldset>
+      }
+
+      @if (current.entry.canChangeRole) {
+        <fieldset class="wd-fieldset">
+          <legend>Đổi vai trò</legend>
+          @if (roleCandidatesLoading()) {
+            <p-skeleton height="3rem" />
+          } @else {
+            <label class="wd-field">Vai trò mới
+              <select [ngModel]="selectedRoleId()" (ngModelChange)="selectedRoleId.set($event)">
+                <option value="">Chọn vai trò</option>
+                @for (role of roleCandidates(); track role.roleId) {
+                  <option [value]="role.roleId" [disabled]="!role.assignable">{{ role.name }} ({{ scopeLabel(role.roleScope) }}){{ !role.assignable ? ' — ' + disabledReasonLabel(role.disabledReason) : '' }}</option>
+                }
+              </select>
+            </label>
+          }
+          <button type="button" class="wd-btn wd-btn-primary" [disabled]="saving()" (click)="saveRole()">
+            Đổi vai trò</button>
+        </fieldset>
+      }
+
+      <div class="wd-actions">
+        @if (current.entry.canSuspend) {
+          <button type="button" class="wd-btn" [disabled]="saving()"
+                  (click)="runMemberAction('SUSPEND')">Đình chỉ thành viên</button>
+        }
+        @if (current.entry.canActivateMember) {
+          <button type="button" class="wd-btn" [disabled]="saving()"
+                  (click)="runMemberAction('ACTIVATE_MEMBER')">Kích hoạt lại</button>
+        }
+        @if (current.entry.canTerminate) {
+          <button type="button" class="wd-btn wd-btn-danger" [disabled]="saving()"
+                  (click)="runMemberAction('TERMINATE')">Chấm dứt kỳ làm việc</button>
+        }
+      </div>
+
+      <h3>Lịch sử kỳ làm việc</h3>
+      @if (!current.history.length) {
+        <p class="wd-empty">Chưa có lịch sử thay đổi.</p>
+      } @else {
+        <ul class="wd-history">
+          @for (item of current.history; track item.historyId) {
+            <li><strong>{{ item.action }}</strong>
+              <small class="wd-sub">{{ formatDate(item.changedAt) }}
+                @if (item.reason) { · {{ item.reason }} }</small></li>
+          }
+        </ul>
+      }
+    </div>
+  } @else if (detailError()) {
+    <p role="alert" class="wd-error">{{ detailError() }}</p>
+  }
+</p-dialog>
+
+<p-dialog [visible]="inviteOpen()" (visibleChange)="!$event && closeInvite()" [modal]="true"
+          [style]="{ width: '640px', maxWidth: '94vw' }" header="Mời thành viên">
+  <div class="wd-detail">
+    @if (inviteError()) { <p role="alert" class="wd-error">{{ inviteError() }}</p> }
+    @if (targetsIncomplete()) {
+      <div role="alert" class="wd-error">Danh sách tổ chức con chưa nạp trọn nên chưa thể gửi lời mời.
+        <button type="button" class="wd-btn" (click)="retryTargets()">Nạp lại tổ chức</button></div>
+    }
+    <div class="wd-form-grid">
+      <label class="wd-field">Cấp tổ chức đích
+        <select [ngModel]="inviteScope()" (ngModelChange)="onInviteScope($event)">
+          @for (scope of inviteScopes(); track scope) {
+            <option [value]="scope">{{ scopeLabel(scope) }}</option>
+          }
+        </select>
+      </label>
+      <label class="wd-field">Tổ chức đích
+        <select [ngModel]="inviteTargetId()" (ngModelChange)="selectInviteTarget($event)"
+                [disabled]="targetsLoading()">
+          <option value="">Chọn tổ chức</option>
+          @for (target of inviteTargetOptions(); track target.type + ':' + target.id) {
+            <option [value]="target.id">{{ target.name }}{{ target.merchantName ? ' (' + target.merchantName + ')' : '' }}</option>
+          }
+        </select>
+      </label>
+      <label class="wd-field">Họ
+        <input [ngModel]="form().lastName" (ngModelChange)="patchForm({ lastName: $event })" />
+      </label>
+      <label class="wd-field">Tên
+        <input [ngModel]="form().firstName" (ngModelChange)="patchForm({ firstName: $event })" />
+      </label>
+      <label class="wd-field">Email
+        <input type="email" [ngModel]="form().email" (ngModelChange)="patchForm({ email: $event })" />
+      </label>
+      <label class="wd-field">Số điện thoại (tùy chọn)
+        <input [ngModel]="form().phone" (ngModelChange)="patchForm({ phone: $event })" />
+      </label>
+      <label class="wd-field">Vai trò
+        <select [ngModel]="form().roleId" (ngModelChange)="patchForm({ roleId: $event })"
+                [disabled]="inviteRolesLoading() || !inviteTargetId()">
+          <option value="">Chọn vai trò</option>
+          @for (role of inviteRoles(); track role.roleId) {
+            <option [value]="role.roleId" [disabled]="!role.assignable">{{ role.name }} ({{ scopeLabel(role.roleScope) }}){{ !role.assignable ? ' — ' + disabledReasonLabel(role.disabledReason) : '' }}</option>
+          }
+        </select>
+      </label>
+      <label class="wd-field">Múi giờ tổ chức đích
+        <input [value]="inviteTimeZone()" readonly />
+      </label>
+      <label class="wd-field">Ngày bắt đầu
+        <input type="date" [ngModel]="form().workingStart"
+               (ngModelChange)="patchForm({ workingStart: $event })" />
+      </label>
+      <label class="wd-field">Ngày kết thúc (để trống = không thời hạn)
+        <input type="date" [ngModel]="form().workingEnd"
+               (ngModelChange)="patchForm({ workingEnd: $event })" />
+      </label>
+    </div>
+    @if (inviteRolesLoading()) { <p-skeleton height="2.5rem" /> }
+    <p class="wd-hint">Mỗi lời mời gán đúng một vai trò. Nếu bạn có quyền duyệt, lời mời được gửi ngay;
+      nếu không, yêu cầu sẽ chờ người duyệt khác phê duyệt.</p>
+    <div class="wd-actions">
+      <button type="button" class="wd-btn" (click)="closeInvite()">Hủy</button>
+      <button type="button" class="wd-btn wd-btn-primary"
+              [disabled]="!inviteValid() || inviteSaving() || inviteRolesLoading()"
+              (click)="submitInvite()">Gửi lời mời</button>
+    </div>
+  </div>
+</p-dialog>

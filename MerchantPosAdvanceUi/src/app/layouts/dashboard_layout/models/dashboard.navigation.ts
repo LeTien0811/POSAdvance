@@ -699,7 +699,7 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         route: '/dashboard/staff/directory',
         access: {
           contexts: CONTEXTS.ALL,
-          anyOf: [P.MEMBERSHIP.DIRECTORY, P.MEMBERSHIP.MANAGEMENT],
+          anyOf: [P.STAFF.READ, P.MEMBER.READ, P.MEMBERSHIP.DIRECTORY, P.STAFF.MANAGE, P.MEMBER.MANAGE],
         },
         keywords: 'danh ba nhan vien membership so luong ho so yeu cau nhan su',
       },
@@ -710,7 +710,7 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         route: '/dashboard/staff/invitations',
         access: {
           contexts: CONTEXTS.ALL,
-          allOf: [P.MEMBERSHIP.INVITATION],
+          allOf: [P.MEMBERSHIP.INVITATION, P.AUTHORIZATION.ROLE_ASSIGN],
         },
         keywords: 'loi moi invite nhan vien email thanh vien',
       },

@@ -29,6 +29,17 @@ export const PERMISSIONS = {
     CONFIGURATION: 'STORE_CONFIGURATION',
     STAFF_ASSIGNMENT: 'STORE_STAFF_ASSIGNMENT',
   },
+  // Mã chuẩn danh bạ kỳ làm việc đã seed (Backend commit 2): xem
+  // STAFF_READ/MEMBER_READ/MEMBERSHIP_DIRECTORY, quản lý kỳ
+  // STAFF_MANAGE/MEMBER_MANAGE, đổi/gán vai trò ROLE_ASSIGN.
+  STAFF: {
+    READ: 'STAFF_READ',
+    MANAGE: 'STAFF_MANAGE',
+  },
+  MEMBER: {
+    READ: 'MEMBER_READ',
+    MANAGE: 'MEMBER_MANAGE',
+  },
   MEMBERSHIP: {
     DIRECTORY: 'MEMBERSHIP_DIRECTORY',
     INVITATION: 'MEMBERSHIP_INVITATION',
@@ -44,6 +55,7 @@ export const PERMISSIONS = {
     MEMBER_ROLE_READ: 'MEMBER_ROLE_READ',
     MEMBER_ROLE_MANAGE: 'MEMBER_ROLE_MANAGE',
     ROLE_ASSIGNMENT: 'ROLE_ASSIGNMENT',
+    ROLE_ASSIGN: 'ROLE_ASSIGN',
     ROLE_ASSIGNMENT_REQUEST: 'ROLE_ASSIGNMENT_REQUEST',
     ROLE_REQUEST_APPROVAL: 'ROLE_REQUEST_APPROVAL',
     RESOURCE_SHARING_MANAGEMENT: 'RESOURCE_SHARING_MANAGEMENT',
@@ -217,7 +229,8 @@ export const POS_ACCESS_POLICY = {
 } as const satisfies AuthorizationPolicy;
 
 export const STAFF_INVITE_POLICY = {
-  contexts: ['MERCHANT', 'STORE'],
+  // Facade mời theo WorkingContext mở cả cấp GROUP (mời xuống nhánh con).
+  contexts: ['GROUP', 'MERCHANT', 'STORE'],
   allOf: [
     PERMISSIONS.MEMBERSHIP.INVITATION,
     PERMISSIONS.AUTHORIZATION.ROLE_ASSIGNMENT,
@@ -233,7 +246,7 @@ export const STAFF_ASSIGN_POLICY = {
 } as const satisfies AuthorizationPolicy;
 
 export const STAFF_INVITE_REVOKE_POLICY = {
-  contexts: ['MERCHANT', 'STORE'],
+  contexts: ['GROUP', 'MERCHANT', 'STORE'],
   allOf: [
     PERMISSIONS.MEMBERSHIP.INVITATION,
   ],

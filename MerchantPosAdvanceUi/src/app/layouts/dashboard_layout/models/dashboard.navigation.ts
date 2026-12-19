@@ -294,6 +294,26 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         keywords: 'danh muc mau he thong category template system tuy chinh ban sao copy customize',
       },
       {
+        id: 'uom-list',
+        label: 'Đơn vị tính',
+        icon: 'heroScaleMini',
+        route: '/dashboard/products/units',
+        access: {
+          contexts: CONTEXTS.ALL,
+          // Khớp 1-1 @RequirePermission đọc GET /api/v1/units/manage
+          // (Đợt 3A): UOM_READ/UOM_MANAGE song song legacy đọc unit.
+          anyOf: [
+            P.UOM.READ,
+            P.UOM.MANAGE,
+            P.PRODUCT.CATALOG,
+            P.PRODUCT.MANAGEMENT,
+            P.ORDER.POS_OPERATION,
+            P.PRICING.CATALOG,
+          ],
+        },
+        keywords: 'don vi tinh uom kg lit cai thung ket quy doi unit measure',
+      },
+      {
         id: 'product-list',
         label: 'Danh sách sản phẩm',
         icon: 'heroSquaresPlusMini',

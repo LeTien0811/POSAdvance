@@ -1,0 +1,220 @@
+<header class="heading">
+  <div>
+    <p class="eyebrow">SẢN PHẨM / ĐƠN VỊ TÍNH</p>
+    <h1>Đơn vị tính</h1>
+    <p class="muted">
+      Đơn vị của doanh nghiệp do Chuỗi Kinh Doanh tự quản lý, dùng song song
+      đơn vị hệ thống. Ngưng hoạt động thay cho xóa để giữ lịch sử.
+    </p>
+  </div>
+  <div class="actions">
+    <button class="btn-md btn-secondary" type="button" (click)="load()" [disabled]="loading()">Làm mới</button>
+    @if (canCreate()) {
+      <button class="btn-md btn-primary" type="button" (click)="openCreate()"
+        [disabled]="loading() || saving()">Tạo đơn vị riêng</button>
+    }
+  </div>
+</header>
+
+<section class="pos-card">
+  @if (isGroup()) {
+    <div class="notice" role="status">
+      Bạn đang ở Hệ Thống Kinh Doanh nên chỉ xem được đơn vị tính. Muốn tạo
+      mới, sửa hoặc ngưng hoạt động, hãy chuyển sang Chuỗi Kinh Doanh con
+      tương ứng.
+    </div>
+    @if (sourceTab() === 'MERCHANT') {
+      <div class="toolbar">
+        <label class="child-filter">
+          Chuỗi Kinh Doanh con
+          <select [ngModel]="childMerchantId()" (ngModelChange)="selectChildMerchant($event)"
+            [disabled]="childMerchantsLoading()" aria-label="Lọc theo Chuỗi Kinh Doanh con">
+            <option value="">Chưa chọn Chuỗi Kinh Doanh con</option>
+            @for (child of childMerchants(); track child.id) {
+              <option [value]="child.id">{{ child.name }}</option>
+            }
+          </select>
+        </label>
+        @if (childMerchantsLoading()) { <span class="muted">Đang tải Chuỗi Kinh Doanh con…</span> }
+        @if (childMerchantsError()) {
+          <span class="error-text" role="alert">{{ childMerchantsError() }}</span>
+          <button class="btn-sm btn-secondary" type="button" (click)="retryChildMerchants()">Thử lại</button>
+        }
+      </div>
+    }
+  }
+  @if (isStore()) {
+    <div class="notice" role="status">
+      Bạn đang ở Điểm Kinh Doanh nên chỉ xem được đơn vị tính đang hoạt động.
+      Việc tạo mới/sửa đơn vị thực hiện ở Chuỗi Kinh Doanh.
+    </div>
+  }
+
+  <div class="toolbar">
+    <div class="tabs" role="group" aria-label="Nguồn đơn vị tính">
+      <button type="button" [class.active]="sourceTab() === 'MERCHANT'"
+        (click)="selectTab('MERCHANT')">Đơn vị của doanh nghiệp</button>
+      <button type="button" [class.active]="sourceTab() === 'SYSTEM'"
+        (click)="selectTab('SYSTEM')">Đơn vị hệ thống</button>
+    </div>
+    <form class="search" (ngSubmit)="submitSearch()">
+      <input aria-label="Tìm kiếm đơn vị tính" placeholder="Tìm theo tên, mã, ký hiệu, mô tả"
+        [(ngModel)]="searchText" name="search">
+      <button class="btn-md btn-primary" type="submit" [disabled]="loading()">Tìm kiếm</button>
+    </form>
+  </div>
+
+  @if (!isStore()) {
+    <div class="toolbar">
+      <div class="levels" role="group" aria-label="Lọc trạng thái">
+        <button type="button" [class.active]="statusFilter() === ''" (click)="selectStatus('')">Tất cả</button>
+        <button type="button" [class.active]="statusFilter() === 'ACTIVE'" (click)="selectStatus('ACTIVE')">Đang hoạt động</button>
+        <button type="button" [class.active]="statusFilter() === 'INACTIVE'" (click)="selectStatus('INACTIVE')">Đã ngưng</button>
+      </div>
+    </div>
+  }
+
+  <p class="muted">
+    {{ loading() ? 'Đang tải từ Backend' : (loaded() ? total() + ' đơn vị tính' : 'Chưa xác minh dữ liệu') }}
+  </p>
+  @if (error()) { <div class="notice error" role="alert">{{ error() }}</div> }
+  @if (notice()) { <div class="notice" role="status">{{ notice() }}</div> }
+
+  @if (needsChildMerchant()) {
+    <div class="notice" role="status">
+      Hãy chọn một Chuỗi Kinh Doanh con ở trên để xem đơn vị riêng của chuỗi
+      đó. Hệ thống không tự chọn doanh nghiệp đầu tiên để tránh hiểu nhầm
+      số liệu.
+    </div>
+  } @else if (loaded() || loading()) {
+    <p-table [value]="rows()" [lazy]="true" (onLazyLoad)="onLazyLoad($event)"
+      [paginator]="true" [rows]="size()" [first]="page() * size()" [totalRecords]="total()"
+      [rowsPerPageOptions]="[10, 20, 50]" [rowHover]="true" [scrollable]="true"
+      [loading]="loading()" [tableStyle]="{ 'min-width': '62rem' }">
+      <ng-template pTemplate="header"><tr>
+        <th>Đơn vị tính</th><th>Nhóm</th><th>Ký hiệu</th>
+        <th>Số thập phân</th><th>Trạng thái</th>
+        @if (canWrite()) { <th>Thao tác</th> }
+      </tr></ng-template>
+      <ng-template pTemplate="body" let-item><tr>
+        <td>
+          <span class="subject">{{ item.displayName }}</span>
+          <span class="code">{{ item.code }}</span>
+          @if (item.description) { <span class="description">{{ item.description }}</span> }
+        </td>
+        <td>{{ groupLabels[item.unitGroup] || item.unitGroup }}</td>
+        <td>{{ item.symbol }}</td>
+        <td>{{ item.allowFractional ? item.decimalPrecision : 'Không' }}</td>
+        <td><span class="pos-status-text"
+          [class.pos-status-text--active]="item.status === 'ACTIVE'"
+          [class.pos-status-text--inactive]="item.status !== 'ACTIVE'">
+          {{ item.status === 'ACTIVE' ? 'Đang hoạt động' : 'Đã ngưng' }}</span></td>
+        @if (canWrite()) {
+          <td><div class="actions">
+            @if (item.source === 'MERCHANT') {
+              <button class="btn-sm btn-secondary" type="button" (click)="openEdit(item)"
+                [disabled]="saving()">Sửa</button>
+              <button class="btn-sm btn-secondary" type="button" (click)="openStatus(item)"
+                [disabled]="saving()">
+                {{ item.status === 'ACTIVE' ? 'Ngưng hoạt động' : 'Kích hoạt' }}</button>
+            } @else {
+              <span class="muted">Chỉ đọc</span>
+            }
+          </div></td>
+        }
+      </tr></ng-template>
+      <ng-template pTemplate="emptymessage"><tr>
+        <td [attr.colspan]="canWrite() ? 6 : 5">Không có đơn vị tính phù hợp.</td>
+      </tr></ng-template>
+    </p-table>
+  }
+</section>
+
+<p-dialog appendTo="body"
+  [header]="editing() ? 'Sửa đơn vị tính' : 'Tạo đơn vị riêng'"
+  [visible]="editorOpen()" (visibleChange)="onEditorVisibleChange($event)" [modal]="true"
+  [closable]="!saving()"
+  [style]="{ width: '95vw', maxWidth: '640px' }" [contentStyle]="{ maxHeight: '75vh', overflow: 'auto' }">
+  <form class="editor" (ngSubmit)="save()">
+    <label>Mã đơn vị tính
+      <input name="code" [(ngModel)]="formCode" required maxlength="24"
+        (input)="onFormCodeInput()" [disabled]="!!editing()"
+        placeholder="Ví dụ KET_BIA">
+      <span class="hint">{{ editing() ? 'Mã bất biến sau khi tạo.' : 'Không bắt đầu bằng SYS_, tối đa 24 ký tự. Nhập xong tên sẽ tự gợi ý mã; bạn tự sửa mã thì hệ thống không ghi đè nữa.' }}</span>
+    </label>
+    <label>Tên đơn vị tính
+      <input name="displayName" [(ngModel)]="formDisplayName" required maxlength="120"
+        (blur)="onFormNameBlur()" placeholder="Ví dụ Két bia">
+    </label>
+    <label>Ký hiệu
+      <input name="symbol" [(ngModel)]="formSymbol" required maxlength="24"
+        placeholder="Ví dụ két">
+    </label>
+    <label>Nhóm đơn vị tính
+      <select name="unitGroup" [(ngModel)]="formUnitGroup" [disabled]="fieldsLocked()">
+        @for (group of unitGroups; track group) {
+          <option [value]="group">{{ groupLabels[group] }}</option>
+        }
+      </select>
+      @if (fieldsLocked()) {
+        <span class="hint">Đơn vị đã có dữ liệu tham chiếu nên nhóm và tính thập phân bị khóa.</span>
+      }
+    </label>
+    <label>
+      <span><input type="checkbox" name="allowFractional"
+        [(ngModel)]="formAllowFractional" [disabled]="fieldsLocked()">
+        Cho phép số thập phân</span>
+    </label>
+    <label>Số chữ số thập phân (0–4)
+      <input name="decimalPrecision" type="number" min="0" max="4" step="1"
+        [(ngModel)]="formDecimalPrecision">
+      <span class="hint">Chỉ tăng được khi đơn vị đã có dữ liệu tham chiếu; không giảm.</span>
+    </label>
+    <label>Mô tả
+      <textarea name="description" [(ngModel)]="formDescription" rows="3"></textarea>
+    </label>
+    <label>Lý do thay đổi (tùy chọn)
+      <textarea name="formReason" [(ngModel)]="formReason" rows="2" maxlength="500"></textarea>
+    </label>
+    @if (formError()) { <div class="notice error" role="alert">{{ formError() }}</div> }
+    <div class="actions">
+      <button class="btn-md btn-secondary" type="button"
+        (click)="onEditorVisibleChange(false)" [disabled]="saving()">Hủy</button>
+      <button class="btn-md btn-primary" type="submit" [disabled]="saving()">
+        {{ saving() ? 'Đang lưu…' : 'Lưu' }}</button>
+    </div>
+  </form>
+</p-dialog>
+
+<p-dialog appendTo="body"
+  [header]="nextStatus() === 'ACTIVE' ? 'Kích hoạt đơn vị tính' : 'Ngưng hoạt động đơn vị tính'"
+  [visible]="statusOpen()" (visibleChange)="onStatusVisibleChange($event)" [modal]="true"
+  [closable]="!saving()"
+  [style]="{ width: '95vw', maxWidth: '560px' }" [contentStyle]="{ maxHeight: '75vh', overflow: 'auto' }">
+  <form class="editor" (ngSubmit)="confirmStatus()">
+    @if (statusTarget(); as target) {
+      <p class="muted">{{ nextStatus() === 'ACTIVE'
+        ? 'Kích hoạt lại đơn vị ' + target.displayName + ' (' + target.code + ') để chọn được cho giao dịch mới.'
+        : 'Ngưng đơn vị ' + target.displayName + ' (' + target.code + '): lịch sử vẫn hiển thị, không chọn được cho giao dịch mới. Còn dữ liệu tham chiếu thì Backend chặn kèm số lượng.' }}</p>
+    }
+    <label>Lý do (tùy chọn, {{ reasonLength() }}/500)
+      <textarea name="reason" [ngModel]="reason()" (ngModelChange)="reason.set($event)"
+        rows="3" maxlength="500"></textarea>
+    </label>
+    @if (dependencyBreakdown(); as breakdown) {
+      <div class="notice error" role="alert">
+        Còn {{ breakdown.totalCount }} dữ liệu tham chiếu:
+        {{ breakdown.productBaseCount }} sản phẩm dùng làm đơn vị cơ sở,
+        {{ breakdown.conversionCount }} quy đổi,
+        {{ breakdown.orderItemCount }} dòng đơn hàng.
+      </div>
+    }
+    @if (statusError()) { <div class="notice error" role="alert">{{ statusError() }}</div> }
+    <div class="actions">
+      <button class="btn-md btn-secondary" type="button"
+        (click)="onStatusVisibleChange(false)" [disabled]="saving()">Hủy</button>
+      <button class="btn-md btn-primary" type="submit" [disabled]="saving()">
+        {{ saving() ? 'Đang lưu…' : (nextStatus() === 'ACTIVE' ? 'Kích hoạt' : 'Ngưng hoạt động') }}</button>
+    </div>
+  </form>
+</p-dialog>

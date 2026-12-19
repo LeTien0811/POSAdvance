@@ -173,6 +173,16 @@ export const routes: Routes = [
               ),
           },
           {
+            // Đơn vị tính hai lớp (Đợt 3A): tab đơn vị doanh nghiệp +
+            // đơn vị hệ thống; guard quyền theo policy điều hướng
+            // uom-list khớp mã quyền đọc Backend /units/manage.
+            path: 'units',
+            loadChildren: () =>
+              import('./features/dashboard/pages/products/pages/uom-list/uom-list.routes').then(
+                (m) => m.uomListRoutes,
+              ),
+          },
+          {
             path: 'templates',
             loadComponent: () =>
               import('./features/dashboard/pages/products/pages/product-templates/product-templates.page').then(

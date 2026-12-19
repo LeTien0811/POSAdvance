@@ -610,8 +610,7 @@ export class CategoryListPage {
               map((own) => ({
                 preview: preview as CategoryReplacementPreview | null,
                 rows: [...system, ...own]
-                  .filter((item) => item.categoryId !== request.categoryId)
-                  as readonly MerchantCategoryItem[] | null,
+                  .filter((item) => item.categoryId !== request.categoryId) as readonly MerchantCategoryItem[] | null,
                 error: null as unknown,
               })),
             )),

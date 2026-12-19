@@ -19,7 +19,7 @@
 
   @if (!workspace()) {
     <div class="role-empty" role="status">
-      Chưa xác định được không gian làm việc. Hãy chọn lại Nhóm doanh nghiệp, Doanh nghiệp hoặc Cửa hàng ở thanh điều hướng.
+      Chưa xác định được không gian làm việc. Hãy chọn lại Hệ Thống Kinh Doanh, Chuỗi Kinh Doanh hoặc Điểm Kinh Doanh ở thanh điều hướng.
     </div>
   } @else if (!canRead()) {
     <div class="role-empty" role="status">
@@ -63,7 +63,7 @@
         <select [ngModel]="statusFilter()" (ngModelChange)="onStatusFilter($event)">
           <option value="">Tất cả trạng thái</option>
           <option value="ACTIVE">Đang hoạt động</option>
-          <option value="INACTIVE">Đã ngừng dùng</option>
+          <option value="INACTIVE">Đã ngưng</option>
         </select>
       </label>
     </div>
@@ -74,7 +74,7 @@
     @if (error()) {
       <div role="alert" class="role-error">
         {{ error() }}
-        <button type="button" class="btn-sm border border-greyScale-200" (click)="load()">Thử lại</button>
+        <button type="button" class="btn-sm btn-secondary" (click)="load()">Thử lại</button>
       </div>
     }
 
@@ -116,7 +116,7 @@
           <td>
             {{ sourceLabel(role) }}
             @if (role.assignable) {
-              <span class="role-badge role-badge-ok">Gán được</span>
+              <span class="pos-status-text pos-status-text--active">Gán được</span>
             }
           </td>
           <td>
@@ -127,36 +127,36 @@
           </td>
           <td>{{ holderCount(role) }}</td>
           <td>
-            <span class="role-badge" [class.role-badge-ok]="role.status === 'ACTIVE'">
+            <span class="pos-status-text"
+              [class.pos-status-text--active]="role.status === 'ACTIVE'"
+              [class.pos-status-text--inactive]="role.status !== 'ACTIVE'">
               {{ statusLabel(role.status) }}
             </span>
           </td>
           <td>
             <div class="flex gap-2 flex-wrap">
-              <button type="button" class="btn-sm border border-greyScale-200" (click)="openView(role)">Xem</button>
+              <button type="button" class="btn-sm btn-secondary" (click)="openView(role)">Xem</button>
               @if (canManage() && role.copyable) {
                 <button
                   type="button"
                   class="btn-sm"
-                  [class.bg-primary-300]="role.sourceKind === 'SYSTEM_TEMPLATE'"
-                  [class.text-white]="role.sourceKind === 'SYSTEM_TEMPLATE'"
-                  [class.border]="role.sourceKind !== 'SYSTEM_TEMPLATE'"
-                  [class.border-greyScale-200]="role.sourceKind !== 'SYSTEM_TEMPLATE'"
+                  [class.btn-primary]="role.sourceKind === 'SYSTEM_TEMPLATE'"
+                  [class.btn-secondary]="role.sourceKind !== 'SYSTEM_TEMPLATE'"
                   (click)="openCopy(role)"
                 >
                   {{ role.sourceKind === 'SYSTEM_TEMPLATE' ? 'Sao chép tạo role mới' : 'Sao chép' }}
                 </button>
               }
               @if (canManage() && role.editable) {
-                <button type="button" class="btn-sm border border-greyScale-200" (click)="openEdit(role)">Sửa</button>
+                <button type="button" class="btn-sm btn-secondary" (click)="openEdit(role)">Sửa</button>
               }
               @if (canManage() && role.statusEditable) {
-                <button type="button" class="btn-sm border border-greyScale-200" (click)="askStatus(role)">
-                  {{ role.status === 'ACTIVE' ? 'Ngừng dùng' : 'Kích hoạt lại' }}
+                <button type="button" class="btn-sm btn-secondary" (click)="askStatus(role)">
+                  {{ role.status === 'ACTIVE' ? 'Ngưng hoạt động' : 'Kích hoạt' }}
                 </button>
               }
               @if (canAudit()) {
-                <button type="button" class="btn-sm border border-greyScale-200" (click)="openHistory(role)">Lịch sử</button>
+                <button type="button" class="btn-sm btn-secondary" (click)="openHistory(role)">Lịch sử</button>
               }
             </div>
             @if (roleDisabledReasonLabel(role.disabledReason); as reason) {
@@ -290,7 +290,7 @@
     } @else if (optionsError()) {
       <div role="alert" class="role-error mt-4">
         {{ optionsError() }}
-        <button type="button" class="btn-sm border border-greyScale-200" (click)="retryPermissionOptions()">Nạp lại</button>
+        <button type="button" class="btn-sm btn-secondary" (click)="retryPermissionOptions()">Nạp lại</button>
       </div>
     } @else {
       <div class="space-y-3 mt-4">
@@ -387,7 +387,7 @@
 
   <p-dialog
     appendTo="body"
-    [header]="nextStatus() === 'INACTIVE' ? 'Ngừng dùng vai trò' : 'Kích hoạt lại vai trò'"
+    [header]="nextStatus() === 'INACTIVE' ? 'Ngưng hoạt động vai trò' : 'Kích hoạt vai trò'"
     [visible]="confirmOpen()"
     (visibleChange)="$event ? confirmOpen.set(true) : closeConfirm()"
     [modal]="true"
@@ -408,7 +408,7 @@
           } @else if (replacementError()) {
             <div role="alert" class="role-error mt-3">
               {{ replacementError() }}
-              <button type="button" class="btn-sm border border-greyScale-200" (click)="retryReplacementOptions()">Nạp lại</button>
+              <button type="button" class="btn-sm btn-secondary" (click)="retryReplacementOptions()">Nạp lại</button>
             </div>
           } @else {
             <label class="role-field mt-3">
@@ -429,7 +429,7 @@
         }
       } @else {
         <p>
-          Kích hoạt lại vai trò <strong>{{ role.name }}</strong>. Hệ thống kiểm tra lại toàn bộ quyền của vai trò theo trần cấp quyền và tính năng đã chọn của tổ chức.
+          Kích hoạt vai trò <strong>{{ role.name }}</strong>. Hệ thống kiểm tra lại toàn bộ quyền của vai trò theo trần cấp quyền và tính năng đã chọn của tổ chức.
         </p>
       }
       @if (statusError()) {
@@ -460,7 +460,7 @@
     @if (historyError()) {
       <div role="alert" class="role-error">
         {{ historyError() }}
-        <button type="button" class="btn-sm border border-greyScale-200" (click)="loadHistory()">Thử lại</button>
+        <button type="button" class="btn-sm btn-secondary" (click)="loadHistory()">Thử lại</button>
       </div>
     }
     <p-table

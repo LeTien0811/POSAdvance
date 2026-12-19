@@ -175,9 +175,9 @@ export function describeMerchantCategoryError(error: unknown): string {
   switch (code) {
     case 'CATEGORY_CODE_SYS_PREFIX_FORBIDDEN':
     case 'CATEGORY_CODE_SYS_PREFIX_NOT_ALLOWED':
-      return 'Mã Category của doanh nghiệp không được bắt đầu bằng SYS_ (400).';
+      return 'Mã danh mục của Chuỗi Kinh Doanh không được bắt đầu bằng SYS_ (400).';
     case 'CATEGORY_CODE_ALREADY_EXISTS':
-      return 'Mã Category đã tồn tại trong doanh nghiệp (409). Chọn mã khác.';
+      return 'Mã danh mục đã tồn tại trong Chuỗi Kinh Doanh (409). Chọn mã khác.';
     case 'CATEGORY_CODE_IMMUTABLE':
       return 'Mã Category bất biến sau khi tạo, không sửa được (400).';
     case 'CATEGORY_EXPECTED_VERSION_REQUIRED':
@@ -188,13 +188,13 @@ export function describeMerchantCategoryError(error: unknown): string {
       return 'Không tìm thấy Category trong phạm vi hiện tại (404). Danh sách có thể đã thay đổi.';
     case 'CATEGORY_ACCESS_DENIED':
     case 'CATEGORY_READ_ONLY_CONTEXT':
-      return 'Ngữ cảnh hiện tại chỉ được xem Category (403). Chuyển sang cấp doanh nghiệp (MERCHANT) để thao tác.';
+      return 'Ngữ cảnh hiện tại chỉ được xem danh mục (403). Chuyển sang Chuỗi Kinh Doanh để thao tác.';
     case 'CATEGORY_REPLACEMENT_REQUIRED':
       return 'Category còn sản phẩm nên bắt buộc chọn danh mục thay thế đang hoạt động (400).';
     case 'CATEGORY_REPLACEMENT_INVALID':
-      return 'Danh mục thay thế không hợp lệ: cần danh mục hệ thống hoặc của doanh nghiệp, đang hoạt động và khác danh mục nguồn (400).';
+      return 'Danh mục thay thế không hợp lệ: cần danh mục mẫu hệ thống hoặc của Chuỗi Kinh Doanh, đang hoạt động và khác danh mục nguồn (400).';
     case 'CATEGORY_SOURCE_NOT_ACTIVE':
-      return 'Chỉ tùy chỉnh bản sao từ danh mục hệ thống đang hoạt động (400).';
+      return 'Chỉ Sao chép từ danh mục mẫu hệ thống đang hoạt động (400).';
     default:
       break;
   }
@@ -202,7 +202,7 @@ export function describeMerchantCategoryError(error: unknown): string {
   if (status === 401) return 'Phiên đăng nhập hết hạn (401).';
   if (status === 403) {
     return 'Không đủ quyền thao tác Category trong ngữ cảnh hiện tại (403).'
-      + (message ? ' ' + message : ' Chuyển sang cấp doanh nghiệp (MERCHANT) nếu đang ở cấp nhóm/cửa hàng.');
+      + (message ? ' ' + message : ' Chuyển sang Chuỗi Kinh Doanh nếu đang ở Hệ Thống Kinh Doanh hoặc Điểm Kinh Doanh.');
   }
   if (status === 404) return 'Không tìm thấy Category trong phạm vi hiện tại (404).';
   if (status === 409) return 'Xung đột dữ liệu (409)' + (message ? ': ' + message : '. Tải lại rồi thử lại.');

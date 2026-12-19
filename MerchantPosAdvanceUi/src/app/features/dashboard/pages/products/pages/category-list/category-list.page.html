@@ -5,10 +5,10 @@
     <p class="muted">
       @if (isSystemTemplatePage) {
         Danh mục mẫu do hệ thống cung cấp, dùng trực tiếp cho sản phẩm.
-        Muốn đổi tên/mã riêng thì tùy chỉnh bản sao thành danh mục của
-        doanh nghiệp.
+        Muốn đổi tên/mã riêng thì Sao chép thành danh mục của
+        Chuỗi Kinh Doanh.
       } @else {
-        Danh mục phẳng của riêng doanh nghiệp. Danh mục mẫu hệ thống nằm
+        Danh mục phẳng của riêng Chuỗi Kinh Doanh. Danh mục mẫu hệ thống nằm
         ở trang riêng trên thanh điều hướng; ngưng dùng thay cho xóa.
       }
     </p>
@@ -17,30 +17,30 @@
     <button class="btn-md btn-secondary" type="button" (click)="load()" [disabled]="loading()">Làm mới</button>
     @if (canCreate() && sourceTab() === 'MERCHANT') {
       <button class="btn-md btn-primary" type="button" (click)="openCreate()"
-        [disabled]="loading() || saving() || detailLoading()">Thêm danh mục</button>
+        [disabled]="loading() || saving() || detailLoading()">Tạo mới</button>
     }
   </div>
 </header>
 
-<section class="surface">
+<section class="pos-card">
   @if (isGroup()) {
     <div class="notice" role="status">
-      Bạn đang ở cấp nhóm (GROUP) nên chỉ xem được danh mục. Muốn tạo, sửa,
-      tùy chỉnh bản sao hoặc ngưng dùng, hãy chuyển sang cấp doanh nghiệp
-      (MERCHANT) của doanh nghiệp con tương ứng.
+      Bạn đang ở Hệ Thống Kinh Doanh nên chỉ xem được danh mục. Muốn tạo mới,
+      sửa, Sao chép hoặc Ngưng hoạt động, hãy chuyển sang Chuỗi Kinh Doanh
+      con tương ứng.
     </div>
     <div class="toolbar">
       <label class="child-filter">
-        Doanh nghiệp con
+        Chuỗi Kinh Doanh con
         <select [ngModel]="childMerchantId()" (ngModelChange)="selectChildMerchant($event)"
-          [disabled]="childMerchantsLoading()" aria-label="Lọc theo doanh nghiệp con">
-          <option value="">Chưa chọn doanh nghiệp con</option>
+          [disabled]="childMerchantsLoading()" aria-label="Lọc theo Chuỗi Kinh Doanh con">
+          <option value="">Chưa chọn Chuỗi Kinh Doanh con</option>
           @for (child of childMerchants(); track child.id) {
             <option [value]="child.id">{{ child.name }}</option>
           }
         </select>
       </label>
-      @if (childMerchantsLoading()) { <span class="muted">Đang tải doanh nghiệp con…</span> }
+      @if (childMerchantsLoading()) { <span class="muted">Đang tải Chuỗi Kinh Doanh con…</span> }
       @if (childMerchantsError()) {
         <span class="error-text" role="alert">{{ childMerchantsError() }}</span>
         <button class="btn-sm btn-secondary" type="button" (click)="retryChildMerchants()">Thử lại</button>
@@ -49,8 +49,8 @@
   }
   @if (isStore()) {
     <div class="notice" role="status">
-      Bạn đang ở cấp cửa hàng (STORE) nên chỉ xem được danh mục đang hoạt động.
-      Việc tạo/sửa danh mục thực hiện ở cấp doanh nghiệp (MERCHANT).
+      Bạn đang ở Điểm Kinh Doanh nên chỉ xem được danh mục đang hoạt động.
+      Việc tạo mới/sửa danh mục thực hiện ở Chuỗi Kinh Doanh.
     </div>
   }
 
@@ -75,8 +75,8 @@
 
   @if (needsChildMerchant()) {
     <div class="notice" role="status">
-      Hãy chọn một doanh nghiệp con ở trên để xem danh mục riêng của doanh
-      nghiệp đó. Hệ thống không tự chọn doanh nghiệp đầu tiên để tránh hiểu
+      Hãy chọn một Chuỗi Kinh Doanh con ở trên để xem danh mục riêng của
+      chuỗi đó. Hệ thống không tự chọn doanh nghiệp đầu tiên để tránh hiểu
       nhầm số liệu.
     </div>
   } @else if (loaded() || loading()) {
@@ -102,12 +102,14 @@
         <td>{{ item.sortOrder }}</td>
         <td>
           @if (item.productCount === null || item.productCount === undefined) {
-            <span title="Chọn doanh nghiệp con để xem số sản phẩm của doanh nghiệp đó">—</span>
+            <span title="Chọn Chuỗi Kinh Doanh con để xem số sản phẩm của chuỗi đó">—</span>
           } @else {
             {{ item.productCount }}
           }
         </td>
-        <td><span class="state" [class.active]="item.status === 'ACTIVE'">
+        <td><span class="pos-status-text"
+          [class.pos-status-text--active]="item.status === 'ACTIVE'"
+          [class.pos-status-text--inactive]="item.status !== 'ACTIVE'">
           {{ item.status === 'ACTIVE' ? 'Đang hoạt động' : 'Đã ngưng' }}</span></td>
         @if (canWriteContext()) {
           <td><div class="actions">
@@ -117,15 +119,15 @@
             }
             @if (item.copyable) {
               <button class="btn-sm btn-secondary" type="button" (click)="openCopy(item)"
-                [disabled]="saving() || detailLoading()">Tùy chỉnh bản sao</button>
+                [disabled]="saving() || detailLoading()">Sao chép</button>
             }
             @if (item.statusEditable && item.status === 'ACTIVE') {
               <button class="btn-sm btn-secondary" type="button" (click)="openReplace(item)"
-                [disabled]="saving() || detailLoading()">Ngưng dùng &amp; thay thế</button>
+                [disabled]="saving() || detailLoading()">Ngưng hoạt động</button>
             }
             @if (item.statusEditable && item.status !== 'ACTIVE') {
               <button class="btn-sm btn-secondary" type="button" (click)="openStatus(item)"
-                [disabled]="saving() || detailLoading()">Kích hoạt lại</button>
+                [disabled]="saving() || detailLoading()">Kích hoạt</button>
             }
           </div></td>
         }
@@ -138,14 +140,14 @@
     </p-table>
     @if (productCountUnknown()) {
       <p class="muted" role="status">
-        Cột số sản phẩm đang để "—" vì chưa chọn doanh nghiệp con. Chọn một
-        doanh nghiệp con ở trên để xem số sản phẩm của đúng doanh nghiệp đó.
+        Cột số sản phẩm đang để "—" vì chưa chọn Chuỗi Kinh Doanh con. Chọn một
+        Chuỗi Kinh Doanh con ở trên để xem số sản phẩm của đúng chuỗi đó.
       </p>
     }
   }
 </section>
 
-<p-dialog [header]="editing() ? 'Sửa danh mục' : 'Thêm danh mục'"
+<p-dialog [header]="editing() ? 'Sửa danh mục' : 'Tạo mới danh mục'"
   [visible]="editorOpen()" (visibleChange)="onEditorVisibleChange($event)"
   [modal]="true" [closable]="!saving()" [style]="{ width: '32rem', maxWidth: '94vw' }">
   <div class="editor">
@@ -179,13 +181,13 @@
   </div>
 </p-dialog>
 
-<p-dialog header="Tùy chỉnh bản sao danh mục hệ thống"
+<p-dialog header="Sao chép danh mục mẫu hệ thống"
   [visible]="copyOpen()" (visibleChange)="onCopyVisibleChange($event)"
   [modal]="true" [closable]="!saving()" [style]="{ width: '36rem', maxWidth: '94vw' }">
   @if (copySource(); as source) {
     <div class="editor">
       <p class="muted">
-        Tạo bản sao riêng của doanh nghiệp từ danh mục hệ thống
+        Sao chép thành danh mục riêng của Chuỗi Kinh Doanh từ danh mục mẫu
         <strong>{{ source.name }}</strong> ({{ source.code }}). Bản gốc hệ
         thống không đổi; chỉ sản phẩm được chọn mới chuyển sang bản sao.
       </p>
@@ -213,7 +215,7 @@
           <div class="notice error" role="alert">{{ copyProductsError() }}</div>
           <button class="btn-sm btn-secondary" type="button" (click)="retryCopyProducts()">Thử nạp lại</button>
         } @else if (copyProducts().length === 0) {
-          <p class="muted">Danh mục nguồn chưa có sản phẩm nào của doanh nghiệp; vẫn tạo được bản sao.</p>
+          <p class="muted">Danh mục nguồn chưa có sản phẩm nào của Chuỗi Kinh Doanh; vẫn Sao chép được.</p>
         } @else {
           <div class="option-list">
             @for (product of copyProducts(); track product.productId) {
@@ -223,7 +225,7 @@
                 <span>{{ product.name }}</span>
                 @if (product.sku) { <span class="code">{{ product.sku }}</span> }
                 @if (product.status && product.status !== 'ACTIVE') {
-                  <span class="muted">({{ product.status }})</span>
+                  <span class="pos-status-text pos-status-text--inactive">(Đã ngưng)</span>
                 }
               </label>
             }
@@ -236,21 +238,21 @@
           (click)="onCopyVisibleChange(false)" [disabled]="saving()">Hủy</button>
         <button class="btn-md btn-primary" type="button" (click)="confirmCopy()"
           [disabled]="saving() || copyProductsLoading() || !!copyProductsError()">
-          {{ saving() ? 'Đang tạo bản sao…' : 'Tạo bản sao' }}
+          {{ saving() ? 'Đang Sao chép…' : 'Sao chép' }}
         </button>
       </div>
     </div>
   }
 </p-dialog>
 
-<p-dialog header="Ngưng dùng &amp; thay thế danh mục"
+<p-dialog header="Ngưng hoạt động &amp; thay thế danh mục"
   [visible]="replaceOpen()" (visibleChange)="onReplaceVisibleChange($event)"
   [modal]="true" [closable]="!saving()" [style]="{ width: '36rem', maxWidth: '94vw' }">
   @if (replaceTarget(); as target) {
     <div class="editor">
       <p class="muted">
-        Ngưng danh mục <strong>{{ target.name }}</strong> ({{ target.code }}).
-        Toàn bộ sản phẩm của doanh nghiệp đang gắn danh mục này sẽ chuyển sang
+        Ngưng hoạt động danh mục <strong>{{ target.name }}</strong> ({{ target.code }}).
+        Toàn bộ sản phẩm của Chuỗi Kinh Doanh đang gắn danh mục này sẽ chuyển sang
         danh mục thay thế trong cùng một giao dịch.
       </p>
       @if (previewLoading() || replacementOptionsLoading()) {
@@ -274,11 +276,11 @@
             <option value="">Chưa chọn danh mục thay thế</option>
             @for (option of replacementOptions(); track option.categoryId) {
               <option [value]="option.categoryId">
-                {{ option.name }} ({{ option.code }}){{ option.scope === 'SYSTEM' ? ' — hệ thống' : ' — của doanh nghiệp' }}
+                {{ option.name }} ({{ option.code }}){{ option.scope === 'SYSTEM' ? ' — danh mục mẫu hệ thống' : ' — của Chuỗi Kinh Doanh' }}
               </option>
             }
           </select>
-          <span class="hint">Đích gồm danh mục hệ thống dùng trực tiếp và danh mục riêng đang hoạt động của doanh nghiệp.</span>
+          <span class="hint">Đích gồm danh mục mẫu hệ thống dùng trực tiếp và danh mục riêng đang hoạt động của Chuỗi Kinh Doanh.</span>
         </label>
       }
       <label>Lý do (tùy chọn, tối đa 500 ký tự)
@@ -292,21 +294,21 @@
           (click)="onReplaceVisibleChange(false)" [disabled]="saving()">Hủy</button>
         <button class="btn-md btn-primary" type="button" (click)="confirmReplace()"
           [disabled]="!canConfirmReplace()">
-          {{ saving() ? 'Đang ngưng…' : 'Ngưng dùng &amp; thay thế' }}
+          {{ saving() ? 'Đang ngưng…' : 'Ngưng hoạt động &amp; thay thế' }}
         </button>
       </div>
     </div>
   }
 </p-dialog>
 
-<p-dialog header="Kích hoạt lại danh mục"
+<p-dialog header="Kích hoạt danh mục"
   [visible]="statusOpen()" (visibleChange)="onStatusVisibleChange($event)"
   [modal]="true" [closable]="!saving()" [style]="{ width: '32rem', maxWidth: '94vw' }">
   @if (statusTarget(); as target) {
     <div class="editor">
       <p class="muted">
-        Kích hoạt lại danh mục <strong>{{ target.name }}</strong> ({{ target.code }})
-        để tiếp tục dùng cho sản phẩm của doanh nghiệp.
+        Kích hoạt danh mục <strong>{{ target.name }}</strong> ({{ target.code }})
+        để tiếp tục dùng cho sản phẩm của Chuỗi Kinh Doanh.
       </p>
       <label>Lý do (tùy chọn, tối đa 500 ký tự)
         <textarea [ngModel]="reason()" (ngModelChange)="reason.set($event)"
@@ -318,7 +320,7 @@
         <button class="btn-md btn-secondary" type="button"
           (click)="onStatusVisibleChange(false)" [disabled]="saving()">Hủy</button>
         <button class="btn-md btn-primary" type="button" (click)="confirmStatus()" [disabled]="saving()">
-          {{ saving() ? 'Đang kích hoạt…' : 'Kích hoạt lại' }}
+          {{ saving() ? 'Đang kích hoạt…' : 'Kích hoạt' }}
         </button>
       </div>
     </div>

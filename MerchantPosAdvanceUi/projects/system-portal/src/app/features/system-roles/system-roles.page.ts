@@ -77,6 +77,18 @@ export class SystemRolesPageComponent {
   readonly levelLabel = computed(() =>
     this.level() === 'ADMIN' ? 'System Admin' : 'System Customer');
 
+  /** Nhãn phạm vi cho người dùng; enum nội bộ giữ nguyên (Phase 1). */
+  scopeLabel(scope?: string | null): string {
+    switch (scope) {
+      case 'GROUP': return 'Hệ Thống Kinh Doanh';
+      case 'MERCHANT': return 'Chuỗi Kinh Doanh';
+      case 'STORE': return 'Điểm Kinh Doanh';
+      case 'SYSTEM': return 'Hệ thống';
+      case 'BUSINESS': return 'Hệ thống kinh doanh';
+      default: return scope ?? '—';
+    }
+  }
+
   constructor() { this.watchLoadRequests(); this.load(); }
 
   /** Đổi tab Permission/Business Role rồi tải lại danh sách. */

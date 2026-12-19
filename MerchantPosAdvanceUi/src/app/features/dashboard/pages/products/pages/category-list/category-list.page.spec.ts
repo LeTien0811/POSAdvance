@@ -142,8 +142,8 @@ describe('CategoryListApi contract 2c', () => {
       status: 404, error: { code: 'CATEGORY_NOT_FOUND' },
     })).toContain('404');
     expect(describeMerchantCategoryError({
-      status: 403, error: { message: 'GROUP chỉ đọc' },
-    })).toContain('MERCHANT');
+      status: 403, error: { message: 'Hệ Thống Kinh Doanh chỉ đọc' },
+    } )).toContain('Chuỗi Kinh Doanh');
   });
 });
 

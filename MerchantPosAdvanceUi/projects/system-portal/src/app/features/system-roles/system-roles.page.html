@@ -11,7 +11,7 @@
   </div>
 </header>
 
-<section class="surface">
+<section class="pos-card">
   <div class="tabs" role="tablist" aria-label="Loại catalogue">
     <button type="button" role="tab" [class.active]="tab() === 'PERMISSION'"
       [attr.aria-selected]="tab() === 'PERMISSION'" (click)="selectTab('PERMISSION')">Permission</button>
@@ -50,13 +50,15 @@
           <td><span class="subject">{{ item.code }}</span></td>
           <td>{{ item.resource }}</td>
           <td>{{ item.action }}</td>
-          <td>{{ item.permissionScope }}</td>
+          <td>{{ scopeLabel(item.permissionScope) }}</td>
           <td>{{ item.description }}</td>
-          <td><span class="state" [class.active]="item.status === 'ACTIVE'">{{ item.status }}</span></td>
+          <td><span class="pos-status-text"
+            [class.pos-status-text--active]="item.status === 'ACTIVE'"
+            [class.pos-status-text--inactive]="item.status !== 'ACTIVE'">{{ item.status === 'ACTIVE' ? 'Đang hoạt động' : 'Đã ngưng' }}</span></td>
           <td><div class="actions">
             <button class="btn-sm btn-secondary" type="button" (click)="openEditPermission(item)">Sửa</button>
             <button class="btn-sm btn-secondary" type="button" (click)="askPermissionStatus(item)">
-              {{ item.status === 'ACTIVE' ? 'Ngừng dùng' : 'Kích hoạt' }}</button>
+              {{ item.status === 'ACTIVE' ? 'Ngưng hoạt động' : 'Kích hoạt' }}</button>
           </div></td>
         </tr></ng-template>
         <ng-template pTemplate="emptymessage"><tr><td colspan="7">Không có permission phù hợp.</td></tr></ng-template>
@@ -74,13 +76,15 @@
         <ng-template pTemplate="body" let-item><tr>
           <td><span class="subject">{{ item.code }}</span></td>
           <td>{{ item.name }}</td>
-          <td>{{ item.roleScope }}</td>
+          <td>{{ scopeLabel(item.roleScope) }}</td>
           <td>{{ item.description }}</td>
-          <td><span class="state" [class.active]="item.status === 'ACTIVE'">{{ item.status }}</span></td>
+          <td><span class="pos-status-text"
+            [class.pos-status-text--active]="item.status === 'ACTIVE'"
+            [class.pos-status-text--inactive]="item.status !== 'ACTIVE'">{{ item.status === 'ACTIVE' ? 'Đang hoạt động' : 'Đã ngưng' }}</span></td>
           <td><div class="actions">
             <button class="btn-sm btn-secondary" type="button" (click)="openEditRole(item)">Sửa</button>
             <button class="btn-sm btn-secondary" type="button" (click)="askRoleStatus(item)">
-              {{ item.status === 'ACTIVE' ? 'Ngừng dùng' : 'Kích hoạt' }}</button>
+              {{ item.status === 'ACTIVE' ? 'Ngưng hoạt động' : 'Kích hoạt' }}</button>
           </div></td>
         </tr></ng-template>
         <ng-template pTemplate="emptymessage"><tr><td colspan="6">Không có business role phù hợp.</td></tr></ng-template>
@@ -105,9 +109,9 @@
       <label>Phạm vi role
         <select name="scope" [(ngModel)]="formScope" [disabled]="!!editingRole()">
           <option value="SYSTEM">SYSTEM</option>
-          <option value="GROUP">GROUP</option>
-          <option value="MERCHANT">MERCHANT</option>
-          <option value="STORE">STORE</option>
+          <option value="GROUP">Hệ Thống Kinh Doanh</option>
+          <option value="MERCHANT">Chuỗi Kinh Doanh</option>
+          <option value="STORE">Điểm Kinh Doanh</option>
           <option value="BUSINESS">BUSINESS</option>
         </select>
       </label>
@@ -126,7 +130,7 @@
         </div>
       }
       @if (preservedInactiveCount()) {
-        <p class="muted">{{ preservedInactiveCount() }} permission INACTIVE đang gắn vào role sẽ được giữ nguyên, không bị gỡ khi lưu.</p>
+        <p class="muted">{{ preservedInactiveCount() }} permission đã ngưng đang gắn vào role sẽ được giữ nguyên, không bị gỡ khi lưu.</p>
       }
     } @else {
       <label>Tài nguyên
@@ -138,9 +142,9 @@
       <label>Phạm vi permission
         <select name="scope" [(ngModel)]="formScope" [disabled]="!!editingPermission()">
           <option value="SYSTEM">SYSTEM</option>
-          <option value="GROUP">GROUP</option>
-          <option value="MERCHANT">MERCHANT</option>
-          <option value="STORE">STORE</option>
+          <option value="GROUP">Hệ Thống Kinh Doanh</option>
+          <option value="MERCHANT">Chuỗi Kinh Doanh</option>
+          <option value="STORE">Điểm Kinh Doanh</option>
           <option value="BUSINESS">BUSINESS</option>
         </select>
       </label>
@@ -172,7 +176,7 @@
   [visible]="confirmOpen()" (visibleChange)="confirmOpen.set($event)" [modal]="true"
   [style]="{ width: '95vw', maxWidth: '520px' }">
   @if (statusTarget(); as target) {
-    <p>Chuyển <strong>{{ target.code }}</strong> sang <strong>{{ target.nextStatus }}</strong>?
+    <p>Chuyển <strong>{{ target.code }}</strong> sang <strong>{{ target.nextStatus === 'ACTIVE' ? 'Đang hoạt động' : 'Đã ngưng' }}</strong>?
       @if (target.nextStatus === 'INACTIVE') {
         Nếu còn member/role đang dùng, Backend sẽ chặn và báo số lượng phụ thuộc.
       }

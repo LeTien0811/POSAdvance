@@ -320,11 +320,11 @@ export class RoleManagementPage {
   scopeLabel(scope?: string | null): string {
     switch (scope) {
       case 'GROUP':
-        return 'Nhóm doanh nghiệp';
+        return 'Hệ Thống Kinh Doanh';
       case 'MERCHANT':
-        return 'Doanh nghiệp';
+        return 'Chuỗi Kinh Doanh';
       case 'STORE':
-        return 'Cửa hàng';
+        return 'Điểm Kinh Doanh';
       case 'BUSINESS':
         return 'Hệ thống kinh doanh';
       case 'SYSTEM':
@@ -335,7 +335,7 @@ export class RoleManagementPage {
   }
 
   statusLabel(status: string): string {
-    return status === 'ACTIVE' ? 'Đang hoạt động' : status === 'INACTIVE' ? 'Đã ngừng dùng' : status;
+    return status === 'ACTIVE' ? 'Đang hoạt động' : status === 'INACTIVE' ? 'Đã ngưng' : status;
   }
 
   sourceLabel(role: BusinessRoleDefinition): string {

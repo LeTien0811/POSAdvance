@@ -64,7 +64,7 @@ export function validateMerchantCategoryForm(input: {
   if (input.creating) {
     if (!code) return 'Cần nhập mã Category.';
     if (/^SYS_/i.test(code)) {
-      return 'Mã Category của doanh nghiệp không được bắt đầu bằng SYS_ (tiền tố dành cho hệ thống).';
+      return 'Mã danh mục của Chuỗi Kinh Doanh không được bắt đầu bằng SYS_ (tiền tố dành cho hệ thống).';
     }
     if (code.length > MERCHANT_CATEGORY_CODE_MAX) {
       return 'Mã Category tối đa ' + MERCHANT_CATEGORY_CODE_MAX + ' ký tự.';
@@ -469,7 +469,7 @@ export class CategoryListPage {
       this.childMerchantsLoading.set(false);
       if (error !== null || rows === null) {
         this.childMerchantsError.set(
-          'Không tải được danh sách doanh nghiệp con. ' + describeMerchantCategoryError(error));
+          'Không tải được danh sách Chuỗi Kinh Doanh con. ' + describeMerchantCategoryError(error));
         return;
       }
       this.childMerchants.set(rows);
@@ -837,7 +837,7 @@ export class CategoryListPage {
         this.copyOpen.set(false);
         this.copySource.set(null);
         this.notice.set(
-          'Đã tạo bản sao ' + item.name + ' (' + item.code + '), chuyển '
+          'Đã Sao chép thành danh mục ' + item.name + ' (' + item.code + '), chuyển '
           + (item.movedProductCount ?? 0) + ' sản phẩm. Danh mục hệ thống gốc không đổi.');
         this.load(true);
       },
@@ -915,7 +915,7 @@ export class CategoryListPage {
         this.statusOpen.set(false);
         this.statusTarget.set(null);
         this.reason.set('');
-        this.notice.set('Đã kích hoạt lại danh mục ' + item.name + ' (' + item.code + ').');
+        this.notice.set('Đã kích hoạt danh mục ' + item.name + ' (' + item.code + ').');
         this.load(true);
       },
       error: (e) => this.statusError.set(describeMerchantCategoryError(e)),

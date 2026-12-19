@@ -151,6 +151,14 @@ describe('RoleManagementPage (customer role theo WorkingContext)', () => {
     fixture.detectChanges();
   });
 
+  it('nhãn phạm vi/trạng thái dùng thuật ngữ Owner, không hiện enum', () => {
+    expect(component.scopeLabel('GROUP')).toBe('Hệ Thống Kinh Doanh');
+    expect(component.scopeLabel('MERCHANT')).toBe('Chuỗi Kinh Doanh');
+    expect(component.scopeLabel('STORE')).toBe('Điểm Kinh Doanh');
+    expect(component.statusLabel('ACTIVE')).toBe('Đang hoạt động');
+    expect(component.statusLabel('INACTIVE')).toBe('Đã ngưng');
+  });
+
   it('nạp tab tổ chức theo contextType+id, breadcrumb WorkingContext, tên chính mã phụ', () => {
     expect(component.workspace()).toEqual({ type: 'STORE', id: 'store-1' });
     expect(component.breadcrumb()).toEqual(['Cửa hàng An', 'Chi nhánh 1']);

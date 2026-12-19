@@ -46,17 +46,19 @@ public class GroupInvitationController {
         return invitations.search(groupId, email, page, size);
     }
 
-    @com.posadvance.platform.common.ratelimit.RateLimit(value = "group-invitation-inspect", limit = 30, period = 60)
+    @com.posadvance.platform.common.ratelimit.RateLimit(value = "group-invitation-inspect", limit = 10, period = 60)
     @PostMapping("/{id}/inspect")
     public View inspect(@PathVariable String id, @Valid @RequestBody Token request) {
         return invitations.inspect(id, request.token());
     }
 
+    @com.posadvance.platform.common.ratelimit.RateLimit(value = "group-invitation-accept", limit = 10, period = 60)
     @PostMapping("/{id}/accept")
     public View accept(@PathVariable String id, @Valid @RequestBody Token request) {
         return invitations.accept(id, request.token());
     }
 
+    @com.posadvance.platform.common.ratelimit.RateLimit(value = "group-invitation-decline", limit = 10, period = 60)
     @PostMapping("/{id}/decline")
     public View decline(@PathVariable String id, @Valid @RequestBody Token request) {
         return invitations.decline(id, request.token());

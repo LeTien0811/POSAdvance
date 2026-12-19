@@ -133,12 +133,13 @@ class InvitationDraftRecords {
     static CreateStaffInvitationRequest reference(CreateStaffInvitationRequest request, String id, Long version) {
         return new CreateStaffInvitationRequest(request.firstName(), request.lastName(), request.email(), request.phone(),
                 request.roleIds(), request.membershipScope(), request.storeIds(), request.workingStart(),
-                request.workingEnd(), request.timeZoneId(), id, version);
+                request.workingEnd(), request.timeZoneId(), id, version, request.roleId());
     }
 
     static CreateStoreInvitationRequest reference(CreateStoreInvitationRequest request, String id, Long version) {
         return new CreateStoreInvitationRequest(request.firstName(), request.lastName(), request.email(), request.roleIds(),
-                request.workingStart(), request.workingEnd(), request.timeZoneId(), id, version);
+                request.workingStart(), request.workingEnd(), request.timeZoneId(), id, version,
+                request.roleId(), request.phone());
     }
 
     private BusinessException denied() {

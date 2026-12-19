@@ -42,9 +42,15 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class GroupInvitationService implements ApprovalCommandHandler, NotificationSource {
     public record Draft(@NotBlank @Email @Size(max = 255) String email, @NotBlank @Size(max = 255) String firstName,
-            @NotBlank String roleId, @NotNull LocalDate workingStart, LocalDate workingEnd, @NotBlank String timezone) {}
+            @NotBlank String roleId, @NotNull LocalDate workingStart, LocalDate workingEnd, @NotBlank String timezone,
+            @Size(max = 40) String phone) {
+        public Draft(String email, String firstName, String roleId, LocalDate workingStart, LocalDate workingEnd,
+                String timezone) {
+            this(email, firstName, roleId, workingStart, workingEnd, timezone, null);
+        }
+    }
     public record View(String invitationId, String groupId, String roleId, LocalDate start, LocalDate end,
-            String timezone, String status, long version, Instant expiresAt, String workingId) {}
+            String timezone, String status, long version, Instant expiresAt, String workingId, String phone) {}
 
     private final GroupInvitationRecords rows;
     private final CurrentActorContextProvider actors;
@@ -67,13 +73,21 @@ public class GroupInvitationService implements ApprovalCommandHandler, Notificat
         String status = "PENDING".equals(row.status()) && !row.expiresAt().isAfter(Instant.now())
                 ? "EXPIRED" : row.status();
         return new View(row.id(), row.groupId(), row.roleId(), row.start(), row.end(), row.zone(),
-                status, row.version(), row.expiresAt(), row.workingId());
+                status, row.version(), row.expiresAt(), row.workingId(), row.phone());
     }
 
     private Row owned(CurrentActorContext actor, String id, boolean lock) {
+        return owned(actor, id, lock, true);
+    }
+
+    /**
+     * Sửa draft vẫn khóa theo người tạo; gửi/gửi lại thì quản lý đủ quyền
+     * cùng Group đều làm được, không khóa cứng issuer.
+     */
+    private Row owned(CurrentActorContext actor, String id, boolean lock, boolean requireIssuer) {
         Row row = rows.read(id, lock);
         rows.requireManager(actor, row.groupId());
-        if (!row.issuerId().equals(actor.membershipId())) throw denied();
+        if (requireIssuer && !row.issuerId().equals(actor.membershipId())) throw denied();
         return row;
     }
 
@@ -87,19 +101,19 @@ public class GroupInvitationService implements ApprovalCommandHandler, Notificat
             if (id == null) {
                 rows.jdbc().update("""
                         INSERT INTO membership_schema.group_invitation
-                          (invitation_id, group_id, issuer_id, email, first_name, role_id, working_start, working_end, zone_id, status)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT')
+                          (invitation_id, group_id, issuer_id, email, first_name, role_id, working_start, working_end, zone_id, status, phone)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?)
                         """, invitation, group, actor.membershipId(), normalize(input.email()), input.firstName().trim(),
-                        input.roleId(), input.workingStart(), input.workingEnd(), input.timezone());
+                        input.roleId(), input.workingStart(), input.workingEnd(), input.timezone(), input.phone());
             } else {
                 var row = owned(actor, id, true);
                 if (!group.equals(row.groupId()) || !"DRAFT".equals(row.status()) || expected == null
                         || row.version() != expected) throw changed();
                 rows.jdbc().update("""
                         UPDATE membership_schema.group_invitation SET email = ?, first_name = ?, role_id = ?,
-                          working_start = ?, working_end = ?, zone_id = ?, version = version + 1 WHERE invitation_id = ?
+                          working_start = ?, working_end = ?, zone_id = ?, phone = ?, version = version + 1 WHERE invitation_id = ?
                         """, normalize(input.email()), input.firstName().trim(), input.roleId(), input.workingStart(),
-                        input.workingEnd(), input.timezone(), id);
+                        input.workingEnd(), input.timezone(), input.phone(), id);
             }
             return view(rows.read(invitation, false));
         });
@@ -111,8 +125,10 @@ public class GroupInvitationService implements ApprovalCommandHandler, Notificat
     @Override
     public Prepared prepare(String type, String arguments, CurrentActorContext requester) {
         var values = arguments(arguments);
-        var row = owned(requester, values.id(), false);
+        var row = owned(requester, values.id(), false, false);
         requireSendVersion(row, values.version());
+        if ("PENDING".equals(row.status()))
+            InvitationResendPolicy.requireResendable(row.status(), row.expiresAt(), row.lastSentAt(), Instant.now());
         eligibility.requireEligibleByEmail(row.email(), requester.subject());
         var role = rows.validate(requester, row.groupId(), row.roleId(), row.start(), row.end(), row.zone());
         if (row.end() != null && !LocalDate.now(java.time.ZoneId.of(row.zone())).isBefore(row.end())) throw changed();
@@ -142,7 +158,9 @@ public class GroupInvitationService implements ApprovalCommandHandler, Notificat
     }
 
     private void requireSendVersion(Row row, long version) {
-        if (row.version() != version || !Set.of("DRAFT", "PENDING", "EXPIRED").contains(row.status())) throw changed();
+        // DECLINED/REVOKED không hồi sinh, EXPIRED tạo lời mời mới: chỉ
+        // DRAFT (gửi lần đầu) và PENDING (gửi lại) mới qua được.
+        if (row.version() != version || !Set.of("DRAFT", "PENDING").contains(row.status())) throw changed();
     }
 
     @Transactional
@@ -150,8 +168,10 @@ public class GroupInvitationService implements ApprovalCommandHandler, Notificat
     public View send(String id, long version) {
         approvals.requireCurrentCommand(COMMAND);
         var actor = actors.current();
-        var row = owned(actor, id, true);
+        var row = owned(actor, id, true, false);
         requireSendVersion(row, version);
+        if ("PENDING".equals(row.status()))
+            InvitationResendPolicy.requireResendable(row.status(), row.expiresAt(), row.lastSentAt(), Instant.now());
         eligibility.requireEligibleByEmail(row.email(), actor.subject());
         rows.validate(actor, row.groupId(), row.roleId(), row.start(), row.end(), row.zone());
         if (row.generation() != null) notifications.requireSafeReissue(kind(), id, row.generation());
@@ -174,12 +194,15 @@ public class GroupInvitationService implements ApprovalCommandHandler, Notificat
                 WHERE group_id = ? AND email = ? AND invitation_id <> ? AND status = 'PENDING'
                 """, Long.class, row.groupId(), row.email(), id);
         if (duplicates != null && duplicates > 0) throw changed();
+        // Người gửi/gửi lại trở thành issuer của generation mới để bằng
+        // chứng phê duyệt khớp người lập đề xuất hiện hành.
         rows.jdbc().update("""
                 UPDATE membership_schema.group_invitation SET status = 'PENDING', version = version + 1,
-                    approval_id = ?, approval_hash = ?, generation = ?, token_hash = ?, expires_at = ?
+                    approval_id = ?, approval_hash = ?, generation = ?, token_hash = ?, expires_at = ?,
+                    issuer_id = ?, last_sent_at = CURRENT_TIMESTAMP
                 WHERE invitation_id = ?
                 """, evidence.requestId(), evidence.proposalHash(), generation, tokenHash,
-                java.sql.Timestamp.from(expiry), id);
+                java.sql.Timestamp.from(expiry), actor.membershipId(), id);
         approvals.bindCurrentResource(id);
         return view(rows.read(id, false));
     }
@@ -201,8 +224,15 @@ public class GroupInvitationService implements ApprovalCommandHandler, Notificat
     @Transactional(readOnly = true)
     public View inspect(String id, String token) {
         var row = rows.read(id, false);
+        // Xác thực người nhận (email đã xác minh + token) trước khi xét hết
+        // hạn, đồng bộ inspectStore: chưa chứng minh đúng người nhận thì
+        // không lộ trạng thái hết hạn.
+        rows.recipient(row, token, identities.currentVerified());
+        if (row.expiresAt() == null || !row.expiresAt().isAfter(Instant.now())) {
+            throw new com.posadvance.platform.common.exception.BusinessException(
+                    "Lời mời đã hết hạn.", org.springframework.http.HttpStatus.GONE, "INVITATION_EXPIRED");
+        }
         rows.pending(row);
-        if (!tokens.matches(token, row.tokenHash())) throw denied();
         rows.issuer(row);
         return view(row);
     }

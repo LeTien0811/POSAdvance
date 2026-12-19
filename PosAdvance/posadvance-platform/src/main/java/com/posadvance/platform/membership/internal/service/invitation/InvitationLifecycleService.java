@@ -117,14 +117,29 @@ public class InvitationLifecycleService {
                 .filter(member -> memberId.equals(member.membershipId())).isEmpty()) throw invalid();
     }
 
+    /**
+     * Thứ tự khóa tổ chức toàn cục: Group, rồi Merchant, rồi Store theo ID
+     * tăng dần, cuối cùng binding theo cùng thứ tự Store. Group cha tra từ
+     * nhánh Merchant, không dựa actor.groupId() (actor STORE có groupId
+     * null dù Merchant thuộc Group).
+     */
     private void lockOrganization(String merchantId, List<String> storeIds, CurrentActorContext issuer) {
-        merchants.lockActiveMerchant(merchantId);
         var branch = branches.findActiveMerchantBranch(merchantId).orElseThrow(this::invalid);
         if (branch.groupId() != null && !"ACTIVE".equals(groups.lockById(branch.groupId()).status())) throw invalid();
+        merchants.lockActiveMerchant(merchantId);
         var ordered = new java.util.TreeSet<>(storeIds);
-        if (issuer.storeId() != null) ordered.add(issuer.storeId());
+        if (issuer != null && issuer.storeId() != null
+                && merchantId.equals(issuer.merchantId())) ordered.add(issuer.storeId());
         for (String storeId : ordered) stores.lockActiveStore(storeId);
         for (String storeId : ordered) bindings.lockActiveBinding(merchantId, storeId);
+    }
+
+    /** Khóa Membership người nhận (nếu đã có) trước khi khóa lời mời. */
+    private void lockRecipientMembership(AuthenticatedIdentity recipient) {
+        members.findBySubject(recipient.userId()).ifPresent(member -> {
+            var locked = members.lockMember(member.membershipId(), member.subject()).orElseThrow(this::invalid);
+            entityManager.refresh(locked, LockModeType.PESSIMISTIC_WRITE);
+        });
     }
 
     void lockParticipants(CurrentActorContext issuer, AuthenticatedIdentity recipient) {
@@ -204,9 +219,12 @@ public class InvitationLifecycleService {
             if (recipient.userId().equals(issuer.subject())) throw invalid();
             List<String> scopeStores = observed.getStoreIds() == null ? List.of() : observed.getStoreIds();
             lockOrganization(observed.getMerchantId(), scopeStores, issuer);
-            lockParticipants(issuer, recipient);
-            return fences.withinMany(observed.getMerchantId(), scopeStores, List.of(issuer),
+            // Fence chỉ khóa tổ chức + role: lời mời đã duyệt không phụ thuộc
+            // vị trí hiện tại của issuer. Thứ tự: identity fence, tổ chức,
+            // role, Membership/kỳ của người nhận, rồi lời mời.
+            return fences.withinMany(observed.getMerchantId(), scopeStores, List.of(),
                     new ArrayList<>(observed.getRoleVersions().keySet()), List.of(), List.of(recipient.userId()), () -> {
+                lockRecipientMembership(recipient);
                 StaffInvitation invitation = lockedStaff(id);
                 verifyRecipient(invitation.getEmail(), invitation.getTokenHash(), token, recipient);
                 if (invitation.getStatus() == InvitationStatus.ACCEPTED) {
@@ -251,9 +269,13 @@ public class InvitationLifecycleService {
             CurrentActorContext issuer = verifier.verify(observed, merchantId);
             if (recipient.userId().equals(issuer.subject())) throw invalid();
             lockOrganization(merchantId, List.of(observed.getStoreId()), issuer);
-            lockParticipants(issuer, recipient);
-            return fences.withinMany(merchantId, List.of(observed.getStoreId()), List.of(issuer),
+            // Thứ tự khóa acceptStore: identity fence, tổ chức/branch
+            // (Group, Merchant, Store), role, Membership/kỳ người nhận,
+            // cuối cùng lời mời. Không khóa issuer để lời mời đã duyệt
+            // không chết oan khi issuer đổi vị trí.
+            return fences.withinMany(merchantId, List.of(observed.getStoreId()), List.of(),
                     new ArrayList<>(observed.getRoleProposal().keySet()), List.of(), List.of(recipient.userId()), () -> {
+                lockRecipientMembership(recipient);
                 StoreInvitation invitation = lockedStore(id);
                 verifyRecipient(invitation.getEmail(), invitation.getTokenHash(), token, recipient);
                 if ("ACCEPTED".equals(invitation.getStatus())) {
@@ -359,8 +381,11 @@ public class InvitationLifecycleService {
                 return views.staffResponse(invitation);
             }
             requirePermission(actor, "ROLE_ASSIGN");
-            if (!actor.membershipId().equals(invitation.getInvitedBy()) || invitation.getStatus() == InvitationStatus.ACCEPTED)
-                throw conflict("INVITATION_REISSUE_NOT_ALLOWED");
+            // Quản lý đủ quyền cùng nhánh được gửi lại, không khóa cứng
+            // issuer; nhưng không hồi sinh DECLINED/REVOKED/EXPIRED và phải
+            // qua cooldown 5 phút.
+            InvitationResendPolicy.requireResendable(invitation.getStatus().name(), invitation.getExpiresAt(),
+                    invitation.getLastSentAt(), Instant.now());
             verifier.verify(invitation);
             eligibility.requireEligibleByEmail(invitation.getEmail(), actor.subject());
             if (staff.existsByMerchantIdAndEmailIgnoreCaseAndStatusAndExpiresAtAfterAndInvitationIdNot(
@@ -372,6 +397,7 @@ public class InvitationLifecycleService {
             invitation.setTokenHash(tokens.hash(tokens.deliveryToken(id, invitation.getGeneration())));
             invitation.setStatus(InvitationStatus.PENDING);
             invitation.setExpiresAt(Instant.now().plus(Duration.ofDays(7)));
+            invitation.setLastSentAt(Instant.now());
             invitation.setUpdatedAt(Instant.now());
             invitation.setDeliveryStatus("QUEUED");
             invitation.setDeliveryAttempts(0);
@@ -408,8 +434,8 @@ public class InvitationLifecycleService {
                 return views.storeResponse(invitation, binding.merchantId());
             }
             requirePermission(actor, "ROLE_ASSIGN");
-            if (!actor.membershipId().equals(invitation.getInvitedBy()) || "ACCEPTED".equals(invitation.getStatus()))
-                throw conflict("INVITATION_REISSUE_NOT_ALLOWED");
+            InvitationResendPolicy.requireResendable(invitation.getStatus(), invitation.getExpiresAt(),
+                    invitation.getLastSentAt(), Instant.now());
             verifier.verify(invitation, binding.merchantId());
             eligibility.requireEligibleByEmail(invitation.getEmail(), actor.subject());
             if (storeInvitations.existsByStoreIdAndEmailIgnoreCaseAndStatusAndExpiresAtAfterAndInvitationIdNot(
@@ -421,6 +447,7 @@ public class InvitationLifecycleService {
             invitation.setTokenHash(tokens.hash(tokens.deliveryToken(id, invitation.getGeneration())));
             invitation.setStatus("PENDING");
             invitation.setExpiresAt(Instant.now().plus(Duration.ofDays(7)));
+            invitation.setLastSentAt(Instant.now());
             recipients.clear(MembershipDomain.STORE, id);
             storeInvitations.saveAndFlush(invitation);
             delivery.enqueueApprovedInvitation("STORE_INVITATION", id);

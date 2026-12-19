@@ -43,7 +43,8 @@ class GroupInvitationRecords {
 
     record Row(String id, String groupId, String issuerId, String email, String firstName, String roleId,
             LocalDate start, LocalDate end, String zone, String status, long version, String approvalId,
-            String hash, String generation, String tokenHash, Instant expiresAt, String workingId, String memberId) {}
+            String hash, String generation, String tokenHash, Instant expiresAt, String workingId, String memberId,
+            String phone, Instant lastSentAt) {}
 
     private static final RowMapper<Row> MAPPER = (row, index) -> new Row(row.getString("invitation_id"),
             row.getString("group_id"), row.getString("issuer_id"), row.getString("email"), row.getString("first_name"),
@@ -52,7 +53,9 @@ class GroupInvitationRecords {
             row.getLong("version"), row.getString("approval_id"), row.getString("approval_hash"),
             row.getString("generation"), row.getString("token_hash"),
             row.getTimestamp("expires_at") == null ? null : row.getTimestamp("expires_at").toInstant(),
-            row.getString("accepted_working_id"), row.getString("accepted_member_id"));
+            row.getString("accepted_working_id"), row.getString("accepted_member_id"),
+            row.getString("phone"),
+            row.getTimestamp("last_sent_at") == null ? null : row.getTimestamp("last_sent_at").toInstant());
 
     Row read(String id, boolean lock) {
         return jdbc.query("SELECT * FROM " + TABLE + " WHERE invitation_id = ?" + (lock ? " FOR UPDATE" : ""),
@@ -68,8 +71,10 @@ class GroupInvitationRecords {
     }
 
     void requireManager(CurrentActorContext actor, String groupId) {
+        // Mã chuẩn đã seed là ROLE_ASSIGN; ROLE_ASSIGNMENT chỉ còn là mã
+        // hiển thị cũ, không thay thế quyền gán role thật.
         if (actor == null || !"GROUP".equals(actor.membershipScope()) || !groupId.equals(actor.groupId())
-                || !permissions.allowed(actor, REQUEST) || !permissions.allowed(actor, "ROLE_ASSIGNMENT")) throw denied();
+                || !permissions.allowed(actor, REQUEST) || !permissions.allowed(actor, "ROLE_ASSIGN")) throw denied();
     }
 
     com.posadvance.platform.authorization.api.dto.role.InvitationRoleSnapshot validate(CurrentActorContext actor, String groupId, String roleId,
@@ -77,7 +82,7 @@ class GroupInvitationRecords {
         requireManager(actor, groupId);
         var group = groups.findById(groupId).filter(g -> "ACTIVE".equals(g.status())).orElseThrow(GroupInvitationRecords::denied);
         InvitationApprovalCommands.checkWorkingTerm(start, end, zone, group.timeZoneId());
-        return roles.inspectInvitationRole(actor, roleId, "GROUP");
+        return roles.inspectInvitationRole(actor, roleId, "GROUP", groupId);
     }
 
     CurrentActorContext issuer(Row row) {

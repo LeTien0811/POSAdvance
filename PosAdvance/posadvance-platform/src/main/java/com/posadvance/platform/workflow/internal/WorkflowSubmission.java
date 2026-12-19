@@ -287,8 +287,9 @@ class WorkflowSubmission {
             var binding = bindings.findActiveAssignmentByStoreId(p.storeId())
                     .filter(b -> p.merchantId().equals(b.merchantId()))
                     .orElseThrow(() -> error("APPROVAL_SCOPE_DENIED", HttpStatus.FORBIDDEN));
-            if (store.storeVersion() == null) throw error("APPROVAL_SCOPE_DENIED", HttpStatus.FORBIDDEN);
-            values.put("storeVersion", store.storeVersion().toString());
+            // Không đóng băng Store.version vào bằng chứng: sửa metadata
+            // Store không được làm đề xuất đang chờ duyệt/lời mời PENDING
+            // bị stale. Chỉ đóng băng binding và trạng thái ACTIVE ở trên.
             values.put("binding", binding.assignmentId() + ":" + binding.merchantId() + ":" + binding.version());
         }
         return canonical.json(values);

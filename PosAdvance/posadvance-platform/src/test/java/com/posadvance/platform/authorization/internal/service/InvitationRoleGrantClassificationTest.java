@@ -45,12 +45,13 @@ class InvitationRoleGrantClassificationTest {
     private final OrganizationBranchApi branches = mock(OrganizationBranchApi.class);
     private final CurrentActorContextProvider actors = mock(CurrentActorContextProvider.class);
     private final AuthorizationApi authorization = mock(AuthorizationApi.class);
+    private final GroupQueryApi groups = mock(GroupQueryApi.class);
     private final BusinessRoleQueryApiImpl queries = new BusinessRoleQueryApiImpl(
             roles, permissions, mock(RoleAuditRepository.class), actors,
             mock(MemberContextApi.class), mock(MemberQueryApi.class), authorization,
             mock(MerchantRoleAssignmentRepository.class), new RbacPolicy(), mock(EntityManager.class),
             branches, new CustomerRoleVisibility(branches), mock(MemberRoleImpactApi.class),
-            mock(GroupQueryApi.class), mock(MerchantQueryApi.class), mock(StoreQueryApi.class),
+            groups, mock(MerchantQueryApi.class), mock(StoreQueryApi.class),
             mock(GroupCapabilityApi.class));
     // Owner đã xác minh phải khớp đúng tổ chức đích: GROUP_OWNER mang groupId
     // của Group cha, membershipType đơn thuần không đủ.
@@ -76,6 +77,9 @@ class InvitationRoleGrantClassificationTest {
     void configureActiveRole() {
         when(branches.findActiveMerchantBranch("merchant-1"))
                 .thenReturn(Optional.of(new OrganizationBranchApi.Branch("group-1", "merchant-1", null)));
+        when(groups.findById("group-1")).thenReturn(Optional.of(
+                new com.posadvance.platform.group.api.GroupSummary("group-1", "Group", "Asia/Ho_Chi_Minh",
+                        "ACTIVE", 1L)));
         var role = BusinessRoles.builder().roleId("role-1").code("PRESET_FIXTURE")
                 .roleScope("MERCHANT").status("ACTIVE").version(1L).initialRole(true).ownerScope("SYSTEM").build();
         when(roles.findActiveForMerchant("role-1", "merchant-1", "group-1")).thenReturn(Optional.of(role));

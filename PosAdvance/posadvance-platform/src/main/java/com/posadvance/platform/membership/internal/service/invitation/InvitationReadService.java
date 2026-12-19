@@ -39,7 +39,8 @@ public class InvitationReadService {
 
     public record StoreInvitationResponse(String id, String storeId, String merchantId, String status,
             Instant expiresAt, String acceptedMembershipId, Long version, boolean responseSupported,
-            boolean declineSupported, LocalDate workingStart, LocalDate workingEnd, String timeZoneId) {
+            boolean declineSupported, LocalDate workingStart, LocalDate workingEnd, String timeZoneId,
+            String phone) {
     }
 
     private BusinessException invalidInvitation() {
@@ -89,7 +90,7 @@ public class InvitationReadService {
         return new StoreInvitationResponse(invitation.getInvitationId(), invitation.getStoreId(), merchantId,
                 invitation.getStatus(), invitation.getExpiresAt(), invitation.getCanonicalRecipientId(),
                 invitation.getVersion(), responseSupported, true, invitation.getWorkingStart(), invitation.getWorkingEnd(),
-                invitation.getWorkingTimeZone());
+                invitation.getWorkingTimeZone(), invitation.getPhone());
     }
 
     /**
@@ -121,6 +122,9 @@ public class InvitationReadService {
 
     public StoreInvitationResponse inspectStore(String invitationId, String token) {
         StoreInvitation invitation = storeInvitations.findById(invitationId).orElseThrow(this::invalidInvitation);
+        // Xác thực token + email đã xác minh trước khi xét hết hạn, để không
+        // lộ trạng thái hết hạn cho người không phải người nhận (410 chỉ sau
+        // khi đã chứng minh đúng người nhận).
         requireRecipient(invitation.getEmail(), token, invitation.getTokenHash());
         requireUnexpired(invitation.getExpiresAt());
         var binding = bindings.findActiveAssignmentByStoreId(invitation.getStoreId())

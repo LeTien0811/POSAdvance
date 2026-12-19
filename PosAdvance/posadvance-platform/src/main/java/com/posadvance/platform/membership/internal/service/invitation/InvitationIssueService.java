@@ -48,8 +48,9 @@ public class InvitationIssueService {
             throw new BusinessException("INVITATION_TOKEN_KEY_NOT_CONFIGURED", HttpStatus.SERVICE_UNAVAILABLE);
     }
 
-    private Map<String, Long> roleVersion(CurrentActorContext actor, String roleId, String scope) {
-        var role = roles.inspectInvitationRole(actor, roleId, scope);
+    private Map<String, Long> roleVersion(CurrentActorContext actor, String roleId, String scope,
+            String targetSpaceId) {
+        var role = roles.inspectInvitationRole(actor, roleId, scope, targetSpaceId);
         return Map.of(role.roleId(), role.version());
     }
 
@@ -78,15 +79,15 @@ public class InvitationIssueService {
         String id = UUID.randomUUID().toString();
         String generation = UUID.randomUUID().toString();
         var receipt = approvals.currentExecution();
-        Map<String, Long> roleVersions = roleVersion(actor, request.roleIds().iterator().next(),
-                request.membershipScope());
+        Map<String, Long> roleVersions = roleVersion(actor, request.resolvedRoleIds().iterator().next(),
+                request.membershipScope(), actor.merchantId());
         StaffInvitation invitation = StaffInvitation.builder().invitationId(id).merchantId(actor.merchantId())
                 .issuerSubject(actor.subject()).invitedBy(actor.membershipId())
                 .invitedByDomain(actor.membershipDomain().name()).email(email).firstName(request.firstName().trim())
                 .lastName(request.lastName().trim()).phone(request.phone()).roleVersions(roleVersions)
                 .storeIds(request.storeIds().stream().sorted().toList()).membershipScope(request.membershipScope())
                 .workingStart(request.workingStart()).workingEnd(request.workingEnd()).workingTimeZone(request.timeZoneId())
-                .status(InvitationStatus.PENDING).generation(generation)
+                .status(InvitationStatus.PENDING).generation(generation).lastSentAt(now)
                 .tokenHash(tokens.hash(tokens.deliveryToken(id, generation))).expiresAt(now.plus(Duration.ofDays(7)))
                 .approvalRequestId(receipt.requestId()).approvedProposalHash(receipt.proposalHash())
                 .deliveryChannel("GENERIC").deliveryStatus("QUEUED").deliveryNextAttemptAt(now).build();
@@ -126,8 +127,10 @@ public class InvitationIssueService {
                 .invitedByDomain(actor.membershipDomain().name()).issuerUserId(actor.subject()).email(email)
                 .firstName(request.firstName().trim()).lastName(request.lastName().trim())
                 .workingStart(request.workingStart()).workingEnd(request.workingEnd()).workingTimeZone(request.timeZoneId())
-                .roleProposal(roleVersion(actor, request.roleIds().iterator().next(), "STORE"))
-                .status("PENDING").generation(generation).expiresAt(now.plus(Duration.ofDays(7)))
+                .phone(request.phone())
+                .roleProposal(roleVersion(actor, request.resolvedRoleIds().iterator().next(), "STORE", storeId))
+                .status("PENDING").generation(generation).lastSentAt(now)
+                .expiresAt(now.plus(Duration.ofDays(7)))
                 .approvalRequestId(receipt.requestId()).proposalHash(receipt.proposalHash()).build();
         invitation = storeInvitations.saveAndFlush(invitation);
         String id = invitation.getInvitationId();
@@ -138,6 +141,6 @@ public class InvitationIssueService {
         audit.recordInvitationManagerChange(actor.merchantId(), id, "CREATE_INVITATION");
         return new InvitationReadService.StoreInvitationResponse(id, storeId, actor.merchantId(), "PENDING",
                 invitation.getExpiresAt(), null, invitation.getVersion(), true, true, invitation.getWorkingStart(),
-                invitation.getWorkingEnd(), invitation.getWorkingTimeZone());
+                invitation.getWorkingEnd(), invitation.getWorkingTimeZone(), invitation.getPhone());
     }
 }

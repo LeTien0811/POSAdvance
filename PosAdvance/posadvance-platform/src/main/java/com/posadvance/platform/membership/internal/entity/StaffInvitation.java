@@ -116,6 +116,10 @@ public class StaffInvitation {
     @Column(name = "updated_at")
     private Instant updatedAt;
 
+    // Mốc gửi/gửi lại gần nhất để áp cooldown resend 5 phút.
+    @Column(name = "last_sent_at")
+    private Instant lastSentAt;
+
     @Column(name = "delivery_status")
     private String deliveryStatus;
 

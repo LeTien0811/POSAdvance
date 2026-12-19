@@ -94,9 +94,10 @@ class AuthorizationFenceApiImpl implements AuthorizationFenceApi {
 
     private <T> T lockSources(String merchant, List<String> storeIds, List<CurrentActorContext> actors,
             List<String> roleIds, List<String> permissionIds, Supplier<T> body) {
-        merchants.lockActiveMerchant(merchant);
+        // Thứ tự khóa tổ chức toàn cục: Group, Merchant, Store tăng dần.
         var branch = branches.findActiveMerchantBranch(merchant).orElseThrow(AuthorizationFenceApiImpl::denied);
         if (branch.groupId() != null && !"ACTIVE".equals(groups.lockById(branch.groupId()).status())) throw denied();
+        merchants.lockActiveMerchant(merchant);
         TreeSet<String> orderedStores = new TreeSet<>(storeIds);
         for (CurrentActorContext actor : actors) {
             if (actor == null || !merchant.equals(actor.merchantId()) || actor.membershipId() == null)

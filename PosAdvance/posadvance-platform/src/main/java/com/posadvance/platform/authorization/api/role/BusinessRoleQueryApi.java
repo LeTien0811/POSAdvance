@@ -35,15 +35,48 @@ public interface BusinessRoleQueryApi {
     /** Nội bộ Workflow: caller xác minh actor và permission trước khi gọi. */
     InvitationRoleSnapshot inspectInvitationRole(CurrentActorContext actor, String roleId, String targetScope);
 
+    /**
+     * Kiểm tra role cho đúng tổ chức đích (Phương án A): role ngoài tầm nhìn
+     * của nhánh đích trả 404, role nhìn thấy nhưng không gán được cho đích
+     * trả 403 kèm lý do tiếng Việt. Gồm capability tổ chức đích, trần grant
+     * classification và Owner đúng tổ chức đích.
+     */
+    InvitationRoleSnapshot inspectInvitationRole(CurrentActorContext actor, String roleId, String targetScope,
+            String targetSpaceId);
+
+    /**
+     * Kiểm tra lại role theo tổ chức đích khi chấp nhận/gửi lại lời mời đã
+     * được duyệt: không phụ thuộc vị trí hiện tại của issuer, chỉ dùng cờ
+     * Owner đã đóng băng trong bằng chứng phê duyệt. Caller phải xác thực
+     * approval proof và nhánh đích trước khi gọi.
+     */
+    InvitationRoleSnapshot inspectInvitationRoleForTarget(String roleId, String targetScope, String targetSpaceId,
+            boolean verifiedOwner);
+
+    /** Owner đã xác minh của đúng tổ chức đích, để đóng băng vào bằng chứng. */
+    boolean verifiedOwnerForTarget(CurrentActorContext actor, String targetScope, String targetSpaceId);
+
     record InvitationCandidate(
             String roleId,
             String name,
             String roleScope,
-            long version) {
+            long version,
+            boolean assignable,
+            String disabledReason) {
+        public InvitationCandidate(String roleId, String name, String roleScope, long version) {
+            this(roleId, name, roleScope, version, true, null);
+        }
     }
 
     /** Caller kiểm tra quyền mời và nhánh đích trước khi truy vấn. */
     List<InvitationCandidate> invitationCandidates(CurrentActorContext actor, String targetScope);
+
+    /**
+     * Role ứng viên cho đúng tổ chức đích theo Phương án A, kèm cờ
+     * assignable/disabledReason để giao diện giải thích role không gán được.
+     */
+    List<InvitationCandidate> invitationCandidates(CurrentActorContext actor, String targetScope,
+            String targetSpaceId);
 
     /** Chỉ gọi trong transaction ghi sau khi đã khóa actor và phân công đích. */
     RoleSummaryDto lockAssignableRole(String roleId, String targetMembershipId, String targetScope,

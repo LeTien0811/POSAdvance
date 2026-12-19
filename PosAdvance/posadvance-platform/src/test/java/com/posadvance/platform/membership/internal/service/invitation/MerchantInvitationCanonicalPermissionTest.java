@@ -36,7 +36,7 @@ class MerchantInvitationCanonicalPermissionTest {
         when(merchants.findMerchantTimeZone("merchant-1")).thenReturn(Optional.of("Asia/Ho_Chi_Minh"));
         var merchantRole = new BusinessRoleQueryApi.InvitationCandidate("role-merchant", "Merchant Staff", "MERCHANT", 1L);
         var storeRole = new BusinessRoleQueryApi.InvitationCandidate("role-store", "Store Staff", "STORE", 1L);
-        when(roles.invitationCandidates(owner, "MERCHANT")).thenReturn(List.of(merchantRole, storeRole));
+        when(roles.invitationCandidates(owner, "MERCHANT", "merchant-1")).thenReturn(List.of(merchantRole, storeRole));
 
         var result = commands.candidates(owner, "MERCHANT", null);
 

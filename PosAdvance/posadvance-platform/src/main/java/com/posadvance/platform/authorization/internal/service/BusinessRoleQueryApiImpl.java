@@ -286,55 +286,189 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
 
     @Override
     public InvitationRoleSnapshot inspectInvitationRole(CurrentActorContext actor, String roleId, String targetScope) {
-        if (actor == null || roleId == null || targetScope == null)
-            throw denied();
-        boolean groupInvitation = "GROUP".equals(targetScope);
-        if (groupInvitation ? !"GROUP".equals(actor.membershipScope()) || actor.groupId() == null
-                : actor.merchantId() == null)
-            throw denied();
-        BusinessRoles role = roles.findActiveForMerchant(roleId, groupInvitation ? null : actor.merchantId(),
-                groupInvitation ? actor.groupId() : groupForMerchant(actor.merchantId())).orElseThrow(this::denied);
-        if (groupInvitation && !"GROUP".equals(role.getRoleScope()))
-            throw denied();
-        if (isProtectedRoleCode(role.getCode()) || role.getVersion() == null)
-            throw denied();
-        MembershipScope actorScope;
+        if (actor == null || targetScope == null) throw denied();
+        String targetSpaceId = switch (targetScope) {
+            case "GROUP" -> actor.groupId();
+            case "STORE" -> actor.storeId();
+            default -> actor.merchantId();
+        };
+        return inspectInvitationRole(actor, roleId, targetScope, targetSpaceId);
+    }
+
+    @Override
+    public InvitationRoleSnapshot inspectInvitationRole(CurrentActorContext actor, String roleId, String targetScope,
+            String targetSpaceId) {
+        if (actor == null) throw denied();
+        return inspectInvitationRoleInternal(actor, roleId, targetScope, targetSpaceId, null);
+    }
+
+    @Override
+    public InvitationRoleSnapshot inspectInvitationRoleForTarget(String roleId, String targetScope,
+            String targetSpaceId, boolean verifiedOwner) {
+        return inspectInvitationRoleInternal(null, roleId, targetScope, targetSpaceId, verifiedOwner);
+    }
+
+    @Override
+    public boolean verifiedOwnerForTarget(CurrentActorContext actor, String targetScope, String targetSpaceId) {
+        var branch = targetBranch(targetScope, targetSpaceId);
+        return visibility.isVerifiedOwner(actor, branch.groupId(), branch.merchantId());
+    }
+
+    /**
+     * Nhánh tổ chức đích suy từ chính đích, không dựa actor.groupId() (actor
+     * STORE/MERCHANT luôn có groupId null dù Merchant thuộc Group).
+     */
+    private OrganizationBranchApi.Branch targetBranch(String targetScope, String targetSpaceId) {
+        if (targetScope == null || targetSpaceId == null || targetSpaceId.isBlank()) throw denied();
+        return switch (targetScope) {
+            case "GROUP" -> {
+                groups.findById(targetSpaceId).filter(group -> "ACTIVE".equals(group.status()))
+                        .orElseThrow(this::roleNotFound);
+                yield new OrganizationBranchApi.Branch(targetSpaceId, null, null);
+            }
+            case "MERCHANT" -> branches.findActiveMerchantBranch(targetSpaceId).orElseThrow(this::roleNotFound);
+            case "STORE" -> branches.findActiveStoreBranch(targetSpaceId).orElseThrow(this::roleNotFound);
+            default -> throw denied();
+        };
+    }
+
+    private BusinessException roleNotFound() {
+        return new BusinessException("Không tìm thấy role trong phạm vi tổ chức đích.",
+                HttpStatus.NOT_FOUND, "ROLE_NOT_FOUND");
+    }
+
+    private BusinessException roleNotAssignable(String reason) {
+        return new BusinessException(reason, HttpStatus.FORBIDDEN, "ROLE_NOT_ASSIGNABLE_TO_TARGET");
+    }
+
+    /**
+     * Phương án A: đích Store chỉ nhận PRESET_* hợp lệ, role dùng chung pool
+     * (tạo ở cấp sở hữu pool/cấp cha của đích hoặc legacy chưa ghi
+     * createdScope), hoặc role riêng của chính đích
+     * (createdScope = targetScope và createdSpaceId = targetId). Role riêng
+     * của Store anh em bị chặn dù actor ở cấp Group nhìn thấy cả hai.
+     */
+    private void requireOptionA(BusinessRoles role, String targetScope,
+            OrganizationBranchApi.Branch branch) {
+        if (visibility.isSystemTemplate(role)) {
+            if ("STORE".equals(targetScope)
+                    && (role.getCode() == null || !role.getCode().startsWith("PRESET_"))) {
+                throw roleNotAssignable(
+                        "Role mẫu này không phải preset dành cho cửa hàng nên không gán được cho cửa hàng đích.");
+            }
+            return;
+        }
+        String createdScope = role.getCreatedScope();
+        if (createdScope == null || createdScope.isBlank()) return; // Dữ liệu legacy dùng chung pool.
+        boolean sharedOrOwn = ("GROUP".equals(createdScope) && branch.groupId() != null
+                && branch.groupId().equals(role.getCreatedSpaceId()))
+                || ("MERCHANT".equals(createdScope) && branch.merchantId() != null
+                        && branch.merchantId().equals(role.getCreatedSpaceId()))
+                || ("STORE".equals(createdScope) && branch.storeId() != null
+                        && branch.storeId().equals(role.getCreatedSpaceId()));
+        if (!sharedOrOwn) {
+            throw roleNotAssignable(
+                    "Role này thuộc riêng một tổ chức khác nên không gán được cho tổ chức đích.");
+        }
+    }
+
+    private InvitationRoleSnapshot inspectInvitationRoleInternal(CurrentActorContext actor, String roleId,
+            String targetScope, String targetSpaceId, Boolean verifiedOwnerOverride) {
+        if (roleId == null || roleId.isBlank() || targetScope == null) throw denied();
+        var branch = targetBranch(targetScope, targetSpaceId);
         MembershipScope memberScope;
+        try {
+            memberScope = MembershipScope.valueOf(targetScope);
+        } catch (IllegalArgumentException ex) {
+            throw denied();
+        }
+        if (actor != null) {
+            MembershipScope actorScope;
+            try {
+                actorScope = MembershipScope.valueOf(actor.membershipScope());
+            } catch (IllegalArgumentException | NullPointerException ex) {
+                throw denied();
+            }
+            if (!scopeContains(actorScope, memberScope)) throw denied();
+            boolean inBranch = switch (actorScope) {
+                case GROUP -> actor.groupId() != null && actor.groupId().equals(branch.groupId());
+                case MERCHANT, BUSINESS -> actor.merchantId() != null
+                        && actor.merchantId().equals(branch.merchantId());
+                case STORE -> actor.storeId() != null && actor.storeId().equals(branch.storeId())
+                        && java.util.Objects.equals(actor.merchantId(), branch.merchantId());
+                default -> false;
+            };
+            if (!inBranch) throw roleNotFound();
+        }
+        BusinessRoles role = roles.findActiveForMerchant(roleId, branch.merchantId(), branch.groupId())
+                .orElseThrow(() -> {
+                    // Role nhìn thấy trong pool nhưng đã ngừng dùng: 403 kèm lý
+                    // do; ngoài pool hoặc không tồn tại: 404 như nhau.
+                    var existing = roles.findById(roleId).orElse(null);
+                    if (existing != null && !"ACTIVE".equals(existing.getStatus())
+                            && policy.validRoleOwner(existing.isInitialRole(), existing.getOwnerScope(),
+                                    existing.getOwnerId(), branch.merchantId(), branch.groupId())) {
+                        return roleNotAssignable("Role đã ngừng sử dụng nên không gán được nữa.");
+                    }
+                    return roleNotFound();
+                });
+        if (isProtectedRoleCode(role.getCode()) || role.getVersion() == null) {
+            throw roleNotAssignable("Role này không được gán qua lời mời.");
+        }
         RoleScope roleScope;
         try {
-            actorScope = MembershipScope.valueOf(actor.membershipScope());
-            memberScope = MembershipScope.valueOf(targetScope);
             roleScope = RoleScope.valueOf(role.getRoleScope());
         } catch (IllegalArgumentException | NullPointerException ex) {
             throw denied();
         }
-        if (!scopeContains(actorScope, memberScope) || !scopeContains(memberScope, roleScope))
-            throw denied();
-        // Lời mời là grant gián tiếp ở mọi cấp, kể cả GROUP: cùng trần
-        // grant_classification như gán trực tiếp, PROTECTED chỉ Owner đã
-        // xác minh của đúng Group/Merchant đích, tại cả tạo và chấp nhận.
-        boolean verifiedOwner = visibility.isVerifiedOwner(actor,
-                groupInvitation ? actor.groupId() : groupForMerchant(actor.merchantId()),
-                groupInvitation ? null : actor.merchantId());
+        if ("GROUP".equals(targetScope) && !"GROUP".equals(role.getRoleScope())) {
+            throw roleNotAssignable("Lời mời vào Group chỉ gán được role cấp Group.");
+        }
+        if (!scopeContains(memberScope, roleScope)) {
+            throw roleNotAssignable("Cấp của role không khớp với tổ chức đích.");
+        }
+        requireOptionA(role, targetScope, branch);
+        // Lời mời là grant gián tiếp ở mọi cấp: cùng trần grant_classification
+        // như gán trực tiếp, PROTECTED chỉ Owner đã xác minh của đúng tổ chức
+        // đích, tại tạo, duyệt và chấp nhận.
+        boolean verifiedOwner = verifiedOwnerOverride != null ? verifiedOwnerOverride
+                : visibility.isVerifiedOwner(actor, branch.groupId(), branch.merchantId());
         List<String> data = new ArrayList<>();
         boolean workable = false;
+        var requiredCapabilities = new java.util.TreeSet<String>();
         for (RolePermissionsAssignment link : permissions.findLinksForRole(roleId)) {
             Permissions permission = link.getPermission();
-            if (permission == null)
-                throw denied();
+            if (permission == null) throw denied();
             if (link.isActive() && permission.getStatus() == RoleStatus.ACTIVE
                     && policy.isPermissionScopeAllowed(memberScope, roleScope, permission.getPermissionScope())) {
                 if (!policy.isGrantableForActor(permission.getGrantClassification(),
                         permission.getDelegable(), permission.getPermissionScope(), verifiedOwner)) {
-                    throw denied();
+                    throw roleNotAssignable(
+                            "Role chứa quyền vượt trần cấp phát của người mời nên không gán được.");
                 }
+                String capability = PermissionQueryApiImpl.requiredCapability(permission);
+                if (capability != null) requiredCapabilities.add(capability);
                 workable = true;
             }
             data.add(permission.getPermissionId() + ":" + permission.getCode() + ":" + permission.getStatus()
                     + ":" + permission.getPermissionScope() + ":" + link.isActive());
         }
-        if (!workable)
-            throw denied();
+        if (!workable) {
+            throw roleNotAssignable("Role không còn quyền khả dụng cho tổ chức đích.");
+        }
+        // Capability của tổ chức đích: Merchant thuộc Group phải đã chọn và
+        // còn hiệu lực; Merchant độc lập chưa có mô hình chọn capability nên
+        // không suy diễn chặn tại đây.
+        if (branch.groupId() != null) {
+            for (String capability : requiredCapabilities) {
+                var state = capabilities.state(branch.groupId(), branch.merchantId(), branch.storeId(),
+                        GroupCapabilityApi.Capability.valueOf(capability));
+                if (state == null || (!state.selected() && !state.effective())) {
+                    throw roleNotAssignable(
+                            "Tổ chức đích chưa bật chức năng tương ứng với quyền của role này.");
+                }
+            }
+        }
         java.util.Collections.sort(data);
         try {
             byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -351,89 +485,43 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
     }
 
     @Override
-    public List<InvitationCandidate> invitationCandidates(
-            CurrentActorContext actor,
-            String targetScope) {
+    public List<InvitationCandidate> invitationCandidates(CurrentActorContext actor, String targetScope) {
+        if (actor == null || targetScope == null) throw denied();
+        String targetSpaceId = switch (targetScope) {
+            case "GROUP" -> actor.groupId();
+            case "STORE" -> actor.storeId();
+            default -> actor.merchantId();
+        };
+        // Đường cũ chỉ trả role gán được để không đổi trải nghiệm hiện tại.
+        return invitationCandidates(actor, targetScope, targetSpaceId).stream()
+                .filter(InvitationCandidate::assignable).toList();
+    }
 
-        if (actor == null || targetScope == null
-                || actor.membershipId() == null) {
-            throw denied();
-        }
-
-        MembershipScope actorScope;
-        MembershipScope targetMembershipScope;
-
-        try {
-            actorScope = MembershipScope.valueOf(
-                    actor.membershipScope());
-
-            targetMembershipScope = MembershipScope.valueOf(
-                    targetScope);
-
-        } catch (IllegalArgumentException | NullPointerException ex) {
-            throw denied();
-        }
-
-        if (!scopeContains(actorScope, targetMembershipScope)) {
-            throw denied();
-        }
-
-        String merchantId;
-        String groupId;
-        List<String> scopes;
-
-        switch (targetMembershipScope) {
-            case GROUP -> {
-                if (actorScope != MembershipScope.GROUP
-                        || actor.groupId() == null) {
-                    throw denied();
-                }
-
-                merchantId = null;
-                groupId = actor.groupId();
-                scopes = List.of("GROUP");
-            }
-
-            case MERCHANT, STORE -> {
-                if (actor.merchantId() == null) {
-                    throw denied();
-                }
-
-                merchantId = actor.merchantId();
-                groupId = groupForMerchant(merchantId);
-
-                scopes = targetMembershipScope == MembershipScope.STORE
-                        ? List.of("STORE")
-                        : List.of("MERCHANT", "STORE");
-            }
-
+    @Override
+    public List<InvitationCandidate> invitationCandidates(CurrentActorContext actor, String targetScope,
+            String targetSpaceId) {
+        if (actor == null || targetScope == null || actor.membershipId() == null) throw denied();
+        var branch = targetBranch(targetScope, targetSpaceId);
+        List<String> scopes = switch (targetScope) {
+            case "GROUP" -> List.of("GROUP");
+            case "STORE" -> List.of("STORE");
+            case "MERCHANT" -> List.of("MERCHANT", "STORE");
             default -> throw denied();
-        }
-
+        };
         List<InvitationCandidate> result = new ArrayList<>();
-
-        for (BusinessRoles role : roles.findInvitationCandidates(
-                merchantId, groupId, scopes)) {
-
+        for (BusinessRoles role : roles.findInvitationCandidates(branch.merchantId(), branch.groupId(), scopes)) {
             try {
-                InvitationRoleSnapshot snapshot = inspectInvitationRole(
-                        actor,
-                        role.getRoleId(),
-                        targetScope);
-
-                result.add(new InvitationCandidate(
-                        role.getRoleId(),
-                        role.getName(),
-                        role.getRoleScope(),
-                        snapshot.version()));
-
+                InvitationRoleSnapshot snapshot = inspectInvitationRole(actor, role.getRoleId(), targetScope,
+                        targetSpaceId);
+                result.add(new InvitationCandidate(role.getRoleId(), role.getName(), role.getRoleScope(),
+                        snapshot.version(), true, null));
             } catch (BusinessException ex) {
-                if (!HttpStatus.FORBIDDEN.equals(ex.getStatus())) {
-                    throw ex;
-                }
+                if (HttpStatus.NOT_FOUND.equals(ex.getStatus())) continue;
+                if (!HttpStatus.FORBIDDEN.equals(ex.getStatus())) throw ex;
+                result.add(new InvitationCandidate(role.getRoleId(), role.getName(), role.getRoleScope(),
+                        role.getVersion() == null ? 0L : role.getVersion(), false, ex.getMessage()));
             }
         }
-
         return List.copyOf(result);
     }
 

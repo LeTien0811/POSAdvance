@@ -79,6 +79,14 @@ public class StoreInvitation {
         @Column(name = "email", nullable = false, columnDefinition = "text")
         private String email;
 
+        // Số điện thoại tùy chọn của người được mời, dùng chung cột với Staff.
+        @Column(name = "phone", length = 40)
+        private String phone;
+
+        // Mốc gửi/gửi lại gần nhất để áp cooldown resend 5 phút.
+        @Column(name = "last_sent_at")
+        private Instant lastSentAt;
+
         @Column(name = "token_hash")
         private String tokenHash;
         @Column(name = "generation", nullable = false, columnDefinition = "text") private String generation;

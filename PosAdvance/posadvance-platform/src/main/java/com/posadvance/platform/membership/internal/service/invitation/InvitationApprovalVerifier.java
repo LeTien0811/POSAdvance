@@ -124,12 +124,32 @@ public class InvitationApprovalVerifier {
     }
 
     private CurrentActorContext validateRole(ApprovalApi.InvitationProof proof, String roleId, Long version,
-            String scope) {
-        CurrentActorContext actor = members.resolveWorkflowMember(proof.requester());
-        if (!permissions.allowed(actor, "MEMBERSHIP_INVITATION") || !permissions.allowed(actor, "ROLE_ASSIGN"))
-            throw changed();
-        var snapshot = roles.inspectInvitationRole(actor, roleId, scope);
+            String scope, String targetSpaceId) {
         JsonNode evidence = json(proof.sourceEvidence());
+        CurrentActorContext actor = proof.requester();
+        com.posadvance.platform.authorization.api.dto.role.InvitationRoleSnapshot snapshot;
+        try {
+            // Đường chặt khi issuer còn ở đúng vị trí: còn quyền mời + gán
+            // role và role còn gán được cho đúng tổ chức đích.
+            CurrentActorContext current = members.resolveWorkflowMember(proof.requester());
+            if (!permissions.allowed(current, "MEMBERSHIP_INVITATION")
+                    || !permissions.allowed(current, "ROLE_ASSIGN"))
+                throw changed();
+            snapshot = roles.inspectInvitationRole(current, roleId, scope, targetSpaceId);
+            actor = current;
+        } catch (BusinessException issuerMoved) {
+            // Lời mời đã được duyệt không chết oan chỉ vì issuer đổi vị trí:
+            // xét lại chặt theo tổ chức đích (binding, role ACTIVE/version/
+            // fingerprint, Phương án A, trần grant, capability) với cờ Owner
+            // đã đóng băng trong bằng chứng phê duyệt. Bằng chứng cũ thiếu cờ
+            // thì coi như không phải Owner (fail-closed với PROTECTED).
+            boolean frozenOwner = Boolean.parseBoolean(evidence.path("invitationVerifiedOwner").asText("false"));
+            try {
+                snapshot = roles.inspectInvitationRoleForTarget(roleId, scope, targetSpaceId, frozenOwner);
+            } catch (BusinessException targetInvalid) {
+                throw changed();
+            }
+        }
         if (version == null || !version.equals(snapshot.version())
                 || !version.toString().equals(evidence.path("role:" + roleId).asText())
                 || !snapshot.permissionFingerprint().equals(evidence.path("rolePermissions:" + roleId).asText()))
@@ -149,12 +169,15 @@ public class InvitationApprovalVerifier {
     private void validateStore(String merchantId, String storeId, JsonNode evidence) {
         var binding = bindings.findActiveAssignmentByStoreId(storeId)
                 .filter(b -> merchantId.equals(b.merchantId())).orElseThrow(this::changed);
-        var store = stores.findStoreById(storeId).filter(s -> s.status() == StoreStatus.ACTIVE)
+        stores.findStoreById(storeId).filter(s -> s.status() == StoreStatus.ACTIVE)
                 .orElseThrow(this::changed);
-        if (store.storeVersion() == null
-                || !store.storeVersion().toString().equals(evidence.path("store:" + storeId).asText())
-                || !(binding.assignmentId() + ":" + binding.version())
-                        .equals(evidence.path("binding:" + storeId).asText()))
+        // Chỉ đóng băng bindingId:bindingVersion + múi giờ + ACTIVE; sửa
+        // metadata Store (tăng Store.version) không làm lời mời stale.
+        String frozenTimeZone = evidence.path("timeZone:" + storeId).asText(null);
+        String currentTimeZone = stores.findStoreTimeZone(storeId).orElseThrow(this::changed);
+        if (!(binding.assignmentId() + ":" + binding.version())
+                        .equals(evidence.path("binding:" + storeId).asText())
+                || (frozenTimeZone != null && !frozenTimeZone.equals(currentTimeZone)))
             throw changed();
     }
 
@@ -169,7 +192,7 @@ public class InvitationApprovalVerifier {
             throw changed();
         var request = convert(args.get(0), CreateStaffInvitationRequest.class);
         String roleId = soleRole(invitation.getRoleVersions());
-        if (request.roleIds() == null || !request.roleIds().equals(Set.of(roleId))
+        if (!request.resolvedRoleIds().equals(Set.of(roleId))
                 || !Objects.equals(request.membershipScope(), invitation.getMembershipScope())
                 || !Objects.equals(normalizeEmail(request.email()), normalizeEmail(invitation.getEmail()))
                 || !Objects.equals(normalizeName(request.firstName()), invitation.getFirstName())
@@ -195,7 +218,9 @@ public class InvitationApprovalVerifier {
             throw changed();
         }
         InvitationApprovalCommands.checkWorkingTerm(request.workingStart(), request.workingEnd(), request.timeZoneId(), zone);
-        return validateRole(proof, roleId, invitation.getRoleVersions().get(roleId), invitation.getMembershipScope());
+        return validateRole(proof, roleId, invitation.getRoleVersions().get(roleId), invitation.getMembershipScope(),
+                "STORE".equals(invitation.getMembershipScope())
+                        ? invitation.getStoreIds().getFirst() : invitation.getMerchantId());
     }
 
     CurrentActorContext verify(StoreInvitation invitation, String merchantId) {
@@ -209,10 +234,11 @@ public class InvitationApprovalVerifier {
             throw changed();
         var request = convert(args.get(1), CreateStoreInvitationRequest.class);
         String roleId = soleRole(invitation.getRoleProposal());
-        if (request.roleIds() == null || !request.roleIds().equals(Set.of(roleId))
+        if (!request.resolvedRoleIds().equals(Set.of(roleId))
                 || !Objects.equals(normalizeEmail(request.email()), normalizeEmail(invitation.getEmail()))
                 || !Objects.equals(normalizeName(request.firstName()), invitation.getFirstName())
                 || !Objects.equals(normalizeName(request.lastName()), invitation.getLastName())
+                || !Objects.equals(request.phone(), invitation.getPhone())
                 || request.workingStart() == null || request.timeZoneId() == null
                 || !Objects.equals(request.workingStart(), invitation.getWorkingStart())
                 || !Objects.equals(request.workingEnd(), invitation.getWorkingEnd())
@@ -226,7 +252,7 @@ public class InvitationApprovalVerifier {
         validateStore(merchantId, invitation.getStoreId(), json(proof.sourceEvidence()));
         String zone = stores.findStoreTimeZone(invitation.getStoreId()).orElseThrow(this::changed);
         InvitationApprovalCommands.checkWorkingTerm(request.workingStart(), request.workingEnd(), request.timeZoneId(), zone);
-        return validateRole(proof, roleId, invitation.getRoleProposal().get(roleId), "STORE");
+        return validateRole(proof, roleId, invitation.getRoleProposal().get(roleId), "STORE", invitation.getStoreId());
     }
 
     private String normalizeEmail(String email) {

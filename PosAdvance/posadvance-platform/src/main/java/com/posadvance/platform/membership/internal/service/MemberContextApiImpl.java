@@ -314,10 +314,17 @@ public class MemberContextApiImpl implements MemberContextApi {
         CurrentActorContext current = workflow ? resolveWorkflowMember(supplied) : refreshCurrentContext(supplied);
         if (!workflow && !current.equals(supplied))
             throw denied();
+        // Thứ tự khóa tổ chức toàn cục: Group, Merchant, Store. Actor
+        // MERCHANT/STORE có groupId null nên tra Group cha từ nhánh Merchant.
+        String branchGroupId = current.groupId();
+        if (branchGroupId == null && current.merchantId() != null) {
+            branchGroupId = branches.findActiveMerchantBranch(current.merchantId())
+                    .map(branch -> branch.groupId()).orElse(null);
+        }
+        if (branchGroupId != null && !"ACTIVE".equals(groups.lockById(branchGroupId).status()))
+            throw denied();
         if (current.merchantId() != null)
             merchants.lockActiveMerchant(current.merchantId());
-        if (current.groupId() != null && !"ACTIVE".equals(groups.lockById(current.groupId()).status()))
-            throw denied();
         if (current.storeId() != null) {
             stores.lockActiveStore(current.storeId());
             bindings.lockActiveBinding(current.merchantId(), current.storeId());

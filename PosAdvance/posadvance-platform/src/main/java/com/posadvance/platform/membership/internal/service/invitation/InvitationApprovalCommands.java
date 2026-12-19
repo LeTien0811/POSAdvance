@@ -82,12 +82,13 @@ class InvitationApprovalCommands implements ApprovalCommandHandler {
             throw denied();
         var binding = bindings.findActiveAssignmentByStoreId(storeId)
                 .filter(b -> actor.merchantId().equals(b.merchantId())).orElseThrow(this::denied);
-        var store = stores.findStoreById(storeId).filter(s -> s.status() == StoreStatus.ACTIVE)
+        stores.findStoreById(storeId).filter(s -> s.status() == StoreStatus.ACTIVE)
                 .orElseThrow(this::denied);
-        if (store.storeVersion() == null)
-            throw denied();
-        evidence.put("store:" + storeId, store.storeVersion().toString());
+        // Không đóng băng Store.version: sửa metadata Store không được làm
+        // lời mời đang chờ bị stale. Chỉ đóng băng binding và múi giờ.
         evidence.put("binding:" + storeId, binding.assignmentId() + ":" + binding.version());
+        evidence.put("timeZone:" + storeId,
+                stores.findStoreTimeZone(storeId).orElseThrow(this::denied));
     }
 
     static void checkWorkingTerm(LocalDate start, LocalDate end, String zone, String expectedZone) {
@@ -110,8 +111,11 @@ class InvitationApprovalCommands implements ApprovalCommandHandler {
         String zone = "STORE".equals(scope)
                 ? stores.findStoreTimeZone(storeId).orElseThrow(this::denied)
                 : merchants.findMerchantTimeZone(actor.merchantId()).orElseThrow(this::denied);
-        // Role Store trong lời mời Merchant vẫn cần một Store đích đã được kiểm tra.
-        var candidates = roles.invitationCandidates(actor, scope).stream()
+        // Role ứng viên xét theo đúng tổ chức đích (Phương án A); đường cũ
+        // chỉ hiện role gán được.
+        String targetSpaceId = "STORE".equals(scope) ? storeId : actor.merchantId();
+        var candidates = roles.invitationCandidates(actor, scope, targetSpaceId).stream()
+                .filter(role -> role.assignable())
                 .filter(role -> storeId != null || !"STORE".equals(role.roleScope())).toList();
         return new InvitationDraftService.Candidates(zone, candidates);
     }
@@ -136,17 +140,23 @@ class InvitationApprovalCommands implements ApprovalCommandHandler {
                 throw invalid();
             drafts.validate(actor, request.draftId(), request.draftVersion(), null,
                     InvitationDraftRecords.content(request), false);
-            checkPerson(request.firstName(), request.lastName(), request.email(), request.roleIds());
+            checkPerson(request.firstName(), request.lastName(), request.email(), request.resolvedRoleIds());
             if ("STORE".equals(actor.membershipScope()) || request.storeIds() == null
                     || !("MERCHANT".equals(request.membershipScope()) || "STORE".equals(request.membershipScope())))
                 throw denied();
+            // Đích Store luôn đi đường Store native; Staff scope STORE chỉ
+            // còn đọc/chấp nhận lời mời cũ, không tạo mới.
+            if ("STORE".equals(request.membershipScope()))
+                throw new BusinessException(
+                        "Lời mời vào cửa hàng phải tạo qua đường mời cửa hàng, không tạo mới qua lời mời nhân viên Merchant.",
+                        HttpStatus.CONFLICT, "INVITATION_STORE_TARGET_REQUIRES_STORE_NATIVE");
             if ("STORE".equals(request.membershipScope()) && request.storeIds().size() != 1)
                 throw invalid();
             String zone = "STORE".equals(request.membershipScope())
                     ? stores.findStoreTimeZone(request.storeIds().iterator().next()).orElseThrow(this::denied)
                     : merchants.findMerchantTimeZone(actor.merchantId()).orElseThrow(this::denied);
             checkWorkingTerm(request.workingStart(), request.workingEnd(), request.timeZoneId(), zone);
-            roleIds = request.roleIds();
+            roleIds = request.resolvedRoleIds();
             targetScope = request.membershipScope();
             recipientEmail = request.email();
             selectedStores.addAll(request.storeIds());
@@ -158,10 +168,10 @@ class InvitationApprovalCommands implements ApprovalCommandHandler {
                 throw invalid();
             drafts.validate(actor, request.draftId(), request.draftVersion(), storeId,
                     InvitationDraftRecords.content(request), false);
-            checkPerson(request.firstName(), request.lastName(), request.email(), request.roleIds());
+            checkPerson(request.firstName(), request.lastName(), request.email(), request.resolvedRoleIds());
             checkWorkingTerm(request.workingStart(), request.workingEnd(), request.timeZoneId(),
                     stores.findStoreTimeZone(storeId).orElseThrow(this::denied));
-            roleIds = request.roleIds();
+            roleIds = request.resolvedRoleIds();
             targetScope = "STORE";
             recipientEmail = request.email();
             selectedStores.add(storeId);
@@ -174,8 +184,15 @@ class InvitationApprovalCommands implements ApprovalCommandHandler {
         Map<String, String> evidence = new TreeMap<>();
         for (String selectedStore : selectedStores)
             checkStore(actor, selectedStore, evidence);
+        String targetSpaceId = "STORE".equals(targetScope) ? storeId : actor.merchantId();
+        evidence.put("invitationTargetScope", targetScope);
+        evidence.put("invitationTargetId", targetSpaceId);
+        // Đóng băng cờ Owner đúng tổ chức đích để chấp nhận không chết oan
+        // khi issuer đổi vị trí sau khi lời mời đã được duyệt.
+        evidence.put("invitationVerifiedOwner",
+                Boolean.toString(roles.verifiedOwnerForTarget(actor, targetScope, targetSpaceId)));
         for (String roleId : roleIds) {
-            var role = roles.inspectInvitationRole(actor, roleId, targetScope);
+            var role = roles.inspectInvitationRole(actor, roleId, targetScope, targetSpaceId);
             evidence.put("role:" + roleId, role.version().toString());
             evidence.put("rolePermissions:" + roleId, role.permissionFingerprint());
         }

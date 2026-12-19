@@ -268,6 +268,11 @@ export class MerchantProductsPage {
       return id ? { type, id } : null;
     }
     return null;
+  }, {
+    // workingContext() có thể được ghi object mới cùng type/id khi
+    // làm mới quyền; so sánh theo type/id để effect trang và binding
+    // contextKey của uploader không chạy lại vô ích mỗi lần render.
+    equal: (a, b) => a?.type === b?.type && a?.id === b?.id,
   });
   readonly isGroup = computed(() => this.workspace()?.type === 'GROUP');
   readonly isMerchant = computed(() => this.workspace()?.type === 'MERCHANT');
@@ -506,7 +511,9 @@ export class MerchantProductsPage {
   }
 
   closeForm(): void {
-    if (this.saving() || this.uploading()) return;
+    // PrimeNG dialog có thể emit visibleChange=false trong change
+    // detection; không ghi signal khi dialog đã đóng (NG0101).
+    if (!this.formOpen() || this.saving() || this.uploading()) return;
     this.formOpen.set(false);
   }
 
@@ -632,7 +639,7 @@ export class MerchantProductsPage {
   }
 
   closeUnits(): void {
-    if (this.saving()) return;
+    if (!this.unitsOpen() || this.saving()) return;
     this.unitsOpen.set(false);
     this.unitStatusTarget.set(null);
   }
@@ -1034,6 +1041,18 @@ export class MerchantProductsPage {
       this.loaded.set(true);
       if (this.mode === 'store-selling') {
         this.settingDrafts.clear();
+        // Tạo sẵn draft mặc định cho mọi dòng ngay khi nạp dữ liệu:
+        // template không tạo/ghi Map trong lúc render qua
+        // settingDraft(item) của [(ngModel)] (NG0101).
+        for (const row of rows) {
+          this.settingDrafts.set(row.productId, {
+            sellingEnabled: true,
+            posVisible: true,
+            displayOrder: null,
+            localNote: '',
+            version: 0,
+          });
+        }
         for (const setting of settings) {
           this.settingDrafts.set(setting.productId, {
             sellingEnabled: setting.sellingEnabled,

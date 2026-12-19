@@ -6,6 +6,7 @@ import {
   OnDestroy,
   output,
   signal,
+  untracked,
 } from '@angular/core';
 import { Observable, Subscription } from 'rxjs';
 import { productImageThumbnailUrl } from './product-image-thumbnail';
@@ -84,14 +85,21 @@ export class ImageUploaderComponent implements OnDestroy {
     effect(() => {
       // Đổi context (WorkingContext/miền) hủy upload đang chạy và bỏ
       // kết quả về muộn; lần chạy đầu chỉ ghi nhận context ban đầu.
+      // Chỉ contextKey là dependency: cancelUpload/clearPending đọc
+      // uploading/objectUrl nên phải untracked, nếu không effect tự
+      // chạy lại mỗi lần upload bắt đầu/kết thúc, tự hủy upload và
+      // emit uploadingChange ngược lên form cha trong lúc render
+      // (NG0101 ApplicationRef.tick recursively ở Đợt 3B).
       this.contextKey();
       if (!this.contextInitialized) {
         this.contextInitialized = true;
         return;
       }
-      this.cancelUpload();
-      this.clearPending();
-      this.errorMessage.set(null);
+      untracked(() => {
+        this.cancelUpload();
+        this.clearPending();
+        this.errorMessage.set(null);
+      });
     });
   }
 
@@ -223,6 +231,9 @@ export class ImageUploaderComponent implements OnDestroy {
   }
 
   private setUploading(value: boolean): void {
+    // Không emit trùng trạng thái: form cha ghi signal uploading,
+    // emit lặp trong change detection góp phần gây NG0101.
+    if (this.uploading() === value) return;
     this.uploading.set(value);
     this.uploadingChange.emit(value);
   }

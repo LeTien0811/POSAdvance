@@ -5,6 +5,7 @@ import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
+import com.posadvance.platform.price.api.PricingQueryApi;
 import com.posadvance.platform.product.api.UnitOfMeasureApi.BaseUnitPriceInput;
 import com.posadvance.platform.product.api.UnitOfMeasureApi.ProductUnitConversionDto;
 import com.posadvance.platform.product.api.UnitOfMeasureApi.UnitDto;
@@ -29,6 +30,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * Dot 3B Commit 2a regression: listSellingUnitOptions/resolveForCheckout
@@ -42,10 +44,16 @@ class UomBaseRowAndSelectableTest {
     private final UnitOfMeasureStore store = mock(UnitOfMeasureStore.class);
     private final CurrentActorContextProvider actors =
             mock(CurrentActorContextProvider.class);
+    private final PricingQueryApi pricing = mock(PricingQueryApi.class);
     private final UnitOfMeasureService service = new UnitOfMeasureService(
             store, mock(ProductRepository.class),
             mock(MerchantProductAssignmentRepository.class), actors,
             mock(OrganizationBranchApi.class));
+
+    {
+        // Đợt 4 Commit 2a: giá đơn vị phụ qua PricingQueryApi.
+        ReflectionTestUtils.setField(service, "pricingQueryApi", pricing);
+    }
 
     private final UUID baseId = UUID.randomUUID();
     private final UUID thungId = UUID.randomUUID();
@@ -79,10 +87,12 @@ class UomBaseRowAndSelectableTest {
                 "p1", List.of(
                         conversion(baseId, "LON", "1", true),
                         conversion(thungId, "THUNG_RIENG", "24", false))));
-        when(store.findEffectiveSellingUnitPricesBatch(eq("m1"), eq("s1"), any()))
-                .thenReturn(Map.of("p1::THUNG_RIENG",
-                        new UnitOfMeasureStore.ExplicitSellingUnitPrice(
-                                BigDecimal.ZERO, "VND", null)));
+        var thungKey = new PricingQueryApi.ProductUnitKey("p1", "THUNG_RIENG");
+        when(pricing.resolveEffectivePrices(eq("m1"), eq("s1"), any(), any()))
+                .thenReturn(Map.of(thungKey, new PricingQueryApi.EffectivePriceView(
+                        "s1", "p1", "THUNG_RIENG", true, null, BigDecimal.ZERO,
+                        "VND", "MANUAL", PricingQueryApi.AppliedTier.MERCHANT_BASE,
+                        "mb-thung", null, null, 1L)));
 
         var options = service.listSellingUnitOptions(
                 "m1", "s1", "p1", "LON", new BigDecimal("15000"), "VND");
@@ -112,14 +122,30 @@ class UomBaseRowAndSelectableTest {
         when(store.findUnitsByCodes(any())).thenReturn(Map.of());
         when(store.findMerchantUnitsByCodes(eq("m1"), any()))
                 .thenReturn(Map.of("THUNG_RIENG", unit("THUNG_RIENG", "MERCHANT")));
-        when(store.findEffectiveSellingUnitPrice("m1", "s1", "p1", "THUNG_RIENG"))
-                .thenReturn(Optional.of(new UnitOfMeasureStore.ExplicitSellingUnitPrice(
-                        new BigDecimal("330000"), "VND", null)));
+        var thungKey = new PricingQueryApi.ProductUnitKey("p1", "THUNG_RIENG");
+        when(pricing.resolveEffectivePrices(eq("m1"), eq("s1"), any(), any()))
+                .thenReturn(Map.of(thungKey, new PricingQueryApi.EffectivePriceView(
+                        "s1", "p1", "THUNG_RIENG", true, null,
+                        new BigDecimal("330000"), "VND", "MANUAL",
+                        PricingQueryApi.AppliedTier.STORE_BASE,
+                        "sb-thung", null, null, 2L)));
         var sub = service.resolveForCheckout(
                 "m1", "s1", "p1", "LON", "THUNG_RIENG", new BigDecimal("2"));
         assertFalse(sub.isBaseUnit());
         assertEquals(new BigDecimal("48.0000"), sub.baseQuantity());
         assertEquals(new BigDecimal("330000"), sub.explicitSellingUnitPrice());
+        assertEquals("STORE_BASE", sub.priceTier());
+        assertEquals("sb-thung", sub.priceRuleId());
+
+        // Chưa cấu hình giá đơn vị phụ: fail-closed, không suy từ Lon.
+        when(pricing.resolveEffectivePrices(eq("m1"), eq("s1"), any(), any()))
+                .thenReturn(Map.of(thungKey,
+                        PricingQueryApi.EffectivePriceView.notConfigured(
+                                "s1", "p1", "THUNG_RIENG")));
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.resolveForCheckout(
+                        "m1", "s1", "p1", "LON", "THUNG_RIENG", new BigDecimal("1")));
+        assertEquals("PRICE_NOT_CONFIGURED", ex.getMessage());
     }
 
     @Test

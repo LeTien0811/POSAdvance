@@ -35,7 +35,7 @@ public interface StoreProductBasePriceRepository extends JpaRepository<StoreProd
     List<StoreProductBasePrice> findByMerchantIdAndStoreIdInAndMerchantProductIdInAndStatus(
             String merchantId, Collection<String> storeIds, Collection<String> merchantProductIds, String status);
 
-    @Query("SELECT p.merchantProductId FROM StoreProductBasePrice p WHERE p.merchantId = :merchantId AND p.storeId = :storeId AND p.status = 'ACTIVE'")
+    @Query("SELECT DISTINCT COALESCE(p.productId, p.merchantProductId) FROM StoreProductBasePrice p WHERE p.merchantId = :merchantId AND p.storeId = :storeId AND p.status = 'ACTIVE'")
     List<String> findConfiguredProductIdsByStoreId(@Param("merchantId") String merchantId, @Param("storeId") String storeId);
 
     // Đợt 4 (V5_145): khóa canonical (merchantId, storeId, productId, unitCode).
@@ -57,4 +57,28 @@ public interface StoreProductBasePriceRepository extends JpaRepository<StoreProd
             @Param("productId") String productId,
             @Param("unitCode") String unitCode,
             @Param("status") String status);
+    // Đợt 4 Commit 2a (PricingQueryApi): một query lô tầng STORE_BASE
+    // cho nhiều Điểm theo khóa canonical; legacy product_id NULL tra
+    // qua merchantProductId. Caller guard rỗng, không bắn IN ().
+    @Query("SELECT p FROM StoreProductBasePrice p WHERE p.merchantId = :merchantId "
+            + "AND p.storeId IN :storeIds AND p.status = 'ACTIVE' "
+            + "AND p.unitCode IN :unitCodes "
+            + "AND (p.productId IN :productIds "
+            + "OR (p.productId IS NULL AND p.merchantProductId IN :productIds))")
+    List<StoreProductBasePrice> findActiveByStoreIdsAndProductIdsAndUnitCodes(
+            @Param("merchantId") String merchantId,
+            @Param("storeIds") Collection<String> storeIds,
+            @Param("productIds") Collection<String> productIds,
+            @Param("unitCodes") Collection<String> unitCodes);
+
+    /** Biến thể ma trận: mọi đơn vị đã cấu hình của các sản phẩm. */
+    @Query("SELECT p FROM StoreProductBasePrice p WHERE p.merchantId = :merchantId "
+            + "AND p.storeId IN :storeIds AND p.status = 'ACTIVE' "
+            + "AND p.unitCode IS NOT NULL "
+            + "AND (p.productId IN :productIds "
+            + "OR (p.productId IS NULL AND p.merchantProductId IN :productIds))")
+    List<StoreProductBasePrice> findActiveByStoreIdsAndProductIds(
+            @Param("merchantId") String merchantId,
+            @Param("storeIds") Collection<String> storeIds,
+            @Param("productIds") Collection<String> productIds);
 }

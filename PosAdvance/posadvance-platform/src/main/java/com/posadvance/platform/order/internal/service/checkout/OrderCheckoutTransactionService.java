@@ -363,7 +363,9 @@ public class OrderCheckoutTransactionService {
             if (unitResolution != null && !unitResolution.isBaseUnit()) {
                 // Đơn vị quy cách khác đơn vị cơ sở dùng giá tường minh đã xác minh (không tự nhân giá cơ sở).
                 unitPrice = unitResolution.explicitSellingUnitPrice();
-                if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) <= 0) {
+                // Giá 0 đã cấu hình (hàng tặng/miễn phí) bán được;
+                // chỉ thiếu giá/giá âm mới fail-closed (Đợt 4).
+                if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) < 0) {
                     throw new PriceNotAvailableException("PRICE_NOT_CONFIGURED");
                 }
                 String explicitCurr = unitResolution.explicitCurrencyCode() != null
@@ -408,8 +410,8 @@ public class OrderCheckoutTransactionService {
                         ? quote.getUnitPriceAfterDiscount()
                         : quote.getBaseUnitPrice();
 
-                if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) <= 0) {
-                    throw new PriceNotAvailableException("Giá bán sản phẩm " + variantId + " không hợp lệ hoặc bằng 0");
+                if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) < 0) {
+                    throw new PriceNotAvailableException("Giá bán sản phẩm " + variantId + " không hợp lệ");
                 }
 
                 if (quote.getCurrencyCode() == null)

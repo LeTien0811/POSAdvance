@@ -16,6 +16,7 @@ import com.posadvance.platform.product.api.UnitOfMeasureApi;
 import com.posadvance.platform.product.api.UnitOfMeasureApi.UnitDto;
 import com.posadvance.platform.product.api.VatClassificationApi;
 import com.posadvance.platform.product.api.VatClassificationApi.VatSummaryView;
+import com.posadvance.platform.price.api.PricingQueryApi;
 import com.posadvance.platform.product.api.spi.ProductPricingLookupSpi;
 import com.posadvance.platform.product.api.spi.ProductPricingLookupSpi.EffectivePriceSummary;
 import com.posadvance.platform.product.api.enums.PriceSource;
@@ -23,6 +24,7 @@ import com.posadvance.platform.product.internal.uom.UnitOfMeasureStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -66,9 +68,15 @@ class ProductCatalogQueryApiImplTest {
             mock(InventoryTransactionQueryApi.class);
     private final CurrentActorContextProvider actors =
             mock(CurrentActorContextProvider.class);
+    private final PricingQueryApi pricingQuery = mock(PricingQueryApi.class);
     private final ProductCatalogQueryApiImpl service = new ProductCatalogQueryApiImpl(
             jdbc, categoryAssignments, categories, uoms, vats, pricing,
             unitStore, orderTx, inventoryTx, actors);
+
+    {
+        // Đợt 4 Commit 2a: giá đúng đơn vị qua PricingQueryApi.
+        ReflectionTestUtils.setField(service, "pricingQueryApi", pricingQuery);
+    }
 
     @BeforeEach
     void setUp() {
@@ -149,8 +157,11 @@ class ProductCatalogQueryApiImplTest {
         row.put("selling_enabled", true);
         row.put("pos_visible", true);
         stubQueryForList(sql -> List.of(row));
-        when(unitStore.findEffectiveSellingUnitPrice("m1", "s1", "p1", "THUNG"))
-                .thenReturn(Optional.empty());
+        var thungKey = new PricingQueryApi.ProductUnitKey("p1", "THUNG");
+        when(pricingQuery.resolveEffectivePrices(eq("m1"), eq("s1"), any(), any()))
+                .thenReturn(Map.of(thungKey,
+                        PricingQueryApi.EffectivePriceView.notConfigured(
+                                "s1", "p1", "THUNG")));
 
         var view = service.findPosSellableByScanCode("m1", "s1", " 8930024 ").orElseThrow();
         assertEquals("THUNG", view.scannedUomCode());
@@ -158,6 +169,8 @@ class ProductCatalogQueryApiImplTest {
         assertTrue(view.effectiveSellable());
         assertFalse(view.priceConfigured());
         assertEquals("PRICE_NOT_CONFIGURED", view.priceStatus());
+        assertEquals("PRICE_NOT_CONFIGURED", view.priceReason());
+        assertNull(view.priceTier());
         assertNull(view.effectivePrice());
     }
 
@@ -172,6 +185,12 @@ class ProductCatalogQueryApiImplTest {
         row.put("selling_enabled", false);
         row.put("pos_visible", true);
         stubQueryForList(sql -> sql.contains("lower(c.barcode)") ? List.of() : List.of(row));
+        var lonKey = new PricingQueryApi.ProductUnitKey("p1", "LON");
+        when(pricingQuery.resolveEffectivePrices(eq("m1"), eq("s1"), any(), any()))
+                .thenReturn(Map.of(lonKey, new PricingQueryApi.EffectivePriceView(
+                        "s1", "p1", "LON", true, null, BigDecimal.ZERO, "VND",
+                        "MANUAL", PricingQueryApi.AppliedTier.MERCHANT_BASE,
+                        "mb-lon", null, null, 1L)));
         when(pricing.getEffectiveBatchPrices(eq("m1"), eq("s1"), any())).thenReturn(Map.of(
                 "p1", new EffectivePriceSummary(
                         "p1", BigDecimal.ZERO, "VND", PriceSource.MERCHANT_BASE, false, null)));
@@ -181,6 +200,8 @@ class ProductCatalogQueryApiImplTest {
         assertFalse(view.effectiveSellable());
         assertTrue(view.priceConfigured());
         assertEquals(BigDecimal.ZERO, view.effectivePrice());
+        assertEquals("MERCHANT_BASE", view.priceTier());
+        assertNull(view.priceReason());
     }
 
     @Test
@@ -205,6 +226,12 @@ class ProductCatalogQueryApiImplTest {
                         "display_name", "Lon", "symbol", "lon"))
                 : List.of(row1, row2));
         when(pricing.getEffectiveBatchPrices(eq("m1"), eq("s1"), any())).thenReturn(Map.of());
+        var lonKey = new PricingQueryApi.ProductUnitKey("p1", "LON");
+        when(pricingQuery.resolveEffectivePrices(eq("m1"), eq("s1"), any(), any()))
+                .thenReturn(Map.of(lonKey, new PricingQueryApi.EffectivePriceView(
+                        "s1", "p1", "LON", true, null, new BigDecimal("10000"),
+                        "VND", "MANUAL", PricingQueryApi.AppliedTier.STORE_BASE,
+                        "sb-lon", null, null, 1L)));
 
         var page = service.searchStoreSellableCatalog(
                 new StoreCatalogQuery("m1", "s1", null, null, 0, 20));
@@ -212,7 +239,14 @@ class ProductCatalogQueryApiImplTest {
         assertEquals(2, page.content().size());
         assertEquals(1, page.content().get(0).uomLines().size());
         assertTrue(page.content().get(0).uomLines().get(0).base());
-        assertEquals("PRICE_NOT_CONFIGURED", page.content().get(0).priceStatus());
+        // Giá theo đơn vị của trang qua một lệnh gọi lô PricingQueryApi.
+        assertEquals(1, page.content().get(0).unitPrices().size());
+        assertTrue(page.content().get(0).unitPrices().get(0).priceConfigured());
+        assertEquals(new BigDecimal("10000"),
+                page.content().get(0).unitPrices().get(0).effectivePrice());
+        assertEquals("STORE_BASE", page.content().get(0).priceTier());
+        verify(pricingQuery, times(1))
+                .resolveEffectivePrices(eq("m1"), eq("s1"), any(), any());
         // count + trang + 1 quy doi: co dinh, khong tang theo so san pham.
         verify(jdbc, times(1)).queryForObject(anyString(), eq(Long.class), any(Object[].class));
         verify(jdbc, times(2)).queryForList(anyString(), any(Object[].class));

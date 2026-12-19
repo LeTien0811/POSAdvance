@@ -19,8 +19,9 @@ public interface ProductPricingLookupSpi {
 
     /**
      * Tóm tắt giá hiệu lực của một Product. {@code effectivePrice} và
-     * {@code priceSource} để trống khi chưa cấu hình giá; giá hiệu lực bằng 0
-     * chỉ hợp lệ khi là kết quả khuyến mãi.
+     * {@code priceSource} để trống khi chưa cấu hình giá; giá 0 đã cấu
+     * hình (hàng tặng/miễn phí) hoặc kết quả khuyến mãi đều hợp lệ và
+     * phân biệt với chưa cấu hình bằng effectivePrice null.
      */
     record EffectivePriceSummary(String merchantProductId, BigDecimal effectivePrice,
                                  String currencyCode, PriceSource priceSource,

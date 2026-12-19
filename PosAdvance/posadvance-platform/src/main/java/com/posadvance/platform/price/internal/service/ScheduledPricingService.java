@@ -25,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -97,10 +98,13 @@ public class ScheduledPricingService {
         }
     }
 
-    /** Ghi cột TIMESTAMPTZ song song từ giờ Asia/Ho_Chi_Minh (V5_145). */
-    private static void syncTz(ScheduledProductPricing entity) {
-        entity.setStartsAtTz(PricingAuditWriter.toOffset(entity.getStartsAt()));
-        entity.setEndsAtTz(PricingAuditWriter.toOffset(entity.getEndsAt()));
+    /** DTO LocalDateTime là giờ tường Asia/Ho_Chi_Minh; entity giữ Instant canonical. */
+    private static Instant toInstant(LocalDateTime local) {
+        return ScheduledProductPricing.toInstant(local);
+    }
+
+    private static LocalDateTime toLocal(Instant instant) {
+        return ScheduledProductPricing.toLocal(instant);
     }
 
     @Transactional
@@ -141,13 +145,12 @@ public class ScheduledPricingService {
                 .costPricingMethod(request.getCostPricingMethod())
                 .costPricingValue(request.getCostPricingValue())
                 .roundingIncrement(request.getRoundingIncrement())
-                .startsAt(request.getStartsAt())
-                .endsAt(request.getEndsAt())
+                .startsAt(toInstant(request.getStartsAt()))
+                .endsAt(toInstant(request.getEndsAt()))
                 .status(targetStatus)
                 .createdByMembershipId(membershipId)
                 .updatedByMembershipId(membershipId)
                 .build();
-        syncTz(entity);
 
         ScheduledProductPricing saved = scheduledPricingRepository.save(entity);
         audit(saved, targetStatus == PricingStatus.ACTIVE ? "ACTIVATE" : "CREATE",
@@ -168,7 +171,7 @@ public class ScheduledPricingService {
                 mapToResponse(saved),
                 null,
                 null,
-                "Tạo lịch giá sản phẩm [" + targetStatus + "] từ " + saved.getStartsAt() + " đến " + saved.getEndsAt(),
+                "Tạo lịch giá sản phẩm [" + targetStatus + "] từ " + saved.startsAtLocal() + " đến " + saved.endsAtLocal(),
                 membershipId,
                 LocalDateTime.now()
         );
@@ -196,8 +199,8 @@ public class ScheduledPricingService {
             throw new BusinessException("Không thể chỉnh sửa lịch giá đã bị hủy (CANCELLED)", HttpStatus.BAD_REQUEST);
         }
 
-        LocalDateTime startsAt = request.getStartsAt() != null ? request.getStartsAt() : entity.getStartsAt();
-        LocalDateTime endsAt = request.getEndsAt() != null ? request.getEndsAt() : entity.getEndsAt();
+        LocalDateTime startsAt = request.getStartsAt() != null ? request.getStartsAt() : entity.startsAtLocal();
+        LocalDateTime endsAt = request.getEndsAt() != null ? request.getEndsAt() : entity.endsAtLocal();
 
         if (!startsAt.isBefore(endsAt)) {
             throw new BusinessException("Thời điểm bắt đầu (startsAt) phải trước thời điểm kết thúc (endsAt)", HttpStatus.BAD_REQUEST);
@@ -234,9 +237,8 @@ public class ScheduledPricingService {
         if (request.getCostPricingMethod() != null) entity.setCostPricingMethod(request.getCostPricingMethod());
         if (request.getCostPricingValue() != null) entity.setCostPricingValue(request.getCostPricingValue());
         if (request.getRoundingIncrement() != null) entity.setRoundingIncrement(request.getRoundingIncrement());
-        entity.setStartsAt(startsAt);
-        entity.setEndsAt(endsAt);
-        syncTz(entity);
+        entity.setStartsAt(toInstant(startsAt));
+        entity.setEndsAt(toInstant(endsAt));
         entity.setStatus(targetStatus);
         entity.setUpdatedByMembershipId(membershipId);
 
@@ -293,12 +295,11 @@ public class ScheduledPricingService {
         }
         // Kiểm tra overlap cùng đơn vị
         checkOverlap(merchantId, entity.getStoreId(), entity.getMerchantProductId(), entity.getUnitCode(),
-                entity.getStartsAt(), entity.getEndsAt(), entity.getId());
+                entity.startsAtLocal(), entity.endsAtLocal(), entity.getId());
 
         ScheduledPricingResponse oldSnapshot = mapToResponse(entity);
 
         entity.setStatus(PricingStatus.ACTIVE);
-        syncTz(entity);
         entity.setUpdatedByMembershipId(membershipId);
         ScheduledProductPricing saved = scheduledPricingRepository.save(entity);
         audit(saved, "ACTIVATE", membershipId, saved.getBaseSalePrice(), saved.getBaseSalePrice());
@@ -317,7 +318,7 @@ public class ScheduledPricingService {
                 mapToResponse(saved),
                 null,
                 null,
-                Kích hoạt (ACTIVE) lịch giá " + saved.getId(),
+                "Kích hoạt (ACTIVE) lịch giá " + saved.getId(),
                 membershipId,
                 LocalDateTime.now()
         );
@@ -464,13 +465,14 @@ public class ScheduledPricingService {
                               String unitCode,
                               LocalDateTime startsAt, LocalDateTime endsAt, String excludeId) {
         List<ScheduledProductPricing> overlaps = scheduledPricingRepository.findOverlappingActive(
-                merchantId, storeId, merchantProductId, unitCode, startsAt, endsAt, excludeId);
+                merchantId, storeId, merchantProductId, unitCode,
+                toInstant(startsAt), toInstant(endsAt), startsAt, endsAt, excludeId);
 
         if (!overlaps.isEmpty()) {
             ScheduledProductPricing first = overlaps.get(0);
             throw new BusinessException(
                     String.format("PRICE_SCHEDULE_OVERLAP: Trùng khoảng thời gian [%s - %s) với lịch giá đang hiệu lực ID=%s [%s - %s)",
-                            startsAt, endsAt, first.getId(), first.getStartsAt(), first.getEndsAt()),
+                            startsAt, endsAt, first.getId(), first.startsAtLocal(), first.endsAtLocal()),
                     HttpStatus.CONFLICT);
         }
     }
@@ -488,8 +490,8 @@ public class ScheduledPricingService {
                 .costPricingMethod(entity.getCostPricingMethod())
                 .costPricingValue(entity.getCostPricingValue())
                 .roundingIncrement(entity.getRoundingIncrement())
-                .startsAt(entity.getStartsAt())
-                .endsAt(entity.getEndsAt())
+                .startsAt(entity.startsAtLocal())
+                .endsAt(entity.endsAtLocal())
                 .status(entity.getStatus())
                 .createdByMembershipId(entity.getCreatedByMembershipId())
                 .updatedByMembershipId(entity.getUpdatedByMembershipId())

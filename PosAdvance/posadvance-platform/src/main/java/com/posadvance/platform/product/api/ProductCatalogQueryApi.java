@@ -27,11 +27,11 @@ import java.util.Optional;
  * {@code effectivePrice} thật (giá 0 là giá đã cấu hình hợp lệ);
  * chưa cấu hình thì {@code priceConfigured=false},
  * {@code priceStatus="PRICE_NOT_CONFIGURED"} và effectivePrice null,
- * tuyệt đối không bịa giá 0. Giá cơ sở lấy qua ProductPricingLookupSpi
- * (Price module cài đặt trên PricingFacade/PriceCalculationService,
- * ADR-PRICING-004 bốn tầng tenant, không fallback System base); đơn vị
- * phụ lấy giá tường minh product_selling_unit_prices, không tự nhân
- * giá cơ sở.</p>
+ * tuyệt đối không bịa giá 0. Đợt 4 Commit 2a: giá đúng từng đơn vị
+ * qua PricingQueryApi của module Price (ADR-PRICING-004 bốn tầng
+ * tenant, không fallback System base, không tự nhân giá cơ sở cho
+ * đơn vị phụ, một lệnh gọi lô cho cả trang POS); giá hiển thị đơn vị
+ * cơ sở vẫn kèm khuyến mãi qua ProductPricingLookupSpi như trước.</p>
  */
 public interface ProductCatalogQueryApi {
 
@@ -93,7 +93,31 @@ public interface ProductCatalogQueryApi {
             boolean priceConfigured,
             String priceStatus,
             BigDecimal effectivePrice,
-            String currencyCode) {
+            String currencyCode,
+            String priceTier,
+            String priceReason) {
+
+        /** Constructor tương thích caller cũ (chưa có tầng/lý do giá). */
+        public PosSellableView(ProductSummaryView product, String scannedUomCode,
+                BigDecimal conversionFactor, String barcode, boolean baseUnit,
+                boolean sellingEnabled, boolean posVisible, boolean effectiveSellable,
+                boolean priceConfigured, String priceStatus,
+                BigDecimal effectivePrice, String currencyCode) {
+            this(product, scannedUomCode, conversionFactor, barcode, baseUnit,
+                    sellingEnabled, posVisible, effectiveSellable, priceConfigured,
+                    priceStatus, effectivePrice, currencyCode, null,
+                    priceConfigured ? null : "PRICE_NOT_CONFIGURED");
+        }
+    }
+
+    /** Giá hiệu lực đúng một đơn vị bán (PricingQueryApi, trước khuyến mãi). */
+    record UnitPriceView(
+            String uomCode,
+            boolean priceConfigured,
+            String priceReason,
+            BigDecimal effectivePrice,
+            String currencyCode,
+            String priceTier) {
     }
 
     /** Tham số catalog bán tại Điểm Kinh Doanh; page/size được chuẩn hóa an toàn. */
@@ -117,7 +141,22 @@ public interface ProductCatalogQueryApi {
             boolean priceConfigured,
             String priceStatus,
             BigDecimal effectivePrice,
-            String currencyCode) {
+            String currencyCode,
+            String priceTier,
+            String priceReason,
+            List<UnitPriceView> unitPrices) {
+
+        /** Constructor tương thích caller cũ (chưa có giá theo đơn vị). */
+        public StoreSellableItem(ProductSummaryView product,
+                List<ProductUomLine> uomLines, boolean sellingEnabled,
+                boolean posVisible, Integer displayOrder, boolean effectiveSellable,
+                boolean priceConfigured, String priceStatus,
+                BigDecimal effectivePrice, String currencyCode) {
+            this(product, uomLines, sellingEnabled, posVisible, displayOrder,
+                    effectiveSellable, priceConfigured, priceStatus, effectivePrice,
+                    currencyCode, null,
+                    priceConfigured ? null : "PRICE_NOT_CONFIGURED", List.of());
+        }
     }
 
     record PageResult<T>(List<T> content, long totalElements, int page, int size) {

@@ -9,6 +9,7 @@ import com.posadvance.platform.catalog.api.dto.PriceBatchQuoteResponse;
 import com.posadvance.platform.catalog.api.dto.PriceQuoteResponse;
 import com.posadvance.platform.catalog.api.dto.ProductSummaryDto;
 import com.posadvance.platform.catalog.api.enums.PriceSource;
+import com.posadvance.platform.price.api.PricingQueryApi;
 import com.posadvance.platform.common.security.SecurityUtils;
 import com.posadvance.platform.price.internal.entity.*;
 import com.posadvance.platform.price.internal.enums.PromotionScopeType;
@@ -22,7 +23,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -68,6 +71,25 @@ public class PriceCalculationService {
     // PricingQueryApi theo (productId, unitCode).
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private PricingUnitResolver pricingUnitResolver;
+
+    // Đợt 4 Commit 2a: giải giá gốc một nguồn qua PricingQueryApi
+    // (4 tầng theo productId+unitCode). Field-inject không đổi
+    // constructor; thiếu bean (test dựng tay) thì dựng impl từ chính
+    // repository của module, hành vi không đổi.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PricingQueryApi pricingQueryApi;
+
+    private PricingQueryApi pricingQuery() {
+        return pricingQueryApi != null ? pricingQueryApi
+                : new PricingQueryApiImpl(merchantBasePriceRepository,
+                        storeBasePriceRepository, scheduledPricingRepository);
+    }
+
+    /** LocalDateTime lịch giá cũ là giờ tường Asia/Ho_Chi_Minh. */
+    private static Instant toPricingInstant(LocalDateTime local) {
+        return local == null ? null
+                : local.atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant();
+    }
 
     private Map<String, String> baseUnits(String merchantId, Collection<String> productIds) {
         return pricingUnitResolver == null ? Map.of()
@@ -131,83 +153,36 @@ public class PriceCalculationService {
             throw new BusinessException("PRICE_MERCHANT_SCOPE_DENIED", HttpStatus.FORBIDDEN);
         }
 
-        // 2. Độ phân giải giá 4 tầng tenant theo đơn vị cơ sở (ADR-PRICING-004)
+        // 2. Giải giá gốc 4 tầng tenant theo đơn vị cơ sở qua
+        // PricingQueryApi (ADR-PRICING-004: không fallback System
+        // base, giá 0 đã cấu hình hợp lệ, chưa cấu hình fail-closed).
         String baseUnitCode = PricingUnitResolver.normalize(product.unitCode());
-        BigDecimal baseUnitPrice = null;
-        PriceSource priceSource = null;
-        Long priceVersion = null;
-        String sourcePriceId = null;
-
-        // Cấp 1: STORE_SCHEDULED
-        if (request.getStoreId() != null && !request.getStoreId().isBlank()) {
-            Optional<ScheduledProductPricing> storeSchedule = baseUnitCode == null
-                    ? Optional.empty()
-                    : scheduledPricingRepository.findActiveForStore(
-                            merchantId, request.getStoreId(), request.getMerchantProductId(),
-                            baseUnitCode, now);
-            if (storeSchedule.isPresent()) {
-                baseUnitPrice = storeSchedule.get().getBaseSalePrice();
-                priceSource = PriceSource.STORE_SCHEDULED;
-                priceVersion = storeSchedule.get().getVersion();
-                sourcePriceId = storeSchedule.get().getId();
-            }
+        if (baseUnitCode == null) {
+            baseUnitCode = baseUnits(merchantId, List.of(request.getMerchantProductId()))
+                    .get(request.getMerchantProductId());
         }
-
-        // Cấp 2: STORE_BASE
-        if (baseUnitPrice == null && request.getStoreId() != null && !request.getStoreId().isBlank()) {
-            Optional<StoreProductBasePrice> storeBase = baseUnitCode == null
-                    ? storeBasePriceRepository.findByMerchantIdAndStoreIdAndMerchantProductIdAndStatus(
-                            merchantId, request.getStoreId(), request.getMerchantProductId(), "ACTIVE")
-                    : storeBasePriceRepository.findByMerchantIdAndStoreIdAndProductIdAndUnitCodeAndStatus(
-                            merchantId, request.getStoreId(), request.getMerchantProductId(),
-                            baseUnitCode, "ACTIVE");
-            if (storeBase.isPresent()) {
-                baseUnitPrice = storeBase.get().getBaseSalePrice();
-                priceSource = PriceSource.STORE_BASE;
-                priceVersion = storeBase.get().getVersion();
-                sourcePriceId = storeBase.get().getId();
-            }
-        }
-
-        // Cấp 3: MERCHANT_SCHEDULED
-        if (baseUnitPrice == null) {
-            Optional<ScheduledProductPricing> merchantSchedule = baseUnitCode == null
-                    ? Optional.empty()
-                    : scheduledPricingRepository.findActiveForMerchant(
-                            merchantId, request.getMerchantProductId(), baseUnitCode, now);
-            if (merchantSchedule.isPresent()) {
-                baseUnitPrice = merchantSchedule.get().getBaseSalePrice();
-                priceSource = PriceSource.MERCHANT_SCHEDULED;
-                priceVersion = merchantSchedule.get().getVersion();
-                sourcePriceId = merchantSchedule.get().getId();
-            }
-        }
-
-        // Cấp 4: MERCHANT_BASE
-        if (baseUnitPrice == null) {
-            Optional<MerchantProductBasePrice> merchantBase = baseUnitCode == null
-                    ? merchantBasePriceRepository.findByMerchantIdAndMerchantProductIdAndStatus(
-                            merchantId, request.getMerchantProductId(), "ACTIVE")
-                    : merchantBasePriceRepository.findByMerchantIdAndProductIdAndUnitCodeAndStatus(
-                            merchantId, request.getMerchantProductId(), baseUnitCode, "ACTIVE");
-            if (merchantBase.isPresent()) {
-                baseUnitPrice = merchantBase.get().getBaseSalePrice();
-                priceSource = PriceSource.MERCHANT_BASE;
-                priceVersion = merchantBase.get().getVersion();
-                sourcePriceId = merchantBase.get().getId();
-            }
-        }
-
-        // Cấp 5: Theo ADR-PRICING-004 Option B (Strict Tenant Isolation), không fallback ngầm về System Base Price.
-        // Giá bán lẻ MerchantProduct bắt buộc phải thuộc quyền quản lý của Tenant (Merchant hoặc Store).
-        // Nếu không cấp nào thuộc Tenant cấu hình giá -> ném ngoại lệ PRICE_NOT_CONFIGURED (tuyệt đối không trả về 0)
-        if (baseUnitPrice == null) {
+        if (baseUnitCode == null) {
             throw new BusinessException(
-                    "PRICE_NOT_CONFIGURED: Không tìm thấy giá bán hợp lệ cho sản phẩm " + request.getMerchantProductId(),
+                    "PRICE_NOT_CONFIGURED: Không xác định được đơn vị cơ sở của sản phẩm "
+                            + request.getMerchantProductId(),
                     HttpStatus.NOT_FOUND);
         }
-
-        return quote(merchantId,request.getStoreId(),request.getMerchantProductId(),request.getQuantity(),baseUnitPrice,priceSource,priceVersion,sourcePriceId,now);
+        var key = new PricingQueryApi.ProductUnitKey(
+                request.getMerchantProductId(), baseUnitCode);
+        PricingQueryApi.EffectivePriceView view = pricingQuery()
+                .resolveEffectivePrices(merchantId, request.getStoreId(),
+                        List.of(key), Instant.now())
+                .get(key);
+        if (view == null || !view.configured()) {
+            throw new BusinessException(
+                    "PRICE_NOT_CONFIGURED: Không tìm thấy giá bán hợp lệ cho sản phẩm "
+                            + request.getMerchantProductId(),
+                    HttpStatus.NOT_FOUND);
+        }
+        return quote(merchantId, request.getStoreId(), request.getMerchantProductId(),
+                request.getQuantity(), view.price(),
+                PriceSource.valueOf(view.appliedTier().name()),
+                view.version(), view.priceRuleId(), now);
     }
 
     /** Pricing-internal evaluation from a persisted frozen base. Never resolves a live base price. */
@@ -307,7 +282,9 @@ public class PriceCalculationService {
     }
 
     /**
-     * Lấy giá hiệu lực hàng loạt cho một Store, áp dụng chính xác thuật toán Fallback 5 cấp (Zero N+1 Query).
+     * Lấy giá hiệu lực hàng loạt cho một Store: giá gốc đơn vị cơ sở
+     * qua PricingQueryApi (một query mỗi tầng), khuyến mãi áp sau
+     * qua điểm nối hiện hữu. Giá 0 đã cấu hình giữ configured=true.
      */
     @Transactional(readOnly = true)
     public Map<String, EffectiveProductPriceDto> getEffectiveBatchPrices(
@@ -319,147 +296,27 @@ public class PriceCalculationService {
             return Collections.emptyMap();
         }
         LocalDateTime now = atTime != null ? atTime : LocalDateTime.now();
-
-        // 1. Store Scheduled
-        Map<String, ScheduledProductPricing> storeScheduleMap = Collections.emptyMap();
-        if (storeId != null && !storeId.isBlank()) {
-            List<ScheduledProductPricing> storeSchedules = scheduledPricingRepository
-                    .findActiveForStoreBatch(merchantId, storeId, merchantProductIds, now);
-            storeScheduleMap = baseUnitRows(storeSchedules, baseUnits(merchantId, merchantProductIds),
-                            ScheduledProductPricing::getMerchantProductId,
-                            ScheduledProductPricing::getUnitCode).stream()
-                    .collect(Collectors.toMap(ScheduledProductPricing::getMerchantProductId, s -> s, PriceCalculationService::ambiguousPrice));
-        }
-
-        // 2. Store Base
-        Map<String, StoreProductBasePrice> storeBaseMap = Collections.emptyMap();
-        if (storeId != null && !storeId.isBlank()) {
-            List<StoreProductBasePrice> storeBases = storeBasePriceRepository
-                    .findByMerchantIdAndStoreIdAndMerchantProductIdInAndStatus(merchantId, storeId, merchantProductIds, "ACTIVE");
-            storeBaseMap = baseUnitRows(storeBases, baseUnits(merchantId, merchantProductIds),
-                            StoreProductBasePrice::getMerchantProductId,
-                            StoreProductBasePrice::getUnitCode).stream()
-                    .collect(Collectors.toMap(StoreProductBasePrice::getMerchantProductId, s -> s, PriceCalculationService::ambiguousPrice));
-        }
-
-        // 3. Merchant Scheduled
-        List<ScheduledProductPricing> merchantSchedules = scheduledPricingRepository
-                .findActiveForMerchantBatch(merchantId, merchantProductIds, now);
-        Map<String, ScheduledProductPricing> merchantScheduleMap = baseUnitRows(merchantSchedules,
-                        baseUnits(merchantId, merchantProductIds),
-                        ScheduledProductPricing::getMerchantProductId,
-                        ScheduledProductPricing::getUnitCode).stream()
-                .collect(Collectors.toMap(ScheduledProductPricing::getMerchantProductId, s -> s, PriceCalculationService::ambiguousPrice));
-
-        // 4. Merchant Base
-        List<MerchantProductBasePrice> merchantBases = merchantBasePriceRepository
-                .findByMerchantIdAndMerchantProductIdInAndStatus(merchantId, merchantProductIds, "ACTIVE");
-        Map<String, MerchantProductBasePrice> merchantBaseMap = baseUnitRows(merchantBases,
-                        baseUnits(merchantId, merchantProductIds),
-                        MerchantProductBasePrice::getMerchantProductId,
-                        MerchantProductBasePrice::getUnitCode).stream()
-                .collect(Collectors.toMap(MerchantProductBasePrice::getMerchantProductId, s -> s, PriceCalculationService::ambiguousPrice));
-
-        // Khuyến mãi hiệu lực cho Batch Store
-        Map<String, List<PromotionSelection.Candidate>> promoMap = resolveActivePromotions(merchantId, storeId, merchantProductIds, now);
-
+        Map<String, PricingQueryApi.EffectivePriceView> views =
+                baseUnitViews(merchantId, storeId, merchantProductIds, now);
+        Map<String, List<PromotionSelection.Candidate>> promoMap =
+                resolveActivePromotions(merchantId, storeId, merchantProductIds, now);
         Map<String, EffectiveProductPriceDto> result = new HashMap<>();
-
         for (String pid : merchantProductIds) {
-            BigDecimal baseUnitPrice = null;
-            PriceSource priceSource = null;
-            Long priceVersion = null;
-            String sourcePriceId = null;
-            String currencyCode = "VND";
-
-            // Cấp 1: STORE_SCHEDULED
-            ScheduledProductPricing storeSched = storeScheduleMap.get(pid);
-            if (storeSched != null) {
-                baseUnitPrice = storeSched.getBaseSalePrice();
-                priceSource = PriceSource.STORE_SCHEDULED;
-                priceVersion = storeSched.getVersion();
-                sourcePriceId = storeSched.getId();
-            }
-
-            // Cấp 2: STORE_BASE
-            if (baseUnitPrice == null) {
-                StoreProductBasePrice storeBase = storeBaseMap.get(pid);
-                if (storeBase != null) {
-                    baseUnitPrice = storeBase.getBaseSalePrice();
-                    priceSource = PriceSource.STORE_BASE;
-                    priceVersion = storeBase.getVersion();
-                    sourcePriceId = storeBase.getId();
-                    if (storeBase.getCurrencyCode() != null) {
-                        currencyCode = storeBase.getCurrencyCode();
-                    }
-                }
-            }
-
-            // Cấp 3: MERCHANT_SCHEDULED
-            if (baseUnitPrice == null) {
-                ScheduledProductPricing merchSched = merchantScheduleMap.get(pid);
-                if (merchSched != null) {
-                    baseUnitPrice = merchSched.getBaseSalePrice();
-                    priceSource = PriceSource.MERCHANT_SCHEDULED;
-                    priceVersion = merchSched.getVersion();
-                    sourcePriceId = merchSched.getId();
-                }
-            }
-
-            // Cấp 4: MERCHANT_BASE
-            if (baseUnitPrice == null) {
-                MerchantProductBasePrice merchBase = merchantBaseMap.get(pid);
-                if (merchBase != null) {
-                    baseUnitPrice = merchBase.getBaseSalePrice();
-                    priceSource = PriceSource.MERCHANT_BASE;
-                    priceVersion = merchBase.getVersion();
-                    sourcePriceId = merchBase.getId();
-                    if (merchBase.getCurrencyCode() != null) {
-                        currencyCode = merchBase.getCurrencyCode();
-                    }
-                }
-            }
-
-            // Cấp 5: Theo ADR-PRICING-004 Option B (Strict Tenant Isolation), không fallback về System Base Price.
-            if (baseUnitPrice == null) {
-                result.put(pid, EffectiveProductPriceDto.builder()
-                        .merchantProductId(pid)
-                        .baseSalePrice(null)
-                        .effectivePrice(null)
-                        .priceSource(null)
-                        .priceVersion(null)
-                        .sourcePriceId(null)
-                        .priceConfigured(false)
-                        .currencyCode(currencyCode)
-                        .hasPromotion(false)
-                        .promotionName(null)
-                        .build());
+            PricingQueryApi.EffectivePriceView view = views.get(pid);
+            if (view == null || !view.configured()) {
+                result.put(pid, notConfiguredDto(pid));
             } else {
-                PromoMatch promo = bestPromotion(baseUnitPrice, promoMap.getOrDefault(pid, List.of()));
-                boolean hasPromo = promo != null;
-                String promoName = hasPromo ? promo.promotionName() : null;
-                BigDecimal effPrice = hasPromo ? promo.discountedPrice() : baseUnitPrice;
-
-                result.put(pid, EffectiveProductPriceDto.builder()
-                        .merchantProductId(pid)
-                        .baseSalePrice(baseUnitPrice)
-                        .effectivePrice(effPrice)
-                        .priceSource(priceSource)
-                        .priceVersion(priceVersion)
-                        .sourcePriceId(sourcePriceId)
-                        .priceConfigured(true)
-                        .currencyCode(currencyCode)
-                        .hasPromotion(hasPromo)
-                        .promotionName(promoName)
-                        .build());
+                PromoMatch promo = bestPromotion(view.price(),
+                        promoMap.getOrDefault(pid, List.of()));
+                result.put(pid, toDto(pid, view,
+                        promo != null ? promo.discountedPrice() : view.price(),
+                        promo != null, promo != null ? promo.promotionName() : null));
             }
         }
         return result;
     }
 
-    /**
-     * Lấy giá gốc hàng loạt cho màn hình quản trị toàn chuỗi Merchant (MERCHANT View).
-     */
+    /** Giá gốc hàng loạt cấp Chuỗi Kinh Doanh (hai tầng Chuỗi). */
     @Transactional(readOnly = true)
     public Map<String, EffectiveProductPriceDto> getMerchantBatchPrices(
             String merchantId,
@@ -469,84 +326,22 @@ public class PriceCalculationService {
             return Collections.emptyMap();
         }
         LocalDateTime now = atTime != null ? atTime : LocalDateTime.now();
-
-        // 1. Merchant Scheduled
-        List<ScheduledProductPricing> merchantSchedules = scheduledPricingRepository
-                .findActiveForMerchantBatch(merchantId, merchantProductIds, now);
-        Map<String, ScheduledProductPricing> merchantScheduleMap = baseUnitRows(merchantSchedules,
-                        baseUnits(merchantId, merchantProductIds),
-                        ScheduledProductPricing::getMerchantProductId,
-                        ScheduledProductPricing::getUnitCode).stream()
-                .collect(Collectors.toMap(ScheduledProductPricing::getMerchantProductId, s -> s, PriceCalculationService::ambiguousPrice));
-
-        // 2. Merchant Base
-        List<MerchantProductBasePrice> merchantBases = merchantBasePriceRepository
-                .findByMerchantIdAndMerchantProductIdInAndStatus(merchantId, merchantProductIds, "ACTIVE");
-        Map<String, MerchantProductBasePrice> merchantBaseMap = baseUnitRows(merchantBases,
-                        baseUnits(merchantId, merchantProductIds),
-                        MerchantProductBasePrice::getMerchantProductId,
-                        MerchantProductBasePrice::getUnitCode).stream()
-                .collect(Collectors.toMap(MerchantProductBasePrice::getMerchantProductId, s -> s, PriceCalculationService::ambiguousPrice));
-
+        Map<String, PricingQueryApi.EffectivePriceView> views =
+                baseUnitViews(merchantId, null, merchantProductIds, now);
         Map<String, EffectiveProductPriceDto> result = new HashMap<>();
-
         for (String pid : merchantProductIds) {
-            BigDecimal baseUnitPrice = null;
-            PriceSource priceSource = null;
-            Long priceVersion = null;
-            String sourcePriceId = null;
-            String currencyCode = "VND";
-
-            ScheduledProductPricing merchSched = merchantScheduleMap.get(pid);
-            if (merchSched != null) {
-                baseUnitPrice = merchSched.getBaseSalePrice();
-                priceSource = PriceSource.MERCHANT_SCHEDULED;
-                priceVersion = merchSched.getVersion();
-                sourcePriceId = merchSched.getId();
-            }
-
-            if (baseUnitPrice == null) {
-                MerchantProductBasePrice merchBase = merchantBaseMap.get(pid);
-                if (merchBase != null) {
-                    baseUnitPrice = merchBase.getBaseSalePrice();
-                    priceSource = PriceSource.MERCHANT_BASE;
-                    priceVersion = merchBase.getVersion();
-                    sourcePriceId = merchBase.getId();
-                    if (merchBase.getCurrencyCode() != null) {
-                        currencyCode = merchBase.getCurrencyCode();
-                    }
-                }
-            }
-
-            if (baseUnitPrice == null) {
-                result.put(pid, EffectiveProductPriceDto.builder()
-                        .merchantProductId(pid)
-                        .baseSalePrice(null)
-                        .effectivePrice(null)
-                        .priceSource(null)
-                        .priceVersion(null)
-                        .sourcePriceId(null)
-                        .priceConfigured(false)
-                        .currencyCode(currencyCode)
-                        .build());
-            } else {
-                result.put(pid, EffectiveProductPriceDto.builder()
-                        .merchantProductId(pid)
-                        .baseSalePrice(baseUnitPrice)
-                        .effectivePrice(baseUnitPrice)
-                        .priceSource(priceSource)
-                        .priceVersion(priceVersion)
-                        .sourcePriceId(sourcePriceId)
-                        .priceConfigured(true)
-                        .currencyCode(currencyCode)
-                        .build());
-            }
+            PricingQueryApi.EffectivePriceView view = views.get(pid);
+            result.put(pid, view == null || !view.configured()
+                    ? notConfiguredDto(pid)
+                    : toDto(pid, view, view.price(), false, null));
         }
         return result;
     }
 
     /**
-     * Lấy ma trận giá cho nhiều Store phục vụ Matrix View.
+     * Ma trận giá nhiều Điểm qua resolveEffectivePricesForStores
+     * (query cố định theo tầng); tầng Chuỗi kèm theo của contract
+     * mới không lộ vào ma trận cũ theo Điểm.
      */
     @Transactional(readOnly = true)
     public Map<String, Map<String, EffectiveProductPriceDto>> getMatrixBatchPrices(
@@ -554,138 +349,87 @@ public class PriceCalculationService {
             Collection<String> storeIds,
             Collection<String> merchantProductIds,
             LocalDateTime atTime) {
-        if (storeIds == null || storeIds.isEmpty() || merchantProductIds == null || merchantProductIds.isEmpty()) {
+        if (storeIds == null || storeIds.isEmpty()
+                || merchantProductIds == null || merchantProductIds.isEmpty()) {
             return Collections.emptyMap();
         }
         LocalDateTime now = atTime != null ? atTime : LocalDateTime.now();
-
-        List<ScheduledProductPricing> storeSchedules = scheduledPricingRepository
-                .findActiveForStoresBatch(merchantId, storeIds, merchantProductIds, now);
-        Map<String, Map<String, ScheduledProductPricing>> storeScheduleByStore = new HashMap<>();
-        for (ScheduledProductPricing s : baseUnitRows(storeSchedules,
-                baseUnits(merchantId, merchantProductIds),
-                ScheduledProductPricing::getMerchantProductId,
-                ScheduledProductPricing::getUnitCode)) {
-            if (storeScheduleByStore.computeIfAbsent(s.getStoreId(), k -> new HashMap<>())
-                    .putIfAbsent(s.getMerchantProductId(), s) != null) {
-                throw new BusinessException("AMBIGUOUS_PRICE", HttpStatus.CONFLICT);
-            }
-        }
-
-        List<StoreProductBasePrice> storeBases = storeBasePriceRepository
-                .findByMerchantIdAndStoreIdInAndMerchantProductIdInAndStatus(merchantId, storeIds, merchantProductIds, "ACTIVE");
-        Map<String, Map<String, StoreProductBasePrice>> storeBaseByStore = new HashMap<>();
-        for (StoreProductBasePrice b : baseUnitRows(storeBases,
-                baseUnits(merchantId, merchantProductIds),
-                StoreProductBasePrice::getMerchantProductId,
-                StoreProductBasePrice::getUnitCode)) {
-            if (storeBaseByStore.computeIfAbsent(b.getStoreId(), k -> new HashMap<>())
-                    .putIfAbsent(b.getMerchantProductId(), b) != null) {
-                throw new BusinessException("AMBIGUOUS_PRICE", HttpStatus.CONFLICT);
-            }
-        }
-
-        List<ScheduledProductPricing> merchantSchedules = scheduledPricingRepository
-                .findActiveForMerchantBatch(merchantId, merchantProductIds, now);
-        Map<String, ScheduledProductPricing> merchantScheduleMap = baseUnitRows(merchantSchedules,
-                        baseUnits(merchantId, merchantProductIds),
-                        ScheduledProductPricing::getMerchantProductId,
-                        ScheduledProductPricing::getUnitCode).stream()
-                .collect(Collectors.toMap(ScheduledProductPricing::getMerchantProductId, s -> s, PriceCalculationService::ambiguousPrice));
-
-        List<MerchantProductBasePrice> merchantBases = merchantBasePriceRepository
-                .findByMerchantIdAndMerchantProductIdInAndStatus(merchantId, merchantProductIds, "ACTIVE");
-        Map<String, MerchantProductBasePrice> merchantBaseMap = baseUnitRows(merchantBases,
-                        baseUnits(merchantId, merchantProductIds),
-                        MerchantProductBasePrice::getMerchantProductId,
-                        MerchantProductBasePrice::getUnitCode).stream()
-                .collect(Collectors.toMap(MerchantProductBasePrice::getMerchantProductId, s -> s, PriceCalculationService::ambiguousPrice));
-
+        Map<String, String> baseUnitByProduct = baseUnits(merchantId, merchantProductIds);
+        List<PricingQueryApi.ProductUnitKey> keys = merchantProductIds.stream()
+                .filter(pid -> baseUnitByProduct.get(pid) != null)
+                .map(pid -> new PricingQueryApi.ProductUnitKey(pid, baseUnitByProduct.get(pid)))
+                .distinct().toList();
+        Map<PricingQueryApi.StoreProductUnitKey, PricingQueryApi.EffectivePriceView> views =
+                keys.isEmpty() ? Map.of()
+                        : pricingQuery().resolveEffectivePricesForStores(
+                                merchantId, storeIds, keys, toPricingInstant(now));
         Map<String, Map<String, EffectiveProductPriceDto>> matrixResult = new HashMap<>();
-
-        for (String sId : storeIds) {
-            Map<String, ScheduledProductPricing> sSchedMap = storeScheduleByStore.getOrDefault(sId, Collections.emptyMap());
-            Map<String, StoreProductBasePrice> sBaseMap = storeBaseByStore.getOrDefault(sId, Collections.emptyMap());
+        for (String storeId : storeIds) {
             Map<String, EffectiveProductPriceDto> storeProductPrices = new HashMap<>();
-
             for (String pid : merchantProductIds) {
-                BigDecimal baseUnitPrice = null;
-                PriceSource priceSource = null;
-                Long priceVersion = null;
-                String sourcePriceId = null;
-                String currencyCode = "VND";
-
-                ScheduledProductPricing storeSched = sSchedMap.get(pid);
-                if (storeSched != null) {
-                    baseUnitPrice = storeSched.getBaseSalePrice();
-                    priceSource = PriceSource.STORE_SCHEDULED;
-                    priceVersion = storeSched.getVersion();
-                    sourcePriceId = storeSched.getId();
-                }
-
-                if (baseUnitPrice == null) {
-                    StoreProductBasePrice storeBase = sBaseMap.get(pid);
-                    if (storeBase != null) {
-                        baseUnitPrice = storeBase.getBaseSalePrice();
-                        priceSource = PriceSource.STORE_BASE;
-                        priceVersion = storeBase.getVersion();
-                        sourcePriceId = storeBase.getId();
-                        if (storeBase.getCurrencyCode() != null) {
-                            currencyCode = storeBase.getCurrencyCode();
-                        }
-                    }
-                }
-
-                if (baseUnitPrice == null) {
-                    ScheduledProductPricing merchSched = merchantScheduleMap.get(pid);
-                    if (merchSched != null) {
-                        baseUnitPrice = merchSched.getBaseSalePrice();
-                        priceSource = PriceSource.MERCHANT_SCHEDULED;
-                        priceVersion = merchSched.getVersion();
-                        sourcePriceId = merchSched.getId();
-                    }
-                }
-
-                if (baseUnitPrice == null) {
-                    MerchantProductBasePrice merchBase = merchantBaseMap.get(pid);
-                    if (merchBase != null) {
-                        baseUnitPrice = merchBase.getBaseSalePrice();
-                        priceSource = PriceSource.MERCHANT_BASE;
-                        priceVersion = merchBase.getVersion();
-                        sourcePriceId = merchBase.getId();
-                        if (merchBase.getCurrencyCode() != null) {
-                            currencyCode = merchBase.getCurrencyCode();
-                        }
-                    }
-                }
-
-                if (baseUnitPrice == null) {
-                    storeProductPrices.put(pid, EffectiveProductPriceDto.builder()
-                            .merchantProductId(pid)
-                            .baseSalePrice(null)
-                            .effectivePrice(null)
-                            .priceSource(null)
-                            .priceVersion(null)
-                            .sourcePriceId(null)
-                            .priceConfigured(false)
-                            .currencyCode(currencyCode)
-                            .build());
-                } else {
-                    storeProductPrices.put(pid, EffectiveProductPriceDto.builder()
-                            .merchantProductId(pid)
-                            .baseSalePrice(baseUnitPrice)
-                            .effectivePrice(baseUnitPrice)
-                            .priceSource(priceSource)
-                            .priceVersion(priceVersion)
-                            .sourcePriceId(sourcePriceId)
-                            .priceConfigured(true)
-                            .currencyCode(currencyCode)
-                            .build());
-                }
+                String baseUnit = baseUnitByProduct.get(pid);
+                PricingQueryApi.EffectivePriceView view = baseUnit == null ? null
+                        : views.get(new PricingQueryApi.StoreProductUnitKey(
+                                storeId, pid, baseUnit));
+                storeProductPrices.put(pid, view == null || !view.configured()
+                        ? notConfiguredDto(pid)
+                        : toDto(pid, view, view.price(), false, null));
             }
-            matrixResult.put(sId, storeProductPrices);
+            matrixResult.put(storeId, storeProductPrices);
         }
         return matrixResult;
+    }
+
+    /** Giá gốc đơn vị cơ sở theo lô; sản phẩm thiếu đơn vị cơ sở vắng mặt (fail-closed). */
+    private Map<String, PricingQueryApi.EffectivePriceView> baseUnitViews(
+            String merchantId, String storeId,
+            Collection<String> merchantProductIds, LocalDateTime atTime) {
+        Map<String, String> baseUnitByProduct = baseUnits(merchantId, merchantProductIds);
+        List<PricingQueryApi.ProductUnitKey> keys = merchantProductIds.stream()
+                .filter(pid -> baseUnitByProduct.get(pid) != null)
+                .map(pid -> new PricingQueryApi.ProductUnitKey(pid, baseUnitByProduct.get(pid)))
+                .distinct().toList();
+        if (keys.isEmpty()) {
+            return Map.of();
+        }
+        Map<PricingQueryApi.ProductUnitKey, PricingQueryApi.EffectivePriceView> resolved =
+                pricingQuery().resolveEffectivePrices(
+                        merchantId, storeId, keys, toPricingInstant(atTime));
+        Map<String, PricingQueryApi.EffectivePriceView> result = new HashMap<>();
+        resolved.forEach((key, view) -> result.put(key.productId(), view));
+        return result;
+    }
+
+    private EffectiveProductPriceDto toDto(
+            String productId, PricingQueryApi.EffectivePriceView view,
+            BigDecimal effectivePrice, boolean hasPromotion, String promotionName) {
+        return EffectiveProductPriceDto.builder()
+                .merchantProductId(productId)
+                .baseSalePrice(view.price())
+                .effectivePrice(effectivePrice)
+                .priceSource(PriceSource.valueOf(view.appliedTier().name()))
+                .priceVersion(view.version())
+                .sourcePriceId(view.priceRuleId())
+                .priceConfigured(true)
+                .currencyCode(view.currency())
+                .hasPromotion(hasPromotion)
+                .promotionName(promotionName)
+                .build();
+    }
+
+    private EffectiveProductPriceDto notConfiguredDto(String productId) {
+        return EffectiveProductPriceDto.builder()
+                .merchantProductId(productId)
+                .baseSalePrice(null)
+                .effectivePrice(null)
+                .priceSource(null)
+                .priceVersion(null)
+                .sourcePriceId(null)
+                .priceConfigured(false)
+                .currencyCode("VND")
+                .hasPromotion(false)
+                .promotionName(null)
+                .build();
     }
 
     /**
@@ -703,11 +447,15 @@ public class PriceCalculationService {
             productIds.addAll(storeBasePriceRepository.findConfiguredProductIdsByStoreId(merchantId, storeId));
         }
 
-        // 3. Active Scheduled Prices
-        LocalDateTime now = LocalDateTime.now();
-        productIds.addAll(scheduledPricingRepository.findActiveProductIdsForMerchant(merchantId, now));
+        // 3. Active Scheduled Prices (nửa mở trên TIMESTAMPTZ canonical)
+        Instant now = Instant.now();
+        LocalDateTime nowLocal = LocalDateTime.ofInstant(
+                now, ZoneId.of("Asia/Ho_Chi_Minh"));
+        productIds.addAll(scheduledPricingRepository
+                .findActiveProductIdsForMerchant(merchantId, now, nowLocal));
         if (storeId != null && !storeId.isBlank()) {
-            productIds.addAll(scheduledPricingRepository.findActiveProductIdsForStore(merchantId, storeId, now));
+            productIds.addAll(scheduledPricingRepository
+                    .findActiveProductIdsForStore(merchantId, storeId, now, nowLocal));
         }
 
         return new ArrayList<>(productIds);

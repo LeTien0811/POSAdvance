@@ -133,6 +133,15 @@ public interface UnitOfMeasureApi {
             Long conversionVersion) {
     }
 
+    /**
+     * Kết quả phân giải checkout. Với đơn vị khác cơ sở,
+     * explicitSellingUnitPrice là giá hiệu lực đúng đơn vị từ
+     * PricingQueryApi (Đợt 4 Commit 2a, một nguồn giá; không còn đọc
+     * product_selling_unit_prices) kèm bằng chứng snapshot
+     * priceTier/priceRuleId/priceVersion/priceStartsAt/priceEndsAt.
+     * Đơn vị cơ sở giữ explicit null: Order giải giá + khuyến mãi
+     * qua PriceCalculationApi như trước. Giá 0 đã cấu hình hợp lệ.
+     */
     record CheckoutUnitResolution(
             String baseUnitCode,
             String sellingUnitCode,
@@ -143,7 +152,24 @@ public interface UnitOfMeasureApi {
             UUID conversionId,
             Long conversionVersion,
             BigDecimal explicitSellingUnitPrice,
-            String explicitCurrencyCode) {
+            String explicitCurrencyCode,
+            String priceTier,
+            String priceRuleId,
+            Long priceVersion,
+            java.time.Instant priceStartsAt,
+            java.time.Instant priceEndsAt) {
+
+        /** Constructor tương thích caller cũ (chưa có bằng chứng giá). */
+        public CheckoutUnitResolution(String baseUnitCode, String sellingUnitCode,
+                BigDecimal sellingQuantity, BigDecimal conversionFactor,
+                BigDecimal baseQuantity, boolean isBaseUnit, UUID conversionId,
+                Long conversionVersion, BigDecimal explicitSellingUnitPrice,
+                String explicitCurrencyCode) {
+            this(baseUnitCode, sellingUnitCode, sellingQuantity, conversionFactor,
+                    baseQuantity, isBaseUnit, conversionId, conversionVersion,
+                    explicitSellingUnitPrice, explicitCurrencyCode,
+                    null, null, null, null, null);
+        }
     }
 
     Optional<UnitDto> findUnit(String code);

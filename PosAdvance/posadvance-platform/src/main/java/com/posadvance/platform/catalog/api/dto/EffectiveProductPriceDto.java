@@ -8,8 +8,8 @@ import java.math.BigDecimal;
 /**
  * Effective unit-price projection. {@code priceConfigured=false} is the
  * explicit PRICE_NOT_CONFIGURED state: price/source/version fields are null
- * and must never be interpreted as price zero. A configured base price is
- * positive; an effective price may be zero only as a Promotion result.
+ * and must never be interpreted as price zero. A configured base price may
+ * be zero (free/gift item, Owner decision Dot 4); only negative is invalid.
  */
 @Builder
 public record EffectiveProductPriceDto(
@@ -32,7 +32,7 @@ public record EffectiveProductPriceDto(
             throw new IllegalArgumentException("currencyCode is required");
         }
         if (priceConfigured) {
-            if (baseSalePrice == null || baseSalePrice.signum() <= 0
+            if (baseSalePrice == null || baseSalePrice.signum() < 0
                     || effectivePrice == null || effectivePrice.signum() < 0
                     || priceSource == null || priceVersion == null || priceVersion < 0
                     || sourcePriceId == null || sourcePriceId.isBlank()) {

@@ -5,6 +5,7 @@ import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
+import com.posadvance.platform.price.api.PricingQueryApi;
 import com.posadvance.platform.product.api.UnitOfMeasureApi;
 import com.posadvance.platform.product.internal.entity.Product;
 import com.posadvance.platform.product.internal.repository.MerchantProductAssignmentRepository;
@@ -53,6 +54,21 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
     private final MerchantProductAssignmentRepository assignmentRepository;
     private final CurrentActorContextProvider actorProvider;
     private final OrganizationBranchApi branches;
+
+    // Đợt 4 Commit 2a: giá đơn vị bán một nguồn qua PricingQueryApi,
+    // không đọc product_selling_unit_prices nữa. Field-inject không
+    // đổi constructor; PricingQueryApi không phụ thuộc Product nên
+    // không vòng bean product <-> price.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PricingQueryApi pricingQueryApi;
+
+    private PricingQueryApi pricingQuery() {
+        if (pricingQueryApi == null) {
+            throw new BusinessException("PRICE_PROVIDER_UNAVAILABLE",
+                    HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        return pricingQueryApi;
+    }
 
     /**
      * Ma UOM tao moi toi da 32 ky tu (Dot 3B Commit 2a nang 24 -> 32
@@ -920,8 +936,17 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
         Map<String, UnitDto> unitMap = findSummariesByCodes(merchantId, baseCodes);
         Map<String, List<ProductUnitConversionDto>> convMap =
                 store.listActiveConversionsBatch(merchantId, productIds);
-        Map<String, UnitOfMeasureStore.ExplicitSellingUnitPrice> priceMap =
-                store.findEffectiveSellingUnitPricesBatch(merchantId, storeId, productIds);
+        // Giá đúng từng đơn vị phụ của cả lô trong một lệnh gọi
+        // PricingQueryApi (zero N+1); đơn vị cơ sở giữ giá caller cấp.
+        List<PricingQueryApi.ProductUnitKey> priceKeys = new ArrayList<>();
+        convMap.forEach((pid, conversions) -> conversions.stream()
+                .filter(c -> !c.isBase())
+                .forEach(c -> priceKeys.add(new PricingQueryApi.ProductUnitKey(
+                        pid, c.sellingUnitCode()))));
+        Map<PricingQueryApi.ProductUnitKey, PricingQueryApi.EffectivePriceView> priceViews =
+                priceKeys.isEmpty() ? Map.of()
+                        : pricingQuery().resolveEffectivePrices(
+                                merchantId, storeId, priceKeys, null);
 
         Map<String, List<SellingUnitOptionDto>> result = new HashMap<>();
         for (var entry : products.entrySet()) {
@@ -978,8 +1003,10 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
                             conv.version()));
                     continue;
                 }
-                UnitOfMeasureStore.ExplicitSellingUnitPrice explicit =
-                        priceMap.get(productId + "::" + conv.sellingUnitCode());
+                PricingQueryApi.EffectivePriceView explicit = priceViews.get(
+                        new PricingQueryApi.ProductUnitKey(
+                                productId, conv.sellingUnitCode()));
+                boolean explicitConfigured = explicit != null && explicit.configured();
                 options.add(new SellingUnitOptionDto(
                         conv.sellingUnitCode(),
                         conv.sellingUnitName() != null
@@ -990,11 +1017,11 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
                         false,
                         conv.allowFractional(),
                         conv.decimalPrecision(),
-                        explicit != null ? explicit.salePrice() : null,
-                        explicit != null ? explicit.currencyCode()
+                        explicitConfigured ? explicit.price() : null,
+                        explicitConfigured ? explicit.currency()
                                 : (input.baseCurrencyCode() == null
                                         ? "VND" : input.baseCurrencyCode()),
-                        explicit != null && explicit.salePrice() != null,
+                        explicitConfigured,
                         conv.id(),
                         conv.version()));
             }
@@ -1058,15 +1085,23 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
             throw new BusinessException("QUANTITY_OVERFLOW", HttpStatus.BAD_REQUEST);
         }
         BigDecimal scaledBaseQty = baseQuantity.setScale(4, RoundingMode.HALF_UP);
-        // Khong tu nhan gia co so: bat buoc co gia tuong minh cho don
-        // vi ban khac base unit (gia 0 da cau hinh van hop le).
-        UnitOfMeasureStore.ExplicitSellingUnitPrice explicitPrice = store
-                .findEffectiveSellingUnitPrice(merchantId, storeId, productId, sellingCode)
-                .orElseThrow(() -> new BusinessException("PRICE_NOT_CONFIGURED", HttpStatus.CONFLICT));
+        // Khong tu nhan gia co so: bat buoc co gia hieu luc dung don
+        // vi tu PricingQueryApi (Dot 4 Commit 2a, mot nguon gia;
+        // gia 0 da cau hinh van hop le, chua cau hinh fail-closed).
+        var priceKey = new PricingQueryApi.ProductUnitKey(productId, sellingCode);
+        PricingQueryApi.EffectivePriceView priceView = pricingQuery()
+                .resolveEffectivePrices(merchantId, storeId, List.of(priceKey), null)
+                .get(priceKey);
+        if (priceView == null || !priceView.configured()) {
+            throw new BusinessException("PRICE_NOT_CONFIGURED", HttpStatus.CONFLICT);
+        }
 
         return new CheckoutUnitResolution(
                 normalizedBase, sellingCode, sellingQuantity, conv.conversionFactor(), scaledBaseQty,
-                false, conv.id(), conv.version(), explicitPrice.salePrice(), explicitPrice.currencyCode());
+                false, conv.id(), conv.version(), priceView.price(), priceView.currency(),
+                priceView.appliedTier() != null ? priceView.appliedTier().name() : null,
+                priceView.priceRuleId(), priceView.version(),
+                priceView.startsAt(), priceView.endsAt());
     }
 
     // --- Validation Helpers ---

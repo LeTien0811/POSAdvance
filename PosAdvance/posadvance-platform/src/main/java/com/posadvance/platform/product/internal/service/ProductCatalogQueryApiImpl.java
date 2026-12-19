@@ -14,6 +14,7 @@ import com.posadvance.platform.product.api.UnitOfMeasureApi;
 import com.posadvance.platform.product.api.UnitOfMeasureApi.UnitDto;
 import com.posadvance.platform.product.api.VatClassificationApi;
 import com.posadvance.platform.product.api.VatClassificationApi.VatSummaryView;
+import com.posadvance.platform.price.api.PricingQueryApi;
 import com.posadvance.platform.product.api.spi.ProductPricingLookupSpi;
 import com.posadvance.platform.product.api.spi.ProductPricingLookupSpi.EffectivePriceSummary;
 import com.posadvance.platform.product.internal.uom.UnitOfMeasureStore;
@@ -42,9 +43,11 @@ import java.util.stream.Collectors;
  * catalog_schema theo tiền lệ StoreSellingPolicyService); Category,
  * UOM, VAT, giá, giao dịch order/inventory đi qua Java Query API của
  * module sở hữu, không query chéo schema, không import internal của
- * module khác. Giá cơ sở qua ProductPricingLookupSpi (Price module
- * cài đặt trên PricingFacade, ADR-PRICING-004), giá đơn vị phụ tường
- * minh qua UnitOfMeasureStore cùng module.
+ * module khác. Đợt 4 Commit 2a: giá đúng từng đơn vị qua
+ * PricingQueryApi của module Price (một lệnh gọi lô/trang, bốn tầng
+ * ADR-PRICING-004); giá hiển thị đơn vị cơ sở kèm khuyến mãi qua
+ * ProductPricingLookupSpi như trước. PricingQueryApi không phụ
+ * thuộc Product nên không vòng bean product <-> price.
  *
  * <p>Số query cố định: summaries = 1 Product + 1 assignment Category
  * + 1 Category summary + tối đa 2 UOM summary + 1 VAT summary;
@@ -69,6 +72,18 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
     private final OrderTransactionQueryApi orderTransactions;
     private final InventoryTransactionQueryApi inventoryTransactions;
     private final CurrentActorContextProvider actorProvider;
+
+    // Đợt 4 Commit 2a: field-inject, không đổi constructor hiện hữu.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PricingQueryApi pricingQueryApi;
+
+    private PricingQueryApi pricingQuery() {
+        if (pricingQueryApi == null) {
+            throw new BusinessException("PRICE_PROVIDER_UNAVAILABLE",
+                    HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        return pricingQueryApi;
+    }
 
     // --- Hàm phụ trợ: phạm vi actor + chuẩn hóa đầu vào ---
 
@@ -375,27 +390,31 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
                 && (conversionStatus == null || "ACTIVE".equals(conversionStatus))
                 && sellingEnabled && posVisible;
 
-        boolean priceConfigured;
-        BigDecimal effectivePrice;
-        String currencyCode;
-        if (baseUnit) {
-            EffectivePriceSummary price = basePrice(
+        // Giá đúng đơn vị quét trúng qua PricingQueryApi (một khóa);
+        // đơn vị cơ sở giữ giá hiển thị kèm khuyến mãi qua SPI cũ.
+        String scannedUomCode = str(row, "scanned_uom_code");
+        if (scannedUomCode == null || scannedUomCode.isBlank()) {
+            scannedUomCode = product.baseUomCode();
+        }
+        var priceKey = new PricingQueryApi.ProductUnitKey(
+                product.productId(), scannedUomCode);
+        PricingQueryApi.EffectivePriceView priceView = pricingQuery()
+                .resolveEffectivePrices(merchant,
+                        store.isEmpty() ? null : store, List.of(priceKey), null)
+                .get(priceKey);
+        boolean priceConfigured = priceView != null && priceView.configured();
+        BigDecimal effectivePrice = priceConfigured ? priceView.price() : null;
+        String currencyCode = priceView != null ? priceView.currency() : null;
+        if (baseUnit && priceConfigured) {
+            EffectivePriceSummary summaryPrice = basePrice(
                     pricingLookup.getEffectiveBatchPrices(
                             merchant, store.isEmpty() ? null : store,
                             List.of(product.productId())),
                     product.productId());
-            effectivePrice = price == null ? null : price.effectivePrice();
-            currencyCode = price == null ? null : price.currencyCode();
-            priceConfigured = effectivePrice != null;
-        } else {
-            var explicit = unitStore.findEffectiveSellingUnitPrice(
-                    merchant, store.isEmpty() ? null : store,
-                    product.productId(), str(row, "scanned_uom_code"));
-            effectivePrice = explicit.map(
-                    UnitOfMeasureStore.ExplicitSellingUnitPrice::salePrice).orElse(null);
-            currencyCode = explicit.map(
-                    UnitOfMeasureStore.ExplicitSellingUnitPrice::currencyCode).orElse(null);
-            priceConfigured = effectivePrice != null;
+            if (summaryPrice != null && summaryPrice.effectivePrice() != null) {
+                effectivePrice = summaryPrice.effectivePrice();
+                currencyCode = summaryPrice.currencyCode();
+            }
         }
         return Optional.of(new PosSellableView(
                 product,
@@ -409,7 +428,10 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
                 priceConfigured,
                 priceConfigured ? PRICE_CONFIGURED : PRICE_NOT_CONFIGURED,
                 priceConfigured ? effectivePrice : null,
-                currencyCode));
+                currencyCode,
+                priceView != null && priceView.appliedTier() != null
+                        ? priceView.appliedTier().name() : null,
+                priceConfigured ? null : PRICE_NOT_CONFIGURED));
     }
 
     @Override
@@ -493,6 +515,15 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
         uomLinesFor(merchant, productIds, linesByProduct);
         Map<String, EffectivePriceSummary> prices =
                 pricingLookup.getEffectiveBatchPrices(merchant, store, productIds);
+        // Giá đúng từng đơn vị của cả trang trong một lệnh gọi lô
+        // PricingQueryApi (zero N+1 theo sản phẩm/đơn vị).
+        List<PricingQueryApi.ProductUnitKey> priceKeys = new ArrayList<>();
+        linesByProduct.forEach((pid, lines) -> lines.forEach(line ->
+                priceKeys.add(new PricingQueryApi.ProductUnitKey(pid, line.uomCode()))));
+        Map<PricingQueryApi.ProductUnitKey, PricingQueryApi.EffectivePriceView> unitPriceViews =
+                priceKeys.isEmpty() ? Map.of()
+                        : pricingQuery().resolveEffectivePrices(
+                                merchant, store, priceKeys, null);
 
         List<StoreSellableItem> items = new ArrayList<>();
         for (Map<String, Object> row : rows) {
@@ -500,9 +531,33 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
             EffectivePriceSummary price = basePrice(prices, productId);
             BigDecimal effectivePrice = price == null ? null : price.effectivePrice();
             boolean priceConfigured = effectivePrice != null;
+            List<ProductUomLine> lines =
+                    List.copyOf(linesByProduct.getOrDefault(productId, List.of()));
+            List<UnitPriceView> unitPrices = lines.stream().map(line -> {
+                var view = unitPriceViews.get(new PricingQueryApi.ProductUnitKey(
+                        productId, line.uomCode()));
+                boolean configured = view != null && view.configured();
+                return new UnitPriceView(line.uomCode(), configured,
+                        configured ? null : PRICE_NOT_CONFIGURED,
+                        configured ? view.price() : null,
+                        view != null ? view.currency() : null,
+                        view != null && view.appliedTier() != null
+                                ? view.appliedTier().name() : null);
+            }).toList();
+            String baseUomCode = summaries.get(productId) != null
+                    ? summaries.get(productId).baseUomCode() : null;
+            var baseView = baseUomCode == null ? null
+                    : unitPriceViews.get(new PricingQueryApi.ProductUnitKey(
+                            productId, baseUomCode));
+            if (!priceConfigured && baseView != null && baseView.configured()) {
+                // SPI không trả giá nhưng PricingQueryApi đã cấu hình
+                // (kể cả giá 0): không báo PRICE_NOT_CONFIGURED sai.
+                priceConfigured = true;
+                effectivePrice = baseView.price();
+            }
             items.add(new StoreSellableItem(
                     summaries.get(productId),
-                    List.copyOf(linesByProduct.getOrDefault(productId, List.of())),
+                    lines,
                     bool(row, "selling_enabled", true),
                     bool(row, "pos_visible", true),
                     intVal(row, "display_order"),
@@ -510,7 +565,12 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
                     priceConfigured,
                     priceConfigured ? PRICE_CONFIGURED : PRICE_NOT_CONFIGURED,
                     priceConfigured ? effectivePrice : null,
-                    price == null ? null : price.currencyCode()));
+                    price != null ? price.currencyCode()
+                            : baseView != null ? baseView.currency() : null,
+                    baseView != null && baseView.appliedTier() != null
+                            ? baseView.appliedTier().name() : null,
+                    priceConfigured ? null : PRICE_NOT_CONFIGURED,
+                    unitPrices));
         }
         return new PageResult<>(List.copyOf(items), total == null ? 0L : total, page, size);
     }

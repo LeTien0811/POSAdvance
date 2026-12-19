@@ -1,6 +1,7 @@
 package com.posadvance.platform.price.internal.service;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -57,6 +58,18 @@ public class PricingAuditWriter {
                 .reason(reason)
                 .correlationId(UUID.randomUUID().toString())
                 .build());
+    }
+
+    /** Ghi audit với mốc Instant canonical (Đợt 4 Commit 2a). */
+    public void record(String merchantId, String storeId, String productId, String unitCode,
+                       String priceTier, String action, String actorMembershipId,
+                       BigDecimal oldPrice, BigDecimal newPrice, String currencyCode,
+                       Instant startsAt, Instant endsAt, String reason) {
+        record(merchantId, storeId, productId, unitCode, priceTier, action,
+                actorMembershipId, oldPrice, newPrice, currencyCode,
+                startsAt == null ? null : LocalDateTime.ofInstant(startsAt, PRICING_ZONE),
+                endsAt == null ? null : LocalDateTime.ofInstant(endsAt, PRICING_ZONE),
+                reason);
     }
 
     /** LocalDateTime lịch giá là giờ Asia/Ho_Chi_Minh, không phải UTC. */

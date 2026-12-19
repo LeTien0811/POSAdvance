@@ -20,6 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -231,8 +232,6 @@ public class ProductUomQueryApiImpl implements ProductUomQueryApi {
     }
 
     @Override
-
-    @Override
     @Transactional
     public Map<ProductUomKey, ProductUomView> validateProductUomForTransaction(
             String merchantId, Collection<ProductUomKey> keys) {
@@ -255,8 +254,16 @@ public class ProductUomQueryApiImpl implements ProductUomQueryApi {
                 .distinct().toList();
 
         // Khoa FOR SHARE Product tang dan roi dong quy doi trong
-        // transaction cua caller: ngung Product/dong quy doi (FOR
-        // UPDATE) khong chen giua validate va ghi giao dich.
+        // transaction ghi cua caller: ngung Product/dong quy doi (FOR
+        // UPDATE) khong chen giua validate va ghi giao dich. Luong
+        // preview/read chay trong transaction readOnly (vd bulk
+        // preview) thi PostgreSQL cam SELECT ... FOR SHARE
+        // (25006), nen chi xac minh khong khoa; commit bulk van
+        // khoa lai trong transaction ghi truoc khi ghi gia.
+        boolean lockForShare =
+                !TransactionSynchronizationManager.isCurrentTransactionReadOnly();
+        String productLockClause = lockForShare ? "FOR SHARE OF p" : "";
+        String conversionLockClause = lockForShare ? "FOR SHARE" : "";
         List<Object> productParams = new ArrayList<>();
         productParams.add(merchant);
         productParams.addAll(productIds);
@@ -270,8 +277,9 @@ public class ProductUomQueryApiImpl implements ProductUomQueryApi {
                 WHERE p.initial_product = false
                   AND p.product_id IN (%s)
                 ORDER BY p.product_id ASC
-                FOR SHARE OF p
-                """.formatted(placeholders(productIds.size())), productParams.toArray())) {
+                %s
+                """.formatted(placeholders(productIds.size()), productLockClause),
+                productParams.toArray())) {
             products.put(str(row, "product_id"), row);
         }
         if (products.isEmpty()) {
@@ -290,9 +298,10 @@ public class ProductUomQueryApiImpl implements ProductUomQueryApi {
                   AND product_id IN (%s)
                   AND upper(selling_unit_code) IN (%s)
                 ORDER BY product_id ASC, selling_unit_code ASC
-                FOR SHARE
+                %s
                 """.formatted(placeholders(productIds.size()),
-                        placeholders(uomCodes.size())), conversionParams.toArray())) {
+                        placeholders(uomCodes.size()), conversionLockClause),
+                conversionParams.toArray())) {
             conversions.put(new ProductUomKey(
                     str(row, "product_id"), str(row, "uom_code")), row);
         }

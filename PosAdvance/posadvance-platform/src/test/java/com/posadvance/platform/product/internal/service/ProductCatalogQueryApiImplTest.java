@@ -26,6 +26,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -297,6 +298,40 @@ class ProductCatalogQueryApiImplTest {
         assertEquals(1, result.size());
         assertEquals(new BigDecimal("24"),
                 result.get(new ProductUomKey("p1", "THUNG")).conversionFactor());
+    }
+
+    @Test
+    void validateProductUomInReadOnlyTransactionDoesNotLockForShare() {
+        // Bulk preview chay @Transactional(readOnly = true): PostgreSQL
+        // cam SELECT ... FOR SHARE (25006) nen SQL validate khong duoc
+        // chua menh de khoa, nhung van tra dung cap hop le.
+        List<String> sqls = new ArrayList<>();
+        stubQueryForList(sql -> {
+            sqls.add(sql);
+            return sql.contains("merchant_product_assignment")
+                    ? List.of(Map.of(
+                            "product_id", "p1", "status", "ACTIVE",
+                            "product_kind", "GOODS",
+                            "vat_classification_code", "VAT_8",
+                            "base_uom_code", "LON", "version", 3L))
+                    : List.of(Map.of(
+                            "product_id", "p1", "uom_code", "THUNG",
+                            "base_unit_code", "LON",
+                            "conversion_factor", new BigDecimal("24"),
+                            "is_base", false, "version", 1L));
+        });
+        TransactionSynchronizationManager.initSynchronization();
+        TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
+        try {
+            var result = service.validateProductUomForTransaction("m1",
+                    List.of(new ProductUomKey("p1", "THUNG")));
+            assertEquals(1, result.size());
+        } finally {
+            TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+        assertEquals(2, sqls.size());
+        assertTrue(sqls.stream().noneMatch(sql -> sql.contains("FOR SHARE")));
     }
 
     @Test

@@ -27,9 +27,11 @@ public interface ProductUomQueryApi {
             String merchantId, Collection<String> productIds);
 
     /**
-     * Xác minh + khóa FOR SHARE dòng quy đổi cho giao dịch của caller
-     * (caller gọi trong transaction ghi của mình, thứ tự khóa Product
-     * tăng dần rồi dòng quy đổi). Input rỗng trả Map.of().
+     * Xác minh cặp (Product, đơn vị); trong transaction ghi của
+     * caller còn khóa FOR SHARE (thứ tự khóa Product tăng dần rồi
+     * dòng quy đổi). Caller preview/read trong transaction readOnly
+     * chỉ xác minh không khóa vì PostgreSQL cấm FOR SHARE ở đó.
+     * Input rỗng trả Map.of().
      */
     Map<ProductUomKey, ProductUomView> validateProductUomForTransaction(
             String merchantId, Collection<ProductUomKey> keys);

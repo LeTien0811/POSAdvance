@@ -8,6 +8,9 @@ import org.hibernate.annotations.UpdateTimestamp;
 import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
+
+import org.springframework.data.domain.Persistable;
 
 /**
  * Dot 3B Commit 1 (DEC-PROD-01): mot bang products cho ca mau SYSTEM
@@ -26,12 +29,45 @@ import java.util.Map;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class Product {
+public class Product implements Persistable<String> {
 
+    // Khong @GeneratedValue: System/Customer sinh productId truoc de
+    // attach media theo dung id se luu. Giu @GeneratedValue + id gan
+    // san + @Version null khien Hibernate coi entity la detached
+    // (PropertyValueException uninitialized version, UAT 2026-12-19).
+    // Persistable + co isNewEntity theo pattern Order/ReturnCase:
+    // save() di duong persist, @PrePersist sinh id neu caller chua gan
+    // (duong Atomic), version null duoc Hibernate khoi tao khi insert.
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "product_id")
     private String productId;
+
+    @Transient
+    @Builder.Default
+    private boolean isNewEntity = true;
+
+    @Override
+    public String getId() {
+        return productId;
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNewEntity;
+    }
+
+    @PrePersist
+    void assignIdIfMissing() {
+        if (productId == null || productId.isBlank()) {
+            productId = UUID.randomUUID().toString();
+        }
+    }
+
+    @PostPersist
+    @PostLoad
+    void markNotNew() {
+        isNewEntity = false;
+    }
 
     @Builder.Default
     @Column(name = "initial_product", nullable = false)

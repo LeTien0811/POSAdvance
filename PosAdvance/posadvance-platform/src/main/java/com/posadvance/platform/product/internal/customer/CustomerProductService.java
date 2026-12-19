@@ -550,7 +550,7 @@ public class CustomerProductService {
                     .updatedBy(ctx.membershipId())
                     .build());
         } catch (DataIntegrityViolationException ex) {
-            throw conflictFromFlush(ctx.merchantId(), sku, barcode, sourceProductId, null);
+            throw conflictFromFlush(ex, sku, barcode, sourceProductId);
         }
         try {
             // Dong base + mac dinh ban/nhap; barcode nam tren dong base.
@@ -686,8 +686,7 @@ public class CustomerProductService {
             assignment.setUpdatedBy(ctx.membershipId());
             assignments.saveAndFlush(assignment);
         } catch (DataIntegrityViolationException ex) {
-            throw conflictFromFlush(ctx.merchantId(), sku, barcode, null,
-                    product.getProductId());
+            throw conflictFromFlush(ex, sku, barcode, null);
         }
         if (baseChanged) {
             swapBaseUnit(ctx, product.getProductId(), existing.getBaseUomCode(),
@@ -1608,30 +1607,43 @@ public class CustomerProductService {
         }
     }
 
-    /** Vi pham rang buoc luc flush -> dung ma 409, khong 500. */
-    private BusinessException conflictFromFlush(String merchantId, String sku,
-            String barcode, String sourceProductId, String excludeProductId) {
-        if (sourceProductId != null && assignments
-                .existsByMerchantIdAndSourceProductId(merchantId, sourceProductId)) {
-            return err("PRODUCT_ALREADY_ADOPTED", HttpStatus.CONFLICT);
-        }
-        if (sku != null && assignments.existsSkuIgnoreCase(
-                merchantId, sku, excludeProductId)) {
+    /**
+     * Vi pham rang buoc luc flush -> dung ma 409, khong 500.
+     * Khong query lai repository trong catch: transaction da bi
+     * PostgreSQL abort sau unique violation, query tiep se nem loi
+     * khac va che mat ma 409. Chon ma theo ten constraint trong
+     * cause (uk_mpa_merchant_sku / uk_mpa_merchant_source /
+     * uk_puc_merchant_barcode o V5_143); khong nhan dien duoc thi
+     * theo nguon goc thao tac, rieng loi integrity khong lien quan
+     * SKU/barcode/adopt thi nem lai nguyen ban de lo nguyen nhan.
+     */
+    private BusinessException conflictFromFlush(
+            DataIntegrityViolationException ex, String sku, String barcode,
+            String sourceProductId) {
+        String cause = String.valueOf(ex.getMostSpecificCause().getMessage())
+                .toLowerCase(Locale.ROOT);
+        if (cause.contains("uk_mpa_merchant_sku")) {
             return err("PRODUCT_SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
-        if (barcode != null && unitStore.existsActiveBarcode(
-                merchantId, barcode, excludeProductId)) {
+        if (cause.contains("uk_mpa_merchant_source")) {
+            return err("PRODUCT_ALREADY_ADOPTED", HttpStatus.CONFLICT);
+        }
+        if (cause.contains("uk_puc_merchant_barcode")) {
             return err("PRODUCT_BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
-        // Race song song: dong thang chua commit nen check lai chua thay;
-        // uu tien ma theo nguon goc thao tac.
+        if (!cause.contains("duplicate key") && !cause.contains("unique")) {
+            throw ex;
+        }
         if (sourceProductId != null) {
             return err("PRODUCT_ALREADY_ADOPTED", HttpStatus.CONFLICT);
         }
         if (sku != null) {
             return err("PRODUCT_SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
-        return err("PRODUCT_BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+        if (barcode != null) {
+            return err("PRODUCT_BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+        }
+        throw ex;
     }
 
     private void createInitialPriceIfDeclared(Ctx ctx, String productId,

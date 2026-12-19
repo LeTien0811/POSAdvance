@@ -2,6 +2,8 @@ package com.posadvance.platform.product.internal.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.posadvance.platform.authorization.api.permission.EffectivePermissions;
@@ -36,6 +38,26 @@ class ProductOneTableMappingTest {
         assertEquals("VAT_10", product.getVatClassificationCode());
         assertEquals("RATE_10", product.getVatClassification());
         assertEquals(Boolean.FALSE, product.getInitialProduct());
+    }
+
+    @Test
+    void presetIdWithNullVersionIsNewEntityNotDetached() {
+        // Regression UAT 2026-12-19: System/Customer gan productId
+        // truoc attach media, version null. Persistable.isNew() phai
+        // true de save() di persist thay vi Hibernate bao detached
+        // entity with uninitialized version.
+        Product preset = Product.builder().productId("preset-id")
+                .name("Ca phe").build();
+        assertTrue(preset.isNew());
+        assertEquals("preset-id", preset.getId());
+        assertNull(preset.getVersion());
+
+        Product atomic = Product.builder().name("Ca phe").build();
+        assertTrue(atomic.isNew());
+        atomic.assignIdIfMissing();
+        assertNotNull(atomic.getProductId());
+        atomic.markNotNew();
+        assertFalse(atomic.isNew());
     }
 
     @Test

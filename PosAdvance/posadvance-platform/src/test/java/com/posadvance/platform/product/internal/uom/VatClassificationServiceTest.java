@@ -50,7 +50,10 @@ class VatClassificationServiceTest {
     void setUp() {
         store = mock(VatClassificationStore.class);
         actorProvider = mock(CurrentActorContextProvider.class);
-        service = new VatClassificationService(store, actorProvider);
+        // Clock co dinh 2026-12-19 Asia/Ho_Chi_Minh de test bien ngay on dinh.
+        service = new VatClassificationService(store, actorProvider,
+                Clock.fixed(Instant.parse("2026-12-19T10:30:00Z"),
+                        java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
         when(actorProvider.current()).thenReturn(new CurrentActorContext(
                 "SYSTEM", "subject-1", "membership-1", null, "ADMIN",
                 MembershipDomain.SYSTEM, null, null, null, null, null, null,
@@ -135,9 +138,7 @@ class VatClassificationServiceTest {
 
     @Test
     void lockValidateWindowClosedBothEnds() {
-        // 2026-12-19 17:30 Asia/Ho_Chi_Minh = 10:30Z.
-        service.setClock(Clock.fixed(Instant.parse("2026-12-19T10:30:00Z"),
-                java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
+        // Hom nay theo Clock co dinh o setUp: 2026-12-19 Asia/Ho_Chi_Minh.
         VatSummaryView endsToday = vat("VAT_8", "RATE_8", "TAXABLE", "8.00",
                 LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 19), "ACTIVE");
         when(store.lockForShare("VAT_8")).thenReturn(Optional.of(endsToday));

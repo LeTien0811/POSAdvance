@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -25,7 +26,6 @@ import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.product.api.VatClassificationApi;
 
-import lombok.RequiredArgsConstructor;
 
 /**
  * Nghiep vu phan loai thue GTGT dong (Dot 3A Commit 2b): System CRUD
@@ -34,7 +34,6 @@ import lombok.RequiredArgsConstructor;
  * cung transaction, Customer chi doc danh sach hieu luc.
  */
 @Service
-@RequiredArgsConstructor
 public class VatClassificationService implements VatClassificationApi {
 
     static final ZoneId TAX_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
@@ -45,10 +44,19 @@ public class VatClassificationService implements VatClassificationApi {
     private final VatClassificationStore store;
     private final CurrentActorContextProvider actorProvider;
 
-    /** Clock tiem duoc de test bien ngay on dinh; mac dinh mui gio thue. */
-    private Clock clock = Clock.system(TAX_ZONE);
+    /** Clock bat bien; constructor phu nhan Clock co dinh de test bien ngay on dinh. */
+    private final Clock clock;
 
-    void setClock(Clock clock) {
+    @Autowired
+    public VatClassificationService(VatClassificationStore store,
+            CurrentActorContextProvider actorProvider) {
+        this(store, actorProvider, Clock.system(TAX_ZONE));
+    }
+
+    public VatClassificationService(VatClassificationStore store,
+            CurrentActorContextProvider actorProvider, Clock clock) {
+        this.store = store;
+        this.actorProvider = actorProvider;
         this.clock = clock;
     }
 

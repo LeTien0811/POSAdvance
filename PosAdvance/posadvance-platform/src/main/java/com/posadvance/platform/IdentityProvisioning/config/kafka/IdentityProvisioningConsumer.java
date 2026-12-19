@@ -1,5 +1,8 @@
 package com.posadvance.platform.IdentityProvisioning.config.kafka;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.messaging.handler.annotation.Header;
@@ -20,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 @Slf4j
 public class IdentityProvisioningConsumer {
+    private static final Logger log = LoggerFactory.getLogger(IdentityProvisioningConsumer.class);
     private final ObjectMapper objectMapper;
     private final IdentityProvisioningService provisioningService;
     private final com.posadvance.platform.IdentityProvisioning.service.NativeStoreIdentityProvisioning nativeProvisioning;
@@ -105,4 +109,13 @@ public class IdentityProvisioningConsumer {
         nativeProvisioning.processDesired(envelope, objectMapper.readValue(envelope.getPayload(),
                 com.posadvance.platform.IdentityProvisioning.dto.NativeIdentitySourceContracts.DesiredEvent.class));
     }
+
+    // Constructor tường minh thay @RequiredArgsConstructor của Lombok.
+    public IdentityProvisioningConsumer(ObjectMapper objectMapper, IdentityProvisioningService provisioningService, com.posadvance.platform.IdentityProvisioning.service.NativeStoreIdentityProvisioning nativeProvisioning, ProcessedIdentityService processedIdentityService) {
+        this.objectMapper = objectMapper;
+        this.provisioningService = provisioningService;
+        this.nativeProvisioning = nativeProvisioning;
+        this.processedIdentityService = processedIdentityService;
+    }
+
 }

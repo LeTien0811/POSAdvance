@@ -35,4 +35,32 @@ public class NativeIdentityAttempt {
     private Instant updatedAt;
     @Version
     private Long version;
+
+    // Mã tường minh thay phần Lombok sinh tự động để biên dịch ổn định.
+    public NativeIdentityAttempt() {}
+    public String getOperationId() { return operationId; }
+    public void setOperationId(String operationId) { this.operationId = operationId; }
+    public String getKeycloakUserId() { return keycloakUserId; }
+    public void setKeycloakUserId(String keycloakUserId) { this.keycloakUserId = keycloakUserId; }
+    public long getSourceRevision() { return sourceRevision; }
+    public void setSourceRevision(long sourceRevision) { this.sourceRevision = sourceRevision; }
+    public String getLeaseToken() { return leaseToken; }
+    public void setLeaseToken(String leaseToken) { this.leaseToken = leaseToken; }
+    public boolean isRoleRequired() { return roleRequired; }
+    public void setRoleRequired(boolean roleRequired) { this.roleRequired = roleRequired; }
+    public String getPhase() { return phase; }
+    public void setPhase(String phase) { this.phase = phase; }
+    public boolean isMutationCompleted() { return mutationCompleted; }
+    public void setMutationCompleted(boolean mutationCompleted) { this.mutationCompleted = mutationCompleted; }
+    public Boolean getObservedPresent() { return observedPresent; }
+    public void setObservedPresent(Boolean observedPresent) { this.observedPresent = observedPresent; }
+    public Instant getProviderCompletedAt() { return providerCompletedAt; }
+    public void setProviderCompletedAt(Instant providerCompletedAt) { this.providerCompletedAt = providerCompletedAt; }
+    public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
+    public Long getVersion() { return version; }
+    public void setVersion(Long version) { this.version = version; }
+
 }

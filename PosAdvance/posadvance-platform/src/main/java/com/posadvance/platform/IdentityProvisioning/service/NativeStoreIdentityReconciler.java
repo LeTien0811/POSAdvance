@@ -105,4 +105,12 @@ public class NativeStoreIdentityReconciler {
         if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
             throw new IllegalStateException("IDENTITY_NETWORK_INSIDE_TRANSACTION_FORBIDDEN");
     }
+
+    // Constructor tường minh thay @RequiredArgsConstructor của Lombok.
+    public NativeStoreIdentityReconciler(NativeIdentitySourceClient source, NativeIdentityAttempts attempts, KeycloakIdentityClientService keycloak) {
+        this.source = source;
+        this.attempts = attempts;
+        this.keycloak = keycloak;
+    }
+
 }

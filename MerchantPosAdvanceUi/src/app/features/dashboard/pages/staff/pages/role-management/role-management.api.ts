@@ -58,7 +58,8 @@ export const INCOMPLETE_PAGE_LOAD = 'INCOMPLETE_PAGE_LOAD';
 /**
  * Nạp trọn mọi trang của một danh sách phân trang phía server.
  * Điều kiện dừng: còn dòng mới và chưa đủ tổng thì nạp trang kế; trang rỗng
- * bất thường khi chưa đủ tổng là nạp thiếu (ném lỗi) thay vì lặp vô hạn
+ * hoặc trang chỉ chứa dòng trùng (không tiến triển) khi chưa đủ tổng là
+ * nạp thiếu (ném lỗi) thay vì đệ quy tới giới hạn trang và tràn stack
  * hoặc âm thầm thiếu dữ liệu. Khử trùng theo khóa để trang chồng lấn không
  * nhân đôi lựa chọn. Hủy đăng ký (đổi workspace) hủy cả chuỗi nạp.
  */
@@ -69,9 +70,13 @@ export function collectAllPages<T>(
   const step = (page: number, collected: Map<string, T>): Observable<T[]> =>
     fetchPage(page).pipe(
       switchMap((result) => {
+        const before = collected.size;
         for (const row of result.rows) {
           const key = keyOf(row);
           if (!collected.has(key)) collected.set(key, row);
+        }
+        if (collected.size === before && collected.size < result.total) {
+          return throwError(() => new Error(INCOMPLETE_PAGE_LOAD));
         }
         if (result.rows.length > 0 && collected.size < result.total) {
           if (page >= 1000) return throwError(() => new Error(INCOMPLETE_PAGE_LOAD));

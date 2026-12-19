@@ -13,4 +13,16 @@ public class RoleAssignmentData {
     private String keycloakUserId;
     @NotBlank(message = "role is required")
     private String role;
+
+    // Mã tường minh thay phần Lombok sinh tự động để biên dịch ổn định.
+    public RoleAssignmentData() {}
+    public RoleAssignmentData(String keycloakUserId, String role) {
+        this.keycloakUserId = keycloakUserId;
+        this.role = role;
+    }
+    public String getKeycloakUserId() { return keycloakUserId; }
+    public void setKeycloakUserId(String keycloakUserId) { this.keycloakUserId = keycloakUserId; }
+    public String getRole() { return role; }
+    public void setRole(String role) { this.role = role; }
+
 }

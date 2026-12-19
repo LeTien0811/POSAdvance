@@ -526,7 +526,7 @@ public class CustomerProductService {
                 ctx.merchantId(), productId, categoryId, ctx.membershipId());
         auditWriter.write(ctx.membershipId(), "CUSTOMER", ctx.type(), ctx.contextId(),
                 ctx.merchantId(), action, null, null, saved, categoryId, reason,
-                Map.of(), detail(sku, barcode, baseUom, sourceProductId));
+                Map.of(), auditDetail(sku, barcode, baseUom, sourceProductId));
         return saved;
     }
 
@@ -674,8 +674,8 @@ public class CustomerProductService {
         }
         auditWriter.write(ctx.membershipId(), "CUSTOMER", ctx.type(), ctx.contextId(),
                 ctx.merchantId(), "UPDATE", before, beforeCategoryId, saved, categoryId,
-                reason, detail(beforeSku, currentBarcode, before.getBaseUomCode(), null),
-                detail(sku, barcode, baseUom, null));
+                reason, auditDetail(beforeSku, currentBarcode, before.getBaseUomCode(), null),
+                auditDetail(sku, barcode, baseUom, null));
         return toViews(ctx.merchantId(), List.of(saved.getProductId())).get(0);
     }
 
@@ -1776,7 +1776,7 @@ public class CustomerProductService {
         return detail;
     }
 
-    private Map<String, Object> detail(String sku, String barcode, String baseUom,
+    private Map<String, Object> auditDetail(String sku, String barcode, String baseUom,
             String sourceProductId) {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("sku", sku == null ? "" : sku);

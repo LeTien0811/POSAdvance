@@ -27,4 +27,11 @@ class NativeIdentityReconciliationWorker {
                  */}
         }
     }
+
+    // Constructor tường minh thay @RequiredArgsConstructor của Lombok.
+     NativeIdentityReconciliationWorker(NativeStoreIdentityReconciler reconciler, NativeIdentitySourceClient source) {
+        this.reconciler = reconciler;
+        this.source = source;
+    }
+
 }

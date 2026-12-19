@@ -16,6 +16,15 @@ class EffectivePermissionsTest {
         assertFalse(EffectivePermissions.satisfies(List.of("MEMBER_READ"), "MEMBER_MANAGE"));
         assertTrue(EffectivePermissions.satisfies(List.of("MEMBER_ROLE_MANAGE"), "MEMBER_ROLE_READ"));
         assertFalse(EffectivePermissions.satisfies(List.of("MEMBER_ROLE_READ"), "MEMBER_ROLE_MANAGE"));
+        // Commit 1 Category đợt 1: cặp chuẩn Category hai miền.
+        assertTrue(EffectivePermissions.satisfies(List.of("CATEGORY_MANAGE"), "CATEGORY_READ"));
+        assertFalse(EffectivePermissions.satisfies(List.of("CATEGORY_READ"), "CATEGORY_MANAGE"));
+        assertTrue(EffectivePermissions.satisfies(
+                List.of("SYSTEM_CATEGORY_MANAGE"), "SYSTEM_CATEGORY_READ"));
+        assertFalse(EffectivePermissions.satisfies(
+                List.of("SYSTEM_CATEGORY_READ"), "SYSTEM_CATEGORY_MANAGE"));
+        // Legacy MANAGEMENT không tự suy ra READ chuẩn.
+        assertFalse(EffectivePermissions.satisfies(List.of("CATEGORY_MANAGEMENT"), "CATEGORY_READ"));
     }
 
     @Test

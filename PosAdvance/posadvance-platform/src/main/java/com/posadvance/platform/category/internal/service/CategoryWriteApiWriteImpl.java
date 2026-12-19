@@ -6,15 +6,14 @@ import com.posadvance.platform.category.api.dto.CategoryResponse;
 import com.posadvance.platform.category.api.dto.ManagerCategoryMerchantRequest;
 import com.posadvance.platform.category.api.enums.ScopeEnum;
 import com.posadvance.platform.category.internal.entity.Category;
-import com.posadvance.platform.category.internal.entity.MerchantCategoryAssignment;
 import com.posadvance.platform.category.internal.repository.CategoryRepository;
-import com.posadvance.platform.category.internal.repository.MerchantCategoryRepository;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.utils.CleanNewEntityUtils;
 import lombok.RequiredArgsConstructor;
 import com.posadvance.platform.product.api.MerchantProductCategoryApi;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,7 +23,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
 
     private final CategoryRepository categoryRepository;
-    private final MerchantCategoryRepository assignmentRepository;
     private final CurrentActorContextProvider catProvider;
     private final MerchantProductCategoryApi merchantProductCategoryApi;
 
@@ -34,7 +32,7 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         if (categoryId == null || categoryId.isBlank()) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
-        CurrentActorContext actor = requireMerchantActor();
+        requireMerchantActor();
         Category category = categoryRepository.findByCategoryId(categoryId)
                 .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
 
@@ -44,17 +42,11 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         if (!"ACTIVE".equals(category.getStatus())) {
             throw new BusinessException("CATEGORY_INACTIVE", HttpStatus.BAD_REQUEST);
         }
-
-        if (assignmentRepository.existsByMerchantIdAndCategoryId(actor.merchantId(), categoryId)) {
-            return;
-        }
-
-        assignmentRepository.save(MerchantCategoryAssignment.builder()
-                .merchantId(actor.merchantId())
-                .categoryId(categoryId)
-                .createdById(actor.membershipId())
-                .updatedById(actor.membershipId())
-                .build());
+        // Commit 1 Category đợt 1 (V5_137): mô hình adopt đã dứt điểm.
+        // Category SYSTEM dùng trực tiếp, endpoint này giữ tương thích FE
+        // hiện hữu dưới dạng no-op an toàn: xác thực như cũ nhưng tuyệt đối
+        // không insert dòng ownership/adopt vào merchant_categories_assignment.
+        // Gỡ hẳn endpoint ở Commit 2c/6 khi FE hết caller.
     }
 
     @Override
@@ -74,22 +66,26 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
             throw new BusinessException("CATEGORY_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
 
-        Category saved = categoryRepository.save(Category.builder()
-                .code(code)
-                .activityCode(CleanNewEntityUtils.cleanField(request.activityCode()))
-                .name(CleanNewEntityUtils.cleanField(request.name()))
-                .description(CleanNewEntityUtils.cleanField(request.description()))
-                .status(normalizeStatus(request.status()))
-                .sortOrder(request.sortOrder() != null ? request.sortOrder() : 0)
-                .initialCategory(false)
-                .build());
-
-        assignmentRepository.save(MerchantCategoryAssignment.builder()
-                .merchantId(actor.merchantId())
-                .categoryId(saved.getCategoryId())
-                .createdById(actor.membershipId())
-                .updatedById(actor.membershipId())
-                .build());
+        // Commit 1 Category đợt 1: owner_merchant_id là nguồn ownership duy
+        // nhất, lấy từ WorkingContext đã xác thực; không dual-write dòng
+        // ownership vào merchant_categories_assignment. Partial unique
+        // (owner_merchant_id, lower(code)) ở DB là chốt race trùng mã:
+        // flush ngay để map vi phạm thành 409, không lộ Merchant sở hữu mã.
+        Category saved;
+        try {
+            saved = categoryRepository.saveAndFlush(Category.builder()
+                    .code(code)
+                    .activityCode(CleanNewEntityUtils.cleanField(request.activityCode()))
+                    .name(CleanNewEntityUtils.cleanField(request.name()))
+                    .description(CleanNewEntityUtils.cleanField(request.description()))
+                    .status(normalizeStatus(request.status()))
+                    .sortOrder(request.sortOrder() != null ? request.sortOrder() : 0)
+                    .initialCategory(false)
+                    .ownerMerchantId(actor.merchantId())
+                    .build());
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessException("CATEGORY_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+        }
 
         return toCategoryResponse(saved, actor.merchantId());
     }
@@ -106,7 +102,7 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         if (category.isInitialCategory()) {
             throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
         }
-        requireOwned(actor, categoryId);
+        requireOwned(actor, category);
         // Optimistic locking: client gửi phiên bản đã đọc; lệch nghĩa là
         // danh mục đã bị sửa ở nơi khác, không ghi đè âm thầm.
         if (request.expectedVersion() != null
@@ -160,7 +156,7 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         if (category.isInitialCategory()) {
             throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
         }
-        requireOwned(actor, categoryId);
+        requireOwned(actor, category);
         // Chỉ đếm trong phạm vi Merchant của WorkingContext, như lúc chuyển thật.
         return new CategoryReplacementPreview(categoryId, countAssignedProducts(actor, categoryId));
     }
@@ -184,9 +180,10 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         if (category.isInitialCategory()) {
             throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
         }
-        requireOwned(actor, categoryId);
-        // Danh mục thay thế phải thuộc Merchant (hoặc SYSTEM đã adopt) và đang ACTIVE.
-        requireOwned(actor, replacementCategoryId);
+        requireOwned(actor, category);
+        // Danh mục thay thế phải là SYSTEM dùng trực tiếp (không adopt, từ
+        // Commit 1) hoặc thuộc chính Merchant, và đang ACTIVE.
+        requireOwned(actor, replacement);
         if (!"ACTIVE".equals(replacement.getStatus())) {
             throw new BusinessException("CATEGORY_INACTIVE", HttpStatus.BAD_REQUEST);
         }
@@ -213,7 +210,7 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
             throw new BusinessException("CATEGORY_INACTIVE", HttpStatus.BAD_REQUEST);
         }
         if (!category.isInitialCategory()
-                && !assignmentRepository.existsByMerchantIdAndCategoryId(merchantId, categoryId.trim())) {
+                && !merchantId.trim().equals(category.getOwnerMerchantId())) {
             // Không lộ tồn tại danh mục của Merchant khác.
             throw new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND);
         }
@@ -233,7 +230,7 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         if (category.isInitialCategory()) {
             throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
         }
-        requireOwned(actor, categoryId);
+        requireOwned(actor, category);
         // Tắt danh mục còn sản phẩm bị chặn: dùng replace-and-inactivate để
         // chuyển sản phẩm sang danh mục thay thế trong cùng transaction.
         if ("INACTIVE".equals(status) && !"INACTIVE".equals(category.getStatus())) {
@@ -266,8 +263,16 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         return actor;
     }
 
-    private void requireOwned(CurrentActorContext actor, String categoryId) {
-        if (!assignmentRepository.existsByMerchantIdAndCategoryId(actor.merchantId(), categoryId)) {
+    /**
+     * Ownership đọc từ {@code categories.owner_merchant_id} (Commit 1
+     * Category đợt 1). Category SYSTEM dùng trực tiếp không cần adopt nên
+     * qua được kiểm tra này; các luồng sửa/ngưng vẫn chặn SYSTEM tường minh
+     * bằng CANNOT_MODIFY_SYSTEM_CATEGORY trước khi gọi tới đây. Chỉ
+     * replacement target được hưởng nhánh SYSTEM.
+     */
+    private void requireOwned(CurrentActorContext actor, Category category) {
+        if (!category.isInitialCategory()
+                && !actor.merchantId().equals(category.getOwnerMerchantId())) {
             // No existence leak across tenants.
             throw new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND);
         }
@@ -293,7 +298,7 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
                 .categoryId(category.getCategoryId())
                 .code(category.getCode())
                 .scope(category.isInitialCategory() ? ScopeEnum.SYSTEM : ScopeEnum.MERCHANT)
-                .merchantId(category.isInitialCategory() ? null : merchantId)
+                .merchantId(category.isInitialCategory() ? null : category.getOwnerMerchantId())
                 .activityCode(category.getActivityCode())
                 .name(category.getName())
                 .description(category.getDescription())

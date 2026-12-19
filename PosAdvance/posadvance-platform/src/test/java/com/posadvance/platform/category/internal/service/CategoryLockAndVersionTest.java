@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import com.posadvance.platform.category.api.dto.ManagerCategoryMerchantRequest;
 import com.posadvance.platform.category.internal.entity.Category;
 import com.posadvance.platform.category.internal.repository.CategoryRepository;
-import com.posadvance.platform.category.internal.repository.MerchantCategoryRepository;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
@@ -25,10 +24,9 @@ import com.posadvance.platform.product.api.MerchantProductCategoryApi;
 class CategoryLockAndVersionTest {
 
     private final CategoryRepository categoryRepository = mock(CategoryRepository.class);
-    private final MerchantCategoryRepository assignmentRepository = mock(MerchantCategoryRepository.class);
     private final CurrentActorContextProvider actorProvider = mock(CurrentActorContextProvider.class);
     private final CategoryWriteApiWriteImpl service = new CategoryWriteApiWriteImpl(
-            categoryRepository, assignmentRepository, actorProvider,
+            categoryRepository, actorProvider,
             mock(MerchantProductCategoryApi.class));
 
     private Category category(String status, boolean initial, long version) {
@@ -38,6 +36,7 @@ class CategoryLockAndVersionTest {
                 .name("Danh mục")
                 .status(status)
                 .initialCategory(initial)
+                .ownerMerchantId(initial ? null : "merchant-1")
                 .version(version)
                 .build();
     }
@@ -55,8 +54,6 @@ class CategoryLockAndVersionTest {
     void lockActiveCategoryRejectsOtherMerchantWithoutLeaking() {
         when(categoryRepository.findByCategoryIdForUpdate("cat-1"))
                 .thenReturn(Optional.of(category("ACTIVE", false, 1L)));
-        when(assignmentRepository.existsByMerchantIdAndCategoryId("merchant-2", "cat-1"))
-                .thenReturn(false);
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.lockActiveCategory("merchant-2", "cat-1"));
         assertEquals("CATEGORY_NOT_FOUND", ex.getMessage());
@@ -66,8 +63,6 @@ class CategoryLockAndVersionTest {
     void lockActiveCategoryAcceptsOwnedActiveAndSystemInitial() {
         when(categoryRepository.findByCategoryIdForUpdate("cat-1"))
                 .thenReturn(Optional.of(category("ACTIVE", false, 1L)));
-        when(assignmentRepository.existsByMerchantIdAndCategoryId("merchant-1", "cat-1"))
-                .thenReturn(true);
         service.lockActiveCategory("merchant-1", "cat-1");
 
         when(categoryRepository.findByCategoryIdForUpdate("cat-1"))
@@ -81,8 +76,6 @@ class CategoryLockAndVersionTest {
                 "MERCHANT", "subject-1", "membership-1", "merchant-1", "MERCHANT_OWNER"));
         when(categoryRepository.findByCategoryIdForUpdate("cat-1"))
                 .thenReturn(Optional.of(category("ACTIVE", false, 3L)));
-        when(assignmentRepository.existsByMerchantIdAndCategoryId("merchant-1", "cat-1"))
-                .thenReturn(true);
         ManagerCategoryMerchantRequest request = new ManagerCategoryMerchantRequest(
                 "CAT1", null, "Tên mới", "ACTIVE", null, null, 2L);
         BusinessException ex = assertThrows(BusinessException.class,

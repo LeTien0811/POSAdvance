@@ -2,9 +2,7 @@ package com.posadvance.platform.category.internal.service;
 
 import com.posadvance.platform.category.api.ProductCategoryAssignmentQueryApi;
 import com.posadvance.platform.category.internal.entity.Category;
-import com.posadvance.platform.category.internal.entity.MerchantCategoryAssignment;
 import com.posadvance.platform.category.internal.repository.CategoryRepository;
-import com.posadvance.platform.category.internal.repository.MerchantCategoryRepository;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.context.MembershipDomain;
@@ -24,12 +22,11 @@ import static org.mockito.Mockito.when;
 class CategorySummariesScopeTest {
 
     private final CategoryRepository categories = mock(CategoryRepository.class);
-    private final MerchantCategoryRepository assignments = mock(MerchantCategoryRepository.class);
     private final ProductCategoryAssignmentQueryApi productAssignments =
             mock(ProductCategoryAssignmentQueryApi.class);
     private final CurrentActorContextProvider actors = mock(CurrentActorContextProvider.class);
     private final CategoryQueryApiImpl query =
-            new CategoryQueryApiImpl(categories, assignments, productAssignments, actors);
+            new CategoryQueryApiImpl(categories, productAssignments, actors);
 
     @Test
     void summariesExcludeOtherMerchantCategory() {
@@ -42,14 +39,9 @@ class CategorySummariesScopeTest {
                 Category.builder().categoryId("cat-sys").name("He thong")
                         .initialCategory(true).build(),
                 Category.builder().categoryId("cat-own").name("Cua minh")
-                        .initialCategory(false).build(),
+                        .initialCategory(false).ownerMerchantId("merchant-1").build(),
                 Category.builder().categoryId("cat-other").name("Cua nguoi khac")
-                        .initialCategory(false).build()));
-        when(assignments.findByCategoryIdIn(ids)).thenReturn(List.of(
-                MerchantCategoryAssignment.builder()
-                        .merchantId("merchant-1").categoryId("cat-own").build(),
-                MerchantCategoryAssignment.builder()
-                        .merchantId("merchant-2").categoryId("cat-other").build()));
+                        .initialCategory(false).ownerMerchantId("merchant-2").build()));
 
         var summaries = query.getCategorySummaries(ids);
 

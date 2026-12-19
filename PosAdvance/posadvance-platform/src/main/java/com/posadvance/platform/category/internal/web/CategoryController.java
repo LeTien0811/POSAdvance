@@ -36,7 +36,7 @@ public class CategoryController {
     private final MerchantCategoryAssignmentWriteApi merchantCategoryWriteApi;
 
     @GetMapping
-    @RequirePermission(action = "CATEGORY_READ,CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
+    @RequirePermission(action = "CATEGORY_READ,CATEGORY_MANAGE,CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
     public ResponseEntity<ApiResponse<Page<CategoryResponse>>> search(
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "0") int page,
@@ -59,20 +59,20 @@ public class CategoryController {
     }
 
     @GetMapping("/{categoryId}")
-    @RequirePermission(action = "CATEGORY_READ,CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    @RequirePermission(action = "CATEGORY_READ,CATEGORY_MANAGE,CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<CategoryResponse>> detail(@PathVariable String categoryId) {
         return ResponseEntity.ok(ApiResponse.ok(categoryQueryApi.detail(categoryId)));
     }
 
     @PostMapping
-    @RequirePermission(action = "CATEGORY_CREATE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
+    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_CREATE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
     public ResponseEntity<ApiResponse<CategoryResponse>> create(
             @RequestBody ManagerCategoryMerchantRequest request) {
         return ResponseEntity.ok(ApiResponse.ok(categoryWriteApi.createCategory(request)));
     }
 
     @PutMapping("/{categoryId}")
-    @RequirePermission(action = "CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<CategoryResponse>> update(
             @PathVariable String categoryId,
             @RequestBody ManagerCategoryMerchantRequest request) {
@@ -80,28 +80,28 @@ public class CategoryController {
     }
 
     @PatchMapping("/{categoryId}/inactive")
-    @RequirePermission(action = "CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<Void>> inActive(@PathVariable String categoryId) {
         categoryWriteApi.inActiveCategory(categoryId);
         return ResponseEntity.ok(ApiResponse.ok(null));
     }
 
     @PatchMapping("/{categoryId}/active")
-    @RequirePermission(action = "CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<Void>> active(@PathVariable String categoryId) {
         categoryWriteApi.activeCategory(categoryId);
         return ResponseEntity.ok(ApiResponse.ok(null));
     }
 
     @GetMapping("/{categoryId}/replacement-preview")
-    @RequirePermission(action = "CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<CategoryReplacementPreview>> replacementPreview(
             @PathVariable String categoryId) {
         return ResponseEntity.ok(ApiResponse.ok(categoryWriteApi.previewReplacement(categoryId)));
     }
 
     @PostMapping("/{categoryId}/replace-and-inactivate")
-    @RequirePermission(action = "CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<Integer>> replaceAndInactivate(
             @PathVariable String categoryId,
             @RequestBody CategoryReplacementRequest request) {
@@ -111,21 +111,21 @@ public class CategoryController {
     }
 
     @PostMapping("/{categoryId}/use-initial")
-    @RequirePermission(action = "CATEGORY_ADOPTION,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
+    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_ADOPTION,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<Void>> useInitialCategory(@PathVariable String categoryId) {
         categoryWriteApi.useInitialCategory(categoryId);
         return ResponseEntity.ok(ApiResponse.ok(null));
     }
 
     @GetMapping("/merchant-assignments")
-    @RequirePermission(action = "CATEGORY_READ,CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
+    @RequirePermission(action = "CATEGORY_READ,CATEGORY_MANAGE,CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
     public ResponseEntity<ApiResponse<List<MerchantCategoryDto>>> getMerchantAssignments(
             @RequestParam String merchantId) {
         return ResponseEntity.ok(ApiResponse.ok(merchantCategoryQueryApi.getByMerchant(merchantId)));
     }
 
     @PostMapping("/merchant-assignments")
-    @RequirePermission(action = "CATEGORY_ADOPTION,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
+    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_ADOPTION,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
     public ResponseEntity<ApiResponse<MerchantCategoryDto>> createMerchantAssignment(
             @RequestParam String merchantId,
             @RequestParam String categoryId) {
@@ -133,7 +133,7 @@ public class CategoryController {
     }
 
     @PutMapping("/merchant-assignments")
-    @RequirePermission(action = "CATEGORY_ADOPTION,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
+    @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_ADOPTION,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
     public ResponseEntity<ApiResponse<MerchantCategoryDto>> updateMerchantAssignment(
             @RequestBody MerchantCategoryDto request) {
         return ResponseEntity.ok(ApiResponse.ok(merchantCategoryWriteApi.updateMerchantAssignment(request)));

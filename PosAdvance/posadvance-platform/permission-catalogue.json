@@ -110,6 +110,11 @@
     "status": "ACTIVE"
   },
   {
+    "code": "CATEGORY_MANAGE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
     "code": "CATEGORY_MANAGEMENT",
     "domain": "CUSTOMER",
     "status": "ACTIVE"
@@ -805,7 +810,17 @@
     "status": "ACTIVE"
   },
   {
+    "code": "SYSTEM_CATEGORY_MANAGE",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
     "code": "SYSTEM_CATEGORY_MANAGEMENT",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_CATEGORY_READ",
     "domain": "ADMIN",
     "status": "ACTIVE"
   },

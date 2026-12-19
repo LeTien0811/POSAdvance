@@ -10,7 +10,8 @@ import java.util.Map;
  * (WC-03): MANAGE bao gồm READ theo chuẩn Owner 2026-12-18.
  *
  * Chỉ áp dụng cho cặp mã chuẩn mới đã có cả hai mã trong catalogue
- * (MEMBER, MEMBER_ROLE, SYSTEM_MEMBER). Không cắt chuỗi mù quáng với mã legacy
+ * (MEMBER, MEMBER_ROLE, SYSTEM_MEMBER, CATEGORY, SYSTEM_CATEGORY).
+ * Không cắt chuỗi mù quáng với mã legacy
  * (ví dụ STAFF_MANAGE/STAFF_READ chưa được Owner chốt ngữ nghĩa bao gồm),
  * tránh tự cấp quyền đọc ngoài quyết định.
  */
@@ -19,7 +20,10 @@ public final class EffectivePermissions {
     private static final Map<String, String> MANAGE_INCLUDES_READ = Map.of(
             "MEMBER_MANAGE", "MEMBER_READ",
             "MEMBER_ROLE_MANAGE", "MEMBER_ROLE_READ",
-            "SYSTEM_MEMBER_MANAGE", "SYSTEM_MEMBER_READ");
+            "SYSTEM_MEMBER_MANAGE", "SYSTEM_MEMBER_READ",
+            // Commit 1 Category đợt 1 (V5_137): cặp chuẩn Category hai miền.
+            "CATEGORY_MANAGE", "CATEGORY_READ",
+            "SYSTEM_CATEGORY_MANAGE", "SYSTEM_CATEGORY_READ");
 
     private EffectivePermissions() {
     }

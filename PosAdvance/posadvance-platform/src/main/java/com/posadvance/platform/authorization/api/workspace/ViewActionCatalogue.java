@@ -37,6 +37,9 @@ public final class ViewActionCatalogue {
         SYSTEM_VIEWS.put("SYSTEM_ROLE_MANAGEMENT", new String[] { "SYSTEM_ROLES", "MANAGE" });
         SYSTEM_VIEWS.put("ROLE_MANAGEMENT", new String[] { "SYSTEM_ROLES", "MANAGE" });
         SYSTEM_VIEWS.put("SYSTEM_CATEGORY_MANAGEMENT", new String[] { "SYSTEM_CATALOG", "MANAGE" });
+        // Commit 1 Category đợt 1: cặp chuẩn mới song song legacy qua UAT.
+        SYSTEM_VIEWS.put("SYSTEM_CATEGORY_READ", new String[] { "SYSTEM_CATALOG", "READ" });
+        SYSTEM_VIEWS.put("SYSTEM_CATEGORY_MANAGE", new String[] { "SYSTEM_CATALOG", "MANAGE" });
         SYSTEM_VIEWS.put("SYSTEM_AUDIT_READ", new String[] { "SYSTEM_AUDIT", "READ" });
         SYSTEM_VIEWS.put("SYSTEM_GROUP_MANAGEMENT", new String[] { "SYSTEM_GROUPS", "MANAGE" });
         SYSTEM_VIEWS.put("SYSTEM_MERCHANT_MANAGEMENT", new String[] { "SYSTEM_MERCHANTS", "MANAGE" });
@@ -202,6 +205,8 @@ public final class ViewActionCatalogue {
         // Đây chỉ là điều hướng; endpoint vẫn enforce mã canonical thật.
         registerCanonicalView("BUSINESS_REPORT_READ", "WORKSPACE_OPS", "BUSINESS_PERFORMANCE_REPORT");
         registerCanonicalView("CATEGORY_READ", "CATEGORIES", "CATEGORY_CATALOG");
+        registerCanonicalView("CATEGORY_MANAGE", "CATEGORIES", "CATEGORY_MANAGEMENT");
+        registerCanonicalView("CATEGORY_MANAGE", "CATEGORIES", "CATEGORY_CATALOG");
         registerCanonicalView("CATEGORY_CREATE", "CATEGORIES", "CATEGORY_MANAGEMENT");
         registerCanonicalView("CATEGORY_UPDATE", "CATEGORIES", "CATEGORY_MANAGEMENT");
         registerCanonicalView("CATEGORY_DELETE", "CATEGORIES", "CATEGORY_MANAGEMENT");

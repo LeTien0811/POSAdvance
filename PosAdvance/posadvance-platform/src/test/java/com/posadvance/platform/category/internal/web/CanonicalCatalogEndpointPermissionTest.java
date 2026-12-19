@@ -45,6 +45,14 @@ class CanonicalCatalogEndpointPermissionTest {
         assertFalse(actions(ProductController.class, "deactivate").contains("PRODUCT_CREATE"));
         assertFalse(actions(ProductController.class, "adoptTemplate").contains("PRODUCT_CREATE"));
         assertTrue(actions(CategoryController.class, "update").contains("CATEGORY_MANAGEMENT"));
+        // Commit 1 Category đợt 1: CATEGORY_MANAGE chuẩn song song legacy ở
+        // mọi đường ghi, không biến READ thành quyền ghi.
+        assertTrue(actions(CategoryController.class, "create").contains("CATEGORY_MANAGE"));
+        assertTrue(actions(CategoryController.class, "update").contains("CATEGORY_MANAGE"));
+        assertTrue(actions(CategoryController.class, "inActive").contains("CATEGORY_MANAGE"));
+        assertTrue(actions(CategoryController.class, "active").contains("CATEGORY_MANAGE"));
+        assertTrue(actions(CategoryController.class, "replaceAndInactivate").contains("CATEGORY_MANAGE"));
+        assertFalse(actions(CategoryController.class, "create").contains("CATEGORY_READ"));
         assertTrue(actions(ProductController.class, "update").contains("PRODUCT_MANAGEMENT"));
     }
 }

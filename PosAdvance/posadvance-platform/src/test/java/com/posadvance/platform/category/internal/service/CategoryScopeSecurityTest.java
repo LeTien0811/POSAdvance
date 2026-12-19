@@ -31,13 +31,12 @@ class CategoryScopeSecurityTest {
     private final MerchantCategoryRepository assignments = mock(MerchantCategoryRepository.class);
     private final ProductCategoryAssignmentQueryApi productAssignments = mock(ProductCategoryAssignmentQueryApi.class);
     private final CurrentActorContextProvider actors = mock(CurrentActorContextProvider.class);
-    private final CategoryQueryApiImpl query = new CategoryQueryApiImpl(categories, assignments, productAssignments,
+    private final CategoryQueryApiImpl query = new CategoryQueryApiImpl(categories, productAssignments,
             actors);
     private final MerchantProductCategoryApi productCategoryApi = mock(MerchantProductCategoryApi.class);
 
     private final CategoryWriteApiWriteImpl write = new CategoryWriteApiWriteImpl(
             categories,
-            assignments,
             actors,
             productCategoryApi);
 
@@ -48,25 +47,27 @@ class CategoryScopeSecurityTest {
     }
 
     private Category merchantCategory() {
+        // Commit 1 Category đợt 1: ownership ở owner_merchant_id (merchant-2),
+        // actor merchant-1 là tenant khác.
         return Category.builder().categoryId("cat-1").code("FOOD").name("Food")
-                .status("ACTIVE").initialCategory(false).build();
+                .status("ACTIVE").initialCategory(false).ownerMerchantId("merchant-2").build();
     }
 
     @Test
     void detailOfOtherMerchantCategoryLooksNotFound() {
         when(actors.current()).thenReturn(actor("merchant-1"));
         when(categories.findByCategoryId("cat-1")).thenReturn(Optional.of(merchantCategory()));
-        when(assignments.existsByMerchantIdAndCategoryId("merchant-1", "cat-1")).thenReturn(false);
         BusinessException ex = assertThrows(BusinessException.class, () -> query.detail("cat-1"));
         assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
     }
 
     @Test
-    void validateCategoryAccessRequiresRealAssignment() {
+    void validateCategoryAccessRequiresRealOwner() {
         when(categories.findByCategoryId("cat-1")).thenReturn(Optional.of(merchantCategory()));
-        when(assignments.existsByMerchantIdAndCategoryId("merchant-2", "cat-1")).thenReturn(false);
         assertThrows(BusinessException.class,
-                () -> query.validateCategoryAccess("cat-1", "merchant-2"));
+                () -> query.validateCategoryAccess("cat-1", "merchant-1"));
+        // Đúng owner thì qua.
+        query.validateCategoryAccess("cat-1", "merchant-2");
     }
 
     @Test
@@ -80,8 +81,7 @@ class CategoryScopeSecurityTest {
     @Test
     void updateOtherMerchantCategoryLooksNotFound() {
         when(actors.current()).thenReturn(actor("merchant-1"));
-        when(categories.findByCategoryId("cat-1")).thenReturn(Optional.of(merchantCategory()));
-        when(assignments.existsByMerchantIdAndCategoryId("merchant-1", "cat-1")).thenReturn(false);
+        when(categories.findByCategoryIdForUpdate("cat-1")).thenReturn(Optional.of(merchantCategory()));
         var request = new ManagerCategoryMerchantRequest(null, null, "New name", null, null, null);
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> write.updateCategory(request, "cat-1"));

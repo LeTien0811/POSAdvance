@@ -8,10 +8,8 @@ import com.posadvance.platform.category.api.dto.SystemCategoryResponse;
 import com.posadvance.platform.category.api.enums.ScopeEnum;
 import com.posadvance.platform.category.internal.entity.Category;
 import com.posadvance.platform.category.internal.repository.CategoryRepository;
-import com.posadvance.platform.category.internal.repository.MerchantCategoryRepository;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
-import com.posadvance.platform.category.internal.entity.MerchantCategoryAssignment;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.product.api.spi.CategoryLookupSpi;
 
@@ -27,7 +25,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -37,7 +34,6 @@ import java.util.stream.Collectors;
 public class CategoryQueryApiImpl implements CategoryQueryApi {
 
     private final CategoryRepository repository;
-    private final MerchantCategoryRepository merchantCategoryRepository;
     private final ProductCategoryAssignmentQueryApi productAssQuery;
     private final CurrentActorContextProvider catProvider;
 
@@ -91,7 +87,7 @@ public class CategoryQueryApiImpl implements CategoryQueryApi {
         // No existence leak across tenants: another Merchant's category
         // looks exactly like a missing one.
         if (!category.isInitialCategory()
-                && !merchantCategoryRepository.existsByMerchantIdAndCategoryId(actor.merchantId(), categoryId)) {
+                && !actor.merchantId().equals(category.getOwnerMerchantId())) {
             throw new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND);
         }
         long productCount = productAssQuery.getByCategoryId(categoryId).size();
@@ -113,7 +109,7 @@ public class CategoryQueryApiImpl implements CategoryQueryApi {
         // Real ownership check (was: any non-blank merchantId passed).
         if (!category.isInitialCategory()
                 && (merchantId == null || merchantId.isBlank()
-                    || !merchantCategoryRepository.existsByMerchantIdAndCategoryId(merchantId, categoryId))) {
+                    || !merchantId.trim().equals(category.getOwnerMerchantId()))) {
             throw new BusinessException("CATEGORY_ACCESS_DENIED", HttpStatus.FORBIDDEN);
         }
     }
@@ -147,15 +143,12 @@ public class CategoryQueryApiImpl implements CategoryQueryApi {
         if (ids.isEmpty()) {
             return Map.of();
         }
-        // Category riêng chỉ hiển thị khi có quan hệ gán thật với Merchant
-        // của actor; Category hệ thống dùng chung cho mọi Merchant.
-        Set<String> assignedCategoryIds = merchantCategoryRepository.findByCategoryIdIn(ids).stream()
-                .filter(assignment -> actor.merchantId().equals(assignment.getMerchantId()))
-                .map(MerchantCategoryAssignment::getCategoryId)
-                .collect(Collectors.toSet());
+        // Category riêng chỉ hiển thị khi owner_merchant_id đúng Merchant
+        // của actor (Commit 1 Category đợt 1, V5_137); Category hệ thống
+        // dùng chung cho mọi Merchant, không cần adopt/assignment.
         return repository.findAllById(ids).stream()
                 .filter(category -> category.isInitialCategory()
-                        || assignedCategoryIds.contains(category.getCategoryId()))
+                        || actor.merchantId().equals(category.getOwnerMerchantId()))
                 .collect(Collectors.toMap(Category::getCategoryId,
                         category -> new CategoryLookupSpi.CategorySummary(
                                 category.getCategoryId(), category.getName())));
@@ -192,7 +185,7 @@ public class CategoryQueryApiImpl implements CategoryQueryApi {
                 .categoryId(category.getCategoryId())
                 .code(category.getCode())
                 .scope(category.isInitialCategory() ? ScopeEnum.SYSTEM : ScopeEnum.MERCHANT)
-                .merchantId(category.isInitialCategory() ? null : merchantId)
+                .merchantId(category.isInitialCategory() ? null : category.getOwnerMerchantId())
                 .activityCode(category.getActivityCode())
                 .name(category.getName())
                 .description(category.getDescription())

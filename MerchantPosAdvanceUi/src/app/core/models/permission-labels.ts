@@ -23,6 +23,8 @@ export const PERMISSION_CODE_LABELS: Record<string, string> = {
   GROUP_DIRECTORY: 'Xem thông tin nhóm doanh nghiệp', GROUP_MANAGEMENT: 'Quản lý nhóm doanh nghiệp',
   MERCHANT_MANAGEMENT: 'Quản lý doanh nghiệp', STORE_MANAGEMENT: 'Quản lý cửa hàng',
   PRODUCT_MANAGEMENT: 'Quản lý sản phẩm', CATEGORY_MANAGEMENT: 'Quản lý danh mục',
+  CATEGORY_READ: 'Xem danh mục', CATEGORY_MANAGE: 'Quản lý danh mục của doanh nghiệp',
+  SYSTEM_CATEGORY_READ: 'Xem danh mục hệ thống', SYSTEM_CATEGORY_MANAGE: 'Quản lý danh mục hệ thống',
   CUSTOMER_DIRECTORY: 'Xem danh sách khách hàng', CUSTOMER_OPERATION: 'Thao tác khách hàng',
   SUPPLIER_DIRECTORY: 'Xem danh sách nhà cung cấp', SUPPLIER_OPERATION: 'Thao tác nhà cung cấp',
   LOYALTY_DIRECTORY: 'Xem chương trình tích điểm', LOYALTY_OPERATION: 'Thao tác tích điểm',

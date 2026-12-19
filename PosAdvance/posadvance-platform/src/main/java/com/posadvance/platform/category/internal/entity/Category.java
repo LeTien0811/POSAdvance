@@ -46,6 +46,13 @@ public class Category {
     @Column(name = "initial_category")
     private boolean initialCategory;
 
+    // Commit 1 Category dot 1 (V5_137): nguon ownership duy nhat.
+    // Category SYSTEM (initialCategory=true) luon NULL; Category rieng
+    // (initialCategory=false) luon la merchantId cua Merchant so huu.
+    // DB CHECK chk_categories_owner_by_initial enforce hai chieu.
+    @Column(name = "owner_merchant_id")
+    private String ownerMerchantId;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

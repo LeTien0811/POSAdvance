@@ -17,12 +17,13 @@ import java.util.Optional;
 public interface CategoryRepository extends JpaRepository<Category, String>,
           JpaSpecificationExecutor<Category> {
 
+     // Commit 1 Category dot 1: ownership doc tu owner_merchant_id, khong
+     // con join assignment ownership/adopt. Merchant thay Category SYSTEM
+     // dung chung + Category rieng cua dung Merchant do.
      @Query("""
                select c
                from Category c
-               left join MerchantCategoryAssignment mca
-                   on mca.categoryId = c.categoryId and mca.merchantId = :merchantId
-               where (c.initialCategory = true or mca.merchantCategoryAssignmentId is not null)
+               where (c.initialCategory = true or c.ownerMerchantId = :merchantId)
                  and (cast(:keyword as string) is null
                       or lower(c.name) like lower(concat('%', cast(:keyword as string), '%')) escape '\\'
                       or lower(c.code) like lower(concat('%', cast(:keyword as string), '%')) escape '\\')
@@ -57,9 +58,8 @@ public interface CategoryRepository extends JpaRepository<Category, String>,
 
      @Query("""
                select count(c) > 0 from Category c
-               join MerchantCategoryAssignment mca
-                   on mca.categoryId = c.categoryId and mca.merchantId = :merchantId
-               where lower(c.code) = lower(:code) and c.initialCategory = false
+               where c.ownerMerchantId = :merchantId
+                 and lower(c.code) = lower(:code) and c.initialCategory = false
                """)
      boolean existsMerchantCategoryCode(@Param("merchantId") String merchantId,
                                         @Param("code") String code);

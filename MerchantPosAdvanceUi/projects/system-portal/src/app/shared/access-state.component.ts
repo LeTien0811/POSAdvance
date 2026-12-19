@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { PortalStateComponent, PortalStateKind } from '@pos-advance/shared';
 import { submitOidcLogout } from '../core/oidc-logout';
+import { redirectToGatewayLogin } from '../core/gateway-login';
 import { formatDateTime } from '../core/date-time.util';
 
 /** Mô tả trang trạng thái truy cập khai báo trong route data. */
@@ -49,9 +50,7 @@ export class SystemAccessStateComponent {
   }
 
   login(): void {
-    if (typeof window !== 'undefined') {
-      window.location.assign('/oauth2/authorization/keycloak');
-    }
+    redirectToGatewayLogin();
   }
 
   /** Đăng xuất OIDC đầy đủ kết thúc SSO Keycloak, không chỉ xóa phiên BFF. */

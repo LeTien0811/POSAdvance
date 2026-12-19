@@ -179,6 +179,34 @@ class SecurityBoundaryAndCsrfWebTest {
     }
 
     @Test
+    void unauthenticatedSpaXhrGets401LoginUrlNeverAuthRedirect() {
+        // XHR của System Portal (Origin 4201, header tùy chỉnh) khi phiên hết
+        // hạn phải nhận 401 + X-Auth-Login-Url, tuyệt đối không 302 sang
+        // /oauth2/authorization hay Keycloak: trình duyệt theo redirect bằng
+        // XHR sẽ bị CORS chặn tại Keycloak và Portal báo SERVER_ERROR oan.
+        client.get().uri("/api/v1/authorization/views")
+                .header("Origin", "http://localhost:4201")
+                .header("Referer", "http://localhost:4201/dashboard")
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("X-Membership-Domain", "SYSTEM")
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectHeader().valueEquals("X-Auth-Login-Url", "/oauth2/authorization/keycloak")
+                .expectHeader().doesNotExist("Location");
+    }
+
+    @Test
+    void unauthenticatedTopLevelNavigationStillRedirectsToGatewayLogin() {
+        // Điều hướng top-level (không phải XHR/API) vẫn redirect qua Gateway
+        // tới /oauth2/authorization/keycloak như cũ.
+        client.get().uri("/dashboard")
+                .header("Accept", "text/html")
+                .exchange()
+                .expectStatus().is3xxRedirection()
+                .expectHeader().valueEquals("Location", "/oauth2/authorization/keycloak");
+    }
+
+    @Test
     void csrfRejectsMissingAndInvalidTokenAndAcceptsValidTokenForBrowserCookieRequests() {
         // Phiên BFF cookie trình duyệt không gửi Authorization: Bearer -> bắt buộc kiểm
         // tra CSRF.

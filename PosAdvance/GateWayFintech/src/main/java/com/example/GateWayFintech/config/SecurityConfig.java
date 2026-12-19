@@ -101,6 +101,30 @@ public class SecurityConfig {
                         : ServerWebExchangeMatcher.MatchResult.notMatch();
     }
 
+    /**
+     * Request XHR/fetch của SPA (Merchant/System Portal) tới API: Gateway
+     * tuyệt đối không trả redirect đăng nhập cho các request này. Trình
+     * duyệt sẽ tự theo redirect bằng XHR sang Keycloak (cross-origin,
+     * kèm header tùy chỉnh nên phát sinh preflight OPTIONS) và bị CORS
+     * chặn vì Keycloak không cấp Access-Control-Allow-Origin cho Portal,
+     * XHR nhận status 0 và Portal báo SERVER_ERROR oan. Thay vào đó trả
+     * 401 + X-Auth-Login-Url để Portal điều hướng top-level qua Gateway
+     * (/oauth2/authorization/keycloak), đúng luồng BFF.
+     */
+    static boolean isSpaApiRequest(ServerHttpRequest request) {
+        String path = request.getPath().value();
+        return path.startsWith("/api/")
+                || "XMLHttpRequest".equalsIgnoreCase(
+                        request.getHeaders().getFirst("X-Requested-With"));
+    }
+
+    /** Location redirect xác thực (Gateway authorization hoặc Keycloak auth). */
+    static boolean isAuthRedirectLocation(String location) {
+        return location != null
+                && (location.startsWith(OAUTH2_AUTHORIZATION_PREFIX)
+                        || location.contains("/protocol/openid-connect/auth"));
+    }
+
     private static URI parseAllowedOrigin(String rawUrl, String propertyName) {
         if (rawUrl == null || rawUrl.isBlank()) {
             throw new IllegalStateException("Thiếu cấu hình origin bắt buộc: " + propertyName);
@@ -336,7 +360,10 @@ public class SecurityConfig {
                     exchange.getResponse().getHeaders().add("X-Auth-Error", "FORBIDDEN");
                     return exchange.getResponse().setComplete();
                 }).authenticationEntryPoint((exchange, e) -> {
-                    if (exchange.getRequest().getPath().value().startsWith("/api/")) {
+                    // XHR của SPA luôn nhận 401 + X-Auth-Login-Url, không
+                    // redirect (tránh XHR theo redirect sang Keycloak bị CORS).
+                    // Chỉ điều hướng top-level (không phải XHR/API) mới redirect.
+                    if (isSpaApiRequest(exchange.getRequest())) {
                         String safeRedirectUrl = resolveSafePortalRedirect(exchange);
 
                         return exchange.getSession().flatMap(session -> {
@@ -358,6 +385,42 @@ public class SecurityConfig {
                         .logoutSuccessHandler(oidcLogoutSuccessHandler()));
 
         return http.build();
+    }
+
+    /**
+     * Chặn redirect xác thực lọt xuống tầng route (vd TokenRelay/authorized
+     * client hết hạn hoặc downstream trả 302 sang Keycloak) đối với XHR của
+     * SPA: đổi thành 401 + X-Auth-Login-Url ngay trước khi response commit,
+     * để trình duyệt không bao giờ theo redirect bằng XHR sang Keycloak.
+     * Portal nhận 401 sẽ điều hướng top-level qua Gateway để đăng nhập.
+     */
+    @Bean
+    public GlobalFilter spaApiAuthRedirectGuard() {
+        return (exchange, chain) -> {
+            if (isSpaApiRequest(exchange.getRequest())) {
+                exchange.getResponse().beforeCommit(() -> {
+                    var response = exchange.getResponse();
+                    HttpStatus status = response.getStatusCode();
+                    String location = response.getHeaders().getFirst(HttpHeaders.LOCATION);
+                    if (status != null && status.is3xxRedirection()
+                            && isAuthRedirectLocation(location)) {
+                        String safeRedirectUrl = resolveSafePortalRedirect(exchange);
+                        return exchange.getSession().flatMap(session -> {
+                            session.getAttributes().put(SPA_REDIRECT_SESSION_KEY, safeRedirectUrl);
+                            return session.save().then(reactor.core.publisher.Mono.fromRunnable(() -> {
+                                response.setStatusCode(HttpStatus.UNAUTHORIZED);
+                                response.getHeaders().remove(HttpHeaders.LOCATION);
+                                response.getHeaders().remove(HttpHeaders.CONTENT_LENGTH);
+                                response.getHeaders().set("X-Auth-Login-Url",
+                                        "/oauth2/authorization/keycloak");
+                            }));
+                        });
+                    }
+                    return reactor.core.publisher.Mono.empty();
+                });
+            }
+            return chain.filter(exchange);
+        };
     }
 
     /**

@@ -1,5 +1,6 @@
 import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { catchError, throwError } from 'rxjs';
+import { redirectToGatewayLogin, shouldRedirectToGatewayLogin } from './gateway-login';
 
 /**
  * HTTP infrastructure của System Portal, theo cùng cơ chế BFF cookie
@@ -22,11 +23,11 @@ export const systemHttpInterceptor: HttpInterceptorFn = (req, next) => {
   });
   return next(cloned).pipe(
     catchError((error: HttpErrorResponse) => {
-      if (error.status === 401) {
-        const loginPath = error.headers.get('X-Auth-Login-Url');
-        if (loginPath === '/oauth2/authorization/keycloak') {
-          window.location.assign(loginPath);
-        }
+      // Phiên hết hạn: điều hướng top-level qua Gateway để đăng nhập.
+      // Không phụ thuộc header X-Auth-Login-Url còn nguyên qua proxy và
+      // tuyệt đối không gọi Keycloak bằng XHR (sẽ bị CORS chặn).
+      if (shouldRedirectToGatewayLogin(error)) {
+        redirectToGatewayLogin();
       }
       return throwError(() => error);
     }),

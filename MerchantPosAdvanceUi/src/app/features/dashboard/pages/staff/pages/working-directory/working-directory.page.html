@@ -10,6 +10,7 @@
       <p>Kỳ làm việc, vai trò và tổ chức của thành viên trong không gian đang chọn.</p>
     </div>
     <div class="wd-actions">
+      <button type="button" class="wd-btn" (click)="toggleRenewalList()">Đơn gia hạn</button>
       <button type="button" class="wd-btn" (click)="toggleInviteList()">Lời mời đã gửi</button>
       @if (canInvite()) {
         <button type="button" class="wd-btn wd-btn-primary" (click)="openInvite()">Mời thành viên</button>
@@ -65,6 +66,46 @@
         </select>
       </label>
     </div>
+
+    @if (renewalListOpen()) {
+      <section class="wd-panel" aria-label="Đơn gia hạn kỳ làm việc">
+        <h2>Đơn gia hạn trong không gian này</h2>
+        <label class="wd-field">Trạng thái đơn
+          <select [ngModel]="renewalStatusFilter()" (ngModelChange)="onRenewalStatusFilter($event)">
+            <option value="">Tất cả trạng thái</option>
+            @for (status of renewalStatuses; track status) {
+              <option [value]="status">{{ renewalStatusLabel(status) }}</option>
+            }
+          </select>
+        </label>
+        @if (renewalListError()) { <p role="alert" class="wd-error">{{ renewalListError() }}</p> }
+        <p-table [value]="renewalRows()" [lazy]="true" [paginator]="true" [rows]="renewalSize()"
+                 [first]="renewalPage() * renewalSize()" [totalRecords]="renewalTotal()"
+                 [loading]="renewalListLoading()" [rowsPerPageOptions]="[10, 20, 50]"
+                 (onLazyLoad)="onRenewalLazyLoad($event)">
+          <ng-template pTemplate="header">
+            <tr><th>Cấp tổ chức</th><th>Kỳ mới dự kiến</th><th>Múi giờ</th>
+              <th>Trạng thái</th><th>Phiên bản</th><th></th></tr>
+          </ng-template>
+          <ng-template pTemplate="body" let-renewal>
+            <tr>
+              <td><strong>{{ scopeLabel(renewal.workingScope) }}</strong></td>
+              <td>{{ formatDate(renewal.workingStart) }} – {{ formatDate(renewal.workingEnd) }}</td>
+              <td>{{ renewal.timeZoneId }}</td>
+              <td><span class="wd-badge">{{ renewalStatusLabel(renewal.status) }}</span></td>
+              <td>#{{ renewal.revision }}</td>
+              <td><button type="button" class="wd-btn"
+                          (click)="openRenewal(renewal.renewalId)">Chi tiết đơn</button></td>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="emptymessage">
+            <tr><td colspan="6" class="wd-empty">Chưa có đơn gia hạn nào khớp bộ lọc trong không gian này.</td></tr>
+          </ng-template>
+        </p-table>
+        <p class="wd-hint">Thứ tự gia hạn: lập đơn → thành viên ký xác nhận → quản lý duyệt → áp dụng kỳ mới.
+          Vai trò giữ nguyên; đổi vai trò là thao tác riêng.</p>
+      </section>
+    }
 
     @if (inviteListOpen()) {
       <section class="wd-panel" aria-label="Lời mời đã gửi">
@@ -139,7 +180,12 @@
             } @else { — }
           </td>
           <td>
-            <button type="button" class="wd-btn" (click)="openDetail(entry)">Chi tiết</button>
+            <span class="wd-row-actions">
+              <button type="button" class="wd-btn" (click)="openDetail(entry)">Chi tiết</button>
+              @if (entry.canRenew) {
+                <button type="button" class="wd-btn" (click)="openDetail(entry)">Gia hạn</button>
+              }
+            </span>
           </td>
         </tr>
       </ng-template>
@@ -171,14 +217,47 @@
         <div><dt>Trạng thái thành viên</dt><dd>{{ current.entry.membershipBadgeLabel || '—' }}</dd></div>
       </dl>
 
-      @if (current.liveRenewal; as renewal) {
-        <p class="wd-notice">Đơn gia hạn đang xử lý: {{ renewalStatusLabel(renewal.status) }},
-          kỳ mới {{ formatDate(renewal.workingStart) }} –
-          {{ renewal.workingEnd ? formatDate(renewal.workingEnd) : 'Không thời hạn' }}.
-          Thao tác gia hạn sẽ mở ở bước tiếp theo.</p>
+      @if (current.liveRenewal; as live) {
+        <div class="wd-notice">
+          <p>Đơn gia hạn đang xử lý: <strong>{{ renewalStatusLabel(live.status) }}</strong>,
+            kỳ mới {{ formatDate(live.workingStart) }} –
+            {{ live.workingEnd ? formatDate(live.workingEnd) : 'Không thời hạn' }}
+            · {{ live.timeZoneId }} · vai trò giữ nguyên
+            {{ current.entry.roleName ? '(' + current.entry.roleName + ')' : '' }}.</p>
+          <button type="button" class="wd-btn wd-btn-primary"
+                  (click)="openRenewal(live.renewalId, current.entry)">Mở đơn gia hạn</button>
+        </div>
       } @else if (current.entry.canRenew) {
-        <p class="wd-hint">Kỳ này có thể gia hạn; chức năng tạo đơn gia hạn sẽ mở ở bước tiếp theo.</p>
-        <button type="button" class="wd-btn" disabled title="Gia hạn mở ở commit 5">Gia hạn kỳ làm việc</button>
+        <fieldset class="wd-fieldset">
+          <legend>Gia hạn kỳ làm việc</legend>
+          <p class="wd-hint">Vai trò giữ nguyên
+            <strong>{{ current.entry.roleName || 'hiện tại' }}</strong>, múi giờ
+            {{ current.entry.timeZoneId }} theo kỳ cũ. Kỳ mới bắt đầu không sớm hơn
+            ngày kết thúc kỳ cũ ({{ formatDate(current.entry.workingEnd) }}) và bắt buộc
+            có ngày kết thúc. Lập đơn nháp xong gửi thành viên ký, rồi quản lý duyệt.</p>
+          @if (!canManage()) {
+            <p class="wd-warn">Bạn cần quyền quản lý nhân viên (STAFF_MANAGE hoặc
+              MEMBER_MANAGE) tại phạm vi này để lập đơn gia hạn.</p>
+          }
+          <div class="wd-form-grid">
+            <label class="wd-field">Ngày bắt đầu kỳ mới
+              <input type="date" [ngModel]="renewalCreateStart()"
+                     (ngModelChange)="renewalCreateStart.set($event)" [disabled]="!canManage()" />
+            </label>
+            <label class="wd-field">Ngày kết thúc kỳ mới
+              <input type="date" [ngModel]="renewalCreateEnd()"
+                     (ngModelChange)="renewalCreateEnd.set($event)" [disabled]="!canManage()" />
+            </label>
+          </div>
+          <label class="wd-field">Lý do gia hạn
+            <textarea rows="2" [ngModel]="renewalCreateDescription()"
+                      (ngModelChange)="renewalCreateDescription.set($event)" [disabled]="!canManage()"
+                      placeholder="Nhập lý do gia hạn, thành viên sẽ thấy khi ký xác nhận"></textarea>
+          </label>
+          <button type="button" class="wd-btn wd-btn-primary"
+                  [disabled]="!canManage() || renewalSaving()" (click)="createRenewal()">
+            Lập đơn gia hạn nháp</button>
+        </fieldset>
       }
 
       @if (current.entry.disabledReason) {
@@ -339,4 +418,120 @@
               (click)="submitInvite()">Gửi lời mời</button>
     </div>
   </div>
+</p-dialog>
+
+<p-dialog [visible]="renewalOpen()" (visibleChange)="!$event && closeRenewal()" [modal]="true"
+          [style]="{ width: '720px', maxWidth: '94vw' }" header="Đơn gia hạn kỳ làm việc">
+  @if (renewalLoading() && !renewal()) {
+    <p-skeleton height="8rem" />
+  } @else if (renewal(); as current) {
+    <div class="wd-detail">
+      @if (renewalEntry(); as entry) {
+        <p><strong>{{ memberName(entry) }}</strong>
+          <small class="wd-sub">{{ entry.organizationName || scopeLabel(entry.workingScope) }}
+            · vai trò giữ nguyên {{ entry.roleName || 'hiện tại' }}</small></p>
+      }
+      <dl class="wd-grid">
+        <div><dt>Trạng thái</dt><dd>{{ renewalStatusLabel(current.status) }}</dd></div>
+        @if (renewalEntry(); as entry) {
+          <div><dt>Kỳ cũ</dt><dd>{{ formatDate(entry.workingStart) }} –
+            {{ entry.workingEnd ? formatDate(entry.workingEnd) : 'Không thời hạn' }}</dd></div>
+        }
+        <div><dt>Kỳ mới dự kiến</dt>
+          <dd>{{ formatDate(current.workingStart) }} – {{ formatDate(current.workingEnd) }}</dd></div>
+        <div><dt>Múi giờ</dt><dd>{{ current.timeZoneId }}</dd></div>
+        <div><dt>Vai trò</dt>
+          <dd>Giữ nguyên{{ renewalEntry()?.roleName ? ' (' + renewalEntry()?.roleName + ')' : '' }}</dd></div>
+        <div><dt>Phiên bản nội dung</dt>
+          <dd>#{{ current.revision }} · mã kiểm chứng {{ shortContentHash(current.contentHash) }}</dd></div>
+        @if (current.description) {
+          <div><dt>Lý do gia hạn</dt><dd>{{ current.description }}</dd></div>
+        }
+        @if (current.signedAt) {
+          <div><dt>Thành viên đã ký</dt><dd>{{ formatDate(current.signedAt) }}</dd></div>
+        }
+        @if (current.decisionReason) {
+          <div><dt>Lý do quyết định</dt><dd>{{ current.decisionReason }}</dd></div>
+        }
+        @if (current.cancellationReason) {
+          <div><dt>Lý do hủy</dt><dd>{{ current.cancellationReason }}</dd></div>
+        }
+      </dl>
+
+      @if (renewalError()) { <p role="alert" class="wd-error">{{ renewalError() }}</p> }
+      @if (!canManage()) {
+        <p class="wd-hint">Bạn chỉ xem được đơn này; thao tác cần quyền STAFF_MANAGE
+          hoặc MEMBER_MANAGE tại phạm vi hiện tại.</p>
+      }
+
+      @if (renewalActionsNow().edit) {
+        <fieldset class="wd-fieldset">
+          <legend>Sửa kỳ mới</legend>
+          @if (current.status !== 'DRAFT') {
+            <p class="wd-warn">Sửa sau khi đã gửi ký/đã ký sẽ tạo phiên bản nội dung mới,
+              đơn về nháp và thành viên phải ký lại.</p>
+          }
+          <div class="wd-form-grid">
+            <label class="wd-field">Ngày bắt đầu kỳ mới
+              <input type="date" [ngModel]="renewalEditStart()"
+                     (ngModelChange)="renewalEditStart.set($event)" />
+            </label>
+            <label class="wd-field">Ngày kết thúc kỳ mới
+              <input type="date" [ngModel]="renewalEditEnd()"
+                     (ngModelChange)="renewalEditEnd.set($event)" />
+            </label>
+          </div>
+          <label class="wd-field">Lý do gia hạn
+            <textarea rows="2" [ngModel]="renewalEditDescription()"
+                      (ngModelChange)="renewalEditDescription.set($event)"></textarea>
+          </label>
+          <button type="button" class="wd-btn" [disabled]="renewalSaving()"
+                  (click)="saveRenewalEdit()">Lưu sửa đơn</button>
+        </fieldset>
+      }
+
+      @if (renewalActionsNow().returnToDraft || renewalActionsNow().approve
+           || renewalActionsNow().managerReject || renewalActionsNow().cancel) {
+        <label class="wd-field">Lý do thao tác (bắt buộc khi thu về nháp, từ chối hoặc hủy)
+          <textarea rows="2" [ngModel]="renewalReason()"
+                    (ngModelChange)="renewalReason.set($event)"
+                    placeholder="Nhập lý do, sẽ ghi vào lịch sử kỳ"></textarea>
+        </label>
+      }
+      @if (current.status === 'APPROVED') {
+        <p class="wd-hint">Đơn đã duyệt nhưng chưa áp dụng vẫn hủy được kèm lý do;
+          hủy xong kỳ mới sẽ không được tạo.</p>
+      }
+      @if (current.status === 'PENDING_APPROVAL') {
+        <p class="wd-hint">Thành viên đã ký. Người lập đơn không tự duyệt được
+          (trừ ngoại lệ quản lý cao nhất); cần quản lý khác trong nhánh duyệt.</p>
+      }
+
+      <div class="wd-actions">
+        @if (renewalActionsNow().submit) {
+          <button type="button" class="wd-btn wd-btn-primary" [disabled]="renewalSaving()"
+                  (click)="submitRenewal()">Gửi thành viên ký xác nhận</button>
+        }
+        @if (renewalActionsNow().returnToDraft) {
+          <button type="button" class="wd-btn" [disabled]="renewalSaving()"
+                  (click)="returnRenewalToDraft()">Thu về nháp</button>
+        }
+        @if (renewalActionsNow().approve) {
+          <button type="button" class="wd-btn wd-btn-primary" [disabled]="renewalSaving()"
+                  (click)="approveRenewal()">Duyệt gia hạn</button>
+        }
+        @if (renewalActionsNow().managerReject) {
+          <button type="button" class="wd-btn wd-btn-danger" [disabled]="renewalSaving()"
+                  (click)="managerRejectRenewal()">Từ chối gia hạn</button>
+        }
+        @if (renewalActionsNow().cancel) {
+          <button type="button" class="wd-btn wd-btn-danger" [disabled]="renewalSaving()"
+                  (click)="cancelRenewal()">Hủy đơn gia hạn</button>
+        }
+        <button type="button" class="wd-btn" (click)="closeRenewal()">Đóng</button>
+      </div>
+    </div>
+  } @else if (renewalError()) {
+    <p role="alert" class="wd-error">{{ renewalError() }}</p>
+  }
 </p-dialog>

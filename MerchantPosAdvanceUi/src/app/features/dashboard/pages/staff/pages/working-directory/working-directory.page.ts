@@ -20,6 +20,10 @@ import {
   collectAllPages, disabledReasonLabel, errorCode, errorStatus, invitationStatusLabel,
   renewalStatusLabel, scopeLabel, workingStatusLabel,
 } from './working-directory.api';
+import {
+  RENEWAL_STATUSES, RenewalView, WorkingRenewalApi, renewalActions,
+  renewalErrorMessage, shortContentHash,
+} from '../working-renewal/working-renewal.api';
 
 /** Quyền xem danh bạ kỳ (mã thật đã seed, khớp cổng Backend commit 2). */
 const READ_CODES = ['STAFF_READ', 'MEMBER_READ', 'MEMBERSHIP_DIRECTORY', 'STAFF_MANAGE', 'MEMBER_MANAGE'];
@@ -28,6 +32,10 @@ const MANAGE_CODES = ['STAFF_MANAGE', 'MEMBER_MANAGE'];
 interface LoadRequest {
   workspace: WorkspaceRef; level: WorkingScope | ''; childSpaceId: string;
   keyword: string; status: string; page: number; size: number; keepNotice: boolean;
+}
+interface RenewalSaveRequest {
+  run: () => Observable<RenewalView>; success: string;
+  renewalId: string | null; openAfter: boolean;
 }
 interface SaveRequest {
   kind: 'TERM' | 'ROLE' | 'SUSPEND' | 'ACTIVATE_MEMBER' | 'TERMINATE';
@@ -40,7 +48,10 @@ interface SaveRequest {
  * thật của trang; mọi request snapshot context lúc gửi, đổi workspace hủy
  * request cũ (Subject + switchMap), đóng modal và reset filter/form.
  * Cờ thao tác và lý do vô hiệu hóa do Backend tính, FE không tự suy quyền.
- * Gia hạn: chỉ hiện canRenew/đơn sống, thao tác đầy đủ ở commit 5.
+ * Gia hạn (commit 5): lập/sửa/gửi ký/hủy/duyệt theo trạng thái + quyền
+ * STAFF_MANAGE/MEMBER_MANAGE, danh sách managed lọc trạng thái theo
+ * context; nút theo cờ canRenew kể cả kỳ hết hạn tự nhiên (EXPIRE) bất
+ * kể disabledReason chung của các thao tác khác.
  */
 @Component({
   selector: 'app-working-directory-page',
@@ -52,6 +63,7 @@ interface SaveRequest {
 })
 export class WorkingDirectoryPage {
   private readonly api = inject(WorkingDirectoryApi);
+  private readonly renewals = inject(WorkingRenewalApi);
   private readonly invitations = inject(StaffInvitationService);
   private readonly authz = inject(AuthzContextService);
   private readonly store = inject(StoreContextService);
@@ -61,6 +73,8 @@ export class WorkingDirectoryPage {
   readonly workingStatusLabel = workingStatusLabel;
   readonly disabledReasonLabel = disabledReasonLabel;
   readonly renewalStatusLabel = renewalStatusLabel;
+  readonly renewalStatuses = RENEWAL_STATUSES;
+  readonly shortContentHash = shortContentHash;
 
   /** Không gian làm việc hiện tại từ một computed contextType + id. */
   readonly workspace = computed<WorkspaceRef | null>(() => {
@@ -176,6 +190,31 @@ export class WorkingDirectoryPage {
   readonly inviteListError = signal<string | null>(null);
   readonly inviteBusyId = signal<string | null>(null);
 
+  // Gia hạn: form lập đơn trong chi tiết kỳ + dialog đơn + danh sách managed
+  readonly renewalCreateStart = signal('');
+  readonly renewalCreateEnd = signal('');
+  readonly renewalCreateDescription = signal('');
+  readonly renewal = signal<RenewalView | null>(null);
+  readonly renewalEntry = signal<WorkingDirectoryEntry | null>(null);
+  readonly renewalOpen = signal(false);
+  readonly renewalLoading = signal(false);
+  readonly renewalError = signal<string | null>(null);
+  readonly renewalSaving = signal(false);
+  readonly renewalReason = signal('');
+  readonly renewalEditStart = signal('');
+  readonly renewalEditEnd = signal('');
+  readonly renewalEditDescription = signal('');
+  readonly renewalActionsNow = computed(() =>
+    renewalActions(this.renewal()?.status ?? '', this.canManage()));
+  readonly renewalListOpen = signal(false);
+  readonly renewalRows = signal<readonly RenewalView[]>([]);
+  readonly renewalTotal = signal(0);
+  readonly renewalPage = signal(0);
+  readonly renewalSize = signal(20);
+  readonly renewalStatusFilter = signal('');
+  readonly renewalListLoading = signal(false);
+  readonly renewalListError = signal<string | null>(null);
+
   private loadedKey: string | null = null;
   private readonly loadRequests = new Subject<LoadRequest | null>();
   private readonly targetsRequests = new Subject<WorkspaceRef | null>();
@@ -189,6 +228,13 @@ export class WorkingDirectoryPage {
     command: CreateInvitationCommand; merchantSelector: string | null;
   } | null>();
   private readonly inviteListRequests = new Subject<'LIST' | null>();
+  private readonly renewalListRequests = new Subject<{
+    workspace: WorkspaceRef; status: string; page: number; size: number;
+  } | null>();
+  private readonly renewalDetailRequests = new Subject<{
+    workspace: WorkspaceRef; renewalId: string; keepForm?: boolean;
+  } | null>();
+  private readonly renewalSaveRequests = new Subject<RenewalSaveRequest | null>();
 
   constructor() {
     this.watchLoad();
@@ -199,6 +245,9 @@ export class WorkingDirectoryPage {
     this.watchSave();
     this.watchInvite();
     this.watchInviteList();
+    this.watchRenewalList();
+    this.watchRenewalDetail();
+    this.watchRenewalSave();
     // Đổi workspace: hủy mọi fetch/lưu của context cũ, đóng modal, reset.
     effect(() => {
       const key = this.workspaceKey();
@@ -223,6 +272,9 @@ export class WorkingDirectoryPage {
     this.saveRequests.next(null);
     this.inviteRequests.next(null);
     this.inviteListRequests.next(null);
+    this.renewalListRequests.next(null);
+    this.renewalDetailRequests.next(null);
+    this.renewalSaveRequests.next(null);
     this.loadedKey = null;
     this.rows.set([]);
     this.total.set(0);
@@ -244,6 +296,15 @@ export class WorkingDirectoryPage {
     this.inviteRows.set([]);
     this.inviteListError.set(null);
     this.inviteBusyId.set(null);
+    this.closeRenewal();
+    this.renewalSaving.set(false);
+    this.renewalListOpen.set(false);
+    this.renewalRows.set([]);
+    this.renewalTotal.set(0);
+    this.renewalPage.set(0);
+    this.renewalStatusFilter.set('');
+    this.renewalListLoading.set(false);
+    this.renewalListError.set(null);
     const workspace = this.workspace();
     if (key && workspace) {
       this.inviteScope.set(workspace.type);
@@ -436,6 +497,10 @@ export class WorkingDirectoryPage {
 
   private applyDetail(detail: WorkingDetail): void {
     this.detail.set(detail);
+    // Kỳ mới bắt đầu không sớm hơn ngày kết thúc kỳ cũ (Backend validate).
+    this.renewalCreateStart.set(detail.entry.workingEnd ?? '');
+    this.renewalCreateEnd.set('');
+    this.renewalCreateDescription.set('');
     this.termStart.set(detail.entry.workingStart);
     this.termEnd.set(detail.entry.workingEnd ?? '');
     this.termTimeZone.set(detail.entry.timeZoneId);
@@ -482,7 +547,7 @@ export class WorkingDirectoryPage {
     const detail = this.detail();
     if (!detail || !detail.entry.editable || this.saving()) return;
     if (this.termExtensionBlocked()) {
-      this.detailError.set('Kéo dài kỳ làm việc phải đi qua đơn gia hạn có xác nhận của thành viên (commit 5), không sửa trực tiếp tại đây.');
+      this.detailError.set('Kéo dài kỳ làm việc phải đi qua đơn gia hạn có xác nhận của thành viên ở mục Gia hạn bên dưới, không sửa trực tiếp tại đây.');
       return;
     }
     if (!this.actionReason().trim() || !this.termStart() || !this.termTimeZone().trim()) {
@@ -783,6 +848,302 @@ export class WorkingDirectoryPage {
       },
     });
   }
+
+  // ===== Gia hạn kỳ làm việc (commit 5) =====
+
+  toggleRenewalList(): void {
+    this.renewalListOpen.update((open) => !open);
+    if (this.renewalListOpen()) this.loadRenewals();
+    else this.renewalListRequests.next(null);
+  }
+
+  loadRenewals(): void {
+    const workspace = this.workspace();
+    if (!workspace || !this.canRead()) return;
+    this.renewalListRequests.next({
+      workspace, status: this.renewalStatusFilter(),
+      page: this.renewalPage(), size: this.renewalSize(),
+    });
+  }
+
+  onRenewalStatusFilter(value: string): void {
+    this.renewalStatusFilter.set(value);
+    this.renewalPage.set(0);
+    this.loadRenewals();
+  }
+
+  /** p-table lazy danh sách đơn: guard size, bỏ lần bắn đúp. */
+  onRenewalLazyLoad(event: TableLazyLoadEvent): void {
+    const size = event.rows ?? this.renewalSize();
+    if (size <= 0) return;
+    const page = Math.floor((event.first ?? 0) / size);
+    if (page === this.renewalPage() && size === this.renewalSize()) return;
+    this.renewalPage.set(page);
+    this.renewalSize.set(size);
+    this.loadRenewals();
+  }
+
+  private watchRenewalList(): void {
+    this.renewalListRequests.pipe(
+      tap((request) => {
+        if (!request) return;
+        this.renewalListLoading.set(true);
+        this.renewalListError.set(null);
+      }),
+      switchMap((request) => {
+        if (!request) return EMPTY;
+        return this.renewals.managed(request.workspace, request.status, request.page, request.size).pipe(
+          map((result) => ({ result })),
+          catchError((error) => of({ error })),
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe((outcome) => {
+      this.renewalListLoading.set(false);
+      if ('error' in outcome) {
+        this.renewalRows.set([]);
+        this.renewalTotal.set(0);
+        this.renewalListError.set(renewalErrorMessage(outcome.error,
+          'Không thể tải danh sách đơn gia hạn trong không gian này.'));
+        return;
+      }
+      this.renewalRows.set(outcome.result.rows);
+      this.renewalTotal.set(outcome.result.total);
+    });
+  }
+
+  /** Mở dialog đơn gia hạn; entry (nếu có) cho kỳ cũ -> kỳ mới + tên role. */
+  openRenewal(renewalId: string, entry?: WorkingDirectoryEntry | null): void {
+    const workspace = this.workspace();
+    if (!workspace) return;
+    this.renewal.set(null);
+    this.renewalEntry.set(entry ?? null);
+    this.renewalError.set(null);
+    this.renewalReason.set('');
+    this.renewalOpen.set(true);
+    this.renewalLoading.set(true);
+    this.renewalDetailRequests.next({ workspace, renewalId });
+  }
+
+  closeRenewal(): void {
+    this.renewalDetailRequests.next(null);
+    this.renewalOpen.set(false);
+    this.renewal.set(null);
+    this.renewalEntry.set(null);
+    this.renewalLoading.set(false);
+    this.renewalError.set(null);
+    this.renewalReason.set('');
+  }
+
+  private watchRenewalDetail(): void {
+    this.renewalDetailRequests.pipe(
+      switchMap((request) => {
+        if (!request) return EMPTY;
+        return this.renewals.detail(request.workspace, request.renewalId).pipe(
+          map((renewal) => ({ renewal, keepForm: !!request.keepForm })),
+          catchError((error) => of({ error })),
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe((outcome) => {
+      this.renewalLoading.set(false);
+      if ('error' in outcome) {
+        this.renewalError.set(renewalErrorMessage(outcome.error,
+          'Không thể tải chi tiết đơn gia hạn. Vui lòng thử lại.'));
+        return;
+      }
+      // Sau 409 giữ nguyên form đang nhập, chỉ cập nhật đơn/version mới.
+      if (outcome.keepForm) this.renewal.set(outcome.renewal);
+      else this.applyRenewal(outcome.renewal);
+    });
+  }
+
+  private applyRenewal(renewal: RenewalView): void {
+    this.renewal.set(renewal);
+    this.renewalEditStart.set(renewal.workingStart);
+    this.renewalEditEnd.set(renewal.workingEnd);
+    this.renewalEditDescription.set(renewal.description ?? '');
+  }
+
+  /**
+   * Lập đơn nháp từ chi tiết kỳ: nút theo canRenew (kể cả kỳ EXPIRE) và
+   * quyền quản lý thật; role giữ nguyên, múi giờ theo kỳ cũ.
+   */
+  createRenewal(): void {
+    const detail = this.detail();
+    const workspace = this.workspace();
+    if (!detail || !workspace || !detail.entry.canRenew || !this.canManage()
+        || this.renewalSaving()) return;
+    const start = this.renewalCreateStart();
+    const end = this.renewalCreateEnd();
+    const description = this.renewalCreateDescription().trim();
+    if (!start || !end || end <= start
+        || (detail.entry.workingEnd && start < detail.entry.workingEnd)) {
+      this.detailError.set('Kỳ mới chưa hợp lệ: ngày bắt đầu không sớm hơn ngày kết thúc kỳ cũ và ngày kết thúc phải sau ngày bắt đầu.');
+      return;
+    }
+    if (!description) {
+      this.detailError.set('Hãy nhập lý do gia hạn.');
+      return;
+    }
+    const entry = detail.entry;
+    this.renewalEntry.set(entry);
+    this.renewalSaveRequests.next({
+      renewalId: null, openAfter: true,
+      run: () => this.renewals.create(workspace, {
+        workingId: entry.workingId, workingStart: start, workingEnd: end, description,
+      }),
+      success: 'Đã lập đơn gia hạn nháp. Hãy kiểm tra rồi gửi thành viên ký xác nhận.',
+    });
+  }
+
+  /** Sửa đơn: revision tăng; sửa sau khi đã ký thì member phải ký lại. */
+  saveRenewalEdit(): void {
+    const renewal = this.renewal();
+    const workspace = this.workspace();
+    if (!renewal || !workspace || !this.renewalActionsNow().edit || this.renewalSaving()) return;
+    const start = this.renewalEditStart();
+    const end = this.renewalEditEnd();
+    const description = this.renewalEditDescription().trim();
+    if (!start || !end || end <= start) {
+      this.renewalError.set('Kỳ mới chưa hợp lệ: ngày kết thúc phải sau ngày bắt đầu.');
+      return;
+    }
+    if (!description) {
+      this.renewalError.set('Hãy nhập lý do gia hạn.');
+      return;
+    }
+    this.renewalSaveRequests.next({
+      renewalId: renewal.renewalId, openAfter: false,
+      run: () => this.renewals.edit(workspace, renewal.renewalId, {
+        workingId: renewal.workingId, workingStart: start, workingEnd: end,
+        description, version: renewal.version,
+      }),
+      success: renewal.status === 'DRAFT'
+        ? 'Đã cập nhật đơn gia hạn nháp.'
+        : 'Đã sửa đơn gia hạn: phiên bản nội dung mới, đơn về nháp và thành viên cần ký lại.',
+    });
+  }
+
+  submitRenewal(): void {
+    const renewal = this.renewal();
+    const workspace = this.workspace();
+    if (!renewal || !workspace || !this.renewalActionsNow().submit || this.renewalSaving()) return;
+    this.renewalSaveRequests.next({
+      renewalId: renewal.renewalId, openAfter: false,
+      run: () => this.renewals.submit(workspace, renewal.renewalId, renewal.version),
+      success: 'Đã gửi đơn gia hạn, đang chờ thành viên ký xác nhận.',
+    });
+  }
+
+  returnRenewalToDraft(): void {
+    const renewal = this.renewal();
+    const workspace = this.workspace();
+    if (!renewal || !workspace || !this.renewalActionsNow().returnToDraft || this.renewalSaving()) return;
+    if (!this.renewalReason().trim()) {
+      this.renewalError.set('Hãy nhập lý do thu đơn về nháp.');
+      return;
+    }
+    const reason = this.renewalReason().trim();
+    this.renewalSaveRequests.next({
+      renewalId: renewal.renewalId, openAfter: false,
+      run: () => this.renewals.returnToDraft(workspace, renewal.renewalId, renewal.version, reason),
+      success: 'Đã thu đơn gia hạn về nháp.',
+    });
+  }
+
+  /** Duyệt trực tiếp sau khi member ký; người lập tự duyệt bị Backend chặn. */
+  approveRenewal(): void {
+    const renewal = this.renewal();
+    const workspace = this.workspace();
+    if (!renewal || !workspace || !this.renewalActionsNow().approve || this.renewalSaving()) return;
+    const reason = this.renewalReason().trim() || undefined;
+    this.renewalSaveRequests.next({
+      renewalId: renewal.renewalId, openAfter: false,
+      run: () => this.renewals.approve(
+        workspace, renewal.renewalId, renewal.version, renewal.contentHash, reason),
+      success: 'Đã duyệt đơn gia hạn. Kỳ mới sẽ áp dụng theo lịch.',
+    });
+  }
+
+  managerRejectRenewal(): void {
+    const renewal = this.renewal();
+    const workspace = this.workspace();
+    if (!renewal || !workspace || !this.renewalActionsNow().managerReject || this.renewalSaving()) return;
+    if (!this.renewalReason().trim()) {
+      this.renewalError.set('Hãy nhập lý do từ chối gia hạn.');
+      return;
+    }
+    const reason = this.renewalReason().trim();
+    this.renewalSaveRequests.next({
+      renewalId: renewal.renewalId, openAfter: false,
+      run: () => this.renewals.managerReject(
+        workspace, renewal.renewalId, renewal.version, renewal.contentHash, reason),
+      success: 'Đã từ chối đơn gia hạn.',
+    });
+  }
+
+  /** Hủy đơn còn sống kèm lý do, kể cả APPROVED chưa áp dụng (DEC-04). */
+  cancelRenewal(): void {
+    const renewal = this.renewal();
+    const workspace = this.workspace();
+    if (!renewal || !workspace || !this.renewalActionsNow().cancel || this.renewalSaving()) return;
+    if (!this.renewalReason().trim()) {
+      this.renewalError.set('Hãy nhập lý do hủy đơn gia hạn.');
+      return;
+    }
+    const reason = this.renewalReason().trim();
+    this.renewalSaveRequests.next({
+      renewalId: renewal.renewalId, openAfter: false,
+      run: () => this.renewals.cancel(workspace, renewal.renewalId, renewal.version, reason),
+      success: 'Đã hủy đơn gia hạn.',
+    });
+  }
+
+  private watchRenewalSave(): void {
+    this.renewalSaveRequests.pipe(
+      tap((request) => {
+        if (!request) return;
+        this.renewalSaving.set(true);
+        this.renewalError.set(null);
+        this.detailError.set(null);
+      }),
+      switchMap((request) => {
+        if (!request) return EMPTY;
+        return request.run().pipe(
+          map((renewal) => ({ request, renewal })),
+          catchError((error) => of({ request, error })),
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe((outcome) => {
+      this.renewalSaving.set(false);
+      if ('error' in outcome) {
+        const message = renewalErrorMessage(outcome.error,
+          'Không thể xử lý đơn gia hạn. Vui lòng thử lại.');
+        // Lỗi 409 giữ nguyên form; nạp lại đơn mới nhất để đối chiếu.
+        if (this.renewalOpen()) this.renewalError.set(message);
+        else this.detailError.set(message);
+        const workspace = this.workspace();
+        if (errorStatus(outcome.error) === 409 && outcome.request.renewalId && workspace) {
+          this.renewalLoading.set(true);
+          this.renewalDetailRequests.next({ workspace, renewalId: outcome.request.renewalId, keepForm: true });
+        }
+        return;
+      }
+      this.applyRenewal(outcome.renewal);
+      if (outcome.request.openAfter) this.renewalOpen.set(true);
+      this.renewalReason.set('');
+      this.notice.set(outcome.request.success);
+      this.load({ keepNotice: true });
+      if (this.renewalListOpen()) this.loadRenewals();
+      const detail = this.detail();
+      if (this.detailOpen() && detail?.entry.workingId === outcome.renewal.workingId) {
+        this.reloadDetailKeepingForm(detail.entry.workingId);
+      }
+    });
+  }
+
 
   memberName(entry: WorkingDirectoryEntry): string {
     return entry.displayName?.trim() || entry.email || 'Thành viên';

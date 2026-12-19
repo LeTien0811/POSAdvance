@@ -420,6 +420,15 @@ export const routes: Routes = [
               ).then((m) => m.workingDirectoryRoutes),
           },
           {
+            // Hộp thư gia hạn tự phục vụ của member (commit 5/6): policy
+            // menu chỉ yêu cầu WorkingContext, không quyền danh bạ.
+            path: 'my-renewals',
+            loadChildren: () =>
+              import(
+                './features/dashboard/pages/staff/pages/working-renewal/working-renewal.routes'
+              ).then((m) => m.workingRenewalRoutes),
+          },
+          {
             path: 'roles',
             loadChildren: () =>
               import(

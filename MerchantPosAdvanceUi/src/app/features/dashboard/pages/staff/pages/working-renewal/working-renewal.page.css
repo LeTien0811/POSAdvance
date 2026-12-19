@@ -1,0 +1,32 @@
+/* Hộp thư gia hạn của member: màu chính design system #456A56. */
+.wr-page { display: grid; gap: 1rem; padding: 1.25rem; }
+.wr-head h1 { margin: 0.25rem 0; font-size: 1.5rem; }
+.wr-head p { margin: 0; color: var(--text-muted, #667085); }
+.wr-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.wr-btn {
+  border: 1px solid var(--border-subtle, #d0d5dd); background: #fff; color: inherit;
+  border-radius: 0.5rem; padding: 0.5rem 0.9rem; font: inherit; font-weight: 600; cursor: pointer;
+}
+.wr-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.wr-btn-primary { background: #456a56; border-color: #456a56; color: #fff; }
+.wr-btn-danger { color: #b42318; border-color: #fecdca; }
+.wr-notice { background: #ecfdf3; border: 1px solid #abefc6; border-radius: 0.5rem; padding: 0.75rem 1rem; }
+.wr-error { background: #fef3f2; border: 1px solid #fecdca; border-radius: 0.5rem; padding: 0.75rem 1rem; }
+.wr-empty, .wr-hint { color: var(--text-muted, #667085); }
+.wr-sub { display: block; color: var(--text-muted, #667085); font-weight: 400; }
+.wr-badge {
+  display: inline-block; border: 1px solid var(--border-subtle, #d0d5dd);
+  border-radius: 999px; padding: 0.15rem 0.6rem; font-size: 0.8rem; font-weight: 600;
+}
+.wr-badge-active { background: #ecfdf3; color: #027a48; border-color: #abefc6; }
+.wr-badge-pending { background: #fffaeb; color: #b54708; border-color: #fedf89; }
+.wr-detail { display: grid; gap: 1rem; }
+.wr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; margin: 0; }
+.wr-grid dt { font-size: 0.8rem; color: var(--text-muted, #667085); }
+.wr-grid dd { margin: 0.15rem 0 0; font-weight: 600; }
+.wr-field { display: grid; gap: 0.35rem; font-weight: 600; font-size: 0.85rem; }
+.wr-field textarea {
+  border: 1px solid var(--border-subtle, #d0d5dd); border-radius: 0.5rem;
+  padding: 0.5rem 0.65rem; font: inherit; font-weight: 400; background: #fff;
+}
+.wr-check { display: flex; gap: 0.5rem; align-items: start; font-weight: 600; }

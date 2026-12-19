@@ -704,6 +704,19 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         keywords: 'danh ba nhan vien membership so luong ho so yeu cau nhan su',
       },
       {
+        id: 'my-renewals',
+        label: 'Gia hạn của tôi',
+        icon: 'matPerson2',
+        route: '/dashboard/staff/my-renewals',
+        access: {
+          // Hộp thư tự phục vụ: member thường xem/ký đơn của mình, không
+          // yêu cầu MEMBERSHIP_DIRECTORY hay quyền quản lý; Backend /me
+          // enforce chính chủ, đơn người khác 404 chung.
+          contexts: CONTEXTS.ALL,
+        },
+        keywords: 'gia han ky lam viec renewal ky xac nhan cua toi',
+      },
+      {
         id: 'staff-invitations',
         label: 'Lời mời nhân viên',
         icon: 'matPerson2',

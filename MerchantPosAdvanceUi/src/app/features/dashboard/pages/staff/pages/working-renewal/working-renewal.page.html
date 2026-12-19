@@ -1,0 +1,111 @@
+<section class="wr-page">
+  <header class="wr-head">
+    <div>
+      <h1>Gia hạn kỳ làm việc của tôi</h1>
+      <p>Yêu cầu gia hạn dành cho bạn: xem kỳ mới, ký xác nhận hoặc từ chối kèm lý do.</p>
+    </div>
+  </header>
+
+  @if (notice()) { <p role="status" class="wr-notice">{{ notice() }}</p> }
+  @if (error()) {
+    <div role="alert" class="wr-error">{{ error() }}
+      <button type="button" class="wr-btn" (click)="load()">Thử lại</button>
+    </div>
+  }
+
+  <p-table [value]="rows()" [lazy]="true" [paginator]="true" [rows]="size()"
+           [first]="page() * size()" [totalRecords]="total()" [loading]="loading()"
+           [rowsPerPageOptions]="[10, 20, 50]" (onLazyLoad)="onLazyLoad($event)">
+    <ng-template pTemplate="header">
+      <tr>
+        <th>Cấp tổ chức</th><th>Kỳ mới dự kiến</th><th>Múi giờ</th>
+        <th>Trạng thái</th><th>Phiên bản nội dung</th><th></th>
+      </tr>
+    </ng-template>
+    <ng-template pTemplate="body" let-renewal>
+      <tr>
+        <td><strong>{{ scopeLabel(renewal.workingScope) }}</strong></td>
+        <td>{{ formatDate(renewal.workingStart) }} – {{ formatDate(renewal.workingEnd) }}</td>
+        <td>{{ renewal.timeZoneId }}</td>
+        <td>
+          <span class="wr-badge" [class.wr-badge-pending]="renewal.status === 'PENDING_SIGNATURE'"
+                [class.wr-badge-active]="renewal.status === 'APPLIED' || renewal.status === 'APPROVED'">
+            {{ renewalStatusLabel(renewal.status) }}
+          </span>
+          @if (memberCanRespond(renewal.status)) {
+            <small class="wr-sub">Cần bạn xác nhận</small>
+          }
+        </td>
+        <td>#{{ renewal.revision }}</td>
+        <td><button type="button" class="wr-btn" (click)="openDetail(renewal)">Chi tiết</button></td>
+      </tr>
+    </ng-template>
+    <ng-template pTemplate="emptymessage">
+      <tr><td colspan="6" class="wr-empty">Bạn chưa có yêu cầu gia hạn nào.</td></tr>
+    </ng-template>
+  </p-table>
+</section>
+
+<p-dialog [visible]="detailOpen()" (visibleChange)="!$event && closeDetail()" [modal]="true"
+          [style]="{ width: '640px', maxWidth: '94vw' }" header="Chi tiết yêu cầu gia hạn">
+  @if (detailLoading() && !detail()) {
+    <p-skeleton height="8rem" />
+  } @else if (detail(); as current) {
+    <div class="wr-detail">
+      <dl class="wr-grid">
+        <div><dt>Cấp tổ chức</dt><dd>{{ scopeLabel(current.workingScope) }}</dd></div>
+        <div><dt>Kỳ mới dự kiến</dt>
+          <dd>{{ formatDate(current.workingStart) }} – {{ formatDate(current.workingEnd) }}</dd></div>
+        <div><dt>Múi giờ</dt><dd>{{ current.timeZoneId }}</dd></div>
+        <div><dt>Vai trò</dt><dd>Giữ nguyên vai trò hiện tại</dd></div>
+        <div><dt>Trạng thái</dt><dd>{{ renewalStatusLabel(current.status) }}</dd></div>
+        <div><dt>Phiên bản nội dung</dt>
+          <dd>#{{ current.revision }} · mã kiểm chứng {{ shortContentHash(current.contentHash) }}</dd></div>
+        @if (current.description) {
+          <div><dt>Lý do gia hạn</dt><dd>{{ current.description }}</dd></div>
+        }
+        @if (current.signedAt) {
+          <div><dt>Đã ký xác nhận</dt><dd>{{ formatDate(current.signedAt) }}</dd></div>
+        }
+        @if (current.decisionReason) {
+          <div><dt>Lý do quyết định</dt><dd>{{ current.decisionReason }}</dd></div>
+        }
+        @if (current.cancellationReason) {
+          <div><dt>Lý do hủy</dt><dd>{{ current.cancellationReason }}</dd></div>
+        }
+      </dl>
+
+      @if (detailError()) { <p role="alert" class="wr-error">{{ detailError() }}</p> }
+
+      @if (memberCanRespond(current.status)) {
+        <p class="wr-hint">Ký xác nhận nghĩa là bạn đồng ý kỳ làm việc mới ở phiên bản
+          nội dung #{{ current.revision }} nêu trên. Nếu nội dung thay đổi sau khi ký,
+          bạn sẽ cần ký lại phiên bản mới.</p>
+        <label class="wr-check">
+          <input type="checkbox" [ngModel]="confirmed()" (ngModelChange)="confirmed.set($event)" />
+          Tôi xác nhận đồng ý kỳ làm việc mới này.
+        </label>
+        <div class="wr-actions">
+          <button type="button" class="wr-btn wr-btn-primary"
+                  [disabled]="saving() || !confirmed()" (click)="sign()">Ký xác nhận</button>
+        </div>
+        <label class="wr-field">Lý do từ chối (bắt buộc nếu từ chối)
+          <textarea rows="2" [ngModel]="rejectReason()" (ngModelChange)="rejectReason.set($event)"
+                    placeholder="Nhập lý do từ chối gia hạn"></textarea>
+        </label>
+        <div class="wr-actions">
+          <button type="button" class="wr-btn wr-btn-danger"
+                  [disabled]="saving()" (click)="reject()">Từ chối gia hạn</button>
+        </div>
+      } @else if (current.status === 'PENDING_APPROVAL') {
+        <p class="wr-hint">Bạn đã ký xác nhận. Đơn đang chờ quản lý duyệt.</p>
+      } @else if (current.status === 'APPROVED') {
+        <p class="wr-hint">Đơn đã được duyệt và sẽ áp dụng khi tới kỳ mới.</p>
+      } @else if (current.status === 'APPLIED') {
+        <p class="wr-hint">Đơn đã áp dụng, kỳ làm việc mới đã có hiệu lực theo lịch.</p>
+      }
+    </div>
+  } @else if (detailError()) {
+    <p role="alert" class="wr-error">{{ detailError() }}</p>
+  }
+</p-dialog>

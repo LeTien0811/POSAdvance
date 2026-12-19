@@ -92,11 +92,12 @@ export class ApiService {
    * @param headers Các tiêu đề bổ sung.
    * @returns Luồng Observable chứa kết quả trả về.
    */
-  post<T>(path: string, body: unknown, headers?: HttpHeaders): Observable<T> {
+  post<T>(path: string, body: unknown, headers?: HttpHeaders,
+    options?: { context?: HttpContext }): Observable<T> {
     const url = this.buildUrl(path);
     this.logger.debug(`ApiService.post: Bắt đầu gọi API tới ${url}`, this.shouldRedact(path) ? '[redacted]' : body);
 
-    return this.http.post<T>(url, body, { headers }).pipe(
+    return this.http.post<T>(url, body, { headers, context: options?.context }).pipe(
       tap((response) => this.logger.debug(`ApiService.post: Thành công từ ${url}`, this.shouldRedact(path) ? '[redacted]' : response)),
       catchError((error) => this.handleError(error, `POST ${url}`)),
     );
@@ -109,11 +110,12 @@ export class ApiService {
    * @param headers Các tiêu đề bổ sung.
    * @returns Luồng Observable chứa kết quả trả về.
    */
-  put<T>(path: string, body: unknown, headers?: HttpHeaders): Observable<T> {
+  put<T>(path: string, body: unknown, headers?: HttpHeaders,
+    options?: { context?: HttpContext }): Observable<T> {
     const url = this.buildUrl(path);
     this.logger.debug(`ApiService.put: Bắt đầu gọi API tới ${url}`, body);
 
-    return this.http.put<T>(url, body, { headers }).pipe(
+    return this.http.put<T>(url, body, { headers, context: options?.context }).pipe(
       tap((response) => this.logger.debug(`ApiService.put: Thành công từ ${url}`, response)),
       catchError((error) => this.handleError(error, `PUT ${url}`)),
     );
@@ -126,11 +128,12 @@ export class ApiService {
    * @param headers Các tiêu đề bổ sung.
    * @returns Luồng Observable chứa kết quả trả về.
    */
-  patch<T>(path: string, body: unknown, headers?: HttpHeaders): Observable<T> {
+  patch<T>(path: string, body: unknown, headers?: HttpHeaders,
+    options?: { context?: HttpContext }): Observable<T> {
     const url = this.buildUrl(path);
     this.logger.debug(`ApiService.patch: Bắt đầu gọi API tới ${url}`, body);
 
-    return this.http.patch<T>(url, body, { headers }).pipe(
+    return this.http.patch<T>(url, body, { headers, context: options?.context }).pipe(
       tap((response) => this.logger.debug(`ApiService.patch: Thành công từ ${url}`, response)),
       catchError((error) => this.handleError(error, `PATCH ${url}`)),
     );

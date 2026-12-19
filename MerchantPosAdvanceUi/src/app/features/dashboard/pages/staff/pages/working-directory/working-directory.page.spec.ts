@@ -8,6 +8,20 @@ import {
   INCOMPLETE_PAGE_LOAD, WorkingDirectoryApi, WorkingDirectoryEntry, collectAllPages,
 } from './working-directory.api';
 import { WorkingDirectoryPage } from './working-directory.page';
+import { RenewalView, WorkingRenewalApi } from '../working-renewal/working-renewal.api';
+
+function renewal(partial: Partial<RenewalView>): RenewalView {
+  return {
+    renewalId: 'renewal-1', workingId: 'work-1', memberId: 'member-1',
+    workingScope: 'STORE', workingSpaceId: 'store-1', roleId: 'role-1',
+    workingStart: '2026-07-01', workingEnd: '2027-01-01',
+    timeZoneId: 'Asia/Ho_Chi_Minh', description: 'Gia hạn hợp đồng',
+    status: 'DRAFT', revision: 1, contentHash: null, signedAt: null,
+    decidedAt: null, decidedBy: null, decisionReason: null,
+    newWorkingId: null, previousRenewalId: null, version: 1,
+    cancelledBy: null, cancellationReason: null, cancelledAt: null, ...partial,
+  };
+}
 
 function entry(partial: Partial<WorkingDirectoryEntry>): WorkingDirectoryEntry {
   return {
@@ -46,6 +60,12 @@ describe('WorkingDirectoryPage (danh bạ kỳ + mời theo WorkingContext)', ()
     targets: vi.fn(), inviteCandidates: vi.fn(), createInvitation: vi.fn(),
   };
   const invitations = { list: vi.fn(), reissue: vi.fn(), revoke: vi.fn() };
+  const renewals = {
+    managed: vi.fn(), detail: vi.fn(), create: vi.fn(), edit: vi.fn(),
+    submit: vi.fn(), returnToDraft: vi.fn(), approve: vi.fn(),
+    managerReject: vi.fn(), cancel: vi.fn(), own: vi.fn(),
+    ownDetail: vi.fn(), sign: vi.fn(), reject: vi.fn(),
+  };
 
   beforeEach(async () => {
     codes.set(new Set(['STAFF_READ', 'STAFF_MANAGE', 'ROLE_ASSIGN', 'MEMBERSHIP_INVITATION']));
@@ -70,11 +90,16 @@ describe('WorkingDirectoryPage (danh bạ kỳ + mời theo WorkingContext)', ()
     api.suspendMember.mockReturnValue(of({}));
     api.changeRole.mockReturnValue(of({}));
     invitations.list.mockReturnValue(of({ content: [], totalElements: 0 }));
+    renewals.managed.mockReturnValue(of({ rows: [renewal({})], total: 1 }));
+    renewals.detail.mockReturnValue(of(renewal({})));
+    renewals.create.mockReturnValue(of(renewal({})));
+    renewals.submit.mockReturnValue(of(renewal({ status: 'PENDING_SIGNATURE', version: 2 })));
 
     await TestBed.configureTestingModule({
       imports: [WorkingDirectoryPage],
       providers: [
         { provide: WorkingDirectoryApi, useValue: api },
+        { provide: WorkingRenewalApi, useValue: renewals },
         { provide: StaffInvitationService, useValue: invitations },
         {
           provide: AuthzContextService,
@@ -184,6 +209,105 @@ describe('WorkingDirectoryPage (danh bạ kỳ + mời theo WorkingContext)', ()
     expect(component.detailOpen()).toBe(true);
     expect(api.detail.mock.calls.length).toBeGreaterThan(detailCalls);
     expect(component.detailError()).toContain('nạp lại');
+  });
+
+  it('gia hạn kỳ EXPIRE theo canRenew dù disabledReason chung, lập nháp rồi gửi ký', () => {
+    const expired = entry({
+      canRenew: true, editable: false, canSuspend: false, canTerminate: false,
+      canChangeRole: false, effectiveStatus: 'INACTIVE',
+      effectiveStatusLabel: 'Đã kết thúc', workingStart: '2026-01-01',
+      workingEnd: '2026-07-01', disabledReason: 'Kỳ đã kết thúc.',
+    });
+    api.detail.mockReturnValue(of({ entry: expired, history: [], liveRenewal: null }));
+    component.openDetail(expired);
+    fixture.detectChanges();
+    // Ngày bắt đầu kỳ mới mặc định bằng ngày kết thúc kỳ cũ.
+    expect(component.renewalCreateStart()).toBe('2026-07-01');
+    component.renewalCreateEnd.set('2027-01-01');
+    component.createRenewal();
+    expect(renewals.create).not.toHaveBeenCalled();
+    component.renewalCreateDescription.set('Gia hạn hợp đồng');
+    component.createRenewal();
+    expect(renewals.create).toHaveBeenCalledWith(
+      { type: 'MERCHANT', id: 'merchant-1' },
+      { workingId: 'work-1', workingStart: '2026-07-01',
+        workingEnd: '2027-01-01', description: 'Gia hạn hợp đồng' });
+    expect(component.renewalOpen()).toBe(true);
+    expect(component.renewal()?.status).toBe('DRAFT');
+    expect(component.notice()).toContain('đơn gia hạn nháp');
+
+    component.submitRenewal();
+    expect(renewals.submit).toHaveBeenCalledWith(
+      { type: 'MERCHANT', id: 'merchant-1' }, 'renewal-1', 1);
+    expect(component.renewal()?.status).toBe('PENDING_SIGNATURE');
+  });
+
+  it('danh sách managed lọc trạng thái theo context, lazy không bắn đúp', () => {
+    component.toggleRenewalList();
+    expect(renewals.managed).toHaveBeenCalledWith(
+      { type: 'MERCHANT', id: 'merchant-1' }, '', 0, 20);
+    component.onRenewalStatusFilter('PENDING_APPROVAL');
+    expect(renewals.managed).toHaveBeenLastCalledWith(
+      { type: 'MERCHANT', id: 'merchant-1' }, 'PENDING_APPROVAL', 0, 20);
+    const calls = renewals.managed.mock.calls.length;
+    component.onRenewalLazyLoad({ first: 0, rows: 20 } as any);
+    component.onRenewalLazyLoad({ first: 0, rows: 0 } as any);
+    expect(renewals.managed.mock.calls.length).toBe(calls);
+    component.onRenewalLazyLoad({ first: 20, rows: 20 } as any);
+    expect(renewals.managed).toHaveBeenLastCalledWith(
+      { type: 'MERCHANT', id: 'merchant-1' }, 'PENDING_APPROVAL', 1, 20);
+  });
+
+  it('người lập tự duyệt hiển thị lỗi Backend; hủy APPROVED kèm lý do (DEC-04)', () => {
+    renewals.detail.mockReturnValue(of(renewal({
+      status: 'PENDING_APPROVAL', contentHash: 'hash-1', signedAt: '2026-06-01T00:00:00Z',
+    })));
+    renewals.approve.mockReturnValue(throwError(() => ({
+      status: 403, error: { code: 'RENEWAL_SELF_APPROVAL_DENIED' },
+    })));
+    component.openRenewal('renewal-1');
+    fixture.detectChanges();
+    component.approveRenewal();
+    expect(renewals.approve).toHaveBeenCalledWith(
+      { type: 'MERCHANT', id: 'merchant-1' }, 'renewal-1', 1, 'hash-1', undefined);
+    expect(component.renewalError()).toContain('không tự duyệt');
+    expect(component.renewalOpen()).toBe(true);
+
+    renewals.detail.mockReturnValue(of(renewal({ status: 'APPROVED', version: 5 })));
+    renewals.cancel.mockReturnValue(of(renewal({ status: 'CANCELLED', version: 6 })));
+    component.openRenewal('renewal-1');
+    component.cancelRenewal();
+    expect(renewals.cancel).not.toHaveBeenCalled();
+    component.renewalReason.set('Thay đổi kế hoạch');
+    component.cancelRenewal();
+    expect(renewals.cancel).toHaveBeenCalledWith(
+      { type: 'MERCHANT', id: 'merchant-1' }, 'renewal-1', 5, 'Thay đổi kế hoạch');
+    expect(component.renewal()?.status).toBe('CANCELLED');
+  });
+
+  it('409 khi sửa đơn giữ form và nạp lại version mới; đổi workspace reset gia hạn', () => {
+    renewals.edit.mockReturnValue(throwError(() => ({
+      status: 409, error: { code: 'RENEWAL_STATE_OR_REVISION_CHANGED' },
+    })));
+    component.openRenewal('renewal-1');
+    fixture.detectChanges();
+    component.renewalEditEnd.set('2027-06-01');
+    component.renewalEditDescription.set('Lý do giữ nguyên');
+    const detailCalls = renewals.detail.mock.calls.length;
+    component.saveRenewalEdit();
+    expect(component.renewalEditEnd()).toBe('2027-06-01');
+    expect(component.renewalEditDescription()).toBe('Lý do giữ nguyên');
+    expect(renewals.detail.mock.calls.length).toBeGreaterThan(detailCalls);
+    expect(component.renewalError()).toContain('vẫn được giữ');
+
+    component.toggleRenewalList();
+    merchantId.set('merchant-2');
+    fixture.detectChanges();
+    expect(component.renewalOpen()).toBe(false);
+    expect(component.renewal()).toBeNull();
+    expect(component.renewalListOpen()).toBe(false);
+    expect(component.renewalStatusFilter()).toBe('');
+    expect(component.renewalSaving()).toBe(false);
   });
 
   it('nạp đa trang dừng khi trang rỗng bất thường, khử trùng và đủ tổng thì dừng', () => {

@@ -2,12 +2,17 @@ import { HttpContext } from '@angular/common/http';
 import { WritableSignal, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Observable, Subject, of, throwError } from 'rxjs';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { WORKSPACE_CONTEXT_TARGET } from '../../../../../../core/auth-http-context';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
 import { StoreContextService } from '../../../../../../core/services/merchants/store-context.service';
 import { ApiService } from '../../../../../../core/services/systems/api.service';
 import {
   BulkPreview,
+  PRICING_BASE_PERMISSIONS,
+  PRICING_BULK_PERMISSIONS,
+  PRICING_READ_PERMISSIONS,
+  PRICING_SCHEDULE_PERMISSIONS,
   PricingHubApi,
   PricingPage,
   PricingRow,
@@ -158,6 +163,14 @@ describe('PricingHubApi contract 2b', () => {
     expect(duplicate).toContain('p-1');
     expect(duplicate).toContain('LON');
   });
+  it('permission sets match Backend read/base/schedule/bulk', () => {
+    expect([...PRICING_READ_PERMISSIONS]).toEqual(
+      ['PRICING_READ', 'PRICING_MANAGE', 'PRICE_CATALOG']);
+    expect([...PRICING_BASE_PERMISSIONS]).toEqual(
+      ['PRICING_MANAGE', 'PRICE_MANAGEMENT']);
+    expect([...PRICING_SCHEDULE_PERMISSIONS]).toContain('PRICE_SCHEDULING');
+    expect([...PRICING_BULK_PERMISSIONS]).toContain('BULK_PRICE_MANAGEMENT');
+  });
 });
 
 describe('pricing form and bulk helpers', () => {
@@ -229,7 +242,6 @@ class FakePricingHubApi {
   matrix(): Observable<PricingPage<never>> {
     return of({ rows: [], total: 0 });
   }
-  syncDiffs(): Observable<readonly never[]> { return of([]); }
   categories(): Observable<PricingPage<{ categoryId: string; name: string }>> {
     if (this.categoriesError) {
       return throwError(() => ({ status: 500, error: { message: 'lỗi' } }));
@@ -327,7 +339,9 @@ describe('PricingHubPage WorkingContext matrix and guards', () => {
     expect(page.rows()[1].effectivePrice).toBe(0);
     expect(page.rows()[2].configured).toBe(false);
     expect(page.rows()[2].effectivePrice).toBeNull();
-    expect(page.canManage()).toBe(true);
+    expect(page.canRead()).toBe(true);
+    expect(page.canManageBase()).toBe(true);
+    expect(page.canManageSchedule()).toBe(true);
     expect(page.rowWritable(CONFIGURED)).toBe(true);
   });
 
@@ -364,7 +378,8 @@ describe('PricingHubPage WorkingContext matrix and guards', () => {
     expect(page.needsChildMerchant()).toBe(true);
     expect(api.listCalls.length).toBe(0);
     expect(page.canWriteContext()).toBe(false);
-    expect(page.canManage()).toBe(false);
+    expect(page.canManageBase()).toBe(false);
+    expect(page.canManageSchedule()).toBe(false);
     expect(page.canBulk()).toBe(false);
     page.openBaseEditor(CONFIGURED);
     expect(page.editorOpen()).toBe(false);
@@ -374,7 +389,8 @@ describe('PricingHubPage WorkingContext matrix and guards', () => {
     const page = createPage('STORE');
     api.listRequests[0].next({ rows: [CONFIGURED], total: 1 });
     expect(page.canWriteContext()).toBe(false);
-    expect(page.canManage()).toBe(false);
+    expect(page.canManageBase()).toBe(false);
+    expect(page.canManageSchedule()).toBe(false);
     expect(page.rowWritable(CONFIGURED)).toBe(false);
     page.openBaseEditor(CONFIGURED);
     page.openScheduleEditor(CONFIGURED);
@@ -439,7 +455,8 @@ describe('PricingHubPage WorkingContext matrix and guards', () => {
     TestBed.flushEffects();
     expect(page.editorOpen()).toBe(false);
     expect(page.saving()).toBe(false);
-    expect(page.canManage()).toBe(false);
+    expect(page.canManageBase()).toBe(false);
+    expect(page.canManageSchedule()).toBe(false);
     expect(page.rows()).toEqual([]);
     api.listRequests[0].next({ rows: [CONFIGURED], total: 1 });
     expect(page.rows()).toEqual([]);
@@ -463,7 +480,8 @@ describe('PricingHubPage WorkingContext matrix and guards', () => {
       rows: [CONFIGURED], total: 1,
     });
     expect(page.canWriteContext()).toBe(false);
-    expect(page.canManage()).toBe(false);
+    expect(page.canManageBase()).toBe(false);
+    expect(page.canManageSchedule()).toBe(false);
     expect(page.canBulk()).toBe(false);
     expect(page.rowWritable(CONFIGURED)).toBe(false);
     page.openBaseEditor(CONFIGURED);

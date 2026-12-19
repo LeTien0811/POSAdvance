@@ -36,11 +36,17 @@ export const PRICING_READ_PERMISSIONS = [
 ] as const;
 
 /**
- * Quyền ghi giá base/lịch: PRICING_MANAGE song song legacy
- * PRICE_MANAGEMENT/PRICE_SCHEDULING. Backend vẫn ép WorkingContext
- * cấp Chuỗi Kinh Doanh, Hệ Thống/Điểm ghi trả 403.
+ * Quyền ghi giá base khớp @RequirePermission Backend: chỉ
+ * PRICING_MANAGE song song legacy PRICE_MANAGEMENT (không gồm
+ * PRICE_SCHEDULING). Backend vẫn ép WorkingContext cấp Chuỗi
+ * Kinh Doanh, Hệ Thống/Điểm ghi trả 403.
  */
-export const PRICING_MANAGE_PERMISSIONS = [
+export const PRICING_BASE_PERMISSIONS = [
+  'PRICING_MANAGE', 'PRICE_MANAGEMENT',
+] as const;
+
+/** Quyền ghi lịch giá Backend: base + legacy PRICE_SCHEDULING. */
+export const PRICING_SCHEDULE_PERMISSIONS = [
   'PRICING_MANAGE', 'PRICE_MANAGEMENT', 'PRICE_SCHEDULING',
 ] as const;
 
@@ -152,20 +158,6 @@ export interface PricingMatrixRow {
     readonly isOverride: boolean;
     readonly priceSource: string | null;
   }> | null;
-}
-
-/** Chênh lệch đồng bộ giá hiện hữu (tab Đồng bộ giá). */
-export interface PricingSyncDiff {
-  readonly productId: string;
-  readonly productName: string;
-  readonly sku: string | null;
-  readonly storeId: string;
-  readonly storeName: string | null;
-  readonly currentStorePrice: number | null;
-  readonly sourceMerchantPrice: number | null;
-  readonly priceDifference: number | null;
-  readonly percentageDiff: number | null;
-  readonly hasPendingUpdate: boolean;
 }
 
 /** Danh mục chọn cho bộ lọc Category. */
@@ -817,35 +809,6 @@ export class PricingHubApi {
       payload, undefined, this.context(workspace))
       .pipe(map((result) =>
         toItem<{ committedCount: number; message: string }>(result)));
-  }
-
-  /** Chênh lệch đồng bộ giá hiện hữu theo Điểm Kinh Doanh. */
-  syncDiffs(
-    workspace: PricingWorkspaceRef,
-    storeId: string,
-  ): Observable<readonly PricingSyncDiff[]> {
-    const params = storeId.trim() ? { storeId: storeId.trim() } : undefined;
-    return this.api
-      .get<unknown>('/api/v1/pricing-management/sync-diff', params,
-        undefined, this.context(workspace))
-      .pipe(map((payload) => {
-        const data = unwrapData(payload);
-        return Array.isArray(data) ? data as readonly PricingSyncDiff[] : [];
-      }));
-  }
-
-  /** Phê duyệt/từ chối đồng bộ giá hiện hữu. */
-  resolveSyncDiff(
-    workspace: PricingWorkspaceRef,
-    payload: {
-      readonly productId: string;
-      readonly storeId: string;
-      readonly action: 'APPROVE' | 'REJECT';
-      readonly overridePrice?: number;
-    },
-  ): Observable<unknown> {
-    return this.api.post<unknown>('/api/v1/pricing-management/sync-diff/resolve',
-      payload, undefined, this.context(workspace)).pipe(map(toItem));
   }
 
   /** Một trang danh mục chọn; nạp đủ bằng collectAllPages ở trang. */

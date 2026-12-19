@@ -14,9 +14,11 @@ import { WorkspaceTarget } from '../../../../../../core/authorization/authorizat
 import { StoreContextService } from '../../../../../../core/services/merchants/store-context.service';
 import {
   BulkAdjustmentType, BulkPreview, BulkPriceItem, BulkRoundingMode,
-  PRICING_BULK_PERMISSIONS, PRICING_MANAGE_PERMISSIONS, PriceStatusFilter,
+  PRICING_BASE_PERMISSIONS, PRICING_BULK_PERMISSIONS,
+  PRICING_READ_PERMISSIONS, PRICING_SCHEDULE_PERMISSIONS,
+  PriceStatusFilter,
   PricingAuditItem, PricingCategoryOption, PricingHubApi, PricingMatrixRow,
-  PricingPage, PricingRow, PricingSyncDiff, PricingWorkspaceRef,
+  PricingPage, PricingRow, PricingWorkspaceRef,
   ScheduledPriceItem, buildBulkItems, collectAllPages, describePricingError,
   formatPricingDateTime, isScheduleRunning, pricingAuditActionLabel,
   pricingTierLabel, scheduleStatusLabel, validatePricingForm,
@@ -27,8 +29,8 @@ export {
   validatePricingForm,
 };
 
-/** Tab hiện hữu của pricing-hub: bảng giá, lịch, ma trận, đồng bộ. */
-export type PricingHubTab = 'PRICES' | 'SCHEDULED' | 'MATRIX' | 'SYNC_DIFF';
+/** Tab pricing-hub: bảng giá, lịch, ma trận. */
+export type PricingHubTab = 'PRICES' | 'SCHEDULED' | 'MATRIX';
 /** Chế độ modal cấu hình giá/hẹn lịch/sửa lịch. */
 export type PricingEditorMode = 'BASE' | 'SCHEDULE' | 'EDIT_SCHEDULE';
 
@@ -62,7 +64,7 @@ interface AuditRequest {
  * mình ẩn nút ghi; modal cấu hình/hẹn lịch phạm vi Chuỗi/Điểm,
  * DRAFT/ACTIVE, overlap 409 giữ dữ liệu nhập; lịch đang chạy chỉ
  * dừng sớm/tạo kế tiếp; lịch sử audit theo cặp; bulk items
- * expectedVersion nguyên tử. Tab ma trận/đồng bộ hiện hữu giữ lại.
+ * expectedVersion nguyên tử. Tab ma trận hiện hữu giữ lại.
  * Guard FE: một computed contextType+contextId, Subject+switchMap
  * hủy request cũ, đổi workspace đóng modal/hủy đa trang/reset
  * filter-page-form-error/saving, p-table lazy chống bắn đúp +
@@ -120,9 +122,6 @@ export class PricingHubPage {
   readonly matrixTotal = signal(0);
   readonly matrixPage = signal(0);
   readonly matrixStoreIds = signal<readonly string[]>([]);
-  readonly syncRows = signal<readonly PricingSyncDiff[]>([]);
-  readonly syncStoreId = signal('');
-  readonly resolvingSync = signal(false);
 
   readonly editorOpen = signal(false);
   readonly editorMode = signal<PricingEditorMode>('BASE');
@@ -185,11 +184,19 @@ export class PricingHubPage {
   readonly isMerchant = computed(() => this.workspace()?.type === 'MERCHANT');
   /** Chỉ cấp Chuỗi Kinh Doanh ghi giá; Hệ Thống/Điểm chỉ đọc. */
   readonly canWriteContext = computed(() => this.isMerchant());
-  readonly canManage = computed(() =>
-    this.canWriteContext()
-    && this.authorization.canAny([...PRICING_MANAGE_PERMISSIONS]));
+  /** Đọc được bảng giá (khớp read endpoints Backend). */
+  readonly canRead = computed(() =>
+    this.authorization.canAny([...PRICING_READ_PERMISSIONS]));
+  /** Ghi giá base: cần đọc + quyền base + ngữ cảnh Chuỗi. */
+  readonly canManageBase = computed(() =>
+    this.canRead() && this.canWriteContext()
+    && this.authorization.canAny([...PRICING_BASE_PERMISSIONS]));
+  /** Ghi lịch giá: cần đọc + quyền lịch + ngữ cảnh Chuỗi. */
+  readonly canManageSchedule = computed(() =>
+    this.canRead() && this.canWriteContext()
+    && this.authorization.canAny([...PRICING_SCHEDULE_PERMISSIONS]));
   readonly canBulk = computed(() =>
-    this.canWriteContext()
+    this.canRead() && this.canWriteContext()
     && this.authorization.canAny([...PRICING_BULK_PERMISSIONS]));
   /** Hệ Thống chưa chọn Chuỗi con: không gọi bảng giá, hiện gợi ý. */
   readonly needsChildMerchant = computed(() =>
@@ -339,14 +346,12 @@ export class PricingHubPage {
     this.scheduledPage.set(0);
     this.matrixPage.set(0);
     this.matrixStoreIds.set([]);
-    this.syncStoreId.set('');
     this.rows.set([]);
     this.total.set(0);
     this.scheduledRows.set([]);
     this.scheduledTotal.set(0);
     this.matrixRows.set([]);
     this.matrixTotal.set(0);
-    this.syncRows.set([]);
     this.selectedKeys.set(new Set());
     this.loaded.set(false);
     this.error.set('');
@@ -368,7 +373,6 @@ export class PricingHubPage {
     this.auditError.set('');
     this.saving.set(false);
     this.bulkBusy.set(false);
-    this.resolvingSync.set(false);
     this.formError.set('');
     this.bulkError.set('');
     this.bulkPreview.set(null);
@@ -460,14 +464,6 @@ export class PricingHubPage {
       }).pipe(tap((result) => {
         this.matrixRows.set(result.rows);
         this.matrixTotal.set(result.total);
-        this.loaded.set(true);
-      }));
-    }
-    if (tab === 'SYNC_DIFF') {
-      const storeId = this.isStore()
-        ? workspace.id : this.syncStoreId() || this.storeFilterId();
-      return this.api.syncDiffs(workspace, storeId).pipe(tap((rows) => {
-        this.syncRows.set(rows);
         this.loaded.set(true);
       }));
     }
@@ -650,11 +646,11 @@ export class PricingHubPage {
   }
 
   rowWritable(row: PricingRow): boolean {
-    return this.canManage() && row.editable;
+    return this.canManageBase() && row.editable;
   }
 
   rowSchedulable(row: PricingRow): boolean {
-    return this.canManage() && row.schedulable;
+    return this.canManageSchedule() && row.schedulable;
   }
 
   nextScheduleRunning(row: PricingRow): boolean {
@@ -738,8 +734,10 @@ export class PricingHubPage {
    */
   saveEditor(): void {
     const workspace = this.workspace();
-    if (!workspace || !this.canManage() || this.formLocked()) return;
     const scheduled = this.editorMode() !== 'BASE';
+    const allowed = scheduled
+      ? this.canManageSchedule() : this.canManageBase();
+    if (!workspace || !allowed || this.formLocked()) return;
     const validation = validatePricingForm({
       price: this.formPrice, scheduled,
       startsAt: this.formStartsAt, endsAt: this.formEndsAt,
@@ -882,7 +880,7 @@ export class PricingHubPage {
     action: 'activate' | 'cancel' | 'early-stop',
   ): void {
     const workspace = this.workspace();
-    if (!workspace || !this.canManage() || this.saving()) return;
+    if (!workspace || !this.canManageSchedule() || this.saving()) return;
     if (version === null) {
       this.error.set(
         'Thiếu phiên bản lịch đã đọc. Tải lại bảng giá rồi thử lại.');
@@ -1049,40 +1047,9 @@ export class PricingHubPage {
     return this.matrixStoreIds().includes(storeId);
   }
 
-  selectSyncStore(storeId: string): void {
-    this.syncStoreId.set(storeId);
-    this.load();
-  }
-
-  resolveSync(diff: PricingSyncDiff, action: 'APPROVE' | 'REJECT'): void {
-    const workspace = this.workspace();
-    if (!workspace || !this.canManage() || this.resolvingSync()) return;
-    this.resolvingSync.set(true);
-    this.api.resolveSyncDiff(workspace, {
-      productId: diff.productId,
-      storeId: diff.storeId,
-      action,
-      ...(action === 'APPROVE' && diff.sourceMerchantPrice !== null
-        ? { overridePrice: diff.sourceMerchantPrice } : {}),
-    }).pipe(
-      takeUntil(this.cancelMutations),
-      takeUntilDestroyed(this.destroyRef),
-    ).subscribe({
-      next: () => {
-        this.resolvingSync.set(false);
-        this.notice.set('Đã xử lý đồng bộ giá.');
-        this.load(true);
-      },
-      error: (error) => {
-        this.resolvingSync.set(false);
-        this.error.set(describePricingError(error));
-      },
-    });
-  }
-
   /** Lịch sửa được khi chưa chạy, chưa hết hạn/hủy/thay thế. */
   scheduleEditable(schedule: ScheduledPriceItem): boolean {
-    return this.canManage()
+    return this.canManageSchedule()
       && !isScheduleRunning(schedule)
       && schedule.displayStatus !== 'EXPIRED'
       && schedule.status !== 'CANCELLED'

@@ -113,14 +113,14 @@ record CategoryWorkingContext(
     void requireWritable() {
         if (isGroup()) {
             throw new BusinessException(
-                    "Đang ở ngữ cảnh Nhóm (chỉ đọc); chuyển sang ngữ cảnh "
-                            + "Doanh nghiệp của Merchant để thay đổi danh mục.",
+                    "Đang ở Hệ Thống Kinh Doanh (chỉ đọc); chuyển sang "
+                            + "Chuỗi Kinh Doanh tương ứng để thay đổi danh mục.",
                     HttpStatus.FORBIDDEN, "CATEGORY_CONTEXT_READ_ONLY");
         }
         if (isStore()) {
             throw new BusinessException(
-                    "Đang ở ngữ cảnh Cửa hàng (chỉ đọc); chuyển sang ngữ cảnh "
-                            + "Doanh nghiệp để thay đổi danh mục.",
+                    "Đang ở Điểm Kinh Doanh (chỉ đọc); chuyển sang "
+                            + "Chuỗi Kinh Doanh để thay đổi danh mục.",
                     HttpStatus.FORBIDDEN, "CATEGORY_CONTEXT_READ_ONLY");
         }
     }
@@ -128,13 +128,13 @@ record CategoryWorkingContext(
     /** Lý do khóa thao tác ghi hiển thị trên DTO, null khi ghi được. */
     String disabledReasonFor(Category category) {
         if (isGroup()) {
-            return "Ngữ cảnh Nhóm chỉ đọc; chuyển sang ngữ cảnh Doanh nghiệp để thay đổi.";
+            return "Hệ Thống Kinh Doanh chỉ đọc; chuyển sang Chuỗi Kinh Doanh để thay đổi.";
         }
         if (isStore()) {
-            return "Ngữ cảnh Cửa hàng chỉ đọc; chuyển sang ngữ cảnh Doanh nghiệp để thay đổi.";
+            return "Điểm Kinh Doanh chỉ đọc; chuyển sang Chuỗi Kinh Doanh để thay đổi.";
         }
         if (category.isInitialCategory()) {
-            return "Danh mục hệ thống chỉ đọc; dùng Tùy chỉnh bản sao để tạo bản riêng.";
+            return "Danh mục mẫu hệ thống chỉ đọc; dùng Sao chép để tạo danh mục riêng.";
         }
         return null;
     }

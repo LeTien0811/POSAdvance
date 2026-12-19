@@ -58,6 +58,10 @@ public class CategoryChangeAudit {
     @Column(name = "moved_product_count")
     private Integer movedProductCount;
 
+    /** Số mẫu sản phẩm đã chuyển khi thay thế danh mục hệ thống (V5_139). */
+    @Column(name = "moved_template_count")
+    private Integer movedTemplateCount;
+
     @Column(name = "reason", length = 500)
     private String reason;
 

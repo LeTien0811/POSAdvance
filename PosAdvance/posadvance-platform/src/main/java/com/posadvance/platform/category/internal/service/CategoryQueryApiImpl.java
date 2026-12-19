@@ -63,7 +63,7 @@ public class CategoryQueryApiImpl implements CategoryQueryApi {
                 // Tab doanh nghiệp ở GROUP phải chọn Merchant con mới
                 // nạp danh sách riêng; không tự chọn Merchant đầu tiên.
                 throw new BusinessException(
-                        "Chọn một doanh nghiệp thuộc Nhóm để xem danh mục riêng của doanh nghiệp đó.",
+                        "Chọn một Chuỗi Kinh Doanh thuộc Hệ Thống Kinh Doanh để xem danh mục riêng của chuỗi đó.",
                         HttpStatus.BAD_REQUEST, "CATEGORY_MERCHANT_FILTER_REQUIRED");
             }
             ownerMerchantId = childMerchantId;

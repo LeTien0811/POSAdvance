@@ -11,6 +11,9 @@ import com.posadvance.platform.category.api.dto.CategoryResponse;
 import com.posadvance.platform.category.api.dto.CategoryStatusRequest;
 import com.posadvance.platform.category.api.dto.ManagerCategoryMerchantRequest;
 import com.posadvance.platform.category.api.dto.MerchantCategoryDto;
+import com.posadvance.platform.category.api.dto.SystemCategoryReplacementPreview;
+import com.posadvance.platform.category.api.dto.SystemCategoryReplacementRequest;
+import com.posadvance.platform.category.api.dto.SystemCategoryReplacementResult;
 import com.posadvance.platform.category.api.dto.SystemCategoryResponse;
 import com.posadvance.platform.category.api.dto.SystemCategoryStatusRequest;
 import com.posadvance.platform.category.api.dto.SystemCategoryUpsertRequest;
@@ -108,6 +111,26 @@ public class CategoryController {
             @RequestBody SystemCategoryStatusRequest request) {
         return ResponseEntity.ok(ApiResponse.ok(
                 systemCategoryApi.changeStatus(categoryId, request)));
+    }
+
+    // Phase 1: preview breakdown + ngưng kèm thay thế danh mục hệ
+    // thống; đích phải là danh mục hệ thống ACTIVE, reason và
+    // expectedVersion bắt buộc, service chốt actor SYSTEM fail-closed.
+    @GetMapping("/system/{categoryId}/replacement-preview")
+    @RequirePermission(action = "SYSTEM_CATEGORY_READ,SYSTEM_CATEGORY_MANAGE,SYSTEM_CATEGORY_MANAGEMENT", resourceType = "SYSTEM_CATEGORY", resourceIdParam = "categoryId")
+    public ResponseEntity<ApiResponse<SystemCategoryReplacementPreview>> systemReplacementPreview(
+            @PathVariable String categoryId) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                systemCategoryApi.previewReplacement(categoryId)));
+    }
+
+    @PostMapping("/system/{categoryId}/replace-and-inactivate")
+    @RequirePermission(action = "SYSTEM_CATEGORY_MANAGE,SYSTEM_CATEGORY_MANAGEMENT", resourceType = "SYSTEM_CATEGORY", resourceIdParam = "categoryId")
+    public ResponseEntity<ApiResponse<SystemCategoryReplacementResult>> replaceSystemCategory(
+            @PathVariable String categoryId,
+            @RequestBody SystemCategoryReplacementRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                systemCategoryApi.replaceAndInactivate(categoryId, request)));
     }
 
     @GetMapping("/{categoryId}")

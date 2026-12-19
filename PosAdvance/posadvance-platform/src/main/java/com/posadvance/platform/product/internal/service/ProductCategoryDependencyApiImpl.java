@@ -71,6 +71,114 @@ public class ProductCategoryDependencyApiImpl implements ProductCategoryDependen
 
     @Override
     @Transactional(readOnly = true)
+    public SystemCategoryDependencyPreview previewSystemCategoryDependencies(
+            String categoryId) {
+        requireCategoryId(categoryId);
+        String id = categoryId.trim();
+        // Product gắn trực tiếp hoặc qua initial_product, khử trùng
+        // theo product_id, tách ACTIVE/không ACTIVE (bucket không
+        // ACTIVE khớp tập sẽ chuyển khi thay thế).
+        var products = jdbcTemplate.queryForObject("""
+                SELECT COUNT(DISTINCT CASE WHEN p.status = 'ACTIVE'
+                                           THEN p.product_id END) AS active_count,
+                       COUNT(DISTINCT CASE WHEN p.status <> 'ACTIVE'
+                                           THEN p.product_id END) AS inactive_count
+                FROM product_schema.products p
+                WHERE EXISTS (SELECT 1
+                              FROM category_schema.merchant_categories_assignment a
+                              WHERE a.category_id = ?
+                                AND (a.product_id = p.product_id
+                                     OR a.product_id = p.initial_product))
+                """, (rs, rowNum) -> new long[] {
+                        rs.getLong("active_count"), rs.getLong("inactive_count") },
+                id);
+        var templates = jdbcTemplate.queryForObject("""
+                SELECT COUNT(CASE WHEN t.status = 'PUBLISHED' THEN 1 END)
+                           AS published_count,
+                       COUNT(CASE WHEN t.status <> 'PUBLISHED' THEN 1 END)
+                           AS other_count
+                FROM product_schema.product_templates t
+                WHERE t.category_id = ?
+                """, (rs, rowNum) -> new long[] {
+                        rs.getLong("published_count"), rs.getLong("other_count") },
+                id);
+        return new SystemCategoryDependencyPreview(
+                products[0], products[1], templates[0], templates[1]);
+    }
+
+    @Override
+    @Transactional
+    public SystemCategoryReassignment reassignSystemCategoryDependencies(
+            String fromCategoryId, String toCategoryId) {
+        requireCategoryId(fromCategoryId);
+        requireCategoryId(toCategoryId);
+        String from = fromCategoryId.trim();
+        String to = toCategoryId.trim();
+        if (from.equals(to)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        // Thứ tự khóa: caller giữ FOR UPDATE Category nguồn/đích
+        // (tăng dần) -> Product tăng dần -> dòng assignment -> template.
+        // Đường gắn Product/template giữ FOR SHARE Category trước nên
+        // phụ thuộc mới không chen giữa đếm và chuyển được.
+        List<String> lockedProducts = jdbcTemplate.queryForList("""
+                SELECT p.product_id
+                FROM product_schema.products p
+                WHERE EXISTS (SELECT 1
+                              FROM category_schema.merchant_categories_assignment a
+                              WHERE a.category_id = ?
+                                AND (a.product_id = p.product_id
+                                     OR a.product_id = p.initial_product))
+                ORDER BY p.product_id ASC
+                FOR UPDATE OF p
+                """, String.class, from);
+        jdbcTemplate.queryForList("""
+                SELECT a.product_categories_assignment_id
+                FROM category_schema.merchant_categories_assignment a
+                WHERE a.category_id = ?
+                ORDER BY a.product_categories_assignment_id ASC
+                FOR UPDATE
+                """, String.class, from);
+        List<String> lockedTemplates = jdbcTemplate.queryForList("""
+                SELECT t.template_id
+                FROM product_schema.product_templates t
+                WHERE t.category_id = ?
+                ORDER BY t.template_id ASC
+                FOR UPDATE
+                """, String.class, from);
+        // Khử trùng: Product/Chuỗi Kinh Doanh đã có dòng ở đích thì xóa
+        // dòng nguồn thay vì tạo dòng trùng (unique merchant+category).
+        jdbcTemplate.update("""
+                DELETE FROM category_schema.merchant_categories_assignment a
+                WHERE a.category_id = ?
+                  AND ((a.product_id IS NOT NULL AND EXISTS (
+                            SELECT 1
+                            FROM category_schema.merchant_categories_assignment b
+                            WHERE b.category_id = ? AND b.product_id = a.product_id))
+                       OR (a.merchant_id IS NOT NULL AND EXISTS (
+                            SELECT 1
+                            FROM category_schema.merchant_categories_assignment b
+                            WHERE b.category_id = ? AND b.merchant_id = a.merchant_id)))
+                """, from, to, to);
+        jdbcTemplate.update("""
+                UPDATE category_schema.merchant_categories_assignment
+                SET category_id = ?, updated_at = LOCALTIMESTAMP
+                WHERE category_id = ?
+                """, to, from);
+        int movedTemplates = jdbcTemplate.update("""
+                UPDATE product_schema.product_templates
+                SET category_id = ?, updated_at = LOCALTIMESTAMP
+                WHERE category_id = ?
+                """, to, from);
+        if (movedTemplates != lockedTemplates.size()) {
+            throw new BusinessException(
+                    "CATEGORY_REPLACEMENT_INCOMPLETE", HttpStatus.CONFLICT);
+        }
+        return new SystemCategoryReassignment(lockedProducts.size(), movedTemplates);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Map<String, Long> countProductsByCategoryIdsForMerchant(
             String merchantId, Collection<String> categoryIds) {
         List<String> ids = normalizeIds(categoryIds);

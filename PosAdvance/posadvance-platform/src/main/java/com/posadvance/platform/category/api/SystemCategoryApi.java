@@ -3,6 +3,9 @@ package com.posadvance.platform.category.api;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
+import com.posadvance.platform.category.api.dto.SystemCategoryReplacementPreview;
+import com.posadvance.platform.category.api.dto.SystemCategoryReplacementRequest;
+import com.posadvance.platform.category.api.dto.SystemCategoryReplacementResult;
 import com.posadvance.platform.category.api.dto.SystemCategoryResponse;
 import com.posadvance.platform.category.api.dto.SystemCategoryStatusRequest;
 import com.posadvance.platform.category.api.dto.SystemCategoryUpsertRequest;
@@ -38,4 +41,23 @@ public interface SystemCategoryApi {
      * bị chặn 409 kèm breakdown số tổng hợp, không lộ tenant.
      */
     SystemCategoryResponse changeStatus(String categoryId, SystemCategoryStatusRequest request);
+
+    /**
+     * Breakdown phụ thuộc toàn hệ thống trước khi ngưng kèm thay thế;
+     * chỉ số tổng hợp, không lộ tenant. Danh mục riêng trả 404.
+     */
+    SystemCategoryReplacementPreview previewReplacement(String categoryId);
+
+    /**
+     * Ngưng kèm thay thế (Phase 1): chuyển toàn bộ phụ thuộc (Product
+     * ACTIVE + INACTIVE gồm qua initial_product, mọi ProductTemplate)
+     * sang danh mục hệ thống ACTIVE đích rồi ngưng nguồn, cùng một
+     * transaction, khóa Category tăng dần trước Product/assignment/
+     * template, reason + expectedVersion bắt buộc, audit
+     * REPLACE_AND_INACTIVATE. Đích là danh mục riêng trả 404 như không
+     * tồn tại; còn phụ thuộc mà không chọn đích trả 400
+     * CATEGORY_REPLACEMENT_REQUIRED.
+     */
+    SystemCategoryReplacementResult replaceAndInactivate(
+            String categoryId, SystemCategoryReplacementRequest request);
 }

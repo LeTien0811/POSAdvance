@@ -26,7 +26,7 @@ import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.product.api.ProductCategoryDependencyApi;
-import com.posadvance.platform.product.api.ProductCategoryDependencyApi.CategoryDependencySummary;
+import com.posadvance.platform.product.api.ProductCategoryDependencyApi.SystemCategoryDependencyPreview;
 
 /**
  * Commit 3/7 (2b) Backend System Category: CRUD SYSTEM, SYS_ bắt buộc,
@@ -191,15 +191,16 @@ class SystemCategoryCommit3Test {
         when(actors.current()).thenReturn(systemActor());
         when(categories.findByCategoryIdForUpdate("cat-sys-1"))
                 .thenReturn(Optional.of(systemCategory(1L)));
-        when(dependencies.countActiveCategoryDependencies("cat-sys-1"))
-                .thenReturn(new CategoryDependencySummary(4L, 2L));
+        when(dependencies.previewSystemCategoryDependencies("cat-sys-1"))
+                .thenReturn(new SystemCategoryDependencyPreview(4L, 1L, 2L, 0L));
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.changeStatus("cat-sys-1",
                         new SystemCategoryStatusRequest("INACTIVE", "Ngưng dùng", 1L)));
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());
         assertEquals(4L, ex.getDetails().get("activeProductCount"));
         assertEquals(2L, ex.getDetails().get("publishedTemplateCount"));
-        assertEquals(6L, ex.getDetails().get("totalCount"));
+        assertEquals(1L, ex.getDetails().get("inactiveProductCount"));
+        assertEquals(7L, ex.getDetails().get("totalCount"));
         verify(audit, never()).write(any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any());
     }
@@ -210,8 +211,8 @@ class SystemCategoryCommit3Test {
         Category category = systemCategory(1L);
         when(categories.findByCategoryIdForUpdate("cat-sys-1"))
                 .thenReturn(Optional.of(category));
-        when(dependencies.countActiveCategoryDependencies("cat-sys-1"))
-                .thenReturn(new CategoryDependencySummary(0L, 0L));
+        when(dependencies.previewSystemCategoryDependencies("cat-sys-1"))
+                .thenReturn(new SystemCategoryDependencyPreview(0L, 0L, 0L, 0L));
         when(categories.saveAndFlush(category)).thenReturn(category);
         var result = service.changeStatus("cat-sys-1",
                 new SystemCategoryStatusRequest("INACTIVE", "  Ngưng dùng  ", 1L));

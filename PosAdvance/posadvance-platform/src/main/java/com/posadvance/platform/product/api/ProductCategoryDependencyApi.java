@@ -45,6 +45,41 @@ public interface ProductCategoryDependencyApi {
     CategoryDependencySummary countActiveCategoryDependencies(String categoryId);
 
     /**
+     * Breakdown đầy đủ phụ thuộc của một Category SYSTEM trên toàn hệ
+     * thống cho preview thay thế (Phase 1): Product tách ACTIVE/không
+     * ACTIVE (gắn trực tiếp hoặc qua initial_product, khử trùng theo
+     * productId), ProductTemplate tách PUBLISHED/trạng thái khác.
+     * Chỉ số tổng hợp, không lộ Chuỗi Kinh Doanh/sản phẩm nào.
+     */
+    record SystemCategoryDependencyPreview(
+            long activeProductCount, long inactiveProductCount,
+            long publishedTemplateCount, long otherTemplateCount) {
+        public long totalCount() {
+            return activeProductCount + inactiveProductCount
+                    + publishedTemplateCount + otherTemplateCount;
+        }
+    }
+
+    /** Kết quả chuyển phụ thuộc SYSTEM: số Product duy nhất + số template. */
+    record SystemCategoryReassignment(int movedProductCount, int movedTemplateCount) {
+    }
+
+    SystemCategoryDependencyPreview previewSystemCategoryDependencies(String categoryId);
+
+    /**
+     * Chuyển toàn bộ phụ thuộc của Category SYSTEM nguồn sang Category
+     * SYSTEM đích (caller đã khóa FOR UPDATE cả hai Category theo
+     * categoryId tăng dần và xác minh đích ACTIVE): mọi dòng assignment
+     * (Product ACTIVE + INACTIVE, gồm dòng của initial_product; dòng
+     * trùng đích theo product_id/merchant_id bị xóa thay vì nhân đôi)
+     * và mọi ProductTemplate (PUBLISHED + trạng thái khác, tránh mẫu
+     * nháp trỏ vào danh mục đã ngưng). Khóa Product tăng dần, rồi dòng
+     * assignment, rồi template, trong transaction của caller.
+     */
+    SystemCategoryReassignment reassignSystemCategoryDependencies(
+            String fromCategoryId, String toCategoryId);
+
+    /**
      * productCount hiển thị trên danh sách Category: một query GROUP BY,
      * chỉ Product ACTIVE của đúng Merchant, guard rỗng/null trả Map.of()
      * không bắn SQL IN (). Không đếm xuyên tenant.

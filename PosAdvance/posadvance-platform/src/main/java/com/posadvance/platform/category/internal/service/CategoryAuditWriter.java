@@ -26,6 +26,14 @@ class CategoryAuditWriter {
     void write(String actorMembershipId, String actorDomain, String contextType,
                String contextId, String action, Category before, Category after,
                String replacementCategoryId, Integer movedProductCount, String reason) {
+        write(actorMembershipId, actorDomain, contextType, contextId, action,
+                before, after, replacementCategoryId, movedProductCount, null, reason);
+    }
+
+    void write(String actorMembershipId, String actorDomain, String contextType,
+               String contextId, String action, Category before, Category after,
+               String replacementCategoryId, Integer movedProductCount,
+               Integer movedTemplateCount, String reason) {
         Category subject = after != null ? after : before;
         auditRepository.save(CategoryChangeAudit.builder()
                 .auditId(UUID.randomUUID().toString())
@@ -37,6 +45,7 @@ class CategoryAuditWriter {
                 .categoryId(subject.getCategoryId())
                 .replacementCategoryId(replacementCategoryId)
                 .movedProductCount(movedProductCount)
+                .movedTemplateCount(movedTemplateCount)
                 .reason(reason)
                 .beforeState(snapshot(before))
                 .afterState(snapshot(after))

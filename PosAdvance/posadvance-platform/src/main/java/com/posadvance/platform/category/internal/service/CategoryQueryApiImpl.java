@@ -44,7 +44,15 @@ public class CategoryQueryApiImpl implements CategoryQueryApi {
     @Override
     public Page<CategoryResponse> search(String search, String status, String source,
                                          String merchantId, Pageable pageAble) {
-        CategoryWorkingContext context = CategoryWorkingContext.resolve(catProvider.current());
+        return search(search, status, source, merchantId, pageAble, null, null);
+    }
+
+    @Override
+    public Page<CategoryResponse> search(String search, String status, String source,
+                                         String merchantId, Pageable pageAble,
+                                         String contextType, String contextId) {
+        CategoryWorkingContext context = CategoryWorkingContext.resolve(
+                catProvider.current(), contextType, contextId, organizationBranchApi);
         String keyword = normalizeKeyword(search);
         String statusFilter = normalizeStatusFilter(status);
         String sourceFilter = normalizeSourceFilter(source);
@@ -113,10 +121,17 @@ public class CategoryQueryApiImpl implements CategoryQueryApi {
 
     @Override
     public CategoryResponse detail(String categoryId, String merchantId) {
+        return detail(categoryId, merchantId, null, null);
+    }
+
+    @Override
+    public CategoryResponse detail(String categoryId, String merchantId,
+                                   String contextType, String contextId) {
         if (categoryId == null || categoryId.isBlank()) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
-        CategoryWorkingContext context = CategoryWorkingContext.resolve(catProvider.current());
+        CategoryWorkingContext context = CategoryWorkingContext.resolve(
+                catProvider.current(), contextType, contextId, organizationBranchApi);
         Category category = repository.findByCategoryId(categoryId.trim())
                 .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
         requireVisible(context, category);

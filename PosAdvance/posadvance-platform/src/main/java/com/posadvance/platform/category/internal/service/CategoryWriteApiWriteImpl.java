@@ -21,6 +21,7 @@ import com.posadvance.platform.category.internal.repository.CategoryRepository;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.utils.CleanNewEntityUtils;
+import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
 import com.posadvance.platform.product.api.ProductCategoryDependencyApi;
 
 import lombok.RequiredArgsConstructor;
@@ -43,14 +44,22 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
     private final CurrentActorContextProvider catProvider;
     private final ProductCategoryDependencyApi productCategoryDependencyApi;
     private final CategoryAuditWriter auditWriter;
+    private final OrganizationBranchApi organizationBranchApi;
 
     @Override
     @Transactional
     public CategoryResponse createCategory(ManagerCategoryMerchantRequest request) {
+        return createCategory(request, null, null);
+    }
+
+    @Override
+    @Transactional
+    public CategoryResponse createCategory(ManagerCategoryMerchantRequest request,
+                                           String contextType, String contextId) {
         if (request == null || isNullOrBlank(request.code()) || isNullOrBlank(request.name())) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
-        CategoryWorkingContext context = requireWritableContext();
+        CategoryWorkingContext context = requireWritableContext(contextType, contextId);
         String code = CleanNewEntityUtils.cleanField(request.code());
         requireMerchantCode(code);
         validateMetadata(CleanNewEntityUtils.cleanField(request.name()),
@@ -70,10 +79,18 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
     @Transactional
     public CategoryResponse updateCategory(ManagerCategoryMerchantRequest request,
                                            String categoryId) {
+        return updateCategory(request, categoryId, null, null);
+    }
+
+    @Override
+    @Transactional
+    public CategoryResponse updateCategory(ManagerCategoryMerchantRequest request,
+                                           String categoryId,
+                                           String contextType, String contextId) {
         if (request == null || isNullOrBlank(categoryId)) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
-        CategoryWorkingContext context = requireWritableContext();
+        CategoryWorkingContext context = requireWritableContext(contextType, contextId);
         String reason = normalizeReason(request.reason());
         // Khóa FOR UPDATE trước, rồi mới kiểm tra expectedVersion trên
         // trạng thái đã khóa (thứ tự khóa mục 4.4).
@@ -115,38 +132,67 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
     @Override
     @Transactional
     public CategoryResponse changeStatus(String categoryId, CategoryStatusRequest request) {
+        return changeStatus(categoryId, request, null, null);
+    }
+
+    @Override
+    @Transactional
+    public CategoryResponse changeStatus(String categoryId, CategoryStatusRequest request,
+                                         String contextType, String contextId) {
         if (request == null || isNullOrBlank(request.status())) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
         return updateStatus(categoryId, normalizeStatus(request.status()),
-                request.reason(), request.expectedVersion());
+                request.reason(), request.expectedVersion(), contextType, contextId);
     }
 
     @Override
     @Transactional
     public CategoryResponse inActiveCategory(String categoryId, CategoryStatusRequest request) {
+        return inActiveCategory(categoryId, request, null, null);
+    }
+
+    @Override
+    @Transactional
+    public CategoryResponse inActiveCategory(String categoryId, CategoryStatusRequest request,
+                                             String contextType, String contextId) {
         return updateStatus(categoryId, "INACTIVE",
                 request == null ? null : request.reason(),
-                request == null ? null : request.expectedVersion());
+                request == null ? null : request.expectedVersion(), contextType, contextId);
     }
 
     @Override
     @Transactional
     public CategoryResponse activeCategory(String categoryId, CategoryStatusRequest request) {
+        return activeCategory(categoryId, request, null, null);
+    }
+
+    @Override
+    @Transactional
+    public CategoryResponse activeCategory(String categoryId, CategoryStatusRequest request,
+                                           String contextType, String contextId) {
         return updateStatus(categoryId, "ACTIVE",
                 request == null ? null : request.reason(),
-                request == null ? null : request.expectedVersion());
+                request == null ? null : request.expectedVersion(), contextType, contextId);
     }
 
     @Override
     @Transactional
     public CategoryResponse copyCustomize(String categoryId,
                                           CategoryCopyCustomizeRequest request) {
+        return copyCustomize(categoryId, request, null, null);
+    }
+
+    @Override
+    @Transactional
+    public CategoryResponse copyCustomize(String categoryId,
+                                          CategoryCopyCustomizeRequest request,
+                                          String contextType, String contextId) {
         if (isNullOrBlank(categoryId) || request == null
                 || isNullOrBlank(request.code()) || isNullOrBlank(request.name())) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
-        CategoryWorkingContext context = requireWritableContext();
+        CategoryWorkingContext context = requireWritableContext(contextType, contextId);
         String code = CleanNewEntityUtils.cleanField(request.code());
         requireMerchantCode(code);
         validateMetadata(CleanNewEntityUtils.cleanField(request.name()),
@@ -196,10 +242,17 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
     @Override
     @Transactional(readOnly = true)
     public CategoryReplacementPreview previewReplacement(String categoryId) {
+        return previewReplacement(categoryId, null, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CategoryReplacementPreview previewReplacement(String categoryId,
+                                                         String contextType, String contextId) {
         if (isNullOrBlank(categoryId)) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
-        CategoryWorkingContext context = requireWritableContext();
+        CategoryWorkingContext context = requireWritableContext(contextType, contextId);
         Category category = categoryRepository.findByCategoryId(categoryId.trim())
                 .orElseThrow(() -> new BusinessException(
                         "CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
@@ -216,10 +269,17 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
     @Override
     @Transactional
     public int replaceAndInactivate(String categoryId, CategoryReplacementRequest request) {
+        return replaceAndInactivate(categoryId, request, null, null);
+    }
+
+    @Override
+    @Transactional
+    public int replaceAndInactivate(String categoryId, CategoryReplacementRequest request,
+                                    String contextType, String contextId) {
         if (isNullOrBlank(categoryId) || request == null) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
-        CategoryWorkingContext context = requireWritableContext();
+        CategoryWorkingContext context = requireWritableContext(contextType, contextId);
         String reason = normalizeReason(request.reason());
         String sourceId = categoryId.trim();
         String replacementId = isNullOrBlank(request.replacementCategoryId())
@@ -307,11 +367,12 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
     }
 
     private CategoryResponse updateStatus(String categoryId, String status,
-                                          String rawReason, Long expectedVersion) {
+                                          String rawReason, Long expectedVersion,
+                                          String contextType, String contextId) {
         if (isNullOrBlank(categoryId)) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
-        CategoryWorkingContext context = requireWritableContext();
+        CategoryWorkingContext context = requireWritableContext(contextType, contextId);
         String reason = normalizeReason(rawReason);
         Category category = lockCategory(categoryId.trim());
         requireOwnCategory(context, category);
@@ -360,8 +421,9 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         }
     }
 
-    private CategoryWorkingContext requireWritableContext() {
-        CategoryWorkingContext context = CategoryWorkingContext.resolve(catProvider.current());
+    private CategoryWorkingContext requireWritableContext(String contextType, String contextId) {
+        CategoryWorkingContext context = CategoryWorkingContext.resolve(
+                catProvider.current(), contextType, contextId, organizationBranchApi);
         context.requireWritable();
         return context;
     }

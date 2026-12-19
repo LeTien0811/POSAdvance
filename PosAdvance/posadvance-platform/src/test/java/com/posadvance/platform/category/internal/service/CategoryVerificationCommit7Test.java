@@ -236,7 +236,7 @@ class CategoryVerificationCommit7Test {
         when(categories.saveAndFlush(any(Category.class)))
                 .thenAnswer(i -> i.getArgument(0));
         var write = new CategoryWriteApiWriteImpl(categories, actors,
-                dependencies, mock(CategoryAuditWriter.class));
+                dependencies, mock(CategoryAuditWriter.class), mock(com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi.class));
 
         assertEquals(3, write.replaceAndInactivate("cat-z",
                 new CategoryReplacementRequest("cat-a", 2L, null)));

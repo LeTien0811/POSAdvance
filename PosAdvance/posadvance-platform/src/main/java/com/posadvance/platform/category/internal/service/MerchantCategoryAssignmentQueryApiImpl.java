@@ -6,6 +6,7 @@ import com.posadvance.platform.category.internal.entity.MerchantCategoryAssignme
 import com.posadvance.platform.category.internal.repository.MerchantCategoryRepository;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
 import org.springframework.http.HttpStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ public class MerchantCategoryAssignmentQueryApiImpl implements MerchantCategoryA
 
     private final MerchantCategoryRepository repository;
     private final CurrentActorContextProvider catProvider;
+    private final OrganizationBranchApi organizationBranchApi;
 
     @Override
     public List<MerchantCategoryDto> getByCategoryIds(List<String> categoryIds) {
@@ -46,6 +48,12 @@ public class MerchantCategoryAssignmentQueryApiImpl implements MerchantCategoryA
 
     @Override
     public List<MerchantCategoryDto> getByMerchant(String merchantId) {
+        return getByMerchant(merchantId, null, null);
+    }
+
+    @Override
+    public List<MerchantCategoryDto> getByMerchant(String merchantId,
+                                                   String contextType, String contextId) {
         if (merchantId == null || merchantId.isBlank()) {
             return List.of();
         }
@@ -55,7 +63,8 @@ public class MerchantCategoryAssignmentQueryApiImpl implements MerchantCategoryA
         // (danh sách Category GROUP lọc Merchant con ở GET /categories),
         // merchantId client khai khác Merchant của context bị 403.
         // Internal batch reads above remain caller-responsibility.
-        CategoryWorkingContext context = CategoryWorkingContext.resolve(catProvider.current());
+        CategoryWorkingContext context = CategoryWorkingContext.resolve(
+                catProvider.current(), contextType, contextId, organizationBranchApi);
         if (context.isGroup() || !context.merchantId().equals(merchantId.trim())) {
             throw new BusinessException("CATEGORY_ACCESS_DENIED", HttpStatus.FORBIDDEN);
         }

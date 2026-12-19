@@ -49,7 +49,7 @@ class CategoryOwnerCommit1Test {
                     mock(com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi.class));
     private final CategoryWriteApiWriteImpl write = new CategoryWriteApiWriteImpl(
             categories, actors, mock(ProductCategoryDependencyApi.class),
-            mock(CategoryAuditWriter.class));
+            mock(CategoryAuditWriter.class), mock(com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi.class));
 
     private CurrentActorContext actor() {
         return new CurrentActorContext(

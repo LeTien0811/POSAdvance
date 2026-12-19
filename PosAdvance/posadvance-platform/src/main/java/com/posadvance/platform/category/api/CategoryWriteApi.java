@@ -21,16 +21,47 @@ import com.posadvance.platform.category.api.dto.ManagerCategoryMerchantRequest;
  */
 public interface CategoryWriteApi {
 
+    // Mọi method ghi có bản kèm header WorkingContext của tab
+    // (X-Context-Type/Id): cấp đang chọn đã xác thực quyết định quyền
+    // ghi, không phải cấp thành viên gốc (GROUP_OWNER xuống Chuỗi
+    // vẫn mang membershipScope GROUP nhưng ghi được ở cấp Chuỗi;
+    // ở Hệ Thống/Điểm thì 403 chỉ đọc). Thiếu header mặc định cấp gốc.
+
     CategoryResponse createCategory(ManagerCategoryMerchantRequest request);
 
+    default CategoryResponse createCategory(ManagerCategoryMerchantRequest request,
+                                            String contextType, String contextId) {
+        return createCategory(request);
+    }
+
     CategoryResponse updateCategory(ManagerCategoryMerchantRequest request, String categoryId);
+
+    default CategoryResponse updateCategory(ManagerCategoryMerchantRequest request, String categoryId,
+                                            String contextType, String contextId) {
+        return updateCategory(request, categoryId);
+    }
 
     /** Kích hoạt/ngưng Category riêng; reason tùy chọn tối đa 500. */
     CategoryResponse changeStatus(String categoryId, CategoryStatusRequest request);
 
+    default CategoryResponse changeStatus(String categoryId, CategoryStatusRequest request,
+                                          String contextType, String contextId) {
+        return changeStatus(categoryId, request);
+    }
+
     CategoryResponse inActiveCategory(String categoryId, CategoryStatusRequest request);
 
+    default CategoryResponse inActiveCategory(String categoryId, CategoryStatusRequest request,
+                                              String contextType, String contextId) {
+        return inActiveCategory(categoryId, request);
+    }
+
     CategoryResponse activeCategory(String categoryId, CategoryStatusRequest request);
+
+    default CategoryResponse activeCategory(String categoryId, CategoryStatusRequest request,
+                                            String contextType, String contextId) {
+        return activeCategory(categoryId, request);
+    }
 
     /**
      * Phương án C: sao chép Category SYSTEM ACTIVE thành bản riêng của
@@ -40,8 +71,18 @@ public interface CategoryWriteApi {
      */
     CategoryResponse copyCustomize(String categoryId, CategoryCopyCustomizeRequest request);
 
+    default CategoryResponse copyCustomize(String categoryId, CategoryCopyCustomizeRequest request,
+                                           String contextType, String contextId) {
+        return copyCustomize(categoryId, request);
+    }
+
     /** Đếm sản phẩm sẽ bị chuyển khi thay thế, không thay đổi dữ liệu. */
     CategoryReplacementPreview previewReplacement(String categoryId);
+
+    default CategoryReplacementPreview previewReplacement(String categoryId,
+                                                          String contextType, String contextId) {
+        return previewReplacement(categoryId);
+    }
 
     /**
      * Chuyển toàn bộ Product của Merchant (ACTIVE + INACTIVE) sang
@@ -51,6 +92,11 @@ public interface CategoryWriteApi {
      * Product tăng dần trong contract Product, đếm lại trước INACTIVE.
      */
     int replaceAndInactivate(String categoryId, CategoryReplacementRequest request);
+
+    default int replaceAndInactivate(String categoryId, CategoryReplacementRequest request,
+                                     String contextType, String contextId) {
+        return replaceAndInactivate(categoryId, request);
+    }
 
     /**
      * Khóa hàng danh mục FOR SHARE (PESSIMISTIC_READ, Commit 2a đổi từ

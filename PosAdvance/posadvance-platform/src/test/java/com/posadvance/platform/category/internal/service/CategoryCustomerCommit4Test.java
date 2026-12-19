@@ -53,7 +53,7 @@ class CategoryCustomerCommit4Test {
     private final CategoryQueryApiImpl query =
             new CategoryQueryApiImpl(categories, dependencies, actors, branches);
     private final CategoryWriteApiWriteImpl write =
-            new CategoryWriteApiWriteImpl(categories, actors, dependencies, audit);
+            new CategoryWriteApiWriteImpl(categories, actors, dependencies, audit, branches);
 
     private CurrentActorContext merchantActor() {
         return new CurrentActorContext("MERCHANT", "subject-1", "member-1", "merchant-1",
@@ -328,5 +328,76 @@ class CategoryCustomerCommit4Test {
         assertEquals(2, preview.activeCount());
         assertEquals(1, preview.inactiveCount());
         assertEquals(3, preview.totalCount());
+    }
+
+    /**
+     * Hồi quy lỗi 400 khi chuyển Hệ Thống -> Chuỗi/Điểm: actor vẫn
+     * mang membershipScope GROUP nhưng header tab là MERCHANT/STORE
+     * con trong nhánh thì danh sách riêng nạp theo Merchant đích,
+     * không đòi tham số lọc merchantId như ở cấp Hệ Thống.
+     */
+    @Test
+    void groupOwnerSwitchedToMerchantOrStoreListsOwnWithoutMerchantFilter() {
+        when(actors.current()).thenReturn(groupActor());
+        when(branches.findActiveMerchantBranch("merchant-1")).thenReturn(
+                Optional.of(new OrganizationBranchApi.Branch("group-1", "merchant-1", null)));
+        when(branches.findActiveStoreBranch("store-1")).thenReturn(
+                Optional.of(new OrganizationBranchApi.Branch("group-1", "merchant-1", "store-1")));
+        when(categories.searchForContext(eq("merchant-1"), eq(false), eq(true), eq(false),
+                isNull(), isNull(), any()))
+                .thenReturn(new PageImpl<>(List.of(ownCategory("cat-own", "merchant-1", "ACTIVE", 0L)),
+                        PageRequest.of(0, 20), 1));
+        when(categories.searchForContext(eq("merchant-1"), eq(false), eq(true), eq(true),
+                isNull(), isNull(), any()))
+                .thenReturn(new PageImpl<>(List.of(ownCategory("cat-own", "merchant-1", "ACTIVE", 0L)),
+                        PageRequest.of(0, 20), 1));
+        when(dependencies.countProductsByCategoryIdsForMerchant("merchant-1", List.of("cat-own")))
+                .thenReturn(Map.of("cat-own", 1L));
+
+        var merchantPage = query.search(null, null, "MERCHANT", null,
+                PageRequest.of(0, 20), "MERCHANT", "merchant-1");
+        assertEquals(1, merchantPage.getTotalElements());
+        assertTrue(merchantPage.getContent().get(0).isEditable());
+
+        var storePage = query.search(null, null, "MERCHANT", null,
+                PageRequest.of(0, 20), "STORE", "store-1");
+        assertEquals(1, storePage.getTotalElements());
+        assertFalse(storePage.getContent().get(0).isEditable());
+
+        // Đích ngoài nhánh Hệ Thống: 403 WORKSPACE_CONTEXT_REVOKED.
+        when(branches.findActiveMerchantBranch("merchant-9")).thenReturn(
+                Optional.of(new OrganizationBranchApi.Branch("group-9", "merchant-9", null)));
+        BusinessException revoked = assertThrows(BusinessException.class, () ->
+                query.search(null, null, "MERCHANT", null,
+                        PageRequest.of(0, 20), "MERCHANT", "merchant-9"));
+        assertEquals(HttpStatus.FORBIDDEN, revoked.getStatus());
+        assertEquals("WORKSPACE_CONTEXT_REVOKED", revoked.getErrorCode());
+    }
+
+    /** GROUP_OWNER ở cấp Chuỗi ghi được; ở cấp Điểm vẫn chỉ đọc. */
+    @Test
+    void groupOwnerSwitchedToMerchantCanWriteButStoreStaysReadOnly() {
+        when(actors.current()).thenReturn(groupActor());
+        when(branches.findActiveMerchantBranch("merchant-1")).thenReturn(
+                Optional.of(new OrganizationBranchApi.Branch("group-1", "merchant-1", null)));
+        when(branches.findActiveStoreBranch("store-1")).thenReturn(
+                Optional.of(new OrganizationBranchApi.Branch("group-1", "merchant-1", "store-1")));
+        when(categories.existsMerchantCategoryCode("merchant-1", "FOOD")).thenReturn(false);
+        when(categories.saveAndFlush(any(Category.class))).thenAnswer(invocation -> {
+            Category category = invocation.getArgument(0);
+            category.setCategoryId("cat-new");
+            category.setVersion(0L);
+            return category;
+        });
+
+        var created = write.createCategory(new ManagerCategoryMerchantRequest(
+                "FOOD", null, "Thực phẩm", null, null, 0), "MERCHANT", "merchant-1");
+        assertEquals("merchant-1", created.getMerchantId());
+
+        BusinessException store = assertThrows(BusinessException.class, () ->
+                write.createCategory(new ManagerCategoryMerchantRequest(
+                        "DRINK", null, "Đồ uống", null, null, 0), "STORE", "store-1"));
+        assertEquals(HttpStatus.FORBIDDEN, store.getStatus());
+        assertEquals("CATEGORY_CONTEXT_READ_ONLY", store.getErrorCode());
     }
 }

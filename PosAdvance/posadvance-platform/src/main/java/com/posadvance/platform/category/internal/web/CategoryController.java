@@ -17,6 +17,7 @@ import com.posadvance.platform.category.api.dto.SystemCategoryReplacementResult;
 import com.posadvance.platform.category.api.dto.SystemCategoryResponse;
 import com.posadvance.platform.category.api.dto.SystemCategoryStatusRequest;
 import com.posadvance.platform.category.api.dto.SystemCategoryUpsertRequest;
+import com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.security.RequirePermission;
 import com.posadvance.platform.common.dto.ApiResponse;
@@ -43,10 +44,13 @@ public class CategoryController {
     private final MerchantCategoryAssignmentQueryApi merchantCategoryQueryApi;
 
     // Danh sách Customer theo ma trận WorkingContext (Commit 4/7, 2c,
-    // mục 4.2/4.3): GROUP chỉ đọc + lọc Merchant con thuộc Group qua
-    // merchantId (tab SYSTEM chưa chọn con productCount null, tab
-    // MERCHANT chưa chọn 400), MERCHANT ghi, STORE chỉ đọc. source là
-    // SYSTEM|MERCHANT; lọc context trước phân trang ở service.
+    // mục 4.2/4.3): cấp đang chọn lấy từ header X-Context-Type/Id của
+    // tab (không suy từ cấp thành viên gốc: GROUP_OWNER xuống Chuỗi/
+    // Điểm vẫn mang membershipScope GROUP). GROUP chỉ đọc + lọc
+    // Merchant con thuộc Group qua merchantId (tab SYSTEM chưa chọn
+    // con productCount null, tab MERCHANT chưa chọn 400), MERCHANT
+    // ghi, STORE chỉ đọc. source là SYSTEM|MERCHANT; lọc context
+    // trước phân trang ở service.
     @GetMapping
     @RequirePermission(action = "CATEGORY_READ,CATEGORY_MANAGE,CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
     public ResponseEntity<ApiResponse<Page<CategoryResponse>>> search(
@@ -56,11 +60,14 @@ public class CategoryController {
             @RequestParam(required = false) String merchantId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
-            @RequestParam(defaultValue = "sortOrder,asc") String sort) {
+            @RequestParam(defaultValue = "sortOrder,asc") String sort,
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId) {
         int validSize = Math.min(Math.max(1, size), 100);
         Pageable pageable = PageRequest.of(Math.max(0, page), validSize, parseCategorySort(sort));
         return ResponseEntity.ok(ApiResponse.ok(
-                categoryQueryApi.search(keyword, status, source, merchantId, pageable)));
+                categoryQueryApi.search(keyword, status, source, merchantId, pageable,
+                        contextType, contextId)));
     }
 
     // Quản trị Category SYSTEM (Commit 3/7, 2b): bắt buộc actor miền
@@ -137,24 +144,32 @@ public class CategoryController {
     @RequirePermission(action = "CATEGORY_READ,CATEGORY_MANAGE,CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<CategoryResponse>> detail(
             @PathVariable String categoryId,
-            @RequestParam(required = false) String merchantId) {
+            @RequestParam(required = false) String merchantId,
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId) {
         return ResponseEntity.ok(ApiResponse.ok(
-                categoryQueryApi.detail(categoryId, merchantId)));
+                categoryQueryApi.detail(categoryId, merchantId, contextType, contextId)));
     }
 
     @PostMapping
     @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_CREATE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
     public ResponseEntity<ApiResponse<CategoryResponse>> create(
-            @RequestBody ManagerCategoryMerchantRequest request) {
-        return ResponseEntity.ok(ApiResponse.ok(categoryWriteApi.createCategory(request)));
+            @RequestBody ManagerCategoryMerchantRequest request,
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                categoryWriteApi.createCategory(request, contextType, contextId)));
     }
 
     @PutMapping("/{categoryId}")
     @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_UPDATE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<CategoryResponse>> update(
             @PathVariable String categoryId,
-            @RequestBody ManagerCategoryMerchantRequest request) {
-        return ResponseEntity.ok(ApiResponse.ok(categoryWriteApi.updateCategory(request, categoryId)));
+            @RequestBody ManagerCategoryMerchantRequest request,
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                categoryWriteApi.updateCategory(request, categoryId, contextType, contextId)));
     }
 
     // Kích hoạt/ngưng Category riêng: expectedVersion bắt buộc (thiếu
@@ -163,27 +178,33 @@ public class CategoryController {
     @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_UPDATE,CATEGORY_DELETE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<CategoryResponse>> changeStatus(
             @PathVariable String categoryId,
-            @RequestBody CategoryStatusRequest request) {
+            @RequestBody CategoryStatusRequest request,
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId) {
         return ResponseEntity.ok(ApiResponse.ok(
-                categoryWriteApi.changeStatus(categoryId, request)));
+                categoryWriteApi.changeStatus(categoryId, request, contextType, contextId)));
     }
 
     @PatchMapping("/{categoryId}/inactive")
     @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_UPDATE,CATEGORY_DELETE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<CategoryResponse>> inActive(
             @PathVariable String categoryId,
-            @RequestBody(required = false) CategoryStatusRequest request) {
+            @RequestBody(required = false) CategoryStatusRequest request,
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId) {
         return ResponseEntity.ok(ApiResponse.ok(
-                categoryWriteApi.inActiveCategory(categoryId, request)));
+                categoryWriteApi.inActiveCategory(categoryId, request, contextType, contextId)));
     }
 
     @PatchMapping("/{categoryId}/active")
     @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_UPDATE,CATEGORY_DELETE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<CategoryResponse>> active(
             @PathVariable String categoryId,
-            @RequestBody(required = false) CategoryStatusRequest request) {
+            @RequestBody(required = false) CategoryStatusRequest request,
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId) {
         return ResponseEntity.ok(ApiResponse.ok(
-                categoryWriteApi.activeCategory(categoryId, request)));
+                categoryWriteApi.activeCategory(categoryId, request, contextType, contextId)));
     }
 
     // Phương án C copy-on-customize (mục 4.1): thay adopt/use-initial
@@ -193,32 +214,42 @@ public class CategoryController {
     @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_CREATE,CATEGORY_ADOPTION,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<CategoryResponse>> copyCustomize(
             @PathVariable String categoryId,
-            @RequestBody CategoryCopyCustomizeRequest request) {
+            @RequestBody CategoryCopyCustomizeRequest request,
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId) {
         return ResponseEntity.ok(ApiResponse.ok(
-                categoryWriteApi.copyCustomize(categoryId, request)));
+                categoryWriteApi.copyCustomize(categoryId, request, contextType, contextId)));
     }
 
     @GetMapping("/{categoryId}/replacement-preview")
     @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_UPDATE,CATEGORY_DELETE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<CategoryReplacementPreview>> replacementPreview(
-            @PathVariable String categoryId) {
-        return ResponseEntity.ok(ApiResponse.ok(categoryWriteApi.previewReplacement(categoryId)));
+            @PathVariable String categoryId,
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                categoryWriteApi.previewReplacement(categoryId, contextType, contextId)));
     }
 
     @PostMapping("/{categoryId}/replace-and-inactivate")
     @RequirePermission(action = "CATEGORY_MANAGE,CATEGORY_UPDATE,CATEGORY_DELETE,CATEGORY_MANAGEMENT", resourceType = "CATEGORY", resourceIdParam = "categoryId")
     public ResponseEntity<ApiResponse<Integer>> replaceAndInactivate(
             @PathVariable String categoryId,
-            @RequestBody CategoryReplacementRequest request) {
-        int moved = categoryWriteApi.replaceAndInactivate(categoryId, request);
+            @RequestBody CategoryReplacementRequest request,
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId) {
+        int moved = categoryWriteApi.replaceAndInactivate(categoryId, request, contextType, contextId);
         return ResponseEntity.ok(ApiResponse.ok(moved));
     }
 
     @GetMapping("/merchant-assignments")
     @RequirePermission(action = "CATEGORY_READ,CATEGORY_MANAGE,CATEGORY_CATALOG,CATEGORY_MANAGEMENT", resourceType = "CATEGORY")
     public ResponseEntity<ApiResponse<List<MerchantCategoryDto>>> getMerchantAssignments(
-            @RequestParam String merchantId) {
-        return ResponseEntity.ok(ApiResponse.ok(merchantCategoryQueryApi.getByMerchant(merchantId)));
+            @RequestParam String merchantId,
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                merchantCategoryQueryApi.getByMerchant(merchantId, contextType, contextId)));
     }
 
     // Commit 4/7 (2c): POST/PUT /merchant-assignments và

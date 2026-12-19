@@ -38,7 +38,7 @@ class CategoryScopeSecurityTest {
             categories,
             actors,
             productCategoryApi,
-            mock(CategoryAuditWriter.class));
+            mock(CategoryAuditWriter.class), mock(com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi.class));
 
     private CurrentActorContext actor(String merchantId) {
         return new CurrentActorContext("MERCHANT", "subject-1", "member-1", merchantId,
@@ -104,7 +104,7 @@ class CategoryScopeSecurityTest {
 
     @Test
     void merchantAssignmentReadForOtherMerchantIsDenied() {
-        var assignmentQuery = new MerchantCategoryAssignmentQueryApiImpl(assignments, actors);
+        var assignmentQuery = new MerchantCategoryAssignmentQueryApiImpl(assignments, actors, mock(com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi.class));
         when(actors.current()).thenReturn(actor("merchant-1"));
         assertThrows(BusinessException.class, () -> assignmentQuery.getByMerchant("merchant-2"));
         when(assignments.findByMerchantId("merchant-1")).thenReturn(List.of());

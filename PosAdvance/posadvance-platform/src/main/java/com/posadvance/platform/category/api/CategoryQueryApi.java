@@ -29,6 +29,18 @@ public interface CategoryQueryApi  {
     Page<CategoryResponse> search(String keyword, String status, String source,
                                   String merchantId, Pageable pageable);
 
+    /**
+     * Bản có header WorkingContext của tab (X-Context-Type/Id): cấp
+     * đang chọn đã xác thực quyết định ma trận, không phải cấp thành
+     * viên gốc của actor (GROUP_OWNER xuống Chuỗi/Điểm vẫn mang
+     * membershipScope GROUP). Thiếu header thì mặc định cấp gốc.
+     */
+    default Page<CategoryResponse> search(String keyword, String status, String source,
+                                          String merchantId, Pageable pageable,
+                                          String contextType, String contextId) {
+        return search(keyword, status, source, merchantId, pageable);
+    }
+
     /** Tương thích caller cũ: danh sách không lọc status/nguồn. */
     Page<CategoryResponse> searchForMerchant(String keyWork, Pageable pageAble);
 
@@ -98,4 +110,15 @@ public interface CategoryQueryApi  {
      * SYSTEM có productCount null).
      */
     CategoryResponse detail(String categoryId, String merchantId);
+
+    /**
+     * Bản có header WorkingContext của tab (X-Context-Type/Id): cấp
+     * đang chọn đã xác thực quyết định ma trận, không phải cấp thành
+     * viên gốc của actor (GROUP_OWNER xuống Chuỗi/Điểm vẫn mang
+     * membershipScope GROUP). Thiếu header thì mặc định cấp gốc.
+     */
+    default CategoryResponse detail(String categoryId, String merchantId,
+                                    String contextType, String contextId) {
+        return detail(categoryId, merchantId);
+    }
 }

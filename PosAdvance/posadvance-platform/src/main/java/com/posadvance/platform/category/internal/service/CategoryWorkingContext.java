@@ -2,22 +2,28 @@ package com.posadvance.platform.category.internal.service;
 
 import org.springframework.http.HttpStatus;
 
+import com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders;
 import com.posadvance.platform.category.api.dto.CategoryResponse;
 import com.posadvance.platform.category.api.enums.ScopeEnum;
 import com.posadvance.platform.category.internal.entity.Category;
 import com.posadvance.platform.common.context.CurrentActorContext;
-import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
 
 /**
  * Ma trận WorkingContext của Category Customer (Commit 4/7, 2c
  * Category đợt 1, mục 4.2 kế hoạch).
  *
- * <p>Nguồn sự thật là context đã xác thực trong
- * {@link CurrentActorContext}: {@code membershipScope} chính là
- * workingScope (GROUP/MERCHANT/STORE) mà MemberContextApi phân giải
- * từ WorkingContext thật, kèm {@code groupId}/{@code merchantId}/
- * {@code storeId} tương ứng đã kiểm tra ownership. Không tin
+ * <p>Nguồn sự thật là WorkingContext của tab đã xác thực qua header
+ * {@code X-Context-Type}/{@code X-Context-Id} bằng
+ * {@link WorkspaceContextHeaders} (kế thừa cấp cha DEC-QA-11: actor
+ * GROUP xuống Chuỗi/Điểm con, actor MERCHANT xuống Điểm con; đích
+ * ngoài nhánh bị 403 WORKSPACE_CONTEXT_REVOKED). {@code membershipScope}
+ * trong {@link CurrentActorContext} là cấp thành viên gốc, KHÔNG phải
+ * cấp đang chọn: GROUP_OWNER chuyển sang Chuỗi/Điểm vẫn mang
+ * membershipScope GROUP, nên suy cấp từ membershipScope sẽ kẹt ở
+ * GROUP và đòi lọc Merchant con (400) dù tab đã ở cấp dưới. Thiếu cả
+ * hai header thì mặc định cấp thành viên gốc cho client cũ. Không tin
  * merchantId/groupId/storeId client tự khai trong query/body: tham số
  * lọc Merchant con ở GROUP chỉ là bộ lọc và luôn được validate thuộc
  * Group qua OrganizationBranchApi trước khi dùng.</p>
@@ -43,53 +49,57 @@ record CategoryWorkingContext(
     static final String MERCHANT = "MERCHANT";
     static final String STORE = "STORE";
 
+    /** Caller nội bộ không có header tab: mặc định cấp thành viên gốc. */
     static CategoryWorkingContext resolve(CurrentActorContext actor) {
+        return resolve(actor, null, null, null);
+    }
+
+    /**
+     * Phân giải cấp đang chọn của tab từ header đã xác thực; thiếu cả
+     * hai header thì {@link WorkspaceContextHeaders} mặc định cấp
+     * thành viên gốc (BUSINESS cũ vận hành như MERCHANT). SYSTEM
+     * không qua đường Customer (System dùng /categories/system).
+     */
+    static CategoryWorkingContext resolve(CurrentActorContext actor, String contextType,
+                                          String contextId, OrganizationBranchApi branches) {
         if (actor == null || isBlank(actor.membershipId())) {
             throw denied();
         }
-        String scope = actor.membershipScope() == null
-                ? null : actor.membershipScope().trim().toUpperCase(java.util.Locale.ROOT);
-        String type;
-        if (GROUP.equals(scope) || MERCHANT.equals(scope) || STORE.equals(scope)) {
-            type = scope;
-        } else if ("BUSINESS".equals(scope)) {
-            // Scope doanh nghiệp độc lập cũ vận hành như MERCHANT.
-            type = MERCHANT;
-        } else if (actor.membershipDomain() == MembershipDomain.GROUP
-                || actor.membershipDomain() == MembershipDomain.MERCHANT
-                || actor.membershipDomain() == MembershipDomain.STORE) {
-            type = actor.membershipDomain().name();
-        } else {
-            // SYSTEM và mọi context không xác định: không qua đường
-            // Customer (System dùng /categories/system).
+        if (branches == null
+                && ((contextType != null && !contextType.isBlank())
+                    || (contextId != null && !contextId.isBlank()))) {
+            // Có header đích mà không có API nhánh để đối chiếu thì
+            // fail-closed, không tin đích client tự khai.
             throw denied();
         }
-        return switch (type) {
+        var resolved = WorkspaceContextHeaders.resolve(actor, contextType, contextId, branches);
+        return switch (resolved.contextType()) {
             case GROUP -> {
-                if (isBlank(actor.groupId())) {
+                if (isBlank(resolved.groupId())) {
                     throw denied();
                 }
-                yield new CategoryWorkingContext(type, actor.groupId(),
-                        trimToNull(actor.merchantId()), actor.groupId(),
-                        trimToNull(actor.storeId()), actor.membershipId());
+                yield new CategoryWorkingContext(GROUP, resolved.groupId(),
+                        trimToNull(resolved.merchantId()), resolved.groupId(),
+                        trimToNull(resolved.storeId()), actor.membershipId());
             }
             case STORE -> {
-                if (isBlank(actor.merchantId())) {
+                if (isBlank(resolved.merchantId())) {
                     throw denied();
                 }
-                yield new CategoryWorkingContext(type,
-                        isBlank(actor.storeId()) ? actor.merchantId() : actor.storeId(),
-                        actor.merchantId(), trimToNull(actor.groupId()),
-                        trimToNull(actor.storeId()), actor.membershipId());
+                yield new CategoryWorkingContext(STORE,
+                        isBlank(resolved.storeId()) ? resolved.merchantId() : resolved.storeId(),
+                        resolved.merchantId(), trimToNull(resolved.groupId()),
+                        trimToNull(resolved.storeId()), actor.membershipId());
             }
-            default -> {
-                if (isBlank(actor.merchantId())) {
+            case MERCHANT -> {
+                if (isBlank(resolved.merchantId())) {
                     throw denied();
                 }
-                yield new CategoryWorkingContext(type, actor.merchantId(),
-                        actor.merchantId(), trimToNull(actor.groupId()),
-                        trimToNull(actor.storeId()), actor.membershipId());
+                yield new CategoryWorkingContext(MERCHANT, resolved.merchantId(),
+                        resolved.merchantId(), trimToNull(resolved.groupId()),
+                        trimToNull(resolved.storeId()), actor.membershipId());
             }
+            default -> throw denied();
         };
     }
 

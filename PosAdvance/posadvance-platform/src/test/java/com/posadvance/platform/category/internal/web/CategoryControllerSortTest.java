@@ -32,10 +32,14 @@ class CategoryControllerSortTest {
             mock(MerchantCategoryAssignmentQueryApi.class));
 
     private Pageable captureMerchantPageable(String sort, int page, int size) {
-        when(queryApi.search(any(), any(), any(), any(), any())).thenReturn(Page.empty());
-        controller.search(null, null, null, null, page, size, sort);
+        when(queryApi.search(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(Page.empty());
+        controller.search(null, null, null, null, page, size, sort, "MERCHANT", "merchant-1");
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(queryApi).search(isNull(), isNull(), isNull(), isNull(), captor.capture());
+        // Header WorkingContext của tab phải được chuyển nguyên xuống
+        // service để cấp đang chọn (không phải cấp gốc) quyết định.
+        verify(queryApi).search(isNull(), isNull(), isNull(), isNull(), captor.capture(),
+                eq("MERCHANT"), eq("merchant-1"));
         return captor.getValue();
     }
 
@@ -56,7 +60,7 @@ class CategoryControllerSortTest {
     @Test
     void arbitrarySortFieldIsRejectedWithBadField() {
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> controller.search(null, null, null, null, 0, 10, "joinedAt,asc"));
+                () -> controller.search(null, null, null, null, 0, 10, "joinedAt,asc", null, null));
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
         assertEquals("BAD_FIELD", ex.getMessage());
     }

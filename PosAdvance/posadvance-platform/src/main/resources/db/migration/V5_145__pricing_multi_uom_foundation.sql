@@ -242,15 +242,22 @@ WHERE p.store_product_base_price_id = ranked.row_id
   AND ranked.rn = 1 AND p.unit_code IS NULL;
 
 UPDATE catalog_schema.scheduled_product_pricings p
-SET unit_code = COALESCE(NULLIF(btrim(pr.base_uom_code), ''),
-                         conv.selling_unit_code,
-                         NULLIF(btrim(pr.unit_code), ''))
-FROM product_schema.products pr
-LEFT JOIN product_schema.product_unit_conversions conv
-  ON conv.merchant_id = p.merchant_id
- AND conv.product_id = p.product_id AND conv.is_base
-WHERE pr.product_id = p.product_id
-  AND p.unit_code IS NULL AND p.product_id IS NOT NULL;
+SET unit_code = src.base_unit
+FROM (
+    SELECT b.pricing_id AS row_id,
+           COALESCE(NULLIF(btrim(pr.base_uom_code), ''),
+                    conv.selling_unit_code,
+                    NULLIF(btrim(pr.unit_code), '')) AS base_unit
+    FROM catalog_schema.scheduled_product_pricings b
+    JOIN product_schema.products pr ON pr.product_id = b.product_id
+    LEFT JOIN product_schema.product_unit_conversions conv
+      ON conv.merchant_id = b.merchant_id
+     AND conv.product_id = b.product_id AND conv.is_base
+    WHERE b.unit_code IS NULL AND b.product_id IS NOT NULL
+) src
+WHERE p.pricing_id = src.row_id
+  AND src.base_unit IS NOT NULL
+  AND p.unit_code IS NULL;
 
 DO $$
 DECLARE

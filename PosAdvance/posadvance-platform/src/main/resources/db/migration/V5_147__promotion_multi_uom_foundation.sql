@@ -123,37 +123,48 @@ END $$;
 --    anh xa sang product cua assignment. Khong khop: giu NULL.
 -- =====================================================================
 UPDATE catalog_schema.promotion_items i
-SET unit_code = upper(btrim(COALESCE(NULLIF(btrim(pr.base_uom_code), ''),
-                                     conv.selling_unit_code,
-                                     NULLIF(btrim(pr.unit_code), ''))))
-FROM catalog_schema.promotions p
-JOIN product_schema.products pr ON pr.product_id = i.merchant_product_id
-LEFT JOIN product_schema.product_unit_conversions conv
-  ON conv.merchant_id = p.merchant_id
- AND conv.product_id = pr.product_id AND conv.is_base
-WHERE p.promotion_id = i.promotion_id
+SET unit_code = upper(btrim(src.base_unit))
+FROM (
+    SELECT item.promotion_item_id AS row_id,
+           COALESCE(NULLIF(btrim(pr.base_uom_code), ''),
+                    conv.selling_unit_code,
+                    NULLIF(btrim(pr.unit_code), '')) AS base_unit
+    FROM catalog_schema.promotion_items item
+    JOIN catalog_schema.promotions p
+      ON p.promotion_id = item.promotion_id
+    JOIN product_schema.products pr
+      ON pr.product_id = item.merchant_product_id
+    LEFT JOIN product_schema.product_unit_conversions conv
+      ON conv.merchant_id = p.merchant_id
+     AND conv.product_id = pr.product_id AND conv.is_base
+    WHERE item.unit_code IS NULL
+) src
+WHERE i.promotion_item_id = src.row_id
   AND i.unit_code IS NULL
-  AND COALESCE(NULLIF(btrim(pr.base_uom_code), ''),
-               conv.selling_unit_code,
-               NULLIF(btrim(pr.unit_code), '')) IS NOT NULL;
+  AND src.base_unit IS NOT NULL;
 
 UPDATE catalog_schema.promotion_items i
-SET unit_code = upper(btrim(COALESCE(NULLIF(btrim(pr.base_uom_code), ''),
-                                     conv.selling_unit_code,
-                                     NULLIF(btrim(pr.unit_code), ''))))
-FROM catalog_schema.promotions p
-JOIN product_schema.merchant_product_assignment mpa
-  ON mpa.merchant_product_assignment_id = i.merchant_product_id
- AND mpa.merchant_id = p.merchant_id
-JOIN product_schema.products pr ON pr.product_id = mpa.product_id
-LEFT JOIN product_schema.product_unit_conversions conv
-  ON conv.merchant_id = p.merchant_id
- AND conv.product_id = pr.product_id AND conv.is_base
-WHERE p.promotion_id = i.promotion_id
+SET unit_code = upper(btrim(src.base_unit))
+FROM (
+    SELECT item.promotion_item_id AS row_id,
+           COALESCE(NULLIF(btrim(pr.base_uom_code), ''),
+                    conv.selling_unit_code,
+                    NULLIF(btrim(pr.unit_code), '')) AS base_unit
+    FROM catalog_schema.promotion_items item
+    JOIN catalog_schema.promotions p
+      ON p.promotion_id = item.promotion_id
+    JOIN product_schema.merchant_product_assignment mpa
+      ON mpa.merchant_product_assignment_id = item.merchant_product_id
+     AND mpa.merchant_id = p.merchant_id
+    JOIN product_schema.products pr ON pr.product_id = mpa.product_id
+    LEFT JOIN product_schema.product_unit_conversions conv
+      ON conv.merchant_id = p.merchant_id
+     AND conv.product_id = pr.product_id AND conv.is_base
+    WHERE item.unit_code IS NULL
+) src
+WHERE i.promotion_item_id = src.row_id
   AND i.unit_code IS NULL
-  AND COALESCE(NULLIF(btrim(pr.base_uom_code), ''),
-               conv.selling_unit_code,
-               NULLIF(btrim(pr.unit_code), '')) IS NOT NULL;
+  AND src.base_unit IS NOT NULL;
 
 -- Bao cao du lieu ban cho Owner (chi NOTICE, khong sua/xoa).
 DO $$

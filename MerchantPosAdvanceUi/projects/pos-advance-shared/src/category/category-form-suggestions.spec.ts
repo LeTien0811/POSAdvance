@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import {
   CATEGORY_ACTIVITY_CODE_OPTIONS,
   suggestCategoryCode,

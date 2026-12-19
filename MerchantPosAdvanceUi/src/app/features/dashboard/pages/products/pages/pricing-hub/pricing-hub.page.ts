@@ -446,7 +446,7 @@ export class PricingHubPage {
         merchantId,
         page: this.scheduledPage(),
         size: this.size(),
-      }).pipe(tap((result) => {
+      }).pipe(tap((result: PricingPage<ScheduledPriceItem>) => {
         this.scheduledRows.set(result.rows);
         this.scheduledTotal.set(result.total);
         this.loaded.set(true);
@@ -470,7 +470,7 @@ export class PricingHubPage {
         merchantId,
         page: this.matrixPage(),
         size: this.size(),
-      }).pipe(tap((result) => {
+      }).pipe(tap((result: PricingPage<PricingMatrixRow>) => {
         this.matrixRows.set(result.rows);
         this.matrixTotal.set(result.total);
         this.loaded.set(true);
@@ -484,7 +484,7 @@ export class PricingHubPage {
       priceStatus: this.priceStatus(),
       page: this.page(),
       size: this.size(),
-    }).pipe(tap((result) => {
+    }).pipe(tap((result: PricingPage<PricingRow>) => {
       this.rows.set(result.rows);
       this.total.set(result.total);
       this.loaded.set(true);

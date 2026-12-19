@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { Observable, Subject, of, throwError } from 'rxjs';
 import { WORKSPACE_CONTEXT_TARGET } from '../../../../../../core/auth-http-context';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
+import { WorkspaceTarget } from '../../../../../../core/authorization/authorization.model';
 import { StoreContextService } from '../../../../../../core/services/merchants/store-context.service';
 import { ApiService } from '../../../../../../core/services/systems/api.service';
 import {
@@ -11,7 +12,8 @@ import {
 } from '../../../../../../shared/interfaces/order.interface';
 import { MerchantProductsApi } from '../merchant-products/merchant-products.api';
 import {
-  Promotion, PromotionListApi, PromotionPage, describePromotionError,
+  Promotion, PromotionHistoryItem, PromotionListApi, PromotionPage,
+  PromotionProductOption, PromotionUnitOption, describePromotionError,
   validateCancelReason, validatePromotionForm,
 } from './promotion-list.api';
 import { PromotionListPage } from './promotion-list.page';
@@ -262,34 +264,34 @@ class FakePromotionListApi {
     this.listRequests.push(subject);
     return subject;
   }
-  productOptions(): Observable<PromotionPage<never>> {
+  productOptions(): Observable<PromotionPage<PromotionProductOption>> {
     return of({
       rows: [{
         productId: 'p-1', name: 'Cà phê lon', sku: 'CF-LON',
         baseUomCode: 'LON', status: 'ACTIVE',
-      }] as never[],
+      }],
       total: 1,
     });
   }
-  productUnits(): Observable<readonly never[]> {
+  productUnits(): Observable<readonly PromotionUnitOption[]> {
     return of([{
       unitCode: 'LON', label: 'Lon (LON)', status: 'ACTIVE', isBase: true,
     }, {
       unitCode: 'THUNG', label: 'Thùng (THUNG)', status: 'ACTIVE',
       isBase: false,
-    }] as never[]);
+    }]);
   }
-  childMerchants(): Observable<PromotionPage<never>> {
+  childMerchants(): Observable<PromotionPage<WorkspaceTarget>> {
     return of({
-      rows: [{ id: 'm-1', name: 'Chuỗi 1' }] as never[], total: 1,
+      rows: [{ id: 'm-1', name: 'Chuỗi 1' } as WorkspaceTarget], total: 1,
     });
   }
-  childStores(): Observable<PromotionPage<never>> {
-    return of({ rows: [], total: 0 });
+  childStores(): Observable<PromotionPage<WorkspaceTarget>> {
+    return of<PromotionPage<WorkspaceTarget>>({ rows: [], total: 0 });
   }
   detail(): Observable<Promotion> { return of(DRAFT); }
-  history(): Observable<PromotionPage<never>> {
-    return of({ rows: [], total: 0 });
+  history(): Observable<PromotionPage<PromotionHistoryItem>> {
+    return of<PromotionPage<PromotionHistoryItem>>({ rows: [], total: 0 });
   }
   create(_workspace: unknown, payload: unknown): Observable<Promotion> {
     this.saveCalls.push(payload);

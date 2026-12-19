@@ -5,6 +5,7 @@ import { Observable, Subject, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { WORKSPACE_CONTEXT_TARGET } from '../../../../../../core/auth-http-context';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
+import { WorkspaceTarget } from '../../../../../../core/authorization/authorization.model';
 import { StoreContextService } from '../../../../../../core/services/merchants/store-context.service';
 import { ApiService } from '../../../../../../core/services/systems/api.service';
 import {
@@ -14,9 +15,12 @@ import {
   PRICING_BULK_PERMISSIONS,
   PRICING_READ_PERMISSIONS,
   PRICING_SCHEDULE_PERMISSIONS,
+  PricingAuditItem,
   PricingHubApi,
+  PricingMatrixRow,
   PricingPage,
   PricingRow,
+  ScheduledPriceItem,
   buildBulkItems,
   describePricingError,
   validatePricingForm,
@@ -328,11 +332,11 @@ class FakePricingHubApi {
     this.listRequests.push(subject);
     return subject;
   }
-  scheduled(): Observable<PricingPage<never>> {
-    return of({ rows: [], total: 0 });
+  scheduled(): Observable<PricingPage<ScheduledPriceItem>> {
+    return of<PricingPage<ScheduledPriceItem>>({ rows: [], total: 0 });
   }
-  matrix(): Observable<PricingPage<never>> {
-    return of({ rows: [], total: 0 });
+  matrix(): Observable<PricingPage<PricingMatrixRow>> {
+    return of<PricingPage<PricingMatrixRow>>({ rows: [], total: 0 });
   }
   categories(): Observable<PricingPage<{ categoryId: string; name: string }>> {
     if (this.categoriesError) {
@@ -340,14 +344,14 @@ class FakePricingHubApi {
     }
     return of({ rows: [{ categoryId: 'c-1', name: 'Đồ uống' }], total: 1 });
   }
-  childMerchants(): Observable<PricingPage<never>> {
-    return of({ rows: [], total: 0 });
+  childMerchants(): Observable<PricingPage<WorkspaceTarget>> {
+    return of<PricingPage<WorkspaceTarget>>({ rows: [], total: 0 });
   }
-  childStores(): Observable<PricingPage<never>> {
-    return of({ rows: [], total: 0 });
+  childStores(): Observable<PricingPage<WorkspaceTarget>> {
+    return of<PricingPage<WorkspaceTarget>>({ rows: [], total: 0 });
   }
-  auditHistory(): Observable<PricingPage<never>> {
-    return of({ rows: [], total: 0 });
+  auditHistory(): Observable<PricingPage<PricingAuditItem>> {
+    return of<PricingPage<PricingAuditItem>>({ rows: [], total: 0 });
   }
   setMerchantBase(_workspace: unknown, payload: unknown): Observable<unknown> {
     this.saveCalls.push(payload);

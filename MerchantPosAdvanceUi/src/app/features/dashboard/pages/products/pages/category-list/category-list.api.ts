@@ -201,8 +201,10 @@ export function describeMerchantCategoryError(error: unknown): string {
   if (status === 400) return 'Backend từ chối dữ liệu nhập (400)' + (message ? ': ' + message : '.');
   if (status === 401) return 'Phiên đăng nhập hết hạn (401).';
   if (status === 403) {
+    // Luôn kèm hướng dẫn chuyển cấp, kể cả khi Backend đã gửi message.
     return 'Không đủ quyền thao tác Category trong ngữ cảnh hiện tại (403).'
-      + (message ? ' ' + message : ' Chuyển sang Chuỗi Kinh Doanh nếu đang ở Hệ Thống Kinh Doanh hoặc Điểm Kinh Doanh.');
+      + (message ? ' ' + message : '')
+      + ' Chuyển sang Chuỗi Kinh Doanh nếu đang ở Hệ Thống Kinh Doanh hoặc Điểm Kinh Doanh.';
   }
   if (status === 404) return 'Không tìm thấy Category trong phạm vi hiện tại (404).';
   if (status === 409) return 'Xung đột dữ liệu (409)' + (message ? ': ' + message : '. Tải lại rồi thử lại.');

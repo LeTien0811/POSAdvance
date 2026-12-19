@@ -137,10 +137,10 @@
   [style]="{ width: '95vw', maxWidth: '640px' }" [contentStyle]="{ maxHeight: '75vh', overflow: 'auto' }">
   <form class="editor" (ngSubmit)="save()">
     <label>Mã đơn vị tính
-      <input name="code" [(ngModel)]="formCode" required maxlength="24"
+      <input name="code" [(ngModel)]="formCode" required maxlength="32"
         (input)="onFormCodeInput()" [disabled]="!!editing()"
         placeholder="Ví dụ KET_BIA">
-      <span class="hint">{{ editing() ? 'Mã bất biến sau khi tạo.' : 'Không bắt đầu bằng SYS_, tối đa 24 ký tự. Nhập xong tên sẽ tự gợi ý mã; bạn tự sửa mã thì hệ thống không ghi đè nữa.' }}</span>
+      <span class="hint">{{ editing() ? 'Mã bất biến sau khi tạo.' : 'Không bắt đầu bằng SYS_, tối đa 32 ký tự. Nhập xong tên sẽ tự gợi ý mã; bạn tự sửa mã thì hệ thống không ghi đè nữa.' }}</span>
     </label>
     <label>Tên đơn vị tính
       <input name="displayName" [(ngModel)]="formDisplayName" required maxlength="120"

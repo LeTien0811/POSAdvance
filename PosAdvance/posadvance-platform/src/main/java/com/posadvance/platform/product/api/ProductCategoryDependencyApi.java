@@ -33,23 +33,22 @@ public interface ProductCategoryDependencyApi {
     }
 
     /**
-     * Đếm phụ thuộc ACTIVE/PUBLISHED của một Category trên toàn hệ thống
-     * (cổng chặn ngưng SYSTEM, không cascade): (a) Product ACTIVE gắn
-     * Category qua assignment canonical, cộng Product ACTIVE có
-     * initial_product gắn Category đó, khử trùng theo productId;
-     * (b) ProductTemplate PUBLISHED có category_id trỏ Category.
-     * Product INACTIVE và Template chưa PUBLISHED không vào cổng này.
-     * Gói trong contract này để đợt sau bỏ nhánh product_templates
-     * không đổi chữ ký caller.
+     * Đếm phụ thuộc ACTIVE của một Category trên toàn hệ thống (cổng
+     * chặn ngưng SYSTEM, không cascade) từ một nguồn products duy
+     * nhất (Đợt 3B Commit 2a): Product ACTIVE gắn Category qua
+     * assignment canonical gồm mẫu initial_product=true và sản phẩm
+     * Merchant adopt từ mẫu đang gắn Category đó, khử trùng theo
+     * productId. publishedTemplateCount giữ trong record cho tương
+     * thích caller và luôn 0 sau hợp nhất một bảng.
      */
     CategoryDependencySummary countActiveCategoryDependencies(String categoryId);
 
     /**
      * Breakdown đầy đủ phụ thuộc của một Category SYSTEM trên toàn hệ
-     * thống cho preview thay thế (Phase 1): Product tách ACTIVE/không
-     * ACTIVE (gắn trực tiếp hoặc qua initial_product, khử trùng theo
-     * productId), ProductTemplate tách PUBLISHED/trạng thái khác.
-     * Chỉ số tổng hợp, không lộ Chuỗi Kinh Doanh/sản phẩm nào.
+     * thống cho preview thay thế: Product tách ACTIVE/không ACTIVE
+     * (gắn trực tiếp hoặc qua initial_product, khử trùng theo
+     * productId) từ một nguồn products; hai trường template giữ cho
+     * tương thích và luôn 0. Chỉ số tổng hợp, không lộ tenant.
      */
     record SystemCategoryDependencyPreview(
             long activeProductCount, long inactiveProductCount,
@@ -60,7 +59,7 @@ public interface ProductCategoryDependencyApi {
         }
     }
 
-    /** Kết quả chuyển phụ thuộc SYSTEM: số Product duy nhất + số template. */
+    /** Kết quả chuyển phụ thuộc SYSTEM: số Product duy nhất + số template (luôn 0 từ 3B). */
     record SystemCategoryReassignment(int movedProductCount, int movedTemplateCount) {
     }
 
@@ -72,9 +71,9 @@ public interface ProductCategoryDependencyApi {
      * categoryId tăng dần và xác minh đích ACTIVE): mọi dòng assignment
      * (Product ACTIVE + INACTIVE, gồm dòng của initial_product; dòng
      * trùng đích theo product_id/merchant_id bị xóa thay vì nhân đôi)
-     * và mọi ProductTemplate (PUBLISHED + trạng thái khác, tránh mẫu
-     * nháp trỏ vào danh mục đã ngưng). Khóa Product tăng dần, rồi dòng
-     * assignment, rồi template, trong transaction của caller.
+     * từ một nguồn products. Khóa Product tăng dần rồi dòng
+     * assignment trong transaction của caller; movedTemplateCount
+     * giữ cho tương thích và luôn 0.
      */
     SystemCategoryReassignment reassignSystemCategoryDependencies(
             String fromCategoryId, String toCategoryId);

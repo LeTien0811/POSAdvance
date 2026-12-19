@@ -28,9 +28,10 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * API don vi tinh cho Merchant Portal. GET /api/v1/units giu nguyen
- * contract cu chi tra SYSTEM ACTIVE cho dropdown/quy doi (FK
- * selling_unit_code toi Dot 3B moi go). Dot 3A Commit 2a them quan
+ * API don vi tinh cho Merchant Portal. GET /api/v1/units tu Dot 3B
+ * Commit 2a mo khoa merchant_units: tra findActiveSelectableUomsForMerchant
+ * (SYSTEM ACTIVE + don vi rieng ACTIVE cua dung Chuoi trong
+ * WorkingContext) cho dropdown Product/Multi-UOM. Dot 3A Commit 2a them quan
  * tri hai lop: GET /api/v1/units/manage + CRUD don vi rieng theo
  * WorkingContext (header X-Context-Type/Id cua tab). Ma quyen doc
  * cua /manage khop 1-1 menu/route guard FE uom-list:
@@ -57,14 +58,23 @@ public class MerchantUnitController {
         }
     }
 
-    /** Doc danh muc don vi tinh chuan SYSTEM (ACTIVE cho tao moi, includeInactive=true cho lich su). */
+    /**
+     * Dropdown don vi chon duoc: SYSTEM ACTIVE + don vi rieng ACTIVE
+     * cua dung Chuoi Kinh Doanh (header WorkingContext cua tab; GROUP
+     * chua chon Chuoi con thi loc bang merchantId da validate thuoc
+     * Group). includeInactive=true cho lich su hai lop cua dung Chuoi.
+     */
     @GetMapping("/api/v1/units")
-    @RequirePermission(action = "PRODUCT_CATALOG,PRODUCT_MANAGEMENT,POS_OPERATION,PRICE_CATALOG", resourceType = "PRODUCT")
+    @RequirePermission(action = "PRODUCT_CATALOG,PRODUCT_MANAGEMENT,POS_OPERATION,PRICE_CATALOG,UOM_READ,UOM_MANAGE", resourceType = "PRODUCT")
     public ResponseEntity<ApiResponse<List<UnitDto>>> listCanonicalUnits(
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String unitGroup,
+            @RequestParam(required = false) String merchantId,
             @RequestParam(defaultValue = "false") boolean includeInactive) {
-        return ResponseEntity.ok(ApiResponse.ok(service.listForMerchant(keyword, unitGroup, includeInactive)));
+        return ResponseEntity.ok(ApiResponse.ok(service.listForMerchant(
+                contextType, contextId, keyword, unitGroup, includeInactive, merchantId)));
     }
 
     /** Danh sach quan tri hai lop cho trang uom-list (phan trang Backend). */

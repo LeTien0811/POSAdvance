@@ -75,7 +75,30 @@ public interface UnitOfMeasureApi {
             String status,
             long version,
             boolean referencedByOrders,
-            OffsetDateTime updatedAt) {
+            OffsetDateTime updatedAt,
+            boolean isBase,
+            String barcode) {
+
+        /** Constructor tuong thich caller cu (chua co isBase/barcode). */
+        public ProductUnitConversionDto(UUID id, String merchantId, String productId,
+                String sellingUnitCode, String sellingUnitName, String sellingUnitSymbol,
+                String sellingUnitGroup, int decimalPrecision, boolean allowFractional,
+                String baseUnitCode, BigDecimal conversionFactor, String conversionSource,
+                String status, long version, boolean referencedByOrders,
+                OffsetDateTime updatedAt) {
+            this(id, merchantId, productId, sellingUnitCode, sellingUnitName,
+                    sellingUnitSymbol, sellingUnitGroup, decimalPrecision,
+                    allowFractional, baseUnitCode, conversionFactor, conversionSource,
+                    status, version, referencedByOrders, updatedAt, false, null);
+        }
+
+        public ProductUnitConversionDto withReferencedByOrders(boolean referenced) {
+            return new ProductUnitConversionDto(id, merchantId, productId,
+                    sellingUnitCode, sellingUnitName, sellingUnitSymbol,
+                    sellingUnitGroup, decimalPrecision, allowFractional,
+                    baseUnitCode, conversionFactor, conversionSource, status,
+                    version, referenced, updatedAt, isBase, barcode);
+        }
     }
 
     record SellingUnitOptionDto(
@@ -121,8 +144,9 @@ public interface UnitOfMeasureApi {
     /**
      * Đơn vị chọn được của Merchant: SYSTEM ACTIVE + đơn vị riêng
      * ACTIVE của đúng Merchant, SYSTEM trước rồi tên tăng dần, giới
-     * hạn an toàn trong implementation. Đợt 3B dùng cho gắn đơn vị cơ
-     * sở; dropdown cũ GET /api/v1/units vẫn chỉ SYSTEM ACTIVE tới 3B.
+     * hạn an toàn trong implementation. Đợt 3B Commit 2a mở khóa:
+     * GET /api/v1/units và dropdown Product/Multi-UOM trả đúng danh
+     * sách này (merchant_units của Chuỗi khác không lộ).
      */
     List<UnitDto> findActiveSelectableUomsForMerchant(String merchantId);
 
@@ -138,11 +162,10 @@ public interface UnitOfMeasureApi {
 
     /**
      * Đếm phụ thuộc của đơn vị riêng lọc đúng merchantId (hai Merchant
-     * có thể cùng mã riêng, không chặn chéo/không lộ tenant khác).
-     * Đếm Product cơ sở + quy đổi trong product_schema; nhánh dòng
-     * đơn hàng chưa đếm được trước Đợt 3B vì OrderItem chưa lưu nguồn
-     * Merchant của mã đơn vị riêng (module boundary, không query
-     * order_schema từ code mới).
+     * có thể cùng mã riêng, không chặn chéo/không lộ tenant khác):
+     * Product ACTIVE cơ sở + dòng quy đổi ACTIVE + dòng đơn hàng của
+     * đúng Merchant qua OrderTransactionQueryApi (Đợt 3B Commit 2a
+     * đóng giới hạn orderItemCount=0 của Đợt 3A).
      */
     long countActiveMerchantUomDependencies(String merchantId, String code);
 
@@ -152,7 +175,14 @@ public interface UnitOfMeasureApi {
     /** Kiểm tra unitCode phải thuộc danh mục SYSTEM đang ACTIVE khi tạo cấu hình mới. */
     UnitDto requireActiveCanonicalUnit(String code);
 
-    /** Lấy danh sách lựa chọn đơn vị bán (base unit + conversions ACTIVE) kèm giá tường minh nếu có. */
+    /**
+     * Lấy danh sách lựa chọn đơn vị bán kèm giá tường minh nếu có.
+     * Dòng base đọc trực tiếp từ product_unit_conversions
+     * (is_base=true), không tự ghép thêm đơn vị cơ sở ở Java nên
+     * không nhân đôi; sản phẩm legacy chưa có dòng base mới fallback
+     * ghép từ baseUnitCode đầu vào. Giá 0 đã cấu hình là
+     * priceConfigured=true, chưa cấu hình là false + giá null.
+     */
     List<SellingUnitOptionDto> listSellingUnitOptions(
             String merchantId, String storeId, String productId,
             String baseUnitCode, BigDecimal baseEffectivePrice, String baseCurrencyCode);

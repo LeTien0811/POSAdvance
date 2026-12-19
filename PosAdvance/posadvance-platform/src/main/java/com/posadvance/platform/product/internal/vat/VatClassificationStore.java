@@ -212,8 +212,11 @@ public class VatClassificationStore {
     }
 
     /**
-     * Dem Product ACTIVE theo ca code lan legacy tren
-     * products.vat_classification (Dot 3A chua sua products).
+     * Dem toan bo Product ACTIVE gom mau initial_product=true va san
+     * pham Merchant (Dot 3B Commit 2a, muc 5.2) theo ca code moi tren
+     * vat_classification_code lan legacy tren vat_classification cu
+     * trong giai doan chuyen doi; mot Product khop ca hai cot chi dem
+     * mot lan.
      */
     public long countActiveDependencies(String code, String legacyEnumCode) {
         // Ma VAT moi (legacy_enum_code NULL, vd TESST) khong duoc truyen
@@ -226,14 +229,15 @@ public class VatClassificationStore {
                 ? jdbc.queryForObject("""
                         SELECT count(*) FROM product_schema.products
                         WHERE status = 'ACTIVE'
-                          AND (upper(vat_classification_code) = upper(?)
-                               OR upper(vat_classification_code) = upper(?))
-                        """, Long.class, code, legacyEnumCode)
+                          AND (upper(vat_classification_code) IN (upper(?), upper(?))
+                               OR upper(vat_classification) IN (upper(?), upper(?)))
+                        """, Long.class, code, legacyEnumCode, code, legacyEnumCode)
                 : jdbc.queryForObject("""
                         SELECT count(*) FROM product_schema.products
                         WHERE status = 'ACTIVE'
-                          AND upper(vat_classification_code) = upper(?)
-                        """, Long.class, code);
+                          AND (upper(vat_classification_code) = upper(?)
+                               OR upper(vat_classification) = upper(?))
+                        """, Long.class, code, code);
         return count == null ? 0L : count;
     }
 
@@ -249,14 +253,26 @@ public class VatClassificationStore {
         }
         String placeholders = String.join(",", Collections.nCopies(distinct.size(), "?"));
         Map<String, Long> result = new HashMap<>();
+        List<Object> params = new ArrayList<>(distinct);
+        params.addAll(distinct);
         jdbc.query("""
-                SELECT upper(vat_classification_code) AS value, count(*) AS total
-                FROM product_schema.products
-                WHERE status = 'ACTIVE' AND upper(vat_classification_code) IN (%s)
-                GROUP BY upper(vat_classification_code)
-                """.formatted(placeholders), rs -> {
+                SELECT value, count(*) AS total FROM (
+                    SELECT upper(vat_classification_code) AS value
+                    FROM product_schema.products
+                    WHERE status = 'ACTIVE'
+                      AND upper(vat_classification_code) IN (%s)
+                    UNION ALL
+                    SELECT upper(vat_classification) AS value
+                    FROM product_schema.products
+                    WHERE status = 'ACTIVE'
+                      AND upper(vat_classification) IN (%s)
+                      AND upper(coalesce(vat_classification_code, ''))
+                          <> upper(vat_classification)
+                ) values_in_use
+                GROUP BY value
+                """.formatted(placeholders, placeholders), rs -> {
             result.put(rs.getString("value"), rs.getLong("total"));
-        }, distinct.toArray());
+        }, params.toArray());
         return result;
     }
 

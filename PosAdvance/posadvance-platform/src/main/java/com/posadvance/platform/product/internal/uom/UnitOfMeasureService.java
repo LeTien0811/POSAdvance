@@ -54,8 +54,12 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
     private final CurrentActorContextProvider actorProvider;
     private final OrganizationBranchApi branches;
 
-    /** Ma UOM tao moi toi da 24 ky tu toi khi Dot 3B noi products.unit_code. */
-    static final int NEW_CODE_MAX_LENGTH = 24;
+    /**
+     * Ma UOM tao moi toi da 32 ky tu (Dot 3B Commit 2a nang 24 -> 32
+     * sau khi base_uom_code varchar(32) va FK selling_unit_code da go
+     * o V5_143; ma SYSTEM moi van SYS_, ma Chuoi cam SYS_/trung SYSTEM).
+     */
+    static final int NEW_CODE_MAX_LENGTH = 32;
     /** Gioi han an toan danh sach chon duoc (selectable) cho 3B. */
     static final int SELECTABLE_LIMIT = 500;
 
@@ -643,11 +647,53 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
 
     // --- Merchant Read-Only Catalogue & Legacy Unmapped Units ---
 
+    /**
+     * GET /api/v1/units (Dot 3B Commit 2a mo khoa merchant_units):
+     * dropdown Product/Multi-UOM tra findActiveSelectableUomsForMerchant
+     * (SYSTEM ACTIVE + don vi rieng ACTIVE cua dung Chuoi Kinh Doanh
+     * trong WorkingContext). includeInactive=true giu duong lich su:
+     * SYSTEM moi trang thai + don vi rieng moi trang thai cua dung
+     * Chuoi. keyword/unitGroup loc literal tren danh sach da scope.
+     */
     @Transactional(readOnly = true)
     public List<UnitDto> listForMerchant(String keyword, String unitGroup, boolean includeInactive) {
-        requireMerchantContext();
-        String statusFilter = includeInactive ? null : "ACTIVE";
-        return store.searchUnits(keyword, unitGroup, statusFilter, 200, 0);
+        CurrentActorContext actor = requireMerchantContext();
+        return listSelectableForMerchant(actor.merchantId(), keyword, unitGroup, includeInactive);
+    }
+
+    /** Ban co header WorkingContext cua tab (GROUP chon Chuoi con, STORE cua Chuoi chu quan). */
+    @Transactional(readOnly = true)
+    public List<UnitDto> listForMerchant(String contextType, String contextId,
+            String keyword, String unitGroup, boolean includeInactive, String merchantId) {
+        UomWorkingContext ctx = resolveContext(contextType, contextId);
+        String targetMerchantId = ctx.isGroup() && ctx.merchantId() == null
+                ? resolveTargetMerchant(ctx, merchantId) : ctx.merchantId();
+        return listSelectableForMerchant(targetMerchantId, keyword, unitGroup, includeInactive);
+    }
+
+    private List<UnitDto> listSelectableForMerchant(String merchantId, String keyword,
+            String unitGroup, boolean includeInactive) {
+        List<UnitDto> units;
+        if (includeInactive) {
+            units = new ArrayList<>(store.searchUnits(null, null, null, SELECTABLE_LIMIT, 0));
+            units.addAll(store.searchMerchantUnits(
+                    merchantId, null, null, null, SELECTABLE_LIMIT, 0));
+        } else {
+            units = new ArrayList<>(findActiveSelectableUomsForMerchant(merchantId));
+        }
+        String needle = keyword == null || keyword.isBlank()
+                ? null : keyword.trim().toLowerCase(Locale.ROOT);
+        String group = unitGroup == null || unitGroup.isBlank()
+                ? null : unitGroup.trim().toUpperCase(Locale.ROOT);
+        return units.stream()
+                .filter(u -> group == null || group.equals(u.unitGroup()))
+                .filter(u -> needle == null
+                        || u.code().toLowerCase(Locale.ROOT).contains(needle)
+                        || u.displayName().toLowerCase(Locale.ROOT).contains(needle)
+                        || u.symbol().toLowerCase(Locale.ROOT).contains(needle)
+                        || (u.description() != null
+                                && u.description().toLowerCase(Locale.ROOT).contains(needle)))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -673,13 +719,17 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
         CurrentActorContext actor = requireMerchantWriteActor();
         Product product = requireOwnedProduct(actor.merchantId(), productId);
         String sellingCode = normalizeCode(cmd.sellingUnitCode());
-        UnitDto sellingUnit = requireActiveCanonicalUnit(sellingCode);
+        // Dot 3B: don vi rieng cua dung Chuoi cung chon duoc (khoa
+        // FOR SHARE + ACTIVE + dung pham vi, chong TOCTOU ngung dung).
+        UnitDto sellingUnit = lockAndValidateSelectableUom(
+                actor.merchantId(), sellingCode, false);
         String baseCode = product.getBaseUomCode() == null ? "" : product.getBaseUomCode().trim().toUpperCase(Locale.ROOT);
         if (sellingCode.equalsIgnoreCase(baseCode)) {
             throw new BusinessException("SELLING_UNIT_SAME_AS_BASE_UNIT", HttpStatus.BAD_REQUEST);
         }
         BigDecimal factor = validateConversionFactor(cmd.conversionFactor());
-        String source = resolveConversionSourceAndCheckCompatibility(baseCode, sellingUnit, factor);
+        String source = resolveConversionSourceAndCheckCompatibility(
+                actor.merchantId(), baseCode, sellingUnit, factor);
 
         if (store.existsConversion(actor.merchantId(), product.getProductId(), sellingCode)) {
             throw new BusinessException("DUPLICATE_PRODUCT_UNIT_CONVERSION", HttpStatus.CONFLICT);
@@ -711,12 +761,15 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
         BigDecimal nextFactor = cmd.conversionFactor() == null
                 ? existing.conversionFactor() : validateConversionFactor(cmd.conversionFactor());
 
-        UnitDto sellingUnit = store.findUnit(existing.sellingUnitCode())
+        UnitDto sellingUnit = findSummariesByCodes(actor.merchantId(),
+                List.of(existing.sellingUnitCode()))
+                .values().stream().findFirst()
                 .orElseThrow(() -> new BusinessException("UNIT_NOT_FOUND", HttpStatus.NOT_FOUND));
         if ("ACTIVE".equals(nextStatus) && !"ACTIVE".equals(sellingUnit.status())) {
             throw new BusinessException("UNIT_INACTIVE", HttpStatus.CONFLICT);
         }
-        resolveConversionSourceAndCheckCompatibility(existing.baseUnitCode(), sellingUnit, nextFactor);
+        resolveConversionSourceAndCheckCompatibility(
+                actor.merchantId(), existing.baseUnitCode(), sellingUnit, nextFactor);
 
         int updated = store.updateConversion(actor.merchantId(), product.getProductId(), conversionId,
                 cmd.version(), nextFactor, nextStatus, actor.membershipId());
@@ -733,8 +786,9 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
         CurrentActorContext actor = requireMerchantWriteActor();
         Product product = requireOwnedProduct(actor.merchantId(), productId);
         String code = normalizeCode(sellingUnitCode);
-        requireActiveCanonicalUnit(code);
-        if (salePrice == null || salePrice.signum() <= 0) {
+        lockAndValidateSelectableUom(actor.merchantId(), code, false);
+        // Gia 0 da cau hinh hop le, chi chan gia am/thieu.
+        if (salePrice == null || salePrice.signum() < 0) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
         if (!store.existsConversion(actor.merchantId(), product.getProductId(), code)) {
@@ -858,10 +912,14 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
         List<String> productIds = new ArrayList<>(products.keySet());
         List<String> baseCodes = products.values().stream()
                 .map(BaseUnitPriceInput::baseUnitCode)
-                .filter(c -> c != null && !c.isBlank())
+                .filter(code -> code != null && !code.isBlank())
                 .toList();
-        Map<String, UnitDto> unitMap = store.findUnitsByCodes(baseCodes);
-        Map<String, List<ProductUnitConversionDto>> convMap = store.listActiveConversionsBatch(merchantId, productIds);
+        // Tom tat don vi hai lop (SYSTEM + rieng dung Chuoi) cho dong
+        // base legacy chua co dong quy doi; dong quy doi ACTIVE gom ca
+        // dong base doc truc tiep tu product_unit_conversions.
+        Map<String, UnitDto> unitMap = findSummariesByCodes(merchantId, baseCodes);
+        Map<String, List<ProductUnitConversionDto>> convMap =
+                store.listActiveConversionsBatch(merchantId, productIds);
         Map<String, UnitOfMeasureStore.ExplicitSellingUnitPrice> priceMap =
                 store.findEffectiveSellingUnitPricesBatch(merchantId, storeId, productIds);
 
@@ -870,39 +928,80 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
             String productId = entry.getKey();
             BaseUnitPriceInput input = entry.getValue();
             String baseRaw = input.baseUnitCode() == null ? "" : input.baseUnitCode().trim();
-            UnitDto baseUnit = unitMap.get(baseRaw.toUpperCase(Locale.ROOT));
+            List<ProductUnitConversionDto> conversions =
+                    convMap.getOrDefault(productId, List.of());
+            boolean hasBaseRow = conversions.stream()
+                    .anyMatch(ProductUnitConversionDto::isBase);
             List<SellingUnitOptionDto> options = new ArrayList<>();
-            boolean basePriced = input.baseEffectivePrice() != null && input.baseEffectivePrice().signum() > 0;
-            options.add(new SellingUnitOptionDto(
-                    baseUnit != null ? baseUnit.code() : baseRaw,
-                    baseUnit != null ? baseUnit.displayName() : baseRaw,
-                    baseUnit != null ? baseUnit.symbol() : baseRaw,
-                    BigDecimal.ONE,
-                    true,
-                    baseUnit != null && baseUnit.allowFractional(),
-                    baseUnit != null ? baseUnit.decimalPrecision() : 0,
-                    input.baseEffectivePrice(),
-                    input.baseCurrencyCode() == null ? "VND" : input.baseCurrencyCode(),
-                    basePriced,
-                    null,
-                    null));
-            for (ProductUnitConversionDto conv : convMap.getOrDefault(productId, List.of())) {
+            java.util.Set<String> seenCodes = new java.util.HashSet<>();
+            if (!hasBaseRow) {
+                // Legacy chua backfill dong base: ghep tu baseUnitCode
+                // dau vao (duong duy nhat con ghep o Java). Co dong
+                // base that thi doc truc tiep o vong lap duoi, khong
+                // nhan doi don vi co so.
+                UnitDto baseUnit = unitMap.get(baseRaw.toUpperCase(Locale.ROOT));
+                options.add(new SellingUnitOptionDto(
+                        baseUnit != null ? baseUnit.code() : baseRaw,
+                        baseUnit != null ? baseUnit.displayName() : baseRaw,
+                        baseUnit != null ? baseUnit.symbol() : baseRaw,
+                        BigDecimal.ONE,
+                        true,
+                        baseUnit != null && baseUnit.allowFractional(),
+                        baseUnit != null ? baseUnit.decimalPrecision() : 0,
+                        input.baseEffectivePrice(),
+                        input.baseCurrencyCode() == null ? "VND" : input.baseCurrencyCode(),
+                        input.baseEffectivePrice() != null,
+                        null,
+                        null));
+                seenCodes.add(baseRaw.toUpperCase(Locale.ROOT));
+            }
+            for (ProductUnitConversionDto conv : conversions) {
+                if (!seenCodes.add(conv.sellingUnitCode().toUpperCase(Locale.ROOT))) {
+                    continue;
+                }
+                if (conv.isBase()) {
+                    options.add(new SellingUnitOptionDto(
+                            conv.sellingUnitCode(),
+                            conv.sellingUnitName() != null
+                                    ? conv.sellingUnitName() : conv.sellingUnitCode(),
+                            conv.sellingUnitSymbol() != null
+                                    ? conv.sellingUnitSymbol() : conv.sellingUnitCode(),
+                            BigDecimal.ONE,
+                            true,
+                            conv.allowFractional(),
+                            conv.decimalPrecision(),
+                            input.baseEffectivePrice(),
+                            input.baseCurrencyCode() == null
+                                    ? "VND" : input.baseCurrencyCode(),
+                            input.baseEffectivePrice() != null,
+                            conv.id(),
+                            conv.version()));
+                    continue;
+                }
                 UnitOfMeasureStore.ExplicitSellingUnitPrice explicit =
                         priceMap.get(productId + "::" + conv.sellingUnitCode());
                 options.add(new SellingUnitOptionDto(
                         conv.sellingUnitCode(),
-                        conv.sellingUnitName(),
-                        conv.sellingUnitSymbol(),
+                        conv.sellingUnitName() != null
+                                ? conv.sellingUnitName() : conv.sellingUnitCode(),
+                        conv.sellingUnitSymbol() != null
+                                ? conv.sellingUnitSymbol() : conv.sellingUnitCode(),
                         conv.conversionFactor(),
                         false,
                         conv.allowFractional(),
                         conv.decimalPrecision(),
                         explicit != null ? explicit.salePrice() : null,
-                        explicit != null ? explicit.currencyCode() : (input.baseCurrencyCode() == null ? "VND" : input.baseCurrencyCode()),
-                        explicit != null && explicit.salePrice() != null && explicit.salePrice().signum() > 0,
+                        explicit != null ? explicit.currencyCode()
+                                : (input.baseCurrencyCode() == null
+                                        ? "VND" : input.baseCurrencyCode()),
+                        explicit != null && explicit.salePrice() != null,
                         conv.id(),
                         conv.version()));
             }
+            // Dong base luon dung dau danh sach POS.
+            options.sort(java.util.Comparator
+                    .comparing(SellingUnitOptionDto::isBaseUnit).reversed()
+                    .thenComparing(SellingUnitOptionDto::conversionFactor));
             result.put(productId, options);
         }
         return result;
@@ -920,30 +1019,47 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
         String requested = (requestedSellingUnitCode == null || requestedSellingUnitCode.isBlank())
                 ? normalizedBase
                 : requestedSellingUnitCode.trim();
+        String sellingCode = requested.toUpperCase(Locale.ROOT);
 
-        boolean isBase = requested.equalsIgnoreCase(normalizedBase);
-        if (isBase) {
-            store.findUnit(normalizedBase.toUpperCase(Locale.ROOT))
-                    .ifPresent(u -> validateQuantityPrecision(sellingQuantity, u));
-            BigDecimal baseQty = sellingQuantity.setScale(4, RoundingMode.UNNECESSARY);
-            return new CheckoutUnitResolution(
-                    normalizedBase, normalizedBase, sellingQuantity, BigDecimal.ONE, baseQty,
-                    true, null, null, null, null);
+        // Doc dong quy doi ACTIVE truc tiep (gom dong base is_base=true
+        // va don vi rieng cua Chuoi); khong tu ghep don vi co so o Java
+        // khi dong base that ton tai.
+        Optional<ProductUnitConversionDto> conversion = sellingCode.isBlank()
+                ? Optional.empty()
+                : store.findActiveConversionBySellingUnit(merchantId, productId, sellingCode);
+        boolean isBase = conversion.map(ProductUnitConversionDto::isBase)
+                .orElseGet(() -> requested.equalsIgnoreCase(normalizedBase));
+        UnitDto sellingUnit = findSummariesByCodes(merchantId, List.of(sellingCode))
+                .values().stream().findFirst().orElse(null);
+        if (sellingUnit != null) {
+            validateQuantityPrecision(sellingQuantity, sellingUnit);
         }
 
-        String sellingCode = requested.toUpperCase(Locale.ROOT);
-        ProductUnitConversionDto conv = store.findActiveConversionBySellingUnit(merchantId, productId, sellingCode)
-                .orElseThrow(() -> new BusinessException("INVALID_SELLING_UNIT", HttpStatus.BAD_REQUEST));
-        UnitDto sellingUnit = store.findUnit(sellingCode)
-                .orElseThrow(() -> new BusinessException("UNIT_NOT_FOUND", HttpStatus.BAD_REQUEST));
-        validateQuantityPrecision(sellingQuantity, sellingUnit);
+        if (isBase) {
+            BigDecimal baseQty = sellingQuantity.setScale(4, RoundingMode.UNNECESSARY);
+            return new CheckoutUnitResolution(
+                    normalizedBase,
+                    conversion.map(ProductUnitConversionDto::sellingUnitCode)
+                            .orElse(normalizedBase),
+                    sellingQuantity, BigDecimal.ONE, baseQty,
+                    true,
+                    conversion.map(ProductUnitConversionDto::id).orElse(null),
+                    conversion.map(ProductUnitConversionDto::version).orElse(null),
+                    null, null);
+        }
 
+        ProductUnitConversionDto conv = conversion
+                .orElseThrow(() -> new BusinessException("INVALID_SELLING_UNIT", HttpStatus.BAD_REQUEST));
+        if (sellingUnit == null) {
+            throw new BusinessException("UNIT_NOT_FOUND", HttpStatus.BAD_REQUEST);
+        }
         BigDecimal baseQuantity = sellingQuantity.multiply(conv.conversionFactor());
         if (baseQuantity.signum() <= 0 || baseQuantity.compareTo(MAX_BASE_QUANTITY) > 0) {
             throw new BusinessException("QUANTITY_OVERFLOW", HttpStatus.BAD_REQUEST);
         }
         BigDecimal scaledBaseQty = baseQuantity.setScale(4, RoundingMode.HALF_UP);
-        // Không tự nhân giá cơ sở: bắt buộc có giá tường minh cho đơn vị bán khác base unit.
+        // Khong tu nhan gia co so: bat buoc co gia tuong minh cho don
+        // vi ban khac base unit (gia 0 da cau hinh van hop le).
         UnitOfMeasureStore.ExplicitSellingUnitPrice explicitPrice = store
                 .findEffectiveSellingUnitPrice(merchantId, storeId, productId, sellingCode)
                 .orElseThrow(() -> new BusinessException("PRICE_NOT_CONFIGURED", HttpStatus.CONFLICT));
@@ -967,8 +1083,10 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
     }
 
     private String resolveConversionSourceAndCheckCompatibility(
-            String baseUnitCode, UnitDto sellingUnit, BigDecimal factor) {
-        Optional<UnitDto> baseOpt = store.findUnit(baseUnitCode.toUpperCase(Locale.ROOT));
+            String merchantId, String baseUnitCode, UnitDto sellingUnit, BigDecimal factor) {
+        Optional<UnitDto> baseOpt = findSummariesByCodes(merchantId,
+                List.of(baseUnitCode.toUpperCase(Locale.ROOT)))
+                .values().stream().findFirst();
         if (baseOpt.isEmpty()) {
             // Đơn vị cơ sở legacy chưa chuẩn hóa: chỉ cho phép đóng gói PACKAGING/COUNT và không tự ánh xạ đo lường.
             if (PHYSICAL_DIMENSIONS.contains(sellingUnit.unitGroup())) {

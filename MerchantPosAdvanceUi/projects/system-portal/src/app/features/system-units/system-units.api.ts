@@ -163,7 +163,7 @@ export function describeSystemUnitError(error: unknown): string {
     case 'UOM_CODE_SYS_PREFIX_REQUIRED':
       return 'Mã đơn vị hệ thống phải bắt đầu bằng SYS_ (400).';
     case 'UOM_CODE_TOO_LONG':
-      return 'Mã đơn vị tạo mới tối đa 24 ký tự (400).';
+      return 'Mã đơn vị tạo mới tối đa 32 ký tự (400).';
     case 'UOM_CODE_ALREADY_EXISTS':
       return 'Mã đơn vị đã tồn tại (409). Chọn mã SYS_ khác.';
     case 'INCOMPATIBLE_UNIT_DIMENSION':

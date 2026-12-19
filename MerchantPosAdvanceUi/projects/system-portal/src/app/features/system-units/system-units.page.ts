@@ -21,7 +21,7 @@ import {
   unitDependencyBreakdown,
 } from './system-units.api';
 
-export const SYSTEM_UNIT_CODE_MAX = 24;
+export const SYSTEM_UNIT_CODE_MAX = 32;
 export const SYSTEM_UNIT_NAME_MAX = 120;
 export const SYSTEM_UNIT_SYMBOL_MAX = 24;
 export const SYSTEM_UNIT_REASON_MAX = 500;

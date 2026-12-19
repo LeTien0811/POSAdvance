@@ -84,7 +84,7 @@ describe('systemUnitAccess and validation', () => {
     expect(systemUnitAccess([])).toEqual({ canRead: false, canManage: false });
   });
 
-  it('requires SYS_ prefix max 24 on create and precision rule', () => {
+  it('requires SYS_ prefix max 32 on create and precision rule', () => {
     const base = {
       displayName: 'Két', symbol: 'két', allowFractional: false,
       decimalPrecision: 0, reason: 'Lý do',
@@ -92,7 +92,11 @@ describe('systemUnitAccess and validation', () => {
     expect(validateSystemUnitForm({ ...base, creating: true, code: 'KET' }))
       .toContain('SYS_');
     expect(validateSystemUnitForm({ ...base, creating: true, code: 'SYS_' + 'A'.repeat(21) }))
-      .toContain('24');
+      .toBe('');
+    expect(validateSystemUnitForm({ ...base, creating: true, code: 'SYS_' + 'A'.repeat(28) }))
+      .toBe('');
+    expect(validateSystemUnitForm({ ...base, creating: true, code: 'SYS_' + 'A'.repeat(29) }))
+      .toContain('32');
     expect(validateSystemUnitForm({
       ...base, creating: true, code: 'SYS_KET', decimalPrecision: 2,
     })).toContain('thập phân');

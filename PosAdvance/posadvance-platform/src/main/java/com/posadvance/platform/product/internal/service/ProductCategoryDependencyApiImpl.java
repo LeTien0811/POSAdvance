@@ -135,13 +135,9 @@ public class ProductCategoryDependencyApiImpl implements ProductCategoryDependen
                 ORDER BY a.product_categories_assignment_id ASC
                 FOR UPDATE
                 """, String.class, from);
-        List<String> lockedTemplates = jdbcTemplate.queryForList("""
-                SELECT t.template_id
-                FROM product_schema.product_templates t
-                WHERE t.category_id = ?
-                ORDER BY t.template_id ASC
-                FOR UPDATE
-                """, String.class, from);
+        // Dot 3B Commit 2a: mot nguon products (mau initial_product
+        // da hop nhat o V5_143, assignment canonical da tao); khong
+        // con nhanh product_templates trong count/preview/replace.
         // Khử trùng: Product/Chuỗi Kinh Doanh đã có dòng ở đích thì xóa
         // dòng nguồn thay vì tạo dòng trùng (unique merchant+category).
         jdbcTemplate.update("""
@@ -161,16 +157,7 @@ public class ProductCategoryDependencyApiImpl implements ProductCategoryDependen
                 SET category_id = ?, updated_at = LOCALTIMESTAMP
                 WHERE category_id = ?
                 """, to, from);
-        int movedTemplates = jdbcTemplate.update("""
-                UPDATE product_schema.product_templates
-                SET category_id = ?, updated_at = LOCALTIMESTAMP
-                WHERE category_id = ?
-                """, to, from);
-        if (movedTemplates != lockedTemplates.size()) {
-            throw new BusinessException(
-                    "CATEGORY_REPLACEMENT_INCOMPLETE", HttpStatus.CONFLICT);
-        }
-        return new SystemCategoryReassignment(lockedProducts.size(), movedTemplates);
+        return new SystemCategoryReassignment(lockedProducts.size(), 0);
     }
 
     @Override

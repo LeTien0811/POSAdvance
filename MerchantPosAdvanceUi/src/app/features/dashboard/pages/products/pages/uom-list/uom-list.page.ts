@@ -44,15 +44,15 @@ import {
   uomDependencyBreakdown,
 } from './uom-list.api';
 
-/** Giới hạn form khớp Backend/DB Đợt 3A: mã mới tối đa 24 ký tự. */
-export const MERCHANT_UOM_CODE_MAX = 24;
+/** Giới hạn form khớp Backend Đợt 3B Commit 2a: mã mới tối đa 32 ký tự. */
+export const MERCHANT_UOM_CODE_MAX = 32;
 export const MERCHANT_UOM_NAME_MAX = 120;
 export const MERCHANT_UOM_SYMBOL_MAX = 24;
 export const MERCHANT_UOM_REASON_MAX = 500;
 
 /**
  * Validate form tạo/sửa đơn vị riêng phía FE (Backend chốt lại):
- * mã mới cấm tiền tố SYS_ không phân biệt hoa/thường, tối đa 24 ký
+ * mã mới cấm tiền tố SYS_ không phân biệt hoa/thường, tối đa 32 ký
  * tự; sửa không xét mã vì mã bất biến. Số chữ số thập phân 0..4 và
  * chỉ > 0 khi cho phép số thập phân. Trả rỗng khi hợp lệ.
  */

@@ -93,13 +93,15 @@ describe('validateMerchantUomForm', () => {
     unitGroup: 'PACKAGING', decimalPrecision: 0, allowFractional: false,
   };
 
-  it('blocks SYS_ prefix and code longer than 24 on create', () => {
+  it('blocks SYS_ prefix and code longer than 32 on create, allows 25-32', () => {
     expect(validateMerchantUomForm({ ...base, code: 'SYS_KET' }))
       .toContain('SYS_');
     expect(validateMerchantUomForm({ ...base, code: 'sys_ket' }))
       .toContain('SYS_');
-    expect(validateMerchantUomForm({ ...base, code: 'A'.repeat(25) }))
-      .toContain('24');
+    expect(validateMerchantUomForm({ ...base, code: 'A'.repeat(25) })).toBe('');
+    expect(validateMerchantUomForm({ ...base, code: 'A'.repeat(32) })).toBe('');
+    expect(validateMerchantUomForm({ ...base, code: 'A'.repeat(33) }))
+      .toContain('32');
     expect(validateMerchantUomForm(base)).toBe('');
     expect(validateMerchantUomForm({ ...base, creating: false, code: 'SYS_KET' }))
       .toBe('');

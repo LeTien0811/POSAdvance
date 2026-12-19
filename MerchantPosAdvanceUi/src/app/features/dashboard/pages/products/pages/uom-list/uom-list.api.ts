@@ -166,7 +166,7 @@ export function describeUomError(error: unknown): string {
     case 'UOM_CODE_SYS_PREFIX_FORBIDDEN':
       return 'Mã đơn vị của Chuỗi Kinh Doanh không được bắt đầu bằng SYS_ (tiền tố dành cho hệ thống) (400).';
     case 'UOM_CODE_TOO_LONG':
-      return 'Mã đơn vị tạo mới tối đa 24 ký tự (400).';
+      return 'Mã đơn vị tạo mới tối đa 32 ký tự (400).';
     case 'UOM_CODE_ALREADY_EXISTS':
       return 'Mã đơn vị đã tồn tại hoặc trùng mã hệ thống (409). Chọn mã khác.';
     case 'UOM_SYSTEM_READ_ONLY':

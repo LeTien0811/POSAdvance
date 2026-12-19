@@ -1,5 +1,7 @@
 package com.posadvance.platform.product.internal.uom;
 
+import com.posadvance.platform.inventory.api.InventoryTransactionQueryApi;
+import com.posadvance.platform.order.api.OrderTransactionQueryApi;
 import com.posadvance.platform.product.api.UnitOfMeasureApi.ProductUnitConversionDto;
 import com.posadvance.platform.product.api.UnitOfMeasureApi.UnitDependencySummary;
 import com.posadvance.platform.product.api.UnitOfMeasureApi.UnitDto;
@@ -31,6 +33,12 @@ import java.util.UUID;
 public class UnitOfMeasureStore {
 
     private final JdbcTemplate jdbc;
+    // Dot 3B Commit 2a: giao dich order/inventory qua Java Query API
+    // cua module so huu, khong query cheo order_schema/catalog_schema
+    // tu product nua (tru store setting/price tuong minh von thuoc
+    // catalog product).
+    private final OrderTransactionQueryApi orderTransactions;
+    private final InventoryTransactionQueryApi inventoryTransactions;
 
     private static final String SYSTEM_COLUMNS = """
             code, display_name, symbol, unit_group, status, decimal_precision, allow_fractional,
@@ -201,15 +209,19 @@ public class UnitOfMeasureStore {
                 """, status, actorSubject, now, code, expectedVersion);
     }
 
+    /**
+     * Phu thuoc don vi SYSTEM (Dot 3B Commit 2a, muc 5.2): dem toan bo
+     * Product ACTIVE gom mau initial_product=true va san pham Merchant
+     * theo base_uom_code, cong dong quy doi ACTIVE lien quan; dong don
+     * hang qua OrderTransactionQueryApi (chi so tong hop).
+     */
     public UnitDependencySummary unitDependencies(String code) {
         long productBase = queryCount(
-                "SELECT count(*) FROM product_schema.products WHERE upper(base_uom_code) = ?", code);
+                "SELECT count(*) FROM product_schema.products WHERE status = 'ACTIVE' AND upper(base_uom_code) = ?", code);
         long convCount = queryCount(
-                "SELECT count(*) FROM product_schema.product_unit_conversions WHERE upper(selling_unit_code) = ? OR upper(base_unit_code) = ?",
+                "SELECT count(*) FROM product_schema.product_unit_conversions WHERE status = 'ACTIVE' AND (upper(selling_unit_code) = ? OR upper(base_unit_code) = ?)",
                 code, code);
-        long orderCount = queryCount(
-                "SELECT count(*) FROM order_schema.order_items WHERE upper(base_unit) = ? OR upper(COALESCE(selling_unit, '')) = ?",
-                code, code);
+        long orderCount = orderTransactions.countOrderItemsByUnitCode(null, code);
         return new UnitDependencySummary(code, productBase, convCount, orderCount,
                 (productBase + convCount + orderCount) > 0);
     }
@@ -395,25 +407,27 @@ public class UnitOfMeasureStore {
     }
 
     /**
-     * Phu thuoc don vi rieng loc dung Merchant: Product co so qua
-     * assignment + quy doi cua Merchant. Nhanh dong don hang chua dem
-     * truoc Dot 3B (OrderItem chua luu nguon Merchant cua ma rieng);
-     * orderItemCount tra 0 va ghi ro o UnitOfMeasureApi.
+     * Phu thuoc don vi rieng loc dung Merchant (Dot 3B Commit 2a):
+     * Product ACTIVE co so qua assignment + dong quy doi ACTIVE cua
+     * Merchant + dong don hang cua dung Merchant qua
+     * OrderTransactionQueryApi (dong gioi han orderItemCount=0 cua
+     * Dot 3A; cung ma rieng o Merchant khac khong chan cheo).
      */
     public UnitDependencySummary merchantUnitDependencies(String merchantId, String code) {
         long productBase = queryCount("""
                 SELECT count(*) FROM product_schema.products p
                 JOIN product_schema.merchant_product_assignment mpa
                   ON mpa.product_id = p.product_id AND mpa.merchant_id = ?
-                WHERE upper(p.base_uom_code) = ?
+                WHERE p.status = 'ACTIVE' AND upper(p.base_uom_code) = ?
                 """, merchantId, code);
         long convCount = queryCount("""
                 SELECT count(*) FROM product_schema.product_unit_conversions
-                WHERE merchant_id = ?
+                WHERE merchant_id = ? AND status = 'ACTIVE'
                   AND (upper(selling_unit_code) = ? OR upper(base_unit_code) = ?)
                 """, merchantId, code, code);
-        return new UnitDependencySummary(code, productBase, convCount, 0L,
-                (productBase + convCount) > 0);
+        long orderCount = orderTransactions.countOrderItemsByUnitCode(merchantId, code);
+        return new UnitDependencySummary(code, productBase, convCount, orderCount,
+                (productBase + convCount + orderCount) > 0);
     }
 
     /** Ma SYSTEM dang co phu thuoc (mot query cho ca trang, tranh N+1). */
@@ -432,15 +446,15 @@ public class UnitOfMeasureStore {
         params.addAll(distinct);
         List<String> rows = jdbc.queryForList("""
                 SELECT DISTINCT upper(base_uom_code) FROM product_schema.products
-                WHERE upper(base_uom_code) IN (%s)
+                WHERE status = 'ACTIVE' AND upper(base_uom_code) IN (%s)
                 UNION
                 SELECT DISTINCT upper(selling_unit_code)
                 FROM product_schema.product_unit_conversions
-                WHERE upper(selling_unit_code) IN (%s)
+                WHERE status = 'ACTIVE' AND upper(selling_unit_code) IN (%s)
                 UNION
                 SELECT DISTINCT upper(base_unit_code)
                 FROM product_schema.product_unit_conversions
-                WHERE upper(base_unit_code) IN (%s)
+                WHERE status = 'ACTIVE' AND upper(base_unit_code) IN (%s)
                 """.formatted(placeholders, placeholders, placeholders),
                 String.class, mergeParams(params, distinct));
         return new java.util.HashSet<>(rows);
@@ -475,15 +489,17 @@ public class UnitOfMeasureStore {
                 SELECT DISTINCT upper(p.base_uom_code) FROM product_schema.products p
                 JOIN product_schema.merchant_product_assignment mpa
                   ON mpa.product_id = p.product_id AND mpa.merchant_id = ?
-                WHERE upper(p.base_uom_code) IN (%s)
+                WHERE p.status = 'ACTIVE' AND upper(p.base_uom_code) IN (%s)
                 UNION
                 SELECT DISTINCT upper(selling_unit_code)
                 FROM product_schema.product_unit_conversions
-                WHERE merchant_id = ? AND upper(selling_unit_code) IN (%s)
+                WHERE merchant_id = ? AND status = 'ACTIVE'
+                  AND upper(selling_unit_code) IN (%s)
                 UNION
                 SELECT DISTINCT upper(base_unit_code)
                 FROM product_schema.product_unit_conversions
-                WHERE merchant_id = ? AND upper(base_unit_code) IN (%s)
+                WHERE merchant_id = ? AND status = 'ACTIVE'
+                  AND upper(base_unit_code) IN (%s)
                 """.formatted(placeholders, placeholders, placeholders),
                 String.class, params.toArray());
         return new java.util.HashSet<>(rows);
@@ -510,16 +526,40 @@ public class UnitOfMeasureStore {
     public List<ProductUnitConversionDto> listConversions(String merchantId, String productId, boolean activeOnly) {
         String sql = """
                 SELECT c.id, c.merchant_id, c.product_id, c.selling_unit_code,
-                       u.display_name, u.symbol, u.unit_group, u.decimal_precision, u.allow_fractional,
+                       coalesce(u.display_name, mu.display_name) AS display_name,
+                       coalesce(u.symbol, mu.symbol) AS symbol,
+                       coalesce(u.unit_group, mu.unit_group) AS unit_group,
+                       coalesce(u.decimal_precision, mu.decimal_precision, 0) AS decimal_precision,
+                       coalesce(u.allow_fractional, mu.allow_fractional, false) AS allow_fractional,
                        c.base_unit_code, c.conversion_factor, c.conversion_source, c.status, c.version, c.updated_at,
-                       EXISTS (SELECT 1 FROM order_schema.order_items oi WHERE oi.unit_conversion_id = c.id) AS ref_orders
+                       c.is_base, c.barcode,
+                       false AS ref_orders
                 FROM product_schema.product_unit_conversions c
-                JOIN product_schema.units_of_measure u ON u.code = c.selling_unit_code
+                LEFT JOIN product_schema.units_of_measure u ON u.code = c.selling_unit_code
+                LEFT JOIN product_schema.merchant_units mu
+                       ON mu.merchant_id = c.merchant_id AND mu.code = c.selling_unit_code
                 WHERE c.merchant_id = ? AND c.product_id = ?
                 """ + (activeOnly ? " AND c.status = 'ACTIVE' " : "") + """
                 ORDER BY c.conversion_factor ASC, c.selling_unit_code ASC
                 """;
-        return jdbc.query(sql, (rs, rowNum) -> mapConversion(rs), merchantId, productId);
+        return enrichReferencedByOrders(
+                jdbc.query(sql, (rs, rowNum) -> mapConversion(rs), merchantId, productId));
+    }
+
+    /** referencedByOrders theo lo qua Order API (mot query, guard rong). */
+    private List<ProductUnitConversionDto> enrichReferencedByOrders(
+            List<ProductUnitConversionDto> rows) {
+        if (rows.isEmpty()) {
+            return rows;
+        }
+        java.util.Set<UUID> referenced = orderTransactions.findReferencedConversionIds(
+                rows.stream().map(ProductUnitConversionDto::id).toList());
+        if (referenced.isEmpty()) {
+            return rows;
+        }
+        return rows.stream()
+                .map(r -> referenced.contains(r.id()) ? r.withReferencedByOrders(true) : r)
+                .toList();
     }
 
     public Map<String, List<ProductUnitConversionDto>> listActiveConversionsBatch(
@@ -534,12 +574,19 @@ public class UnitOfMeasureStore {
         params.addAll(ids);
         String sql = """
                 SELECT c.id, c.merchant_id, c.product_id, c.selling_unit_code,
-                       u.display_name, u.symbol, u.unit_group, u.decimal_precision, u.allow_fractional,
+                       coalesce(u.display_name, mu.display_name) AS display_name,
+                       coalesce(u.symbol, mu.symbol) AS symbol,
+                       coalesce(u.unit_group, mu.unit_group) AS unit_group,
+                       coalesce(u.decimal_precision, mu.decimal_precision, 0) AS decimal_precision,
+                       coalesce(u.allow_fractional, mu.allow_fractional, false) AS allow_fractional,
                        c.base_unit_code, c.conversion_factor, c.conversion_source, c.status, c.version, c.updated_at,
+                       c.is_base, c.barcode,
                        false AS ref_orders
                 FROM product_schema.product_unit_conversions c
-                JOIN product_schema.units_of_measure u ON u.code = c.selling_unit_code
-                WHERE c.merchant_id = ? AND c.status = 'ACTIVE' AND NOT c.is_base AND c.product_id IN (%s)
+                LEFT JOIN product_schema.units_of_measure u ON u.code = c.selling_unit_code
+                LEFT JOIN product_schema.merchant_units mu
+                       ON mu.merchant_id = c.merchant_id AND mu.code = c.selling_unit_code
+                WHERE c.merchant_id = ? AND c.status = 'ACTIVE' AND c.product_id IN (%s)
                 ORDER BY c.conversion_factor ASC, c.selling_unit_code ASC
                 """.formatted(placeholders);
         List<ProductUnitConversionDto> rows = jdbc.query(sql, (rs, rowNum) -> mapConversion(rs), params.toArray());
@@ -553,26 +600,40 @@ public class UnitOfMeasureStore {
     public Optional<ProductUnitConversionDto> findConversionById(String merchantId, String productId, UUID id) {
         List<ProductUnitConversionDto> rows = jdbc.query("""
                 SELECT c.id, c.merchant_id, c.product_id, c.selling_unit_code,
-                       u.display_name, u.symbol, u.unit_group, u.decimal_precision, u.allow_fractional,
+                       coalesce(u.display_name, mu.display_name) AS display_name,
+                       coalesce(u.symbol, mu.symbol) AS symbol,
+                       coalesce(u.unit_group, mu.unit_group) AS unit_group,
+                       coalesce(u.decimal_precision, mu.decimal_precision, 0) AS decimal_precision,
+                       coalesce(u.allow_fractional, mu.allow_fractional, false) AS allow_fractional,
                        c.base_unit_code, c.conversion_factor, c.conversion_source, c.status, c.version, c.updated_at,
-                       EXISTS (SELECT 1 FROM order_schema.order_items oi WHERE oi.unit_conversion_id = c.id) AS ref_orders
+                       c.is_base, c.barcode,
+                       false AS ref_orders
                 FROM product_schema.product_unit_conversions c
-                JOIN product_schema.units_of_measure u ON u.code = c.selling_unit_code
+                LEFT JOIN product_schema.units_of_measure u ON u.code = c.selling_unit_code
+                LEFT JOIN product_schema.merchant_units mu
+                       ON mu.merchant_id = c.merchant_id AND mu.code = c.selling_unit_code
                 WHERE c.merchant_id = ? AND c.product_id = ? AND c.id = ?
                 """, (rs, rowNum) -> mapConversion(rs), merchantId, productId, id);
-        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
+        return enrichReferencedByOrders(rows).stream().findFirst();
     }
 
     public Optional<ProductUnitConversionDto> findActiveConversionBySellingUnit(
             String merchantId, String productId, String sellingUnitCode) {
         List<ProductUnitConversionDto> rows = jdbc.query("""
                 SELECT c.id, c.merchant_id, c.product_id, c.selling_unit_code,
-                       u.display_name, u.symbol, u.unit_group, u.decimal_precision, u.allow_fractional,
+                       coalesce(u.display_name, mu.display_name) AS display_name,
+                       coalesce(u.symbol, mu.symbol) AS symbol,
+                       coalesce(u.unit_group, mu.unit_group) AS unit_group,
+                       coalesce(u.decimal_precision, mu.decimal_precision, 0) AS decimal_precision,
+                       coalesce(u.allow_fractional, mu.allow_fractional, false) AS allow_fractional,
                        c.base_unit_code, c.conversion_factor, c.conversion_source, c.status, c.version, c.updated_at,
+                       c.is_base, c.barcode,
                        false AS ref_orders
                 FROM product_schema.product_unit_conversions c
-                JOIN product_schema.units_of_measure u ON u.code = c.selling_unit_code
-                WHERE c.merchant_id = ? AND c.product_id = ? AND c.selling_unit_code = ? AND c.status = 'ACTIVE' AND NOT c.is_base
+                LEFT JOIN product_schema.units_of_measure u ON u.code = c.selling_unit_code
+                LEFT JOIN product_schema.merchant_units mu
+                       ON mu.merchant_id = c.merchant_id AND mu.code = c.selling_unit_code
+                WHERE c.merchant_id = ? AND c.product_id = ? AND c.selling_unit_code = ? AND c.status = 'ACTIVE'
                 """, (rs, rowNum) -> mapConversion(rs), merchantId, productId, sellingUnitCode);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
     }
@@ -810,26 +871,15 @@ public class UnitOfMeasureStore {
         }
     }
 
+    /**
+     * Phu thuoc giao dich cua Product qua EXISTS/COUNT API cua
+     * order/inventory (Dot 3B Commit 2a), khong query cheo schema.
+     */
     public ProductDependencyCounts productDependencies(String merchantId, String productId) {
-        long orders = queryCount("""
-                SELECT count(*) FROM order_schema.order_items oi
-                JOIN order_schema.orders o ON o.id = oi.order_id
-                WHERE o.merchant_id = ? AND oi.merchant_product_id = ?
-                """, merchantId, productId);
-        long invBalances = queryCount("""
-                SELECT count(*) FROM catalog_schema.inventory_balances
-                WHERE merchant_id = ? AND merchant_product_id = ? AND on_hand_qty <> 0
-                """, merchantId, productId);
-        long invMovements = queryCount("""
-                SELECT count(*) FROM catalog_schema.inventory_movements
-                WHERE merchant_id = ? AND merchant_product_id = ?
-                """, merchantId, productId);
-        long serviceTasks = queryCount("""
-                SELECT count(*) FROM order_schema.service_tasks st
-                JOIN order_schema.order_items oi ON oi.order_id = st.order_id
-                WHERE st.merchant_id = ? AND oi.merchant_product_id = ?
-                """, merchantId, productId);
-        return new ProductDependencyCounts(orders, invBalances + invMovements, serviceTasks);
+        long orders = orderTransactions.countOrderItemsForProduct(merchantId, productId);
+        long inventory = inventoryTransactions.countInventoryDependencies(merchantId, productId);
+        long serviceTasks = orderTransactions.countServiceTasksForProduct(merchantId, productId);
+        return new ProductDependencyCounts(orders, inventory, serviceTasks);
     }
 
     private ProductUnitConversionDto mapConversion(ResultSet rs) throws SQLException {
@@ -849,7 +899,9 @@ public class UnitOfMeasureStore {
                 rs.getString("status"),
                 rs.getLong("version"),
                 rs.getBoolean("ref_orders"),
-                toOffset(rs, "updated_at"));
+                toOffset(rs, "updated_at"),
+                rs.getBoolean("is_base"),
+                rs.getString("barcode"));
     }
 
     private long queryCount(String sql, Object... args) {

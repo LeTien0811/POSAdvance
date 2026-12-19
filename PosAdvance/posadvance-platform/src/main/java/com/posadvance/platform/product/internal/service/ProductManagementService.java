@@ -181,9 +181,16 @@ public class ProductManagementService {
             params.add(status.trim().toUpperCase(Locale.ROOT));
         }
         if (categoryId != null && !categoryId.isBlank() && !"ALL".equalsIgnoreCase(categoryId.trim())) {
+            // Đường đọc danh sách: validate phạm vi không khóa là đủ
+            // (khóa FOR SHARE chỉ ở tạo/sửa/adopt, Commit 2a).
             categoryQueryApi.validateCategoryAccess(categoryId.trim(), merchantId);
-            // Ranh giới module: lọc theo Category qua Projection API của Category,
-            // không join schema Category trong SQL của Product.
+            // GET /api/v1/products?categoryId= lọc trên assignment
+            // canonical ProductCategoryAssignment qua Projection API của
+            // Category (Commit 2a xác nhận: không đọc mirror
+            // merchant_products.category_id, không secondaryCategoryIds);
+            // count tổng và trang dùng cùng where/params bên dưới nên
+            // phân trang/tổng số nhất quán cho modal Phương án C.
+            // Ranh giới module: không join schema Category trong SQL Product.
             List<String> categoryProductIds = categoryAssignmentQueryApi.getByCategoryId(categoryId.trim())
                     .stream().map(a -> a.productId()).distinct().toList();
             if (categoryProductIds.isEmpty()) {

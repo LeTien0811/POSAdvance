@@ -1,6 +1,7 @@
 package com.posadvance.platform.product.internal.service;
 
 import com.posadvance.platform.catalog.api.product.ProductPricingInitializationApi;
+import com.posadvance.platform.category.api.CategoryQueryApi;
 import com.posadvance.platform.category.api.ProductCategoryAssignmentQueryApi;
 import com.posadvance.platform.category.api.ProductCategoryAssignmentWriteApi;
 import com.posadvance.platform.common.context.CurrentActorContext;
@@ -36,6 +37,7 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
 
     private final ProductRepository productRepository;
     private final MerchantProductAssignmentRepository assignmentRepository;
+    private final CategoryQueryApi categoryQueryApi;
     private final ProductCategoryAssignmentWriteApi categoryAssignmentWriteApi;
     private final ProductCategoryAssignmentQueryApi categoryAssignmentQueryApi;
     private final ProductPricingInitializationApi pricingInitializationApi;
@@ -145,6 +147,15 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
         String sku = CleanNewEntityUtils.cleanField(command.sku());
         String barcode = CleanNewEntityUtils.cleanField(command.barcode());
         requireSkuBarcodeUnique(actor.merchantId(), sku, barcode);
+        // Thứ tự khóa Category -> Product (Commit 2a chống AB-BA với
+        // replace-and-inactivate): khóa FOR SHARE + validate Category
+        // chọn được TRƯỚC khi insert Product, thay validate không khóa
+        // và vá TOCTOU ngưng Category chen giữa tạo Product. Mọi đường
+        // tạo thường/adopt ProductTemplate/copy đều qua điểm này;
+        // createProductAssignmnent bên dưới khóa lại cùng hàng trong
+        // cùng transaction (FOR SHARE lồng nhau không tự deadlock).
+        categoryQueryApi.lockAndValidateSelectableCategory(
+                actor.merchantId(), command.categoryId().trim(), false);
 
         Product saved = productRepository.save(Product.builder()
                 .name(CleanNewEntityUtils.cleanField(command.name()))

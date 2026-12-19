@@ -15,7 +15,7 @@ import com.posadvance.platform.category.internal.repository.CategoryRepository;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
-import com.posadvance.platform.product.api.MerchantProductCategoryApi;
+import com.posadvance.platform.product.api.ProductCategoryDependencyApi;
 
 /**
  * Khôi phục lockActiveCategory (interface + caller gán sản phẩm còn gọi,
@@ -27,7 +27,7 @@ class CategoryLockAndVersionTest {
     private final CurrentActorContextProvider actorProvider = mock(CurrentActorContextProvider.class);
     private final CategoryWriteApiWriteImpl service = new CategoryWriteApiWriteImpl(
             categoryRepository, actorProvider,
-            mock(MerchantProductCategoryApi.class));
+            mock(ProductCategoryDependencyApi.class));
 
     private Category category(String status, boolean initial, long version) {
         return Category.builder()
@@ -43,7 +43,7 @@ class CategoryLockAndVersionTest {
 
     @Test
     void lockActiveCategoryRejectsInactive() {
-        when(categoryRepository.findByCategoryIdForUpdate("cat-1"))
+        when(categoryRepository.findByCategoryIdForShare("cat-1"))
                 .thenReturn(Optional.of(category("INACTIVE", false, 1L)));
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.lockActiveCategory("merchant-1", "cat-1"));
@@ -52,7 +52,7 @@ class CategoryLockAndVersionTest {
 
     @Test
     void lockActiveCategoryRejectsOtherMerchantWithoutLeaking() {
-        when(categoryRepository.findByCategoryIdForUpdate("cat-1"))
+        when(categoryRepository.findByCategoryIdForShare("cat-1"))
                 .thenReturn(Optional.of(category("ACTIVE", false, 1L)));
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.lockActiveCategory("merchant-2", "cat-1"));
@@ -61,11 +61,11 @@ class CategoryLockAndVersionTest {
 
     @Test
     void lockActiveCategoryAcceptsOwnedActiveAndSystemInitial() {
-        when(categoryRepository.findByCategoryIdForUpdate("cat-1"))
+        when(categoryRepository.findByCategoryIdForShare("cat-1"))
                 .thenReturn(Optional.of(category("ACTIVE", false, 1L)));
         service.lockActiveCategory("merchant-1", "cat-1");
 
-        when(categoryRepository.findByCategoryIdForUpdate("cat-1"))
+        when(categoryRepository.findByCategoryIdForShare("cat-1"))
                 .thenReturn(Optional.of(category("ACTIVE", true, 1L)));
         service.lockActiveCategory("merchant-1", "cat-1");
     }

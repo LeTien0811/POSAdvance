@@ -1,6 +1,7 @@
 package com.posadvance.platform.category.internal.repository;
 
 import com.posadvance.platform.category.api.dto.CategoryResponse;
+import com.posadvance.platform.category.api.dto.CategorySummaryView;
 import com.posadvance.platform.category.internal.entity.Category;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -11,6 +12,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -48,9 +50,52 @@ public interface CategoryRepository extends JpaRepository<Category, String>,
 
      // Khóa hàng danh mục trong transaction ghi để tuần tự hóa
      // replacement/inactivation với các thao tác ghi danh mục đồng thời.
+     // Chỉ đường sửa metadata/ngưng/kích hoạt/replace Category mới dùng
+     // FOR UPDATE này (Commit 2a Category đợt 1, mục 3.1).
      @Lock(LockModeType.PESSIMISTIC_WRITE)
      @Query("select c from Category c where c.categoryId = :categoryId")
      Optional<Category> findByCategoryIdForUpdate(@Param("categoryId") String categoryId);
+
+     // Validate chọn Category khi tạo/sửa/adopt Product/Template: khóa
+     // FOR SHARE (PESSIMISTIC_READ) để nhiều request gắn cùng một
+     // Category SYSTEM dùng chung không xếp hàng FOR UPDATE toàn sàn,
+     // nhưng transaction sửa/ngưng Category (FOR UPDATE) không commit
+     // chen giữa kiểm tra và ghi assignment (vá TOCTOU).
+     @Lock(LockModeType.PESSIMISTIC_READ)
+     @Query("select c from Category c where c.categoryId = :categoryId")
+     Optional<Category> findByCategoryIdForShare(@Param("categoryId") String categoryId);
+
+     // Một query projection nhẹ cho findSummariesByIds: chỉ cột hiển
+     // thị/chọn, lọc scope ngay trong SQL (SYSTEM dùng chung hoặc riêng
+     // của đúng Merchant), không hydrate entity, zero N+1. Caller guard
+     // rỗng trước khi gọi để không bắn IN ().
+     @Query("""
+               select new com.posadvance.platform.category.api.dto.CategorySummaryView(
+                   c.categoryId, c.code, c.name, c.status, c.initialCategory,
+                   c.sortOrder, c.activityCode)
+               from Category c
+               where c.categoryId in :categoryIds
+                 and (c.initialCategory = true or c.ownerMerchantId = :merchantId)
+               """)
+     List<CategorySummaryView> findSummariesByIdsForMerchant(
+               @Param("merchantId") String merchantId,
+               @Param("categoryIds") Collection<String> categoryIds);
+
+     // Danh mục chọn được của Merchant (POS/tạo-adopt Product/
+     // store-selling): SYSTEM ACTIVE + riêng ACTIVE của đúng Merchant,
+     // một query có index đọc V5_137, sắp SYSTEM trước rồi sortOrder/tên.
+     // Caller truyền Pageable giới hạn số lượng an toàn.
+     @Query("""
+               select new com.posadvance.platform.category.api.dto.CategorySummaryView(
+                   c.categoryId, c.code, c.name, c.status, c.initialCategory,
+                   c.sortOrder, c.activityCode)
+               from Category c
+               where c.status = 'ACTIVE'
+                 and (c.initialCategory = true or c.ownerMerchantId = :merchantId)
+               order by c.initialCategory desc, c.sortOrder asc, c.name asc
+               """)
+     List<CategorySummaryView> findActiveCatalogCategoriesForMerchant(
+               @Param("merchantId") String merchantId, Pageable pageable);
 
      // CAT-01/CAT-02: code unique within SYSTEM, and within one Merchant's
      // owned categories (not globally across tenants).

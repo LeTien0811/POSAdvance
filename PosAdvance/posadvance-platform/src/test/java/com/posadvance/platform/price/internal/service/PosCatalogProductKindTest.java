@@ -278,6 +278,7 @@ class PosCatalogProductKindTest {
                 var impl = new AtomicProductCreateApiImpl(
                                 products,
                                 assignments,
+                                mock(com.posadvance.platform.category.api.CategoryQueryApi.class),
                                 categoryWrite,
                                 categoryQuery,
                                 pricingInit,

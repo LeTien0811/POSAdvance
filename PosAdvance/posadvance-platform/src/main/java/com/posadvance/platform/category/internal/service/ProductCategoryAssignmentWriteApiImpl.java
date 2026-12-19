@@ -88,11 +88,18 @@ public class ProductCategoryAssignmentWriteApiImpl implements ProductCategoryAss
         if (!merchantProductQueryApi.existsProduct(actor.merchantId(), productId)) {
             throw new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND);
         }
-        // Khóa hàng danh mục + kiểm tra ACTIVE/thuộc Merchant qua contract
-        // của Category; khóa giữ tới hết transaction nên tắt/thay thế
-        // danh mục không chạy xen giữa kiểm tra và ghi assignment.
-        // Đường tạo Product, adopt template (qua AtomicProductCreateApi)
-        // và đổi danh mục đều đi qua đây.
+        // Khóa FOR SHARE hàng danh mục + kiểm tra ACTIVE/thuộc Merchant
+        // qua contract của Category (Commit 2a: lockActiveCategory đổi
+        // từ FOR UPDATE sang FOR SHARE); khóa giữ tới hết transaction
+        // nên tắt/thay thế danh mục (FOR UPDATE) không chạy xen giữa
+        // kiểm tra và ghi assignment, nhiều request gắn cùng Category
+        // SYSTEM không xếp hàng. Thứ tự Category -> Product/assignment:
+        // đường sửa assignment chỉ đọc dòng cũ (không khóa) trước điểm
+        // này, mutation assignment diễn ra sau khóa Category, khớp
+        // replace-and-inactivate (Category FOR UPDATE -> Product tăng
+        // dần -> assignment) nên không AB-BA. Tạo Product/adopt
+        // template qua AtomicProductCreateApi đã khóa Category trước
+        // khi insert Product rồi mới tới đây.
         categoryWriteApi.lockActiveCategory(actor.merchantId(), categoryId);
     }
 

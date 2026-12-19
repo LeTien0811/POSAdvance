@@ -23,10 +23,15 @@ public interface CategoryWriteApi {
     int replaceAndInactivate(String categoryId, String replacementCategoryId);
 
     /**
-     * Khóa hàng danh mục (SELECT ... FOR UPDATE) trong transaction hiện tại
-     * và kiểm tra danh mục thuộc Merchant (hoặc SYSTEM) và đang ACTIVE.
-     * Module gán sản phẩm phải gọi trước khi ghi assignment để tuần tự hóa
-     * với tắt/thay thế danh mục; khóa giữ tới khi transaction kết thúc.
+     * Khóa hàng danh mục FOR SHARE (PESSIMISTIC_READ, Commit 2a đổi từ
+     * FOR UPDATE) trong transaction hiện tại và kiểm tra danh mục thuộc
+     * Merchant (hoặc SYSTEM dùng trực tiếp) và đang ACTIVE. Module gán
+     * sản phẩm gọi trước khi khóa/ghi Product và assignment (thứ tự
+     * Category -&gt; Product chống AB-BA); khóa giữ tới khi transaction
+     * kết thúc nên tắt/thay thế danh mục (FOR UPDATE) không chen giữa,
+     * nhưng nhiều request cùng gắn Category SYSTEM không xếp hàng.
+     * Contract đầy đủ gồm requireSystemOnly ở
+     * CategoryQueryApi.lockAndValidateSelectableCategory.
      */
     void lockActiveCategory(String merchantId, String categoryId);
 }

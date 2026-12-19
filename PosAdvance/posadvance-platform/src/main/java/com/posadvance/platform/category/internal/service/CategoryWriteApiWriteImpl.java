@@ -12,7 +12,7 @@ import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.utils.CleanNewEntityUtils;
 import lombok.RequiredArgsConstructor;
-import com.posadvance.platform.product.api.MerchantProductCategoryApi;
+import com.posadvance.platform.product.api.ProductCategoryDependencyApi;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -24,7 +24,7 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
 
     private final CategoryRepository categoryRepository;
     private final CurrentActorContextProvider catProvider;
-    private final MerchantProductCategoryApi merchantProductCategoryApi;
+    private final ProductCategoryDependencyApi productCategoryDependencyApi;
 
     @Override
     @Transactional
@@ -157,8 +157,13 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
             throw new BusinessException("CANNOT_MODIFY_SYSTEM_CATEGORY", HttpStatus.FORBIDDEN);
         }
         requireOwned(actor, category);
-        // Chỉ đếm trong phạm vi Merchant của WorkingContext, như lúc chuyển thật.
-        return new CategoryReplacementPreview(categoryId, countAssignedProducts(actor, categoryId));
+        // Chỉ đếm trong phạm vi Merchant của WorkingContext trên
+        // assignment canonical, tách ACTIVE/INACTIVE như lúc chuyển
+        // thật (replace chuyển cả hai); không đọc mirror category_id.
+        var counts = productCategoryDependencyApi.countMerchantProductsByCategory(
+                actor.merchantId(), categoryId);
+        return CategoryReplacementPreview.of(
+                categoryId, counts.activeCount(), counts.inactiveCount());
     }
 
     @Override
@@ -187,10 +192,13 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         if (!"ACTIVE".equals(replacement.getStatus())) {
             throw new BusinessException("CATEGORY_INACTIVE", HttpStatus.BAD_REQUEST);
         }
-        // Chuyển sản phẩm qua contract của Product trong cùng transaction;
-        // merchant chỉ từ WorkingContext, Category không chạm bảng Catalog.
-        int moved = merchantProductCategoryApi.reassignCategory(
-                actor.merchantId(), categoryId, replacementCategoryId, actor.membershipId());
+        // Chuyển toàn bộ Product của Merchant (ACTIVE + INACTIVE) qua
+        // contract Product trên assignment canonical trong cùng
+        // transaction; merchant chỉ từ WorkingContext. Thứ tự khóa:
+        // Category nguồn/đích FOR UPDATE tăng dần ở trên -> Product
+        // tăng dần trong reassignAllMerchantProducts (chống AB-BA).
+        int moved = productCategoryDependencyApi.reassignAllMerchantProducts(
+                actor.merchantId(), categoryId, replacementCategoryId);
         category.setStatus("INACTIVE");
         return moved;
     }
@@ -201,11 +209,16 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
         if (isNullOrBlank(merchantId) || isNullOrBlank(categoryId)) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
-        // Khóa trước, kiểm tra sau: trạng thái đọc được là trạng thái đã khóa,
-        // tắt/thay thế đồng thời phải chờ transaction gán sản phẩm kết thúc.
-        // @Transactional mặc định REQUIRED nên khóa tham gia transaction của
-        // caller (gán sản phẩm) và giữ tới khi transaction đó kết thúc.
-        Category category = lockCategory(categoryId.trim());
+        // FOR SHARE (Commit 2a, đổi từ FOR UPDATE): trạng thái đọc được
+        // là trạng thái đã khóa, tắt/thay thế đồng thời (FOR UPDATE)
+        // phải chờ transaction gán sản phẩm kết thúc, nhưng nhiều
+        // request cùng gắn một Category SYSTEM không xếp hàng lẫn nhau.
+        // @Transactional mặc định REQUIRED nên khóa tham gia transaction
+        // của caller và giữ tới khi transaction đó kết thúc. Caller gọi
+        // trước khi khóa/ghi Product (Category -> Product).
+        Category category = categoryRepository.findByCategoryIdForShare(categoryId.trim())
+                .orElseThrow(() -> new BusinessException(
+                        "CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
         if (!"ACTIVE".equals(category.getStatus())) {
             throw new BusinessException("CATEGORY_INACTIVE", HttpStatus.BAD_REQUEST);
         }
@@ -240,8 +253,12 @@ public class CategoryWriteApiWriteImpl implements CategoryWriteApi {
     }
 
     private long countAssignedProducts(CurrentActorContext actor, String categoryId) {
-        return merchantProductCategoryApi.countByMerchantAndCategory(
-                actor.merchantId(), categoryId);
+        // Tổng ACTIVE + INACTIVE trên assignment canonical: còn bất kỳ
+        // Product nào của Merchant gắn Category thì chặn ngưng trực
+        // tiếp, phải đi replace-and-inactivate.
+        return productCategoryDependencyApi
+                .countMerchantProductsByCategory(actor.merchantId(), categoryId)
+                .totalCount();
     }
 
     private void requireNoAssignedProducts(CurrentActorContext actor, String categoryId) {

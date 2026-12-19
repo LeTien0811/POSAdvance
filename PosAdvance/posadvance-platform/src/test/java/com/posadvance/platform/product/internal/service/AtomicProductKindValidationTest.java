@@ -53,7 +53,7 @@ class AtomicProductKindValidationTest {
                                                                 null));
 
                 var service = new AtomicProductCreateApiImpl(
-                                products, null, null, null, null,
+                                products, null, null, null, null, null,
                                 () -> actor,
                                 capabilities,
                                 units,

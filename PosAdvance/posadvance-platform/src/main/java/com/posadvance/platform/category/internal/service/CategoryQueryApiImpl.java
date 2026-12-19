@@ -1,9 +1,8 @@
 package com.posadvance.platform.category.internal.service;
 
 import com.posadvance.platform.category.api.CategoryQueryApi;
-import com.posadvance.platform.category.api.ProductCategoryAssignmentQueryApi;
 import com.posadvance.platform.category.api.dto.CategoryResponse;
-import com.posadvance.platform.category.api.dto.ProductCategoryDto;
+import com.posadvance.platform.category.api.dto.CategorySummaryView;
 import com.posadvance.platform.category.api.dto.SystemCategoryResponse;
 import com.posadvance.platform.category.api.enums.ScopeEnum;
 import com.posadvance.platform.category.internal.entity.Category;
@@ -11,11 +10,13 @@ import com.posadvance.platform.category.internal.repository.CategoryRepository;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.product.api.ProductCategoryDependencyApi;
 import com.posadvance.platform.product.api.spi.CategoryLookupSpi;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -33,8 +34,11 @@ import java.util.stream.Collectors;
 @Slf4j
 public class CategoryQueryApiImpl implements CategoryQueryApi {
 
+    /** Giới hạn an toàn danh mục chọn được trả một lần cho POS/tạo Product. */
+    static final int MAX_ACTIVE_CATALOG_CATEGORIES = 500;
+
     private final CategoryRepository repository;
-    private final ProductCategoryAssignmentQueryApi productAssQuery;
+    private final ProductCategoryDependencyApi productCategoryDependencyApi;
     private final CurrentActorContextProvider catProvider;
 
     @Override
@@ -48,8 +52,12 @@ public class CategoryQueryApiImpl implements CategoryQueryApi {
                 .map(Category::getCategoryId)
                 .toList();
 
-        Map<String, Long> productCountByCategoryId = productAssQuery.getByCategoryIds(cateIds).stream()
-                .collect(Collectors.groupingBy(ProductCategoryDto::categoryId, Collectors.counting()));
+        // productCount = Product ACTIVE của đúng Merchant (Commit 2a):
+        // một query GROUP BY qua contract Product trên assignment
+        // canonical, guard rỗng trong implementation, không đếm xuyên
+        // tenant như cách gom assignment cũ, zero N+1 theo trang.
+        Map<String, Long> productCountByCategoryId = productCategoryDependencyApi
+                .countProductsByCategoryIdsForMerchant(currentActor.merchantId(), cateIds);
 
         return found.map(category -> toCategoryResponse(
                 category,
@@ -90,7 +98,9 @@ public class CategoryQueryApiImpl implements CategoryQueryApi {
                 && !actor.merchantId().equals(category.getOwnerMerchantId())) {
             throw new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND);
         }
-        long productCount = productAssQuery.getByCategoryId(categoryId).size();
+        long productCount = productCategoryDependencyApi
+                .countProductsByCategoryIdsForMerchant(actor.merchantId(), List.of(categoryId))
+                .getOrDefault(categoryId, 0L);
         return toCategoryResponse(category, actor.merchantId(), productCount);
     }
 
@@ -131,27 +141,81 @@ public class CategoryQueryApiImpl implements CategoryQueryApi {
     }
 
     @Override
-    public Map<String, CategoryLookupSpi.CategorySummary> getCategorySummaries(
+    public Map<String, CategorySummaryView> findSummariesByIds(
             Collection<String> categoryIds) {
-        if (categoryIds == null || categoryIds.isEmpty()) {
+        List<String> ids = normalizeIds(categoryIds);
+        if (ids.isEmpty()) {
+            // Guard rỗng/null/toàn blank: Map.of(), không SQL IN ().
             return Map.of();
         }
         CurrentActorContext actor = catProvider.current();
         requireMerchantActor(actor);
-        List<String> ids = categoryIds.stream()
-                .filter(id -> id != null && !id.isBlank()).map(String::trim).distinct().toList();
-        if (ids.isEmpty()) {
-            return Map.of();
+        // Một query projection duy nhất, scope SYSTEM/owner ngay trong
+        // SQL; Category riêng của Merchant khác bị loại khỏi kết quả.
+        return repository.findSummariesByIdsForMerchant(actor.merchantId(), ids).stream()
+                .collect(Collectors.toMap(CategorySummaryView::categoryId, view -> view));
+    }
+
+    @Override
+    public List<CategorySummaryView> findActiveCatalogCategoriesForMerchant(String merchantId) {
+        if (merchantId == null || merchantId.isBlank()) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
-        // Category riêng chỉ hiển thị khi owner_merchant_id đúng Merchant
-        // của actor (Commit 1 Category đợt 1, V5_137); Category hệ thống
-        // dùng chung cho mọi Merchant, không cần adopt/assignment.
-        return repository.findAllById(ids).stream()
-                .filter(category -> category.isInitialCategory()
-                        || actor.merchantId().equals(category.getOwnerMerchantId()))
-                .collect(Collectors.toMap(Category::getCategoryId,
-                        category -> new CategoryLookupSpi.CategorySummary(
-                                category.getCategoryId(), category.getName())));
+        return repository.findActiveCatalogCategoriesForMerchant(
+                merchantId.trim(), PageRequest.of(0, MAX_ACTIVE_CATALOG_CATEGORIES));
+    }
+
+    @Override
+    @Transactional
+    public void lockAndValidateSelectableCategory(String merchantId, String categoryId,
+                                                  boolean requireSystemOnly) {
+        if (merchantId == null || merchantId.isBlank()
+                || categoryId == null || categoryId.isBlank()) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        // FOR SHARE trong transaction của caller (REQUIRED, ghi đè
+        // readOnly của class): khóa giữ tới hết transaction tạo/sửa/
+        // adopt nên ngưng/sửa Category (FOR UPDATE) không chen giữa,
+        // nhưng nhiều request cùng gắn Category SYSTEM không xếp hàng
+        // lẫn nhau. Caller phải gọi trước khi khóa/ghi Product
+        // (Category -> Product, chống AB-BA với replace-and-inactivate).
+        Category category = repository.findByCategoryIdForShare(categoryId.trim())
+                .orElseThrow(() -> new BusinessException(
+                        "CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
+        if (!category.isInitialCategory()
+                && !merchantId.trim().equals(category.getOwnerMerchantId())) {
+            // Không lộ tồn tại Category riêng của Merchant khác.
+            throw new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND);
+        }
+        if (requireSystemOnly && !category.isInitialCategory()) {
+            throw new BusinessException("CATEGORY_NOT_SYSTEM", HttpStatus.BAD_REQUEST);
+        }
+        if (!"ACTIVE".equals(category.getStatus())) {
+            throw new BusinessException("CATEGORY_INACTIVE", HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    @Override
+    public Map<String, CategoryLookupSpi.CategorySummary> getCategorySummaries(
+            Collection<String> categoryIds) {
+        // Mở rộng từ contract cũ, không tạo API trùng: cùng một query
+        // projection/scope/guard rỗng của findSummariesByIds, caller
+        // Inventory hiện tại giữ nguyên chữ ký và semantics.
+        return findSummariesByIds(categoryIds).values().stream()
+                .collect(Collectors.toMap(CategorySummaryView::categoryId,
+                        view -> new CategoryLookupSpi.CategorySummary(
+                                view.categoryId(), view.name())));
+    }
+
+    private List<String> normalizeIds(Collection<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        return ids.stream()
+                .filter(id -> id != null && !id.isBlank())
+                .map(String::trim)
+                .distinct()
+                .toList();
     }
 
     @Override

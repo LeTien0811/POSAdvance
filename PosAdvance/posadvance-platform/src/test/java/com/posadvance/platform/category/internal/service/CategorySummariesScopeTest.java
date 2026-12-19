@@ -1,7 +1,7 @@
 package com.posadvance.platform.category.internal.service;
 
-import com.posadvance.platform.category.api.ProductCategoryAssignmentQueryApi;
-import com.posadvance.platform.category.internal.entity.Category;
+import com.posadvance.platform.category.api.dto.CategorySummaryView;
+import com.posadvance.platform.product.api.ProductCategoryDependencyApi;
 import com.posadvance.platform.category.internal.repository.CategoryRepository;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
@@ -22,8 +22,8 @@ import static org.mockito.Mockito.when;
 class CategorySummariesScopeTest {
 
     private final CategoryRepository categories = mock(CategoryRepository.class);
-    private final ProductCategoryAssignmentQueryApi productAssignments =
-            mock(ProductCategoryAssignmentQueryApi.class);
+    private final ProductCategoryDependencyApi productAssignments =
+            mock(ProductCategoryDependencyApi.class);
     private final CurrentActorContextProvider actors = mock(CurrentActorContextProvider.class);
     private final CategoryQueryApiImpl query =
             new CategoryQueryApiImpl(categories, productAssignments, actors);
@@ -35,13 +35,11 @@ class CategorySummariesScopeTest {
                 MembershipDomain.MERCHANT, null, null, null, null, null, null,
                 "issuer", "ACTIVE", null, null, "group-1", "working-1", "role-1"));
         List<String> ids = List.of("cat-sys", "cat-own", "cat-other");
-        when(categories.findAllById(ids)).thenReturn(List.of(
-                Category.builder().categoryId("cat-sys").name("He thong")
-                        .initialCategory(true).build(),
-                Category.builder().categoryId("cat-own").name("Cua minh")
-                        .initialCategory(false).ownerMerchantId("merchant-1").build(),
-                Category.builder().categoryId("cat-other").name("Cua nguoi khac")
-                        .initialCategory(false).ownerMerchantId("merchant-2").build()));
+        // Commit 2a: một query projection scope SYSTEM/owner trong SQL,
+        // Category Merchant khác không xuất hiện trong kết quả.
+        when(categories.findSummariesByIdsForMerchant("merchant-1", ids)).thenReturn(List.of(
+                new CategorySummaryView("cat-sys", "SYS", "He thong", "ACTIVE", true, 0, null),
+                new CategorySummaryView("cat-own", "FOOD", "Cua minh", "ACTIVE", false, 1, null)));
 
         var summaries = query.getCategorySummaries(ids);
 

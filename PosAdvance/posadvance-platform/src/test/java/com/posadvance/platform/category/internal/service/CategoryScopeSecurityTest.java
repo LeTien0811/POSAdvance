@@ -1,6 +1,6 @@
 package com.posadvance.platform.category.internal.service;
 
-import com.posadvance.platform.category.api.ProductCategoryAssignmentQueryApi;
+import com.posadvance.platform.product.api.ProductCategoryDependencyApi;
 import com.posadvance.platform.category.api.dto.ManagerCategoryMerchantRequest;
 import com.posadvance.platform.category.internal.entity.Category;
 import com.posadvance.platform.category.internal.repository.CategoryRepository;
@@ -11,7 +11,6 @@ import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.exception.BusinessException;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import com.posadvance.platform.product.api.MerchantProductCategoryApi;
 
 import java.util.List;
 import java.util.Optional;
@@ -29,11 +28,11 @@ class CategoryScopeSecurityTest {
 
     private final CategoryRepository categories = mock(CategoryRepository.class);
     private final MerchantCategoryRepository assignments = mock(MerchantCategoryRepository.class);
-    private final ProductCategoryAssignmentQueryApi productAssignments = mock(ProductCategoryAssignmentQueryApi.class);
+    private final ProductCategoryDependencyApi productAssignments = mock(ProductCategoryDependencyApi.class);
     private final CurrentActorContextProvider actors = mock(CurrentActorContextProvider.class);
     private final CategoryQueryApiImpl query = new CategoryQueryApiImpl(categories, productAssignments,
             actors);
-    private final MerchantProductCategoryApi productCategoryApi = mock(MerchantProductCategoryApi.class);
+    private final ProductCategoryDependencyApi productCategoryApi = mock(ProductCategoryDependencyApi.class);
 
     private final CategoryWriteApiWriteImpl write = new CategoryWriteApiWriteImpl(
             categories,

@@ -1,39 +1,42 @@
 package com.posadvance.platform.product.internal.service;
 
 import com.posadvance.platform.product.api.MerchantProductCategoryApi;
+import com.posadvance.platform.product.api.ProductCategoryDependencyApi;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Triển khai phía Product: nơi duy nhất chạm catalog_schema.merchant_products
- * cho luồng thay thế danh mục. Merchant luôn do caller lấy từ WorkingContext.
+ * Ủy quyền tương thích cho contract cũ (Commit 2a Category đợt 1).
+ * Trước đây class này là nơi duy nhất đọc/ghi mirror
+ * catalog_schema.merchant_products.category_id cho count/reassign;
+ * logic đó đã xóa, mọi đếm/chuyển đi qua
+ * {@link ProductCategoryDependencyApi} trên ProductCategoryAssignment
+ * canonical. Cột vật lý merchant_products.category_id chưa DROP trong
+ * commit này: view catalog_schema.merchant_products (SELECT *) còn
+ * phụ thuộc và caller ngoài repo chưa chứng minh được; bảng vẫn còn
+ * caller product_type/store-selling nên chỉ báo Owner, không duy trì
+ * hai nguồn lặng lẽ.
  */
 @Service
 @RequiredArgsConstructor
 public class MerchantProductCategoryApiImpl implements MerchantProductCategoryApi {
 
-    private final JdbcTemplate jdbcTemplate;
+    private final ProductCategoryDependencyApi productCategoryDependencyApi;
 
     @Override
     @Transactional(readOnly = true)
     public long countByMerchantAndCategory(String merchantId, String categoryId) {
-        Long count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM catalog_schema.merchant_products "
-                        + "WHERE merchant_id = ? AND category_id = ?",
-                Long.class, merchantId, categoryId);
-        return count == null ? 0L : count;
+        return productCategoryDependencyApi
+                .countMerchantProductsByCategory(merchantId, categoryId)
+                .totalCount();
     }
 
     @Override
     @Transactional
     public int reassignCategory(String merchantId, String fromCategoryId,
                                 String toCategoryId, String actorMembershipId) {
-        return jdbcTemplate.update(
-                "UPDATE catalog_schema.merchant_products SET category_id = ?, "
-                        + "updated_by_membership_id = ?, version = version + 1 "
-                        + "WHERE merchant_id = ? AND category_id = ?",
-                toCategoryId, actorMembershipId, merchantId, fromCategoryId);
+        return productCategoryDependencyApi.reassignAllMerchantProducts(
+                merchantId, fromCategoryId, toCategoryId);
     }
 }

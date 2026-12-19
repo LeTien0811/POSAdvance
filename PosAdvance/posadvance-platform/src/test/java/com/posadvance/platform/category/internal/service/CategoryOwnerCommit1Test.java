@@ -21,7 +21,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 
-import com.posadvance.platform.category.api.ProductCategoryAssignmentQueryApi;
+import com.posadvance.platform.product.api.ProductCategoryDependencyApi;
 import com.posadvance.platform.category.api.dto.ManagerCategoryMerchantRequest;
 import com.posadvance.platform.category.internal.entity.Category;
 import com.posadvance.platform.category.internal.repository.CategoryRepository;
@@ -29,7 +29,6 @@ import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.exception.BusinessException;
-import com.posadvance.platform.product.api.MerchantProductCategoryApi;
 
 /**
  * Commit 1/7 Category đợt 1 (V5_137): owner_merchant_id là nguồn ownership
@@ -42,13 +41,13 @@ import com.posadvance.platform.product.api.MerchantProductCategoryApi;
 class CategoryOwnerCommit1Test {
 
     private final CategoryRepository categories = mock(CategoryRepository.class);
-    private final ProductCategoryAssignmentQueryApi productAssignments =
-            mock(ProductCategoryAssignmentQueryApi.class);
+    private final ProductCategoryDependencyApi productAssignments =
+            mock(ProductCategoryDependencyApi.class);
     private final CurrentActorContextProvider actors = mock(CurrentActorContextProvider.class);
     private final CategoryQueryApiImpl query =
             new CategoryQueryApiImpl(categories, productAssignments, actors);
     private final CategoryWriteApiWriteImpl write = new CategoryWriteApiWriteImpl(
-            categories, actors, mock(MerchantProductCategoryApi.class));
+            categories, actors, mock(ProductCategoryDependencyApi.class));
 
     private CurrentActorContext actor() {
         return new CurrentActorContext(
@@ -87,13 +86,15 @@ class CategoryOwnerCommit1Test {
         Category own = ownCategory();
         when(categories.searchForMerchant(eq("merchant-1"), isNull(), any()))
                 .thenReturn(new PageImpl<>(List.of(own), PageRequest.of(0, 10), 1));
-        when(productAssignments.getByCategoryIds(List.of("cat-own"))).thenReturn(List.of());
+        when(productAssignments.countProductsByCategoryIdsForMerchant("merchant-1", List.of("cat-own")))
+                .thenReturn(java.util.Map.of());
         var page = query.searchForMerchant(null, PageRequest.of(0, 10));
         assertEquals(1, page.getTotalElements());
         assertEquals("merchant-1", page.getContent().get(0).getMerchantId());
 
         when(categories.findByCategoryId("cat-own")).thenReturn(Optional.of(own));
-        when(productAssignments.getByCategoryId("cat-own")).thenReturn(List.of());
+        when(productAssignments.countProductsByCategoryIdsForMerchant("merchant-1", List.of("cat-own")))
+                .thenReturn(java.util.Map.of());
         assertEquals("FOOD", query.detail("cat-own").getCode());
 
         // Sửa metadata ngay sau tạo, không 404 vì ownership đọc từ cột mới.
@@ -112,10 +113,11 @@ class CategoryOwnerCommit1Test {
         assertNull(system.getOwnerMerchantId());
         when(actors.current()).thenReturn(actor());
         when(categories.findByCategoryId("cat-sys")).thenReturn(Optional.of(system));
-        when(productAssignments.getByCategoryId("cat-sys")).thenReturn(List.of());
+        when(productAssignments.countProductsByCategoryIdsForMerchant("merchant-1", List.of("cat-sys")))
+                .thenReturn(java.util.Map.of());
         assertNull(query.detail("cat-sys").getMerchantId());
         // lockActiveCategory: SYSTEM dùng trực tiếp, không cần adopt.
-        when(categories.findByCategoryIdForUpdate("cat-sys")).thenReturn(Optional.of(system));
+        when(categories.findByCategoryIdForShare("cat-sys")).thenReturn(Optional.of(system));
         write.lockActiveCategory("merchant-1", "cat-sys");
     }
 

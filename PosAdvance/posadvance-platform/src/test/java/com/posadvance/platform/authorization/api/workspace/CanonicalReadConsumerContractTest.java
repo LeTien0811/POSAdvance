@@ -35,7 +35,11 @@ class CanonicalReadConsumerContractTest {
     void projectedProductReadDoesNotAuthorizeAdoption() {
         assertTrue(permits(ProductTemplateController.class, "list", "PRODUCT_READ"));
         assertTrue(permits(ProductController.class, "listTemplates", "PRODUCT_READ"));
-        assertFalse(permits(ProductTemplateController.class, "adopt", "PRODUCT_READ"));
+        // Dot 3B Commit 5: endpoint ghi mau cu da go, chi con GET doc
+        // tuong thich; adopt chinh thuc o ProductController khong
+        // duoc PRODUCT_READ cap quyen ghi.
+        assertTrue(Arrays.stream(ProductTemplateController.class.getDeclaredMethods())
+                .noneMatch(m -> m.getName().equals("adopt")));
         assertFalse(permits(ProductController.class, "adoptTemplate", "PRODUCT_READ"));
     }
 }

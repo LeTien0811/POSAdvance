@@ -9,10 +9,15 @@ import jakarta.validation.constraints.Positive;
 import java.math.BigDecimal;
 
 /**
- * Tham số adopt mẫu: giá/VAT/đơn vị do Merchant khai tường minh vì mẫu
- * tham chiếu không chứa giá bán (không tự bịa giá). categoryId để trống
- * thì dùng Category của mẫu.
+ * DTO cua endpoint ghi cu POST /api/v1/product-templates/{id}/adopt,
+ * da go o Dot 3B Commit 5 (DEC-PROD-01) sau audit caller sach.
+ * Nhan mau chinh thuc: POST /api/v1/products/adopt. Record nay chi
+ * con giu tam vi snapshot push khong xoa file; xoa o commit don
+ * sau Owner UAT sach cung bang/cot cu. Khong them caller moi.
+ *
+ * @deprecated dung contract adopt mot buoc cua CustomerProductService.
  */
+@Deprecated(forRemoval = true)
 public record AdoptProductTemplateRequest(
         String categoryId,
         String sku,

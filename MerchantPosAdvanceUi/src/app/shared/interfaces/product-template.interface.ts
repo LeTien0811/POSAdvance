@@ -1,4 +1,6 @@
-/** WP-04: mẫu sản phẩm tham chiếu (GET /api/v1/product-templates). */
+/** Mẫu sản phẩm một bảng (Đợt 3B): đọc GET /api/v1/products/templates,
+ * nhận mẫu POST /api/v1/products/adopt; endpoint mẫu cũ đã gỡ phần ghi
+ * ở Commit 5, chỉ còn GET đọc tương thích phía Backend. */
 export interface ProductTemplate {
   templateId: string;
   templateCode: string;

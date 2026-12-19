@@ -130,4 +130,79 @@ class ProductOneTableMigrationPgTest {
                       AND r.merchant_id IS NULL AND r.initial_role = true"""));
         }
     }
+
+    @Test
+    void legacyTablesRetainedAndV5144IndexesExist() throws Exception {
+        try (Connection c = DriverManager.getConnection(url, user, password)) {
+            // Quyet dinh 7: Dot 3B chua DROP bang/cot cu, chi don sau
+            // Owner UAT sach luong moi o commit/ dot rieng.
+            assertEquals(2, scalar(c, """
+                    SELECT count(*) FROM information_schema.tables
+                    WHERE table_schema = 'product_schema'
+                      AND table_name IN ('product_templates',
+                                         'product_template_adoptions')"""));
+            assertEquals(4, scalar(c, """
+                    SELECT count(*) FROM information_schema.columns
+                    WHERE table_schema = 'product_schema'
+                      AND table_name = 'products'
+                      AND column_name IN ('unit_code', 'vat_classification',
+                                          'sku', 'barcode')"""));
+            // Index POS/giao dich V5_144 (tao IF NOT EXISTS vo dieu
+            // kien) + index barcode POS V5_143.
+            assertEquals(5, scalar(c, """
+                    SELECT count(*) FROM pg_indexes
+                    WHERE indexname IN (
+                        'idx_puc_merchant_barcode',
+                        'idx_mpa_merchant_lower_sku',
+                        'idx_store_setting_merchant_store_display',
+                        'idx_order_items_product_selling_unit',
+                        'idx_inventory_movements_merchant_product')"""));
+            // Cot van hanh Diem + da don vi mot bang.
+            assertEquals(3, scalar(c, """
+                    SELECT count(*) FROM information_schema.columns
+                    WHERE table_schema = 'catalog_schema'
+                      AND table_name = 'store_product_selling_settings'
+                      AND column_name IN ('pos_visible', 'display_order',
+                                          'local_note')"""));
+            assertEquals(5, scalar(c, """
+                    SELECT count(*) FROM information_schema.columns
+                    WHERE table_schema = 'product_schema'
+                      AND table_name = 'product_unit_conversions'
+                      AND column_name IN ('is_base', 'barcode',
+                          'is_default_selling', 'is_default_purchasing',
+                          'status')"""));
+            // Audit append-only ton tai.
+            assertEquals(1, scalar(c, """
+                    SELECT count(*) FROM information_schema.tables
+                    WHERE table_schema = 'product_schema'
+                      AND table_name = 'product_change_audit'"""));
+        }
+    }
+
+    @Test
+    void oneTableShapeInvariantsHoldOnData() throws Exception {
+        try (Connection c = DriverManager.getConnection(url, user, password)) {
+            // San pham Merchant khong mang template_code; mau khong
+            // bi gan assignment (da kiem o test tren, giu invariant
+            // hinh dang mot bang ke ca khi CHECK bi dung vi du lieu
+            // ban: dong vi pham o day la tin hieu Owner xu ly).
+            assertEquals(0, scalar(c, """
+                    SELECT count(*) FROM product_schema.products
+                    WHERE initial_product = false
+                      AND template_code IS NOT NULL"""));
+            // Toi da mot mac dinh ban/nhap ACTIVE moi san pham.
+            assertEquals(0, scalar(c, """
+                    SELECT count(*) FROM (
+                        SELECT product_id
+                        FROM product_schema.product_unit_conversions
+                        WHERE status = 'ACTIVE' AND is_default_selling
+                        GROUP BY product_id HAVING count(*) > 1) d"""));
+            assertEquals(0, scalar(c, """
+                    SELECT count(*) FROM (
+                        SELECT product_id
+                        FROM product_schema.product_unit_conversions
+                        WHERE status = 'ACTIVE' AND is_default_purchasing
+                        GROUP BY product_id HAVING count(*) > 1) d"""));
+        }
+    }
 }

@@ -74,6 +74,14 @@ public class OrderCheckoutTransactionService {
         if (provider == null) throw new BusinessException("PROMOTION_CLAIM_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
         return provider;
     }
+    private org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.price.api.PromotionEvaluationApi> promotionEvaluationProvider;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void promotionEvaluationContract(org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.price.api.PromotionEvaluationApi> evaluation){this.promotionEvaluationProvider=evaluation;}
+
+    /** Engine khuyến mãi Multi-UOM cho đơn vị bán phụ; Spring luôn có bean, fixture dựng tay không setter giữ hành vi cũ. */
+    private com.posadvance.platform.price.api.PromotionEvaluationApi promotionEvaluation() {
+        return promotionEvaluationProvider == null ? null : promotionEvaluationProvider.getIfUnique();
+    }
     private org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.product.api.ProductConfigurationApi> configurationsProvider;
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -360,6 +368,13 @@ public class OrderCheckoutTransactionService {
             BigDecimal snapshotBaseUnitPrice = null;
             BigDecimal snapshotLineDiscount = null;
             String snapshotPromotionJson = null;
+            // Snapshot khuyến mãi Đợt 5 (V5_147) theo dòng: đơn vị áp
+            // dụng, giảm danh nghĩa/thực áp cả dòng, cờ trần 50%/tập trung.
+            String snapshotPromotionUnitCode = null;
+            BigDecimal snapshotPromotionNominal = null;
+            BigDecimal snapshotPromotionApplied = null;
+            Boolean snapshotPromotionCapped = null;
+            Boolean snapshotPromotionConcentrated = null;
             if (unitResolution != null && !unitResolution.isBaseUnit()) {
                 // Đơn vị quy cách khác đơn vị cơ sở dùng giá tường minh đã xác minh (không tự nhân giá cơ sở).
                 unitPrice = unitResolution.explicitSellingUnitPrice();
@@ -374,11 +389,56 @@ public class OrderCheckoutTransactionService {
                     throw new IllegalArgumentException("Checkout requires a single verified currency");
                 }
                 currencyCode = explicitCurr;
-                lineTotal = unitPrice.multiply(quantity);
-                totalAmount = totalAmount.add(lineTotal);
-                // Giá tường minh theo đơn vị bán: không qua quote khuyến mãi.
+                // Đợt 5 Commit 2a: đơn vị bán phụ (vd Thùng) đánh giá
+                // khuyến mãi đúng đơn vị quét trên giá hiệu lực tường
+                // minh của chính đơn vị đó; khuyến mãi Lon không áp
+                // Thùng và ngược lại. Frozen/snapshot giữ nguyên sau chốt.
                 snapshotBaseUnitPrice = unitPrice;
                 snapshotLineDiscount = BigDecimal.ZERO;
+                var evaluationApi = promotionEvaluation();
+                // Frozen giữ snapshot đã chốt, không đánh giá lại chương
+                // trình sống khi giá/chương trình đổi sau freeze.
+                if (evaluationApi != null && frozen == null) {
+                    var evaluated = evaluationApi.evaluateBatch(merchantId, storeId,
+                            List.of(new com.posadvance.platform.price.api.PromotionEvaluationApi.PricedLineKey(
+                                    lineId.toString(), variantId, sellingUnit, unitPrice, quantity)),
+                            java.time.Instant.now()).get(lineId.toString());
+                    if (evaluated != null) {
+                        snapshotLineDiscount = evaluated.estimatedLineDiscount();
+                        snapshotPromotionUnitCode = evaluated.unitCode();
+                        snapshotPromotionNominal = evaluated.nominalDiscount().multiply(quantity)
+                                .setScale(2, java.math.RoundingMode.HALF_UP);
+                        snapshotPromotionApplied = snapshotLineDiscount;
+                        snapshotPromotionCapped = evaluated.cappedByLegalLimit();
+                        snapshotPromotionConcentrated = evaluated.concentratedProgram();
+                        promotionDiscounts.merge(evaluated.promotionId(),
+                                snapshotLineDiscount, BigDecimal::add);
+                        try {
+                            snapshotPromotionJson = objectMapper.writeValueAsString(List.of(
+                                    PriceQuoteResponse.PromotionDetails.builder()
+                                            .promotionId(evaluated.promotionId())
+                                            .promotionVersion(evaluated.promotionVersion())
+                                            .promotionItemId(evaluated.promotionItemId())
+                                            .name(evaluated.promotionName())
+                                            .pricingMethod(evaluated.pricingMethod())
+                                            .value(evaluated.value())
+                                            .minQuantity(evaluated.minQuantity())
+                                            .unitPriceBefore(evaluated.effectivePrice())
+                                            .unitPriceAfter(evaluated.unitPriceAfterDiscount())
+                                            .unitCode(evaluated.unitCode())
+                                            .nominalDiscount(evaluated.nominalDiscount())
+                                            .appliedDiscount(evaluated.appliedDiscount())
+                                            .cappedByLegalLimit(evaluated.cappedByLegalLimit())
+                                            .concentratedProgram(evaluated.concentratedProgram())
+                                            .applied(true).reason("APPLIED").build()));
+                        } catch (Exception e) {
+                            throw new IllegalStateException("PROMOTION_SNAPSHOT_SERIALIZE_FAILED", e);
+                        }
+                        unitPrice = evaluated.unitPriceAfterDiscount();
+                    }
+                }
+                lineTotal = unitPrice.multiply(quantity);
+                totalAmount = totalAmount.add(lineTotal);
             } else {
                 PriceQuoteResponse quote;
                 try {
@@ -436,6 +496,20 @@ public class OrderCheckoutTransactionService {
                         throw new IllegalStateException("PROMOTION_SNAPSHOT_SERIALIZE_FAILED", e);
                     }
                 }
+                // Snapshot V5_147 từ bằng chứng quote/frozen: không giải
+                // lại chương trình sống nên giá/chương trình đổi sau
+                // freeze/thanh toán không sửa snapshot đã chốt.
+                if (quote.getAppliedPromotions() != null && !quote.getAppliedPromotions().isEmpty()) {
+                    var detail = quote.getAppliedPromotions().get(0);
+                    snapshotPromotionUnitCode = detail.getUnitCode() != null
+                            ? detail.getUnitCode() : quote.getUnitCode();
+                    snapshotPromotionNominal = detail.getNominalDiscount() == null ? null
+                            : detail.getNominalDiscount().multiply(quantity)
+                                    .setScale(2, java.math.RoundingMode.HALF_UP);
+                    snapshotPromotionApplied = snapshotLineDiscount;
+                    snapshotPromotionCapped = detail.getCappedByLegalLimit();
+                    snapshotPromotionConcentrated = detail.getConcentratedProgram();
+                }
             }
 
             String sku = (summary.sku() != null) ? summary.sku() : variantId;
@@ -459,6 +533,11 @@ public class OrderCheckoutTransactionService {
                     .baseUnitPrice(snapshotBaseUnitPrice)
                     .lineDiscountTotal(snapshotLineDiscount)
                     .promotionSnapshot(snapshotPromotionJson)
+                    .promotionUnitCode(snapshotPromotionUnitCode)
+                    .promotionNominalDiscount(snapshotPromotionNominal)
+                    .promotionAppliedDiscount(snapshotPromotionApplied)
+                    .promotionCappedByLegalLimit(snapshotPromotionCapped)
+                    .promotionConcentratedProgram(snapshotPromotionConcentrated)
                     .lineTotal(lineTotal)
                     .batchDeductionMetadata("[]")
                     .build();

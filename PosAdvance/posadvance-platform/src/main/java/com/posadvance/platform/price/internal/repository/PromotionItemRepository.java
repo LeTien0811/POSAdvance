@@ -16,6 +16,10 @@ public interface PromotionItemRepository extends JpaRepository<PromotionItem, St
 
     List<PromotionItem> findByPromotionIdIn(Collection<String> promotionIds);
 
+    // Engine Multi-UOM theo lô: một query cho mọi dòng giỏ, lọc unit ở lõi chọn.
+    List<PromotionItem> findByPromotionIdInAndMerchantProductIdIn(
+            Collection<String> promotionIds, Collection<String> merchantProductIds);
+
     Optional<PromotionItem> findByPromotionIdAndMerchantProductId(String promotionId, String merchantProductId);
 
     boolean existsByMerchantProductId(String merchantProductId);

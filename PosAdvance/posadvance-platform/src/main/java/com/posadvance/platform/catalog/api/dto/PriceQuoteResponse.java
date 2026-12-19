@@ -29,6 +29,9 @@ public class PriceQuoteResponse {
     private String merchantId;
     private String storeId;
     private String merchantProductId;
+    // Đơn vị bán của quote (Đợt 5 Multi-UOM): frozen snapshot giữ đúng
+    // đơn vị đã quét, khuyến mãi Lon không áp Thùng. Quote cũ null.
+    private String unitCode;
     private BigDecimal quantity;
     private BigDecimal baseUnitPrice;
     private BigDecimal unitPriceAfterDiscount;
@@ -61,6 +64,14 @@ public class PriceQuoteResponse {
         private BigDecimal minQuantity;
         private BigDecimal unitPriceBefore;
         private BigDecimal unitPriceAfter;
+        // Snapshot khuyến mãi Đợt 5 theo một đơn vị bán: đơn vị áp dụng,
+        // giảm danh nghĩa/thực áp (sau clamp trần 50%), cờ chạm trần pháp
+        // lý và cờ chương trình tập trung. Quote cũ giữ null.
+        private String unitCode;
+        private BigDecimal nominalDiscount;
+        private BigDecimal appliedDiscount;
+        private Boolean cappedByLegalLimit;
+        private Boolean concentratedProgram;
         private Boolean applied;
         private String reason;
     }

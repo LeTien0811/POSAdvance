@@ -3,25 +3,33 @@ package com.posadvance.platform.price.api;
 import java.math.BigDecimal;
 
 /**
- * Contract công khai chốt ngân sách khuyến mãi (DEC-08) cho module bán hàng.
+ * Contract công khai chốt ngân sách khuyến mãi cho module bán hàng
+ * (Đợt 5 Commit 2a; supersede một phần DEC-08, xem dưới).
  *
- * <p>Claim nguyên tử trong cùng transaction của caller: khóa hàng Promotion,
- * kiểm tra hiệu lực [startsAt, endsAt) và ngân sách còn lại trước khi ghi.
- * Idempotent theo (promotionId, sourceType, sourceId): retry cùng nguồn trả
- * claim cũ, không trừ ngân sách hai lần. Release bù trừ đúng một lần; gọi
- * lại sau khi đã RELEASED là no-op. Merchant không khớp bị che như không
- * tồn tại (404), không lộ dữ liệu tenant khác.</p>
+ * <p>Claim nguyên tử trong cùng transaction của caller: khóa hàng
+ * Promotion, kiểm tra hiệu lực [startsAt, endsAt) và cập nhật
+ * budget_claimed_amount có điều kiện không vượt budget_amount. Hạn
+ * mức thật là ngân sách (kế hoạch Mục 10.2 viết max_claims nhưng
+ * source không có cột đó); hết suất/race suất cuối trả 409
+ * {@code PROMOTION_QUOTA_EXCEEDED}. Idempotent theo (promotionId,
+ * sourceType, sourceId): retry cùng nguồn trả claim cũ, không trừ
+ * ngân sách hai lần. Merchant không khớp bị che như không tồn tại
+ * (404), không lộ dữ liệu tenant khác.</p>
  *
- * <p>Trả hàng một phần dùng {@link #releasePartialForSource}: release theo tỷ
- * lệ tích lũy của dữ liệu return bất biến, ghi ledger bất biến theo returnId,
- * không bao giờ release vượt discountAmount của claim; khi trả toàn bộ
- * (tỷ lệ = 1) phần còn lại được release đúng hết, hấp thụ sai số làm tròn.</p>
+ * <p>Release chỉ dành cho hủy trước hoàn tất, thanh toán thất bại
+ * hoặc frozen hết hạn, idempotent theo (claimId, releaseRef) qua
+ * ledger promotion_claim_releases hiện hữu (return_id đóng vai
+ * releaseRef, không tạo khóa song song). <b>Trả hàng sau hoàn tất
+ * không hoàn suất/ngân sách</b> theo quyết định Đợt 5 Mục 2.7, thay
+ * thế cơ chế hoàn ngân sách khi trả hàng của DEC-08 cũ:
+ * {@link #releasePartialForSource} giữ chữ ký cho caller cũ nhưng
+ * không còn release.</p>
  */
 public interface PromotionClaimApi {
 
     /**
-     * Ảnh chụp claim đã chốt; status CLAIMED, PARTIALLY_RELEASED hoặc RELEASED.
-     * remainingAmount = discountAmount - releasedAmount.
+     * Ảnh chụp claim đã chốt; status CLAIMED, PARTIALLY_RELEASED hoặc
+     * RELEASED. remainingAmount = discountAmount - releasedAmount.
      */
     record ClaimView(String claimId, String promotionId, String merchantId,
                      String sourceType, String sourceId,
@@ -30,52 +38,54 @@ public interface PromotionClaimApi {
     }
 
     /**
-     * Kết quả một lần release một phần: releasedAmount là tổng đã release bởi
-     * returnId này (khi duplicate là số tiền của lần ghi gốc), duplicate=true
-     * khi returnId đã được ghi trước đó với cùng dữ kiện tỷ lệ.
+     * Kết quả đường trả hàng cũ: từ Đợt 5 releasedAmount luôn 0 vì
+     * trả hàng sau hoàn tất không hoàn suất; duplicate giữ nghĩa
+     * returnId đã được ghi ledger trước đó (dữ liệu lịch sử).
      */
     record PartialReleaseView(String returnId, BigDecimal releasedAmount, boolean duplicate) {
     }
 
     /**
      * Chốt ngân sách cho một nguồn nghiệp vụ (vd sourceType=ORDER,
-     * sourceId=orderId). discountAmount phải >= 0; vượt ngân sách hoặc
-     * promotion không PUBLISHED/hết hiệu lực thì từ chối 409 và transaction
-     * của caller rollback toàn bộ.
+     * sourceId=orderId). discountAmount phải &gt;= 0; vượt ngân sách
+     * trả 409 {@code PROMOTION_QUOTA_EXCEEDED}, promotion không
+     * PUBLISHED/hết hiệu lực trả 409 {@code PROMOTION_NOT_ACTIVE} và
+     * transaction của caller rollback toàn bộ.
      */
     ClaimView claim(String merchantId, String promotionId, String sourceType,
                     String sourceId, BigDecimal discountAmount);
 
-    /** Hoàn phần ngân sách còn lại của một claim khi hủy/trả toàn bộ; idempotent. */
+    /**
+     * Hoàn phần ngân sách còn lại của một claim khi hủy trước hoàn
+     * tất/thanh toán thất bại/frozen hết hạn; idempotent theo
+     * releaseRef xác định từ nguồn, gọi lại là no-op.
+     */
     void release(String merchantId, String promotionId, String sourceType, String sourceId);
 
     /**
-     * Hoàn phần còn lại của mọi claim chưa RELEASED của một nguồn (hủy đơn/
-     * trả toàn bộ), kể cả claim đã release một phần trước đó. Không có claim
-     * nào là no-op để đơn không khuyến mãi hủy bình thường. Trả số claim đã
-     * release trong lần gọi này.
+     * Hoàn phần còn lại của mọi claim chưa RELEASED của một nguồn
+     * với releaseRef tường minh của caller (vd ORDER_CANCEL:{orderId},
+     * PAYMENT_FAILED:{orderId}, FROZEN_EXPIRED:{cartId}): mỗi claim
+     * ghi tối đa một dòng ledger cho releaseRef này nên retry cùng
+     * releaseRef không hoàn hai lần. Không có claim nào là no-op để
+     * đơn không khuyến mãi hủy bình thường. Trả số claim đã release
+     * trong lần gọi này.
      */
+    int releaseForSource(String merchantId, String sourceType, String sourceId,
+                         String releaseRef);
+
+    /** Bản releaseRef mặc định xác định từ nguồn, giữ caller hiện hữu. */
     int releaseForSource(String merchantId, String sourceType, String sourceId);
 
     /**
-     * Release tỷ lệ tích lũy cho mọi claim của một nguồn khi trả hàng một phần.
-     *
-     * <p>{@code returnedBasis}/{@code totalBasis} là tỷ lệ tích lũy đã trả tính
-     * từ dữ liệu bất biến của caller (vd số lượng đã nhận kiểm hàng / tổng số
-     * lượng đã mua của đơn). Mục tiêu đã release của mỗi claim =
-     * discountAmount × returnedBasis/totalBasis (làm tròn HALF_UP 2 chữ số,
-     * chặn trần discountAmount); lần gọi này chỉ release phần chênh so với
-     * releasedAmount hiện tại, nên các lần trả nối tiếp không cộng dồn sai số
-     * và lần trả toàn bộ (returnedBasis = totalBasis) release đúng phần còn lại.</p>
-     *
-     * <p>Idempotent theo returnId: mỗi claim ghi tối đa một dòng ledger bất
-     * biến cho một returnId kèm tỷ lệ đã dùng. Gọi lại cùng returnId + cùng tỷ
-     * lệ trả duplicate=true, không release thêm; cùng returnId nhưng tỷ lệ
-     * khác bị từ chối 409 {@code PROMOTION_RELEASE_RETURN_CONFLICT}. Tỷ lệ
-     * giảm dần so với đã release (dữ liệu return mâu thuẫn) cũng bị từ chối
-     * 409 thay vì thu hồi ngân sách đã hoàn. Không có claim nào là no-op.</p>
+     * Đường trả hàng một phần của DEC-08 cũ, đã bị quyết định Đợt 5
+     * Mục 2.7 supersede: trả hàng sau hoàn tất không hoàn suất nên
+     * phương thức này không release ngân sách nữa, chỉ xác thực dữ
+     * kiện đầu vào và trả releasedAmount 0. Giữ chữ ký để caller cũ
+     * không vỡ biên dịch; caller mới không dùng cho trả hàng.
      */
-    PartialReleaseView releasePartialForSource(String merchantId, String sourceType, String sourceId,
-                                               String returnId, BigDecimal returnedBasis,
+    PartialReleaseView releasePartialForSource(String merchantId, String sourceType,
+                                               String sourceId, String returnId,
+                                               BigDecimal returnedBasis,
                                                BigDecimal totalBasis);
 }

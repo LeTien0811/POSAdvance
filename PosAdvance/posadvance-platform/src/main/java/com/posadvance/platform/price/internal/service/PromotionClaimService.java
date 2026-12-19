@@ -15,15 +15,22 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.Comparator;
 
 /**
- * Chốt ngân sách khuyến mãi nguyên tử (DEC-08): khóa hàng Promotion,
- * kiểm tra hiệu lực [startsAt, endsAt) và ngân sách còn lại, ghi claim
- * duy nhất theo (promotion, sourceType, sourceId) để retry không trừ hai
- * lần. Hoàn trả dùng release/releasePartialForSource để bù trừ đúng một
- * lần cho mỗi return, không release vượt discountAmount của claim.
+ * Chốt ngân sách khuyến mãi nguyên tử (Đợt 5 Commit 2a): khóa hàng
+ * Promotion, kiểm tra hiệu lực [startsAt, endsAt), cập nhật
+ * budget_claimed_amount có điều kiện không vượt budget_amount, ghi
+ * claim duy nhất theo (promotion, sourceType, sourceId) để retry
+ * không trừ hai lần. Hạn mức thật là ngân sách; kế hoạch Mục 10.2
+ * viết max_claims/claimed_count nhưng source không có hai cột đó.
+ *
+ * <p>Release chỉ cho hủy trước hoàn tất/thanh toán thất bại/frozen
+ * hết hạn, idempotent theo (claimId, releaseRef) qua ledger
+ * promotion_claim_releases hiện hữu (return_id = releaseRef).
+ * Trả hàng sau hoàn tất không hoàn suất theo quyết định Đợt 5
+ * Mục 2.7, supersede cơ chế hoàn ngân sách khi trả hàng của
+ * DEC-08 cũ; {@link #releasePartialForSource} không release nữa.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -55,9 +62,11 @@ public class PromotionClaimService implements PromotionClaimApi {
     }
 
     /**
-     * Hoàn {@code amount} ngân sách của một claim đã khóa: trừ budgetClaimed
-     * của Promotion (không âm), cộng releasedAmount (không vượt claim) và
-     * cập nhật trạng thái. Caller phải giữ khóa Promotion trước khi gọi.
+     * Hoàn {@code amount} ngân sách của một claim đã khóa: trừ
+     * budgetClaimed của Promotion (không âm), cộng releasedAmount
+     * (không vượt claim) và cập nhật trạng thái. Caller phải giữ
+     * khóa Promotion trước khi gọi và ghi ledger releaseRef cùng
+     * transaction để retry không hoàn hai lần.
      */
     private void applyRelease(Promotion promotion, PromotionClaim claim, BigDecimal amount) {
         if (amount.signum() <= 0) {
@@ -84,6 +93,34 @@ public class PromotionClaimService implements PromotionClaimApi {
                 .orElseThrow(() -> new BusinessException("PROMOTION_CLAIM_NOT_FOUND", HttpStatus.NOT_FOUND));
     }
 
+    private static String defaultReleaseRef(String sourceType, String sourceId) {
+        return "RELEASE:" + sourceType + ":" + sourceId;
+    }
+
+    /**
+     * Release toàn bộ phần còn lại của một claim theo releaseRef:
+     * đã có ledger (claimId, releaseRef) hoặc đã RELEASED thì no-op.
+     * Thứ tự khóa cố định Promotion -> Claim chống deadlock chéo.
+     * Trả true khi lần gọi này thật sự hoàn ngân sách.
+     */
+    private boolean releaseClaim(String merchantId, PromotionClaim observed, String releaseRef) {
+        Promotion promotion = lockPromotion(merchantId, observed.getPromotionId());
+        PromotionClaim claim = lockClaim(merchantId, observed.getId());
+        if (releaseRepository.findByPromotionClaimIdAndReturnId(claim.getId(), releaseRef)
+                .isPresent()) {
+            return false;
+        }
+        BigDecimal remaining = claim.getDiscountAmount().subtract(releasedOf(claim));
+        applyRelease(promotion, claim, remaining);
+        // Ledger bất biến là khóa idempotent (claimId, releaseRef);
+        // basis 1/1 vì release toàn bộ phần còn lại của claim.
+        releaseRepository.save(PromotionClaimRelease.builder()
+                .promotionClaimId(claim.getId()).merchantId(merchantId)
+                .returnId(releaseRef).releasedAmount(remaining)
+                .returnedBasis(BigDecimal.ONE).totalBasis(BigDecimal.ONE).build());
+        return remaining.signum() > 0;
+    }
+
     // --- Luồng nghiệp vụ chính ---
 
     @Override
@@ -104,16 +141,16 @@ public class PromotionClaimService implements PromotionClaimApi {
         Promotion promotion = lockPromotion(merchantId, promotionId);
         java.time.Instant now = java.time.Instant.now();
         if (promotion.getStatus() != PromotionStatus.PUBLISHED
+                || promotion.getStartsAt() == null || promotion.getEndsAt() == null
                 || now.isBefore(promotion.getStartsAt()) || !now.isBefore(promotion.getEndsAt())) {
             throw new BusinessException("PROMOTION_NOT_ACTIVE", HttpStatus.CONFLICT);
         }
-        BigDecimal claimed = promotion.getBudgetClaimedAmount() == null
-                ? BigDecimal.ZERO : promotion.getBudgetClaimedAmount();
-        if (promotion.getBudgetAmount() != null
-                && claimed.add(discountAmount).compareTo(promotion.getBudgetAmount()) > 0) {
-            throw new BusinessException("PROMOTION_BUDGET_EXCEEDED", HttpStatus.CONFLICT);
+        // Cập nhật ngân sách nguyên tử có điều kiện: race suất cuối
+        // chỉ một transaction cộng được, còn lại 409 quota exceeded.
+        int updated = promotionRepository.claimBudget(promotionId, merchantId, discountAmount);
+        if (updated == 0) {
+            throw new BusinessException("PROMOTION_QUOTA_EXCEEDED", HttpStatus.CONFLICT);
         }
-        promotion.setBudgetClaimedAmount(claimed.add(discountAmount));
         return view(claimRepository.save(PromotionClaim.builder()
                 .promotionId(promotionId).merchantId(merchantId)
                 .sourceType(sourceType).sourceId(sourceId)
@@ -121,7 +158,7 @@ public class PromotionClaimService implements PromotionClaimApi {
                 .status("CLAIMED").build()));
     }
 
-    /** Bù trừ khi hủy/trả toàn bộ: chỉ hoàn phần còn lại, đúng một lần. */
+    /** Bù trừ khi hủy/thanh toán thất bại/frozen hết hạn: đúng một lần. */
     @Override
     @Transactional
     public void release(String merchantId, String promotionId, String sourceType, String sourceId) {
@@ -129,95 +166,60 @@ public class PromotionClaimService implements PromotionClaimApi {
                 .findByPromotionIdAndSourceTypeAndSourceId(promotionId, sourceType, sourceId)
                 .filter(c -> c.getMerchantId().equals(merchantId))
                 .orElseThrow(() -> new BusinessException("PROMOTION_CLAIM_NOT_FOUND", HttpStatus.NOT_FOUND));
-        if ("RELEASED".equals(observed.getStatus())) {
-            return;
-        }
-        // Thứ tự khóa cố định Promotion -> Claim như releasePartialForSource.
-        Promotion promotion = lockPromotion(merchantId, promotionId);
-        PromotionClaim claim = lockClaim(merchantId, observed.getId());
-        applyRelease(promotion, claim,
-                claim.getDiscountAmount().subtract(releasedOf(claim)));
+        releaseClaim(merchantId, observed, defaultReleaseRef(sourceType, sourceId));
     }
 
-    /**
-     * Hoàn phần còn lại của mọi claim của một nguồn trong cùng transaction
-     * hủy/trả toàn bộ, kể cả claim đã release một phần. Claim của Merchant
-     * khác bị bỏ qua theo bộ lọc merchantId (không lộ, không chạm ngân sách
-     * tenant khác); đã RELEASED thì không trừ lại.
-     */
     @Override
     @Transactional
     public int releaseForSource(String merchantId, String sourceType, String sourceId) {
+        return releaseForSource(merchantId, sourceType, sourceId,
+                defaultReleaseRef(sourceType, sourceId));
+    }
+
+    /**
+     * Hoàn phần còn lại của mọi claim của một nguồn trong cùng
+     * transaction hủy trước hoàn tất/thanh toán thất bại/frozen hết
+     * hạn, idempotent theo (claimId, releaseRef). Claim của Chuỗi
+     * Kinh Doanh khác bị bỏ qua theo bộ lọc merchantId (không lộ,
+     * không chạm ngân sách tenant khác).
+     */
+    @Override
+    @Transactional
+    public int releaseForSource(String merchantId, String sourceType, String sourceId,
+                                String releaseRef) {
+        if (releaseRef == null || releaseRef.isBlank()) {
+            throw new BusinessException("PROMOTION_RELEASE_REF_REQUIRED", HttpStatus.BAD_REQUEST);
+        }
         int released = 0;
         var claims = claimRepository.findByMerchantIdAndSourceTypeAndSourceId(
                 merchantId, sourceType, sourceId).stream()
                 .sorted(Comparator.comparing(PromotionClaim::getPromotionId)).toList();
         for (PromotionClaim claim : claims) {
-            if ("RELEASED".equals(claim.getStatus())) {
-                continue;
+            if (releaseClaim(merchantId, claim, releaseRef)) {
+                released++;
             }
-            release(merchantId, claim.getPromotionId(), sourceType, sourceId);
-            released++;
         }
         return released;
     }
 
     /**
-     * Release tỷ lệ tích lũy khi trả một phần (xem contract ở PromotionClaimApi).
-     * Mỗi claim: mục tiêu = discount × returnedBasis/totalBasis; chỉ release
-     * phần chênh, ghi ledger bất biến theo returnId. Trả toàn bộ
-     * (returnedBasis = totalBasis) release đúng phần còn lại.
+     * Trả hàng sau hoàn tất không hoàn suất (Đợt 5 Mục 2.7 supersede
+     * DEC-08): giữ chữ ký cho caller cũ, xác thực dữ kiện như trước
+     * nhưng không chạm ngân sách/claim/ledger. Ngân sách đã chốt cho
+     * đơn hoàn tất giữ nguyên kể cả khi trả một phần hay toàn bộ.
      */
     @Override
-    @Transactional
+    @Transactional(readOnly = true)
     public PartialReleaseView releasePartialForSource(String merchantId, String sourceType,
                                                       String sourceId, String returnId,
-                                                      BigDecimal returnedBasis, BigDecimal totalBasis) {
+                                                      BigDecimal returnedBasis,
+                                                      BigDecimal totalBasis) {
         if (merchantId == null || merchantId.isBlank() || returnId == null || returnId.isBlank()
                 || returnedBasis == null || totalBasis == null
                 || totalBasis.signum() <= 0 || returnedBasis.signum() <= 0
                 || returnedBasis.compareTo(totalBasis) > 0) {
             throw new BusinessException("PROMOTION_RELEASE_BASIS_INVALID", HttpStatus.BAD_REQUEST);
         }
-        var claims = claimRepository.findByMerchantIdAndSourceTypeAndSourceId(
-                merchantId, sourceType, sourceId).stream()
-                .sorted(Comparator.comparing(PromotionClaim::getPromotionId)).toList();
-        if (claims.isEmpty()) {
-            return new PartialReleaseView(returnId, BigDecimal.ZERO, false);
-        }
-        BigDecimal releasedThisReturn = BigDecimal.ZERO;
-        boolean duplicate = true;
-        for (PromotionClaim observed : claims) {
-            // Thứ tự khóa cố định Promotion -> Claim để tránh deadlock chéo.
-            Promotion promotion = lockPromotion(merchantId, observed.getPromotionId());
-            PromotionClaim claim = lockClaim(merchantId, observed.getId());
-            var prior = releaseRepository.findByPromotionClaimIdAndReturnId(claim.getId(), returnId);
-            if (prior.isPresent()) {
-                // Retry cùng return: dữ kiện tỷ lệ phải khớp dòng ledger gốc.
-                if (prior.get().getReturnedBasis().compareTo(returnedBasis) != 0
-                        || prior.get().getTotalBasis().compareTo(totalBasis) != 0) {
-                    throw new BusinessException("PROMOTION_RELEASE_RETURN_CONFLICT", HttpStatus.CONFLICT);
-                }
-                releasedThisReturn = releasedThisReturn.add(prior.get().getReleasedAmount());
-                continue;
-            }
-            duplicate = false;
-            BigDecimal target = claim.getDiscountAmount().multiply(returnedBasis)
-                    .divide(totalBasis, 2, RoundingMode.HALF_UP)
-                    .min(claim.getDiscountAmount());
-            BigDecimal delta = target.subtract(releasedOf(claim));
-            if (delta.signum() < 0) {
-                // Tỷ lệ tích lũy đi lùi so với đã release: dữ liệu return mâu
-                // thuẫn, không thu hồi ngân sách đã hoàn.
-                throw new BusinessException("PROMOTION_RELEASE_BASIS_REGRESSED", HttpStatus.CONFLICT);
-            }
-            applyRelease(promotion, claim, delta);
-            releaseRepository.save(PromotionClaimRelease.builder()
-                    .promotionClaimId(claim.getId()).merchantId(merchantId)
-                    .returnId(returnId).releasedAmount(delta)
-                    .returnedBasis(returnedBasis).totalBasis(totalBasis).build());
-            releasedThisReturn = releasedThisReturn.add(delta);
-        }
-        return new PartialReleaseView(returnId, releasedThisReturn, duplicate);
+        return new PartialReleaseView(returnId, BigDecimal.ZERO, false);
     }
 }

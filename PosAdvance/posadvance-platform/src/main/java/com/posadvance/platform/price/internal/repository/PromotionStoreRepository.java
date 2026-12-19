@@ -17,5 +17,9 @@ public interface PromotionStoreRepository extends JpaRepository<PromotionStore, 
 
     boolean existsByPromotionIdAndStoreId(String promotionId, String storeId);
 
+    // Engine Multi-UOM theo lô: Điểm áp dụng của mọi chương trình trong một query.
+    List<PromotionStore> findByPromotionIdInAndStoreId(
+            Collection<String> promotionIds, String storeId);
+
     void deleteByPromotionId(String promotionId);
 }

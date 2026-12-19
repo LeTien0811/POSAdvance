@@ -129,7 +129,10 @@ public class OrderServiceImpl implements OrderService {
         var provider = promotionClaimsProvider == null ? null : promotionClaimsProvider.getIfUnique();
         if (provider == null) throw new com.posadvance.platform.common.exception.BusinessException(
                 "PROMOTION_CLAIM_PROVIDER_UNAVAILABLE", org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE);
-        provider.releaseForSource(order.getMerchantId(), "ORDER", order.getId().toString());
+        // Hủy trước hoàn tất mới hoàn suất, idempotent theo
+        // (claimId, releaseRef); trả hàng sau hoàn tất không qua đường này.
+        provider.releaseForSource(order.getMerchantId(), "ORDER", order.getId().toString(),
+                "ORDER_CANCEL:" + order.getId());
     }
 
     @Override

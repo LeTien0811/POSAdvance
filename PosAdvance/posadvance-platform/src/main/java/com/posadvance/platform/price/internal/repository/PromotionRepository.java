@@ -3,6 +3,7 @@ package com.posadvance.platform.price.internal.repository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -19,6 +20,24 @@ import java.util.Optional;
 public interface PromotionRepository extends JpaRepository<Promotion, String> {
 
     Optional<Promotion> findByIdAndMerchantId(String id, String merchantId);
+
+    /**
+     * Claim ngân sách nguyên tử có điều kiện (Đợt 5 Commit 2a): chỉ
+     * cộng budgetClaimedAmount khi tổng không vượt budgetAmount
+     * (budgetAmount null = không giới hạn). Trả 0 khi hết suất/race
+     * suất cuối để caller trả 409 PROMOTION_QUOTA_EXCEEDED, không
+     * bao giờ chốt vượt ngân sách. Caller đã khóa hàng Promotion và
+     * kiểm tra PUBLISHED/[startsAt, endsAt) trong cùng transaction.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE Promotion p SET p.budgetClaimedAmount = "
+            + "COALESCE(p.budgetClaimedAmount, 0) + :amount, "
+            + "p.version = p.version + 1 "
+            + "WHERE p.id = :id AND p.merchantId = :merchantId "
+            + "AND (p.budgetAmount IS NULL "
+            + "OR COALESCE(p.budgetClaimedAmount, 0) + :amount <= p.budgetAmount)")
+    int claimBudget(@Param("id") String id, @Param("merchantId") String merchantId,
+                    @Param("amount") java.math.BigDecimal amount);
 
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM Promotion p WHERE p.id = :id AND p.merchantId = :merchantId")

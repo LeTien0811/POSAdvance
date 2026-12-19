@@ -51,21 +51,27 @@ class PricingPromotionRegressionTest {
                 PromotionPricingMethod.PERCENT_OFF, "10");
         var strong = candidate("promo-a", 0, PromotionConflictPolicy.BEST_PRICE,
                 PromotionPricingMethod.PERCENT_OFF, "25");
-        var result = PromotionSelection.select(new BigDecimal("10000"), BigDecimal.ONE,
-                List.of(weak, strong), false);
-        assertEquals(1, result.applied().size());
-        assertEquals("promo-a", result.applied().get(0).candidate().promotion().getId());
-        assertEquals(0, new BigDecimal("7500.00").compareTo(result.unitPrice()));
+        var result = PromotionSelection.selectBest("store-1", "product-1", "LON",
+                new BigDecimal("10000"), BigDecimal.ONE,
+                java.time.Instant.parse("2026-12-19T00:00:00Z"), List.of(weak, strong));
+        assertTrue(result.isPresent());
+        assertEquals("promo-a", result.get().candidate().promotion().getId());
+        assertEquals(0, new BigDecimal("7500.00").compareTo(result.get().unitPriceAfterDiscount()));
     }
 
     @Test
-    void mixedConflictPoliciesAreRejected() {
+    void mixedConflictPoliciesUseGlobalComparatorPriorityFirst() {
+        // Đợt 5 Mục 10.1: khác policy không còn lỗi; PRIORITY thắng
+        // BEST_PRICE theo comparator toàn cục bắc cầu.
         var a = candidate("promo-a", 0, PromotionConflictPolicy.BEST_PRICE,
-                PromotionPricingMethod.PERCENT_OFF, "10");
+                PromotionPricingMethod.PERCENT_OFF, "40");
         var b = candidate("promo-b", 0, PromotionConflictPolicy.PRIORITY,
                 PromotionPricingMethod.PERCENT_OFF, "20");
-        assertThrows(BusinessException.class, () -> PromotionSelection.select(
-                new BigDecimal("10000"), BigDecimal.ONE, List.of(a, b), false));
+        var result = PromotionSelection.selectBest("store-1", "product-1", "LON",
+                new BigDecimal("10000"), BigDecimal.ONE,
+                java.time.Instant.parse("2026-12-19T00:00:00Z"), List.of(a, b));
+        assertTrue(result.isPresent());
+        assertEquals("promo-b", result.get().candidate().promotion().getId());
     }
 
     @Test
@@ -87,9 +93,13 @@ class PricingPromotionRegressionTest {
     private static PromotionSelection.Candidate candidate(String id, int priority,
             PromotionConflictPolicy policy, PromotionPricingMethod method, String value) {
         Promotion promotion = Promotion.builder()
-                .id(id).priority(priority).conflictPolicy(policy).build();
+                .id(id).priority(priority).conflictPolicy(policy)
+                .status(com.posadvance.platform.price.internal.enums.PromotionStatus.PUBLISHED)
+                .startsAt(java.time.Instant.parse("2026-12-18T00:00:00Z"))
+                .endsAt(java.time.Instant.parse("2026-12-20T00:00:00Z")).build();
         PromotionItem item = PromotionItem.builder()
                 .id(id + "-item").promotionId(id).merchantProductId("product-1")
+                .unitCode("LON")
                 .pricingMethod(method).value(new BigDecimal(value))
                 .minQuantity(BigDecimal.ONE).build();
         return new PromotionSelection.Candidate(promotion, item);

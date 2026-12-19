@@ -10,9 +10,9 @@ import com.posadvance.platform.catalog.api.dto.PriceQuoteResponse;
 import com.posadvance.platform.catalog.api.dto.ProductSummaryDto;
 import com.posadvance.platform.catalog.api.enums.PriceSource;
 import com.posadvance.platform.price.api.PricingQueryApi;
+import com.posadvance.platform.price.api.PromotionEvaluationApi;
 import com.posadvance.platform.common.security.SecurityUtils;
 import com.posadvance.platform.price.internal.entity.*;
-import com.posadvance.platform.price.internal.enums.PromotionScopeType;
 import com.posadvance.platform.price.internal.repository.*;
 
 import lombok.RequiredArgsConstructor;
@@ -27,7 +27,6 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.*;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -38,9 +37,6 @@ public class PriceCalculationService {
     private final StoreProductBasePriceRepository storeBasePriceRepository;
     private final MerchantProductBasePriceRepository merchantBasePriceRepository;
     private final SystemProductBasePriceRepository systemBasePriceRepository;
-    @org.springframework.beans.factory.annotation.Value("${posadvance.pricing.stacking-enabled:false}")
-    private boolean stackingEnabled;
-
     private final PromotionRepository promotionRepository;
     private final PromotionStoreRepository promotionStoreRepository;
     private final PromotionItemRepository promotionItemRepository;
@@ -83,6 +79,17 @@ public class PriceCalculationService {
         return pricingQueryApi != null ? pricingQueryApi
                 : new PricingQueryApiImpl(merchantBasePriceRepository,
                         storeBasePriceRepository, scheduledPricingRepository);
+    }
+
+    /**
+     * Engine khuyến mãi Multi-UOM duy nhất (Đợt 5 Commit 2a) dựng từ
+     * chính repository của module để không đổi constructor hiện hữu;
+     * bean Spring PromotionEvaluationService dùng cùng lõi chọn thắng.
+     * STACKING/BUY_X_GET_Y không áp bất kể cờ cấu hình cũ.
+     */
+    private PromotionEvaluationApi promotionEvaluation() {
+        return new PromotionEvaluationService(promotionRepository,
+                promotionItemRepository, promotionStoreRepository);
     }
 
     /** LocalDateTime lịch giá cũ là giờ tường Asia/Ho_Chi_Minh. */
@@ -180,7 +187,7 @@ public class PriceCalculationService {
                     HttpStatus.NOT_FOUND);
         }
         return quote(merchantId, request.getStoreId(), request.getMerchantProductId(),
-                request.getQuantity(), view.price(),
+                baseUnitCode, request.getQuantity(), view.price(),
                 PriceSource.valueOf(view.appliedTier().name()),
                 view.version(), view.priceRuleId(), now);
     }
@@ -191,17 +198,30 @@ public class PriceCalculationService {
         if(frozen==null || quantity==null || quantity.signum()<=0 || frozen.getBaseUnitPrice()==null || frozen.getBaseUnitPrice().signum()<0
                 || frozen.getPriceSource()==null || frozen.getPriceSource()==PriceSource.SYSTEM_BASE || !"VND".equals(frozen.getCurrencyCode()))
             throw new BusinessException("CART_PRICE_FROZEN_INPUT_INVALID",HttpStatus.CONFLICT);
-        return quote(frozen.getMerchantId(),frozen.getStoreId(),frozen.getMerchantProductId(),quantity,frozen.getBaseUnitPrice(),
+        // Frozen giữ giá gốc snapshot, không giải lại giá sống; đơn vị
+        // lấy từ snapshot, quote cũ thiếu unitCode thì phân giải đơn vị
+        // cơ sở, không phân giải được thì không áp khuyến mãi wildcard.
+        String unitCode = PricingUnitResolver.normalize(frozen.getUnitCode());
+        if (unitCode == null) {
+            unitCode = baseUnits(frozen.getMerchantId(),
+                    List.of(frozen.getMerchantProductId()))
+                    .get(frozen.getMerchantProductId());
+        }
+        return quote(frozen.getMerchantId(),frozen.getStoreId(),frozen.getMerchantProductId(),unitCode,quantity,frozen.getBaseUnitPrice(),
                 frozen.getPriceSource(),frozen.getPriceVersion(),frozen.getSourcePriceId(),LocalDateTime.now());
     }
-    private PriceQuoteResponse quote(String merchantId,String storeId,String productId,BigDecimal quantity,
+    private PriceQuoteResponse quote(String merchantId,String storeId,String productId,String unitCode,BigDecimal quantity,
             BigDecimal baseUnitPrice,PriceSource priceSource,Long priceVersion,String sourcePriceId,LocalDateTime now) {
-        // 3. Đánh giá Khuyến mãi (Promotions)
-        var candidates = resolveActivePromotions(merchantId, storeId,
-                List.of(productId), now).getOrDefault(productId, List.of());
-        var selected = PromotionSelection.select(baseUnitPrice, quantity, candidates, stackingEnabled);
-        BigDecimal unitPriceAfterDiscount = selected.unitPrice();
-        List<PriceQuoteResponse.PromotionDetails> details = selected.applied().stream().map(this::promotionDetails).toList();
+        // 3. Đánh giá khuyến mãi Multi-UOM qua engine duy nhất: đúng
+        // product+unit đã quét, trần 50% clamp, rớt hạng cạn ngân sách.
+        var evaluated = promotionEvaluation().evaluateBatch(merchantId, storeId,
+                List.of(new PromotionEvaluationApi.PricedLineKey(
+                        productId, productId, unitCode, baseUnitPrice, quantity)),
+                Promotion.toInstant(now)).get(productId);
+        BigDecimal unitPriceAfterDiscount = evaluated == null
+                ? baseUnitPrice : evaluated.unitPriceAfterDiscount();
+        List<PriceQuoteResponse.PromotionDetails> details = evaluated == null
+                ? List.of() : List.of(promotionDetails(evaluated));
         PriceQuoteResponse.PromotionDetails bestPromoDetails = details.isEmpty() ? null : details.get(0);
 
         // 4. Tính toán tổng tiền dòng (Line totals)
@@ -213,6 +233,7 @@ public class PriceCalculationService {
                 .merchantId(merchantId)
                 .storeId(storeId)
                 .merchantProductId(productId)
+                .unitCode(unitCode)
                 .quantity(quantity)
                 .currencyCode("VND")
                 .baseUnitPrice(baseUnitPrice)
@@ -298,18 +319,31 @@ public class PriceCalculationService {
         LocalDateTime now = atTime != null ? atTime : LocalDateTime.now();
         Map<String, PricingQueryApi.EffectivePriceView> views =
                 baseUnitViews(merchantId, storeId, merchantProductIds, now);
-        Map<String, List<PromotionSelection.Candidate>> promoMap =
-                resolveActivePromotions(merchantId, storeId, merchantProductIds, now);
+        // Khuyến mãi danh mục POS theo đơn vị cơ sở qua engine theo lô
+        // (một đơn vị, không suy bậc số lượng); chưa cấu hình giá thì
+        // effectivePrice null nên engine bỏ qua, không bịa giảm.
+        Map<String, String> baseUnitByProduct = baseUnits(merchantId, merchantProductIds);
+        List<PromotionEvaluationApi.PricedLineKey> lines = merchantProductIds.stream()
+                .distinct()
+                .map(pid -> {
+                    var view = views.get(pid);
+                    return new PromotionEvaluationApi.PricedLineKey(pid, pid,
+                            baseUnitByProduct.get(pid),
+                            view != null && view.configured() ? view.price() : null,
+                            BigDecimal.ONE);
+                }).toList();
+        Map<String, PromotionEvaluationApi.PromotionEvaluationView> promoMap =
+                promotionEvaluation().evaluateBatch(merchantId, storeId, lines,
+                        Promotion.toInstant(now));
         Map<String, EffectiveProductPriceDto> result = new HashMap<>();
         for (String pid : merchantProductIds) {
             PricingQueryApi.EffectivePriceView view = views.get(pid);
             if (view == null || !view.configured()) {
                 result.put(pid, notConfiguredDto(pid));
             } else {
-                PromoMatch promo = bestPromotion(view.price(),
-                        promoMap.getOrDefault(pid, List.of()));
+                var promo = promoMap.get(pid);
                 result.put(pid, toDto(pid, view,
-                        promo != null ? promo.discountedPrice() : view.price(),
+                        promo != null ? promo.unitPriceAfterDiscount() : view.price(),
                         promo != null, promo != null ? promo.promotionName() : null));
             }
         }
@@ -466,49 +500,23 @@ public class PriceCalculationService {
     // (ADR-PRICING-004). Field/repository System base con lai chi phuc vu
     // CRUD gia mau o BasePriceService, DROP o Commit 5 sau Owner UAT.
 
-    private record PromoMatch(BigDecimal discountedPrice, String promotionName) {}
-
-
-    // Directory prices describe a single unit, not a hypothetical quantity tier.
-    private PromoMatch bestPromotion(BigDecimal base, List<PromotionSelection.Candidate> candidates) {
-        var result = PromotionSelection.select(base, BigDecimal.ONE, candidates, stackingEnabled);
-        return result.applied().isEmpty() ? null : new PromoMatch(result.unitPrice(),
-                result.applied().stream().map(a -> a.candidate().promotion().getName()).collect(java.util.stream.Collectors.joining(" + ")));
-    }
-
-    private PriceQuoteResponse.PromotionDetails promotionDetails(PromotionSelection.Applied applied) {
-        var promo = applied.candidate().promotion();
-        var item = applied.candidate().item();
+    private PriceQuoteResponse.PromotionDetails promotionDetails(
+            PromotionEvaluationApi.PromotionEvaluationView evaluated) {
         return PriceQuoteResponse.PromotionDetails.builder()
-                .promotionId(promo.getId()).promotionVersion(promo.getVersion())
-                .promotionItemId(item.getId()).name(promo.getName())
-                .pricingMethod(item.getPricingMethod()).value(item.getValue()).minQuantity(item.getMinQuantity())
-                .unitPriceBefore(applied.before()).unitPriceAfter(applied.after())
+                .promotionId(evaluated.promotionId())
+                .promotionVersion(evaluated.promotionVersion())
+                .promotionItemId(evaluated.promotionItemId())
+                .name(evaluated.promotionName())
+                .pricingMethod(evaluated.pricingMethod()).value(evaluated.value())
+                .minQuantity(evaluated.minQuantity())
+                .unitPriceBefore(evaluated.effectivePrice())
+                .unitPriceAfter(evaluated.unitPriceAfterDiscount())
+                .unitCode(evaluated.unitCode())
+                .nominalDiscount(evaluated.nominalDiscount())
+                .appliedDiscount(evaluated.appliedDiscount())
+                .cappedByLegalLimit(evaluated.cappedByLegalLimit())
+                .concentratedProgram(evaluated.concentratedProgram())
                 .applied(true).reason("APPLIED").build();
-    }
-
-    private Map<String, List<PromotionSelection.Candidate>> resolveActivePromotions(String merchantId, String storeId,
-            Collection<String> productIds, LocalDateTime now) {
-        if (productIds == null || productIds.isEmpty()) return Collections.emptyMap();
-        Map<String, Promotion> promos = new HashMap<>();
-        for (Promotion p : promotionRepository.findActivePromotions(
-                merchantId, Promotion.toInstant(now))) {
-            if (p.getScopeType() == PromotionScopeType.MERCHANT
-                    || (storeId != null && promotionStoreRepository.existsByPromotionIdAndStoreId(p.getId(), storeId))) {
-                promos.put(p.getId(), p);
-            }
-        }
-        if (promos.isEmpty()) return Collections.emptyMap();
-        Map<String, List<PromotionSelection.Candidate>> result = new HashMap<>();
-        for (PromotionItem item : promotionItemRepository.findByPromotionIdIn(new ArrayList<>(promos.keySet()))) {
-            Promotion promo = promos.get(item.getPromotionId());
-            if (promo != null && productIds.contains(item.getMerchantProductId())) {
-                result.computeIfAbsent(item.getMerchantProductId(), k -> new ArrayList<>())
-                        .add(new PromotionSelection.Candidate(promo, item));
-            }
-        }
-        result.values().forEach(items -> items.sort(Comparator.comparing(c -> c.promotion().getId())));
-        return result;
     }
 
     /** PRI-04: two effective entries at the same priority level are ambiguous; never pick arbitrarily. */

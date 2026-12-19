@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.inOrder;
@@ -80,7 +81,7 @@ class SystemProductServiceTest {
     @BeforeEach
     void setUp() {
         when(actors.current()).thenReturn(systemActor());
-        when(categoryAssignmentQueryApi.getByProductIds(anyCollection()))
+        when(categoryAssignmentQueryApi.getByProductIds(anyList()))
                 .thenReturn(List.of());
         when(categoryAssignmentQueryApi.getByProductId(any())).thenReturn(List.of());
         when(categoryQueryApi.findSystemSummariesByIds(anyCollection()))

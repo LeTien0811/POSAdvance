@@ -95,7 +95,7 @@ BEGIN
         JOIN pg_namespace n ON n.oid = t.relnamespace
         WHERE c.contype = 'u' AND n.nspname = 'catalog_schema'
           AND t.relname = 'promotion_items'
-          AND (SELECT array_agg(a.attname ORDER BY a.attname)
+          AND (SELECT array_agg(a.attname::text ORDER BY a.attname::text)
                FROM unnest(c.conkey) AS k
                JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k)
               = ARRAY['merchant_product_id', 'promotion_id']

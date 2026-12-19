@@ -92,12 +92,12 @@ BEGIN
         JOIN pg_namespace n ON n.oid = t.relnamespace
         WHERE c.contype = 'u' AND n.nspname = 'catalog_schema'
           AND ((t.relname = 'merchant_product_base_prices' AND (
-                    SELECT array_agg(a.attname ORDER BY a.attname)
+                    SELECT array_agg(a.attname::text ORDER BY a.attname::text)
                     FROM unnest(c.conkey) AS k
                     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k)
                 = ARRAY['merchant_id', 'merchant_product_id'])
             OR (t.relname = 'store_product_base_prices' AND (
-                    SELECT array_agg(a.attname ORDER BY a.attname)
+                    SELECT array_agg(a.attname::text ORDER BY a.attname::text)
                     FROM unnest(c.conkey) AS k
                     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k)
                 = ARRAY['merchant_id', 'merchant_product_id', 'store_id']))

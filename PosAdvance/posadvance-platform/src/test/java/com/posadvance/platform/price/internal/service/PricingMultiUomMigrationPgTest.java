@@ -147,4 +147,80 @@ class PricingMultiUomMigrationPgTest {
                       AND r.status = 'ACTIVE'"""));
         }
     }
+
+    @Test
+    void v5146GateAndExclusionConstraintsAreConsistent() throws Exception {
+        try (Connection c = DriverManager.getConnection(url, user, password)) {
+            // V5_146 da chay: flyway ghi nhan ca V5_145 va V5_146.
+            assertEquals(2, scalar(c, """
+                    SELECT count(*) FROM flyway_schema_history
+                    WHERE version IN ('5.145', '5.146') AND success"""));
+            // Exclusion chong lich ACTIVE hai scope: co ca hai khi
+            // btree_gist dung duoc va du lieu sach; thieu ca hai thi
+            // NOTICE SKIPPED o V5_145 (chi advisory lock) — khong duoc
+            // co dung mot constraint nua voi.
+            long exclusion = scalar(c, """
+                    SELECT count(*) FROM pg_constraint
+                    WHERE contype = 'x'
+                      AND conrelid = 'catalog_schema.scheduled_product_pricings'::regclass""");
+            assertTrue(exclusion == 0 || exclusion == 2,
+                    "exclusion constraints=" + exclusion);
+            // Khong lich ACTIVE nao chong nhau trong cung scope
+            // (nua mo: lien ke [T1,T2)+[T2,T3) khong tinh chong).
+            assertEquals(0, scalar(c, """
+                    SELECT count(*) FROM catalog_schema.scheduled_product_pricings a
+                    JOIN catalog_schema.scheduled_product_pricings b
+                      ON a.pricing_id < b.pricing_id
+                     AND a.merchant_id = b.merchant_id
+                     AND a.product_id = b.product_id
+                     AND a.unit_code = b.unit_code
+                     AND a.store_id IS NOT DISTINCT FROM b.store_id
+                     AND a.starts_at_tz < COALESCE(b.ends_at_tz, 'infinity'::timestamptz)
+                     AND b.starts_at_tz < COALESCE(a.ends_at_tz, 'infinity'::timestamptz)
+                    WHERE a.status = 'ACTIVE' AND b.status = 'ACTIVE'"""));
+            // Gia am khong ton tai sau gate CHECK gia >= 0 (gia 0 hop le).
+            assertEquals(0, scalar(c, """
+                    SELECT (SELECT count(*) FROM catalog_schema.merchant_product_base_prices
+                             WHERE base_sale_price < 0)
+                         + (SELECT count(*) FROM catalog_schema.store_product_base_prices
+                             WHERE base_sale_price < 0)
+                         + (SELECT count(*) FROM catalog_schema.scheduled_product_pricings
+                             WHERE base_sale_price < 0)"""));
+        }
+    }
+
+    @Test
+    void backfillReconciliationAndLegacyTablesStillPresent() throws Exception {
+        try (Connection c = DriverManager.getConnection(url, user, password)) {
+            // Doi soat hap thu: dong ACTIVE cap Chuoi trung khoa cung
+            // so tien phai khop so tien dich; khac so tien la xung dot
+            // NOTICE (khong ghi de) nen test chi khoa phan cung tien
+            // va bao so xung dot qua assertion mem bang count >= 0.
+            assertEquals(0, scalar(c, """
+                    SELECT count(*) FROM catalog_schema.product_selling_unit_prices s
+                    JOIN catalog_schema.merchant_product_base_prices b
+                      ON b.merchant_id = s.merchant_id
+                     AND b.product_id = s.product_id
+                     AND b.unit_code = s.selling_unit_code
+                    WHERE s.status = 'ACTIVE' AND s.store_id IS NULL
+                      AND b.base_sale_price = s.sale_price
+                      AND b.currency_code <> s.currency_code"""));
+            // Expand-contract: bang cu CHUA DROP o Dot 4 Commit 4,
+            // chi DROP o Commit 5 sau Owner UAT sach + lenh rieng.
+            assertEquals(2, scalar(c, """
+                    SELECT count(*) FROM information_schema.tables
+                    WHERE table_schema = 'catalog_schema'
+                      AND table_name IN ('product_selling_unit_prices',
+                                         'system_product_base_prices')"""));
+            // Mot san pham nhieu don vi: UNIQUE moi khong chan da don vi
+            // (khong co hai dong trung khoa dich).
+            assertEquals(0, scalar(c, """
+                    SELECT count(*) FROM (
+                        SELECT merchant_id, product_id, unit_code, count(*) AS n
+                        FROM catalog_schema.merchant_product_base_prices
+                        WHERE product_id IS NOT NULL AND unit_code IS NOT NULL
+                        GROUP BY merchant_id, product_id, unit_code
+                        HAVING count(*) > 1) dup"""));
+        }
+    }
 }

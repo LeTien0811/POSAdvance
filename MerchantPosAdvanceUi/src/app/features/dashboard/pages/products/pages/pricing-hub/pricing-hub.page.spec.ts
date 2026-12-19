@@ -446,4 +446,31 @@ describe('PricingHubPage WorkingContext matrix and guards', () => {
     api.listRequests[1].next({ rows: [CONFIGURED], total: 1 });
     expect(page.rows()).toEqual([CONFIGURED]);
   });
+
+  it('GROUP with child merchant selected is still read-only', () => {
+    const page = createPage('GROUP');
+    expect(page.needsChildMerchant()).toBe(true);
+    page.selectChildMerchant('m-1');
+    expect(page.needsChildMerchant()).toBe(false);
+    // Da chon Chuoi con thi nap bang gia de xem, nhung He Thong
+    // Kinh Doanh khong bao gio co nut ghi/bulk (Dot 4 muc 5.2).
+    expect(api.listCalls.length).toBeGreaterThan(0);
+    const query = api.listCalls[api.listCalls.length - 1] as {
+      merchantId?: string;
+    };
+    expect(query.merchantId).toBe('m-1');
+    api.listRequests[api.listRequests.length - 1].next({
+      rows: [CONFIGURED], total: 1,
+    });
+    expect(page.canWriteContext()).toBe(false);
+    expect(page.canManage()).toBe(false);
+    expect(page.canBulk()).toBe(false);
+    expect(page.rowWritable(CONFIGURED)).toBe(false);
+    page.openBaseEditor(CONFIGURED);
+    page.openScheduleEditor(CONFIGURED);
+    expect(page.editorOpen()).toBe(false);
+    page.toggleSelected(CONFIGURED, true);
+    page.openBulk();
+    expect(page.bulkOpen()).toBe(false);
+  });
 });

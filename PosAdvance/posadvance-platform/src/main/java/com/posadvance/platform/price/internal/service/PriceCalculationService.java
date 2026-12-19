@@ -461,39 +461,10 @@ public class PriceCalculationService {
         return new ArrayList<>(productIds);
     }
 
-    private Map<String, SystemProductBasePrice> resolveSystemBasePrices(Collection<String> productIds) {
-        if (productIds == null || productIds.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        try {
-            Map<String, ProductSummaryDto> summaryMap = productApi().getProductSummariesByIds(productIds);
-            Set<String> templateIds = summaryMap.values().stream()
-                    .map(ProductSummaryDto::getSourceTemplateId)
-                    .filter(Objects::nonNull)
-                    .filter(s -> !s.isBlank())
-                    .collect(Collectors.toSet());
-            if (templateIds.isEmpty()) {
-                return Collections.emptyMap();
-            }
-            List<SystemProductBasePrice> sysPrices = systemBasePriceRepository.findByProductIdInAndStatus(templateIds, "ACTIVE");
-            Map<String, SystemProductBasePrice> priceByTemplateId = sysPrices.stream()
-                    .collect(Collectors.toMap(SystemProductBasePrice::getProductId, p -> p, PriceCalculationService::ambiguousPrice));
-
-            Map<String, SystemProductBasePrice> result = new HashMap<>();
-            for (Map.Entry<String, ProductSummaryDto> entry : summaryMap.entrySet()) {
-                if (entry.getValue().getSourceTemplateId() != null) {
-                    SystemProductBasePrice sys = priceByTemplateId.get(entry.getValue().getSourceTemplateId());
-                    if (sys != null) {
-                        result.put(entry.getKey(), sys);
-                    }
-                }
-            }
-            return result;
-        } catch (Exception e) {
-            log.warn("Không thể tải System Base Price cho danh sách sản phẩm: {}", e.getMessage());
-            return Collections.emptyMap();
-        }
-    }
+    // Dot 4 Commit 4: go ham giai gia System base chet (khong caller)
+    // de khong con duong fallback System base nao trong giai gia ban
+    // (ADR-PRICING-004). Field/repository System base con lai chi phuc vu
+    // CRUD gia mau o BasePriceService, DROP o Commit 5 sau Owner UAT.
 
     private record PromoMatch(BigDecimal discountedPrice, String promotionName) {}
 

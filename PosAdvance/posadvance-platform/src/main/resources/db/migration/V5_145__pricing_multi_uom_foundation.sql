@@ -270,6 +270,10 @@ END $$;
 --    store_id NULL -> merchant base; store_id NOT NULL -> store base.
 --    Trung khoa cung tien: hop nhat (khong chen). Trung khoa khac
 --    tien: dung hap thu dong do + NOTICE. INACTIVE: khong hap thu.
+--    Dedupe trong bang nguon (C2 muc 1): nhieu dong ACTIVE cung khoa
+--    dich + cung gia/tien te thi chi hap thu 1 dong; cung khoa nhung
+--    khac gia hoac tien te thi DUNG hap thu ca nhom + NOTICE (khong
+--    tu chon dong thang, khong va UNIQUE dich lam vo Flyway).
 -- =====================================================================
 DO $$
 DECLARE
@@ -279,6 +283,10 @@ DECLARE
     n_same_store bigint;
     n_inactive bigint;
     n_orphan bigint;
+    n_dup_merchant_same bigint;
+    n_dup_merchant_diff bigint;
+    n_dup_store_same bigint;
+    n_dup_store_diff bigint;
 BEGIN
     SELECT count(*) INTO n_inactive
     FROM catalog_schema.product_selling_unit_prices WHERE status <> 'ACTIVE';
@@ -318,9 +326,50 @@ BEGIN
     WHERE s.status = 'ACTIVE' AND s.store_id IS NOT NULL
       AND b.base_sale_price = s.sale_price;
 
-    RAISE NOTICE 'V5_145 selling-unit absorption pre-check: inactive_skipped=%, orphan_product=%, merchant_conflict_diff_price=%, merchant_same_price_merged=%, store_conflict_diff_price=%, store_same_price_merged=%',
+    SELECT count(*) INTO n_dup_merchant_same
+    FROM (SELECT 1 FROM catalog_schema.product_selling_unit_prices s
+          WHERE s.status = 'ACTIVE' AND s.store_id IS NULL
+          GROUP BY s.merchant_id, s.product_id, s.selling_unit_code
+          HAVING count(*) > 1
+             AND count(s.sale_price) = count(*)
+             AND count(DISTINCT s.sale_price) = 1
+             AND count(s.currency_code) = count(*)
+             AND count(DISTINCT s.currency_code) = 1) dup;
+    SELECT count(*) INTO n_dup_merchant_diff
+    FROM (SELECT 1 FROM catalog_schema.product_selling_unit_prices s
+          WHERE s.status = 'ACTIVE' AND s.store_id IS NULL
+          GROUP BY s.merchant_id, s.product_id, s.selling_unit_code
+          HAVING count(*) > 1
+             AND (count(s.sale_price) < count(*)
+                  OR count(DISTINCT s.sale_price) > 1
+                  OR count(s.currency_code) < count(*)
+                  OR count(DISTINCT s.currency_code) > 1)) dup;
+    SELECT count(*) INTO n_dup_store_same
+    FROM (SELECT 1 FROM catalog_schema.product_selling_unit_prices s
+          WHERE s.status = 'ACTIVE' AND s.store_id IS NOT NULL
+          GROUP BY s.merchant_id, s.store_id, s.product_id,
+                   s.selling_unit_code
+          HAVING count(*) > 1
+             AND count(s.sale_price) = count(*)
+             AND count(DISTINCT s.sale_price) = 1
+             AND count(s.currency_code) = count(*)
+             AND count(DISTINCT s.currency_code) = 1) dup;
+    SELECT count(*) INTO n_dup_store_diff
+    FROM (SELECT 1 FROM catalog_schema.product_selling_unit_prices s
+          WHERE s.status = 'ACTIVE' AND s.store_id IS NOT NULL
+          GROUP BY s.merchant_id, s.store_id, s.product_id,
+                   s.selling_unit_code
+          HAVING count(*) > 1
+             AND (count(s.sale_price) < count(*)
+                  OR count(DISTINCT s.sale_price) > 1
+                  OR count(s.currency_code) < count(*)
+                  OR count(DISTINCT s.currency_code) > 1)) dup;
+
+    RAISE NOTICE 'V5_145 selling-unit absorption pre-check: inactive_skipped=%, orphan_product=%, merchant_conflict_diff_price=%, merchant_same_price_merged=%, store_conflict_diff_price=%, store_same_price_merged=%, merchant_dup_source_same_price_groups=%, merchant_dup_source_diff_price_groups_skipped=%, store_dup_source_same_price_groups=%, store_dup_source_diff_price_groups_skipped=%',
         n_inactive, n_orphan, n_conflict_merchant, n_same_merchant,
-        n_conflict_store, n_same_store;
+        n_conflict_store, n_same_store,
+        n_dup_merchant_same, n_dup_merchant_diff,
+        n_dup_store_same, n_dup_store_diff;
 END $$;
 
 INSERT INTO catalog_schema.merchant_product_base_prices
@@ -330,8 +379,30 @@ INSERT INTO catalog_schema.merchant_product_base_prices
 SELECT gen_random_uuid()::text, s.merchant_id, s.product_id,
        s.product_id, s.selling_unit_code, s.sale_price, s.currency_code,
        'MANUAL', 'ACTIVE', s.updated_by, LOCALTIMESTAMP, 0
-FROM catalog_schema.product_selling_unit_prices s
-WHERE s.status = 'ACTIVE' AND s.store_id IS NULL
+FROM (
+    SELECT src.*,
+           row_number() OVER (
+               PARTITION BY src.merchant_id, src.product_id,
+                            src.selling_unit_code
+               ORDER BY src.sale_price, src.currency_code,
+                        src.updated_by NULLS LAST) AS rn,
+           count(*) OVER w AS dup_count,
+           count(src.sale_price) OVER w AS dup_price_count,
+           min(src.sale_price) OVER w AS dup_min_price,
+           max(src.sale_price) OVER w AS dup_max_price,
+           count(src.currency_code) OVER w AS dup_currency_count,
+           min(src.currency_code) OVER w AS dup_min_currency,
+           max(src.currency_code) OVER w AS dup_max_currency
+    FROM catalog_schema.product_selling_unit_prices src
+    WHERE src.status = 'ACTIVE' AND src.store_id IS NULL
+    WINDOW w AS (PARTITION BY src.merchant_id, src.product_id,
+                              src.selling_unit_code)
+) s
+WHERE s.rn = 1
+  AND s.dup_price_count = s.dup_count
+  AND s.dup_min_price = s.dup_max_price
+  AND s.dup_currency_count = s.dup_count
+  AND s.dup_min_currency = s.dup_max_currency
   AND NOT EXISTS (
       SELECT 1 FROM catalog_schema.merchant_product_base_prices b
       WHERE b.merchant_id = s.merchant_id AND b.product_id = s.product_id
@@ -344,8 +415,30 @@ INSERT INTO catalog_schema.store_product_base_prices
 SELECT gen_random_uuid()::text, s.merchant_id, s.store_id,
        s.product_id, s.product_id, s.selling_unit_code, s.sale_price,
        s.currency_code, 'ACTIVE', s.updated_by, LOCALTIMESTAMP, 0
-FROM catalog_schema.product_selling_unit_prices s
-WHERE s.status = 'ACTIVE' AND s.store_id IS NOT NULL
+FROM (
+    SELECT src.*,
+           row_number() OVER (
+               PARTITION BY src.merchant_id, src.store_id,
+                            src.product_id, src.selling_unit_code
+               ORDER BY src.sale_price, src.currency_code,
+                        src.updated_by NULLS LAST) AS rn,
+           count(*) OVER w AS dup_count,
+           count(src.sale_price) OVER w AS dup_price_count,
+           min(src.sale_price) OVER w AS dup_min_price,
+           max(src.sale_price) OVER w AS dup_max_price,
+           count(src.currency_code) OVER w AS dup_currency_count,
+           min(src.currency_code) OVER w AS dup_min_currency,
+           max(src.currency_code) OVER w AS dup_max_currency
+    FROM catalog_schema.product_selling_unit_prices src
+    WHERE src.status = 'ACTIVE' AND src.store_id IS NOT NULL
+    WINDOW w AS (PARTITION BY src.merchant_id, src.store_id,
+                              src.product_id, src.selling_unit_code)
+) s
+WHERE s.rn = 1
+  AND s.dup_price_count = s.dup_count
+  AND s.dup_min_price = s.dup_max_price
+  AND s.dup_currency_count = s.dup_count
+  AND s.dup_min_currency = s.dup_max_currency
   AND NOT EXISTS (
       SELECT 1 FROM catalog_schema.store_product_base_prices b
       WHERE b.merchant_id = s.merchant_id AND b.store_id = s.store_id

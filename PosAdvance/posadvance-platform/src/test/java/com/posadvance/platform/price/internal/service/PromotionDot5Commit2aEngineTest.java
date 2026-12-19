@@ -333,4 +333,75 @@ class PromotionDot5Commit2aEngineTest {
         verify(stores, times(1)).findByPromotionIdInAndStoreId(any(), any());
         verify(items, times(1)).findByPromotionIdInAndMerchantProductIdIn(any(), any());
     }
+
+    // --- Commit 4 bổ sung Mục 7: tầng tie-break còn thiếu, phạm vi,
+    // trạng thái, clamp AMOUNT_OFF/FIXED_PRICE (tests NOT_RUN). ---
+
+    @Test
+    void priorityTieBreakStartsAtThenPromotionId() {
+        // Cùng priority + phạm vi + mức giảm: startsAt sớm thắng,
+        // hòa tiếp thì promotionId tăng dần thắng (tầng cuối PRIORITY).
+        assertEquals("early", winnerId(List.of(
+                candidate("late", PromotionConflictPolicy.PRIORITY, 1,
+                        PromotionScopeType.MERCHANT, "LON", PromotionPricingMethod.PERCENT_OFF, "10",
+                        "2026-12-19T00:00:00Z", Set.of()),
+                candidate("early", PromotionConflictPolicy.PRIORITY, 1,
+                        PromotionScopeType.MERCHANT, "LON", PromotionPricingMethod.PERCENT_OFF, "10",
+                        "2026-12-18T00:00:00Z", Set.of())),
+                "LON", "10000", "1"));
+        assertEquals("promo-a", winnerId(List.of(
+                candidate("promo-b", PromotionConflictPolicy.PRIORITY, 1,
+                        PromotionScopeType.MERCHANT, "LON", PromotionPricingMethod.PERCENT_OFF, "10"),
+                candidate("promo-a", PromotionConflictPolicy.PRIORITY, 1,
+                        PromotionScopeType.MERCHANT, "LON", PromotionPricingMethod.PERCENT_OFF, "10")),
+                "LON", "10000", "1"));
+    }
+
+    @Test
+    void storeScopeOtherStoreAndNonPublishedNotApplied() {
+        // Phạm vi Điểm khác không áp cho Điểm đang bán; DRAFT và
+        // CANCELLED không bao giờ vào engine dù khớp product/unit.
+        var otherStore = candidate("other", PromotionConflictPolicy.BEST_PRICE, 0,
+                PromotionScopeType.STORE, "LON", PromotionPricingMethod.PERCENT_OFF, "40",
+                "2026-12-18T00:00:00Z", Set.of("store-2"));
+        assertEquals(null, winnerId(List.of(otherStore), "LON", "10000", "1"));
+        var draft = candidate("draft", PromotionConflictPolicy.BEST_PRICE, 0,
+                PromotionScopeType.MERCHANT, "LON", PromotionPricingMethod.PERCENT_OFF, "40");
+        draft.promotion().setStatus(PromotionStatus.DRAFT);
+        var cancelled = candidate("cancelled", PromotionConflictPolicy.BEST_PRICE, 0,
+                PromotionScopeType.MERCHANT, "LON", PromotionPricingMethod.PERCENT_OFF, "40");
+        cancelled.promotion().setStatus(PromotionStatus.CANCELLED);
+        assertEquals(null, winnerId(List.of(draft, cancelled), "LON", "10000", "1"));
+    }
+
+    @Test
+    void amountOffAndFixedPriceClampAtLegalCap() {
+        // Checkout clamp cả AMOUNT_OFF lẫn FIXED_PRICE dưới giá hiệu
+        // lực khi mức giảm danh nghĩa vượt trần 50%, gắn capped.
+        var amount = candidate("amount", PromotionConflictPolicy.BEST_PRICE, 0,
+                PromotionScopeType.MERCHANT, "LON", PromotionPricingMethod.AMOUNT_OFF, "60000");
+        var amountResult = PromotionSelection.selectBest("store-1", "product-1", "LON",
+                new BigDecimal("100000"), BigDecimal.ONE, AT, List.of(amount)).orElseThrow();
+        assertEquals(0, new BigDecimal("60000").compareTo(amountResult.nominalDiscount()));
+        assertEquals(0, new BigDecimal("50000.00").compareTo(amountResult.appliedDiscount()));
+        assertTrue(amountResult.cappedByLegalLimit());
+
+        var fixed = candidate("fixed", PromotionConflictPolicy.BEST_PRICE, 0,
+                PromotionScopeType.MERCHANT, "LON", PromotionPricingMethod.FIXED_PRICE, "40000");
+        var fixedResult = PromotionSelection.selectBest("store-1", "product-1", "LON",
+                new BigDecimal("100000"), BigDecimal.ONE, AT, List.of(fixed)).orElseThrow();
+        assertEquals(0, new BigDecimal("60000").compareTo(fixedResult.nominalDiscount()));
+        assertEquals(0, new BigDecimal("50000.00").compareTo(fixedResult.appliedDiscount()));
+        assertTrue(fixedResult.cappedByLegalLimit());
+        assertEquals(0, new BigDecimal("50000.00")
+                .compareTo(fixedResult.unitPriceAfterDiscount()));
+
+        // FIXED_PRICE trong trần: giảm đúng chênh lệch, không capped.
+        var fixedOk = candidate("fixed-ok", PromotionConflictPolicy.BEST_PRICE, 0,
+                PromotionScopeType.MERCHANT, "LON", PromotionPricingMethod.FIXED_PRICE, "80000");
+        var fixedOkResult = PromotionSelection.selectBest("store-1", "product-1", "LON",
+                new BigDecimal("100000"), BigDecimal.ONE, AT, List.of(fixedOk)).orElseThrow();
+        assertEquals(0, new BigDecimal("20000").compareTo(fixedOkResult.appliedDiscount()));
+        assertFalse(fixedOkResult.cappedByLegalLimit());
+    }
 }

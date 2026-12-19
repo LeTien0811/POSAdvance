@@ -134,4 +134,38 @@ class PromotionDot5Commit1MigrationPgTest {
                     WHERE code IN ('PROMOTION_CATALOG', 'PROMOTION_MANAGEMENT')"""));
         }
     }
+
+    @Test
+    void promotionIndexesAndConcentratedLegalInvariantHold() throws Exception {
+        // Commit 4 bổ sung: index tra cứu engine/list/audit của
+        // V5_147 tồn tại, và bất biến dữ liệu tập trung luôn kèm
+        // legalReference + khoảng tz hợp lệ trên dữ liệu QA thật
+        // (đọc NOTICE dirty-data gate trước khi kết luận).
+        try (Connection c = DriverManager.getConnection(url, user, password)) {
+            assertEquals(4, scalar(c, """
+                    SELECT count(*) FROM pg_indexes
+                    WHERE schemaname = 'catalog_schema'
+                      AND indexname IN ('idx_promotions_merchant_status_time',
+                                        'idx_promotion_items_product_unit',
+                                        'idx_promotion_stores_store_promotion',
+                                        'idx_promotion_audit_promotion_time')"""));
+            assertEquals(0, scalar(c, """
+                    SELECT count(*) FROM catalog_schema.promotions
+                    WHERE concentrated_program
+                      AND (legal_reference IS NULL
+                           OR length(btrim(legal_reference)) = 0)"""));
+            assertEquals(0, scalar(c, """
+                    SELECT count(*) FROM catalog_schema.promotions
+                    WHERE starts_at_tz IS NOT NULL AND ends_at_tz IS NOT NULL
+                      AND ends_at_tz <= starts_at_tz"""));
+            // Item đã backfill đơn vị cơ sở không còn unit_code rỗng
+            // ở chương trình đang chạy; dòng bẩn (nếu có) phải lộ ở
+            // NOTICE V5_147 và dừng UAT phần liên quan.
+            assertEquals(0, scalar(c, """
+                    SELECT count(*) FROM catalog_schema.promotion_items i
+                    JOIN catalog_schema.promotions p ON p.id = i.promotion_id
+                    WHERE p.status = 'PUBLISHED'
+                      AND (i.unit_code IS NULL OR btrim(i.unit_code) = '')"""));
+        }
+    }
 }

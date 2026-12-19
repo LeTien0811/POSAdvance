@@ -453,4 +453,97 @@ class PromotionDot5Commit2bApiTest {
                         null, PageRequest.of(0, 10), "STORE", "s1"));
         assertEquals(HttpStatus.NOT_FOUND, otherStore.getStatus());
     }
+
+    // --- Commit 4 bổ sung Mục 7 (tests NOT_RUN): legalReference
+    // thiếu, sửa DRAFT thành công, publish FIXED_PRICE vượt trần,
+    // expectedVersion ở action, clone CANCELLED, GROUP thiếu Chuỗi. ---
+
+    @Test
+    void concentratedWithoutLegalReference400AndDraftUpdateSucceeds() {
+        PromotionRequest concentrated = request(
+                PromotionPricingMethod.PERCENT_OFF, "60", "LON");
+        concentrated.setConcentratedProgram(true);
+        concentrated.setLegalReference("  ");
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.createPromotion(concentrated, "MERCHANT", "m1"));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+        assertEquals("PROMOTION_LEGAL_REFERENCE_REQUIRED", ex.getErrorCode());
+
+        existing(PromotionStatus.DRAFT);
+        when(items.findByPromotionId("promo-1")).thenReturn(List.of(
+                item(PromotionPricingMethod.PERCENT_OFF, "10")));
+        PromotionRequest update = request(
+                PromotionPricingMethod.PERCENT_OFF, "15", "LON");
+        update.setName("Khuyến mãi Lon đợt mới");
+        update.setExpectedVersion(3L);
+        var response = service.updatePromotion("promo-1", update,
+                "MERCHANT", "m1");
+        assertEquals(PromotionStatus.DRAFT, response.getStatus());
+        assertEquals("Khuyến mãi Lon đợt mới", response.getName());
+        assertTrue(response.isEditable());
+        verify(auditWriter).record(eq("m1"), eq("promo-1"), eq("UPDATE"),
+                eq("member-1"), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void publishFixedPriceOverCap400AndActionExpectedVersionRequired() {
+        existing(PromotionStatus.DRAFT);
+        when(items.findByPromotionId("promo-1")).thenReturn(List.of(
+                item(PromotionPricingMethod.FIXED_PRICE, "40000")));
+        var merchantKey = new PricingQueryApi.StoreProductUnitKey(null, "p1", "LON");
+        var storeKey = new PricingQueryApi.StoreProductUnitKey("s1", "p1", "LON");
+        when(pricing.resolveEffectivePricesForStores(eq("m1"), any(), any(), any()))
+                .thenReturn(Map.of(
+                        merchantKey, configured(null, "100000"),
+                        storeKey, configured("s1", "100000")));
+        // Giá cố định 40.000 trên giá hiệu lực 100.000 là giảm 60%,
+        // vượt trần 50% nên publish chặn như AMOUNT_OFF.
+        BusinessException overCap = assertThrows(BusinessException.class,
+                () -> service.publishPromotion("promo-1", action(3L, null),
+                        "MERCHANT", "m1"));
+        assertEquals(HttpStatus.BAD_REQUEST, overCap.getStatus());
+        assertEquals("PROMOTION_EXCEEDS_LEGAL_CAP", overCap.getErrorCode());
+
+        // expectedVersion bắt buộc ở mọi action, không chỉ update.
+        BusinessException publishMissing = assertThrows(BusinessException.class,
+                () -> service.publishPromotion("promo-1", action(null, null),
+                        "MERCHANT", "m1"));
+        assertEquals("PROMOTION_EXPECTED_VERSION_REQUIRED",
+                publishMissing.getErrorCode());
+        BusinessException cloneMissing = assertThrows(BusinessException.class,
+                () -> service.clonePromotion("promo-1", action(null, null),
+                        "MERCHANT", "m1"));
+        assertEquals("PROMOTION_EXPECTED_VERSION_REQUIRED",
+                cloneMissing.getErrorCode());
+        BusinessException cancelStale = assertThrows(BusinessException.class,
+                () -> service.cancelPromotion("promo-1",
+                        action(2L, "Dừng chương trình"), "MERCHANT", "m1"));
+        assertEquals(HttpStatus.CONFLICT, cancelStale.getStatus());
+        assertEquals("PROMOTION_VERSION_CONFLICT", cancelStale.getErrorCode());
+    }
+
+    @Test
+    void cloneCancelledCreatesDraftAndGroupDetailNeedsMerchant() {
+        Promotion source = existing(PromotionStatus.CANCELLED);
+        source.setBudgetAmount(new BigDecimal("1000000"));
+        source.setBudgetClaimedAmount(new BigDecimal("900000"));
+        when(items.findByPromotionId("promo-1")).thenReturn(List.of(
+                item(PromotionPricingMethod.PERCENT_OFF, "10")));
+        when(items.findByPromotionId("promo-new")).thenReturn(List.of(
+                item(PromotionPricingMethod.PERCENT_OFF, "10")));
+        var response = service.clonePromotion("promo-1",
+                action(3L, "Chạy lại đợt sau"), "MERCHANT", "m1");
+        assertEquals(PromotionStatus.DRAFT, response.getStatus());
+        assertEquals(0, BigDecimal.ZERO.compareTo(response.getBudgetClaimedAmount()));
+        assertTrue(response.isEditable());
+
+        // Hệ Thống xem chi tiết mà chưa chọn Chuỗi con: 404 tường
+        // minh, không đoán Chuỗi từ promotionId (chống enumeration).
+        when(actors.current()).thenReturn(actor("GROUP", null, null, "g1"));
+        BusinessException noMerchant = assertThrows(BusinessException.class,
+                () -> service.getPromotionById("promo-1", null, "GROUP", "g1"));
+        assertEquals(HttpStatus.NOT_FOUND, noMerchant.getStatus());
+        assertEquals("PROMOTION_MERCHANT_NOT_SELECTED",
+                noMerchant.getErrorCode());
+    }
 }

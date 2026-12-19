@@ -517,4 +517,29 @@ describe('PromotionListPage WorkingContext matrix and guards', () => {
     TestBed.flushEffects();
     expect(page.editorOpen()).toBe(false);
   });
+
+  it('clone PUBLISHED sends expectedVersion and name, notice survives reload', () => {
+    // Commit 4 bổ sung Mục 7 FE: nhân bản chương trình đã xuất
+    // bản thành DRAFT mới qua modal, không sửa tại chỗ.
+    const page = createPage('MERCHANT');
+    api.listRequests[0].next({ rows: [PUBLISHED], total: 1 });
+    page.openAction(PUBLISHED, 'clone');
+    expect(page.actionOpen()).toBe(true);
+    page.cloneName = 'Khuyến mãi Lon đợt sau';
+    page.confirmAction();
+    expect(api.actionCalls[0]).toMatchObject({
+      mode: 'clone',
+      payload: {
+        expectedVersion: 3,
+        name: 'Khuyến mãi Lon đợt sau',
+      },
+    });
+    api.saveRequests[0].next({
+      ...DRAFT, name: 'Khuyến mãi Lon đợt sau',
+    });
+    expect(page.actionOpen()).toBe(false);
+    expect(page.notice()).toContain('Đã nhân bản thành bản nháp');
+    api.listRequests[1].next({ rows: [DRAFT], total: 1 });
+    expect(page.notice()).toContain('Đã nhân bản thành bản nháp');
+  });
 });

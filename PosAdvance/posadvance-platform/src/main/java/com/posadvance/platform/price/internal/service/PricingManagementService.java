@@ -1466,8 +1466,12 @@ public class PricingManagementService {
             String contextType, String contextId) {
         PricingWorkingContext context = context(contextType, contextId);
         String merchantId = resolveReadMerchant(context, merchantFilter);
+        // Ép sort audit (createdAt DESC, auditId): PricingChangeAudit
+        // không có property "id" nên sort caller khai phải bị thay.
+        Pageable safePageable = PricePageables.fixedSort(pageable,
+                PricePageables.auditSort());
         if (merchantId == null) {
-            return Page.empty(pageable);
+            return Page.empty(safePageable);
         }
         if (productId == null || productId.isBlank()
                 || unitCode == null || unitCode.isBlank()) {
@@ -1493,7 +1497,7 @@ public class PricingManagementService {
         }
         return pricingChangeAuditRepository.findPairHistory(merchantId, effectiveStoreId,
                         productId.trim(),
-                        unitCode.trim().toUpperCase(Locale.ROOT), pageable)
+                        unitCode.trim().toUpperCase(Locale.ROOT), safePageable)
                 .map(a -> new PricingAuditDto(a.getAuditId(), a.getMerchantId(),
                         a.getStoreId(), a.getProductId(), a.getUnitCode(),
                         a.getPriceTier(), a.getAction(), a.getActorMembershipId(),

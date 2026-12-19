@@ -34,6 +34,32 @@ public final class PricePageables {
         return of(page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by("id")));
     }
 
+    /**
+     * Sort lịch sử audit: entity audit (PromotionChangeAudit,
+     * PricingChangeAudit) khóa chính là auditId, không có property
+     * "id" — dùng recentFirst ở đây sẽ 500 PropertyReferenceException.
+     */
+    public static Sort auditSort() {
+        return Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by("auditId"));
+    }
+
+    /** Phân trang lịch sử audit, mới nhất trước, auditId phá hòa. */
+    public static Pageable auditRecentFirst(int page, int size) {
+        return of(page, size, auditSort());
+    }
+
+    /**
+     * Giữ page/size của caller (đã giới hạn an toàn) nhưng ép sort cố
+     * định của luồng đọc: sort caller khai không được lọt xuống entity
+     * không có property đó (vd "id" trên entity audit khóa auditId).
+     */
+    public static Pageable fixedSort(Pageable pageable, Sort sort) {
+        if (pageable == null || pageable.isUnpaged()) {
+            return PageRequest.of(0, 20, sort == null ? Sort.unsorted() : sort);
+        }
+        return of(pageable.getPageNumber(), pageable.getPageSize(), sort);
+    }
+
     /** Stable ordering by primary key only, for entities without createdAt. */
     public static Pageable byId(int page, int size) {
         return of(page, size, Sort.by("id"));

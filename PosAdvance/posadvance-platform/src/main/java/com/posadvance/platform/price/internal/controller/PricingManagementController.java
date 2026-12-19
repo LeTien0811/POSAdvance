@@ -95,7 +95,7 @@ public class PricingManagementController {
             @RequestParam(defaultValue = "10") int size,
             @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
             @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId) {
-        Pageable pageable = PricePageables.recentFirst(page, size);
+        Pageable pageable = PricePageables.auditRecentFirst(page, size);
         return ResponseEntity.ok(ApiResponse.ok(
                 pricingManagementService.getPairAuditHistory(merchantId, storeId,
                         productId, unitCode, pageable, contextType, contextId),

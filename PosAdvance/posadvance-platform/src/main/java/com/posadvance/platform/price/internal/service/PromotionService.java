@@ -1315,9 +1315,10 @@ public class PromotionService {
                     "Lịch sử chương trình khuyến mãi chưa sẵn sàng; thử lại sau.",
                     HttpStatus.SERVICE_UNAVAILABLE, "PROMOTION_PROVIDER_UNAVAILABLE");
         }
-        Pageable safePageable = PricePageables.normalize(pageable,
-                org.springframework.data.domain.Sort.by(
-                        org.springframework.data.domain.Sort.Direction.DESC, "createdAt"));
+        // Ép sort audit (createdAt DESC, auditId): entity audit không
+        // có property "id" nên sort caller khai phải bị thay, không giữ.
+        Pageable safePageable = PricePageables.fixedSort(pageable,
+                PricePageables.auditSort());
         return promotionAuditRepository
                 .findByMerchantIdAndPromotionIdOrderByCreatedAtDesc(
                         merchantId, id, safePageable)

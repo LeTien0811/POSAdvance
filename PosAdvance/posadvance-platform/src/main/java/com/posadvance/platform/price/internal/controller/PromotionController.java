@@ -190,7 +190,7 @@ public class PromotionController {
                     String contextType,
             @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false)
                     String contextId) {
-        Pageable pageable = PricePageables.recentFirst(page, size);
+        Pageable pageable = PricePageables.auditRecentFirst(page, size);
         Page<PromotionHistoryResponse> results = promotionService.getPromotionHistory(
                 id, merchantId, pageable, contextType, contextId);
         return ResponseEntity.ok(ApiResponse.ok(

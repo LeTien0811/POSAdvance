@@ -9,6 +9,8 @@ import {
   SystemCategoriesApi,
   SystemCategoryItem,
   SystemCategoryPage,
+  SystemCategoryReplacementPreview,
+  SystemCategoryReplacementResult,
   dependencyBreakdown,
   systemCategoryAccess,
 } from './system-categories.api';
@@ -94,6 +96,27 @@ describe('SystemCategoriesApi', () => {
     status.flush({ data: { ...ITEM, status: 'INACTIVE', version: 4 } });
   });
 
+  it('previews and replaces with replacement id, version and reason', () => {
+    api.replacementPreview('cat-1').subscribe();
+    const preview = http.expectOne(base + '/cat-1/replacement-preview');
+    expect(preview.request.method).toBe('GET');
+    preview.flush({ data: {
+      categoryId: 'cat-1', activeProductCount: 2, inactiveProductCount: 1,
+      publishedTemplateCount: 1, otherTemplateCount: 0, totalCount: 4,
+      replacementRequired: true,
+    } });
+
+    api.replaceAndInactivate('cat-1', {
+      replacementCategoryId: 'cat-2', expectedVersion: 3, reason: 'Chuẩn hóa',
+    }).subscribe();
+    const replace = http.expectOne(base + '/cat-1/replace-and-inactivate');
+    expect(replace.request.method).toBe('POST');
+    expect(replace.request.body).toEqual({
+      replacementCategoryId: 'cat-2', expectedVersion: 3, reason: 'Chuẩn hóa',
+    });
+    replace.flush({ data: { category: ITEM, movedProductCount: 3, movedTemplateCount: 1 } });
+  });
+
   it('reads detail by encoded id for a fresh expectedVersion', () => {
     let item: SystemCategoryItem | undefined;
     api.detail('cat 1').subscribe(value => item = value);
@@ -160,6 +183,9 @@ class FakeCategoriesApi {
   readonly detailRequests: Subject<SystemCategoryItem>[] = [];
   readonly statusRequests: Subject<SystemCategoryItem>[] = [];
   readonly updateRequests: Subject<SystemCategoryItem>[] = [];
+  readonly previewRequests: Subject<SystemCategoryReplacementPreview>[] = [];
+  readonly replaceRequests: Subject<SystemCategoryReplacementResult>[] = [];
+  readonly replacePayloads: unknown[] = [];
   list(): Subject<SystemCategoryPage> {
     const subject = new Subject<SystemCategoryPage>();
     this.listRequests.push(subject);
@@ -180,7 +206,25 @@ class FakeCategoriesApi {
     this.statusRequests.push(subject);
     return subject;
   }
+  replacementPreview(): Subject<SystemCategoryReplacementPreview> {
+    const subject = new Subject<SystemCategoryReplacementPreview>();
+    this.previewRequests.push(subject);
+    return subject;
+  }
+  replaceAndInactivate(_id: string, payload: unknown): Subject<SystemCategoryReplacementResult> {
+    const subject = new Subject<SystemCategoryReplacementResult>();
+    this.replaceRequests.push(subject);
+    this.replacePayloads.push(payload);
+    return subject;
+  }
 }
+
+const PREVIEW: SystemCategoryReplacementPreview = {
+  categoryId: 'cat-1', activeProductCount: 2, inactiveProductCount: 1,
+  publishedTemplateCount: 1, otherTemplateCount: 0, totalCount: 4,
+  replacementRequired: true,
+};
+const TARGET: SystemCategoryItem = { ...ITEM, categoryId: 'cat-2', code: 'SYS_THUC_PHAM' };
 
 describe('SystemCategoriesPageComponent guards (5.3)', () => {
   let api: FakeCategoriesApi;
@@ -265,6 +309,61 @@ describe('SystemCategoriesPageComponent guards (5.3)', () => {
     expect(page.notice()).toContain('Đã lưu');
   });
 
+  it('replace flow loads preview/options, locks confirm until target chosen', () => {
+    const page = createPage();
+    api.listRequests[0].next({ rows: [ITEM], total: 1 });
+    page.openStatus(ITEM);
+    api.detailRequests[0].next(ITEM);
+    expect(page.statusOpen()).toBeTrue();
+    expect(page.replaceDataLoading()).toBeTrue();
+    page.reason.set('Chuẩn hóa danh mục');
+    expect(page.canConfirmStatus()).toBeFalse();
+    api.previewRequests[0].next(PREVIEW);
+    // Nạp đích đa trang: trang đầu chưa đủ tổng thì nạp tiếp, khử trùng.
+    api.listRequests[1].next({ rows: [ITEM, TARGET], total: 3 });
+    api.listRequests[2].next({ rows: [TARGET], total: 3 });
+    expect(page.replaceDataLoading()).toBeTrue();
+    api.listRequests[3].next({
+      rows: [{ ...ITEM, categoryId: 'cat-3', code: 'SYS_KHAC' }], total: 3,
+    });
+    expect(page.replaceDataLoading()).toBeFalse();
+    expect(page.replacementOptions().map(item => item.categoryId))
+      .toEqual(['cat-2', 'cat-3']);
+    expect(page.canConfirmStatus()).toBeFalse();
+    page.replacementId.set('cat-2');
+    expect(page.canConfirmStatus()).toBeTrue();
+    page.confirmStatus();
+    expect(api.replacePayloads[0]).toEqual({
+      replacementCategoryId: 'cat-2', expectedVersion: 3,
+      reason: 'Chuẩn hóa danh mục',
+    });
+    api.replaceRequests[0].next({
+      category: { ...ITEM, status: 'INACTIVE', version: 4 },
+      movedProductCount: 3, movedTemplateCount: 1,
+    });
+    expect(page.statusOpen()).toBeFalse();
+    expect(page.notice()).toContain('đã chuyển 3 sản phẩm và 1 mẫu sản phẩm');
+    api.listRequests[4].next({ rows: [], total: 0 });
+    expect(page.notice()).toContain('Đã ngưng');
+  });
+
+  it('preview load error locks confirm and retry reloads', () => {
+    const page = createPage();
+    api.listRequests[0].next({ rows: [ITEM], total: 1 });
+    page.openStatus(ITEM);
+    api.detailRequests[0].next(ITEM);
+    page.reason.set('Chuẩn hóa danh mục');
+    api.previewRequests[0].error(new HttpErrorResponse({ status: 500, error: {} }));
+    expect(page.replaceDataError()).not.toBe('');
+    expect(page.canConfirmStatus()).toBeFalse();
+    page.retryReplaceData();
+    expect(api.previewRequests.length).toBe(2);
+    api.previewRequests[1].next({ ...PREVIEW, totalCount: 0, replacementRequired: false,
+      activeProductCount: 0, inactiveProductCount: 0, publishedTemplateCount: 0 });
+    api.listRequests[1].next({ rows: [TARGET], total: 1 });
+    expect(page.canConfirmStatus()).toBeTrue();
+  });
+
   it('409 dependency block keeps modal, reason and shows breakdown', () => {
     const page = createPage();
     api.listRequests[0].next({ rows: [ITEM], total: 1 });
@@ -273,20 +372,28 @@ describe('SystemCategoriesPageComponent guards (5.3)', () => {
     expect(page.statusOpen()).toBeTrue();
     page.confirmStatus();
     expect(page.statusError()).toContain('lý do');
-    expect(api.statusRequests.length).toBe(0);
+    expect(api.replaceRequests.length).toBe(0);
+    api.previewRequests[0].next(PREVIEW);
+    api.listRequests[1].next({ rows: [TARGET], total: 1 });
     page.reason.set('Chuẩn hóa danh mục');
+    page.replacementId.set('cat-2');
     page.confirmStatus();
-    api.statusRequests[0].error(new HttpErrorResponse({
+    api.replaceRequests[0].error(new HttpErrorResponse({
       status: 409,
       error: {
         code: 'CATEGORY_HAS_ACTIVE_DEPENDENCIES',
-        details: { activeProductCount: 2, publishedTemplateCount: 1, totalCount: 3 },
+        details: {
+          activeProductCount: 2, inactiveProductCount: 1,
+          publishedTemplateCount: 1, otherTemplateCount: 0, totalCount: 4,
+        },
       },
     }));
     expect(page.statusOpen()).toBeTrue();
     expect(page.reason()).toBe('Chuẩn hóa danh mục');
     expect(page.saving()).toBeFalse();
-    expect(page.breakdown())
-      .toEqual({ activeProductCount: 2, publishedTemplateCount: 1, totalCount: 3 });
+    expect(page.breakdown()).toEqual({
+      activeProductCount: 2, inactiveProductCount: 1,
+      publishedTemplateCount: 1, otherTemplateCount: 0, totalCount: 4,
+    });
   });
 });

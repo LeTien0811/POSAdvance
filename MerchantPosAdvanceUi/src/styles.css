@@ -1052,6 +1052,35 @@ select option {
 }
 
 /* Các lớp tiện ích Minimal Enterprise dùng chung cho cả 2 Portal */
+/* Card nội dung dùng chung Category/Role hai portal (Phase 1): cùng
+   font/màu/bán kính token, trang không nhân bản CSS .surface riêng. */
+.pos-card {
+  margin-top: 1rem;
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  padding: 1.2rem;
+  font-family: var(--font-sans);
+  color: var(--text-primary);
+}
+
+@media (max-width: 700px) {
+  .pos-card { padding: 0.85rem; }
+}
+
+/* Trạng thái trong bảng chỉ chữ màu, không ô tròn/chấm/badge nền
+   (Phase 1): xanh = đang hoạt động/kích hoạt, đỏ = đã ngưng/ẩn. */
+.pos-status-text {
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.pos-status-text--active { color: var(--status-success-text); }
+.pos-status-text--inactive { color: var(--status-error-text); }
+
 .pos-surface {
   background-color: var(--surface-card);
   border: 1px solid var(--border-subtle);

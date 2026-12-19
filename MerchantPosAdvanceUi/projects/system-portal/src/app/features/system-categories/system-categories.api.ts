@@ -54,8 +54,35 @@ export interface SystemCategoryPage {
  */
 export interface CategoryDependencyBreakdown {
   readonly activeProductCount: number;
+  readonly inactiveProductCount?: number;
   readonly publishedTemplateCount: number;
+  readonly otherTemplateCount?: number;
   readonly totalCount: number;
+}
+
+/** Preview thay thế Phase 1: breakdown toàn hệ thống, chỉ số tổng hợp. */
+export interface SystemCategoryReplacementPreview {
+  readonly categoryId: string;
+  readonly activeProductCount: number;
+  readonly inactiveProductCount: number;
+  readonly publishedTemplateCount: number;
+  readonly otherTemplateCount: number;
+  readonly totalCount: number;
+  readonly replacementRequired: boolean;
+}
+
+/** Payload ngưng kèm thay thế: đích ACTIVE, reason + version bắt buộc. */
+export interface SystemCategoryReplacementPayload {
+  readonly replacementCategoryId?: string;
+  readonly expectedVersion: number;
+  readonly reason: string;
+}
+
+/** Kết quả ngưng kèm thay thế kèm số phụ thuộc đã chuyển. */
+export interface SystemCategoryReplacementResult {
+  readonly category: SystemCategoryItem;
+  readonly movedProductCount: number;
+  readonly movedTemplateCount: number;
 }
 
 /** Quyền giao diện suy từ catalogue View/Action Backend công bố. */
@@ -126,9 +153,13 @@ export function dependencyBreakdown(error: unknown): CategoryDependencyBreakdown
     const total = candidate['totalCount'];
     if (typeof active === 'number' && typeof templates === 'number'
       && typeof total === 'number') {
+      const inactive = candidate['inactiveProductCount'];
+      const other = candidate['otherTemplateCount'];
       return {
         activeProductCount: active,
+        ...(typeof inactive === 'number' ? { inactiveProductCount: inactive } : {}),
         publishedTemplateCount: templates,
+        ...(typeof other === 'number' ? { otherTemplateCount: other } : {}),
         totalCount: total,
       };
     }
@@ -175,7 +206,15 @@ export function describeSystemCategoryError(error: unknown): string {
     case 'CATEGORY_REASON_REQUIRED':
       return 'Cần nhập lý do 1..500 ký tự khi kích hoạt/ngưng (400).';
     case 'CATEGORY_HAS_ACTIVE_DEPENDENCIES':
-      return 'Không ngưng được vì còn sản phẩm/mẫu sản phẩm đang phụ thuộc (409).';
+      return 'Không ngưng được vì còn sản phẩm/mẫu sản phẩm phụ thuộc (409). Chọn danh mục thay thế để chuyển toàn bộ phụ thuộc.';
+    case 'CATEGORY_REPLACEMENT_REQUIRED':
+      return 'Cần chọn danh mục hệ thống thay thế đang hoạt động trước khi ngưng (400).';
+    case 'CATEGORY_REPLACEMENT_INCOMPLETE':
+      return 'Chuyển phụ thuộc chưa trọn nên chưa ngưng được (409). Tải lại rồi thử lại.';
+    case 'CATEGORY_ALREADY_INACTIVE':
+      return 'Danh mục đã ngưng trước đó (409). Tải lại danh sách.';
+    case 'CATEGORY_INACTIVE':
+      return 'Danh mục thay thế không còn đang hoạt động (400). Chọn danh mục khác.';
     case 'CATEGORY_NOT_FOUND':
       return 'Không tìm thấy Category hệ thống (404). Danh sách có thể đã thay đổi.';
     case 'CATEGORY_ACCESS_DENIED':
@@ -242,5 +281,37 @@ export class SystemCategoriesApi {
       .patch<unknown>(
         this.baseUrl + '/' + encodeURIComponent(categoryId) + '/status', payload)
       .pipe(map(toItem));
+  }
+
+  /** Breakdown phụ thuộc trước khi ngưng kèm thay thế (Phase 1). */
+  replacementPreview(categoryId: string): Observable<SystemCategoryReplacementPreview> {
+    return this.http
+      .get<unknown>(
+        this.baseUrl + '/' + encodeURIComponent(categoryId) + '/replacement-preview')
+      .pipe(map((payload) => {
+        const data = unwrapData(payload);
+        if (!isRecord(data) || typeof data['totalCount'] !== 'number') {
+          throw new Error('Backend trả preview thay thế không đúng hợp đồng.');
+        }
+        return data as unknown as SystemCategoryReplacementPreview;
+      }));
+  }
+
+  /** Ngưng kèm thay thế: chuyển toàn bộ phụ thuộc sang đích ACTIVE. */
+  replaceAndInactivate(
+    categoryId: string,
+    payload: SystemCategoryReplacementPayload,
+  ): Observable<SystemCategoryReplacementResult> {
+    return this.http
+      .post<unknown>(
+        this.baseUrl + '/' + encodeURIComponent(categoryId) + '/replace-and-inactivate',
+        payload)
+      .pipe(map((payload) => {
+        const data = unwrapData(payload);
+        if (!isRecord(data) || !isRecord(data['category'])) {
+          throw new Error('Backend trả kết quả thay thế không đúng hợp đồng.');
+        }
+        return data as unknown as SystemCategoryReplacementResult;
+      }));
   }
 }

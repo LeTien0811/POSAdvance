@@ -18,3 +18,45 @@ export function normalizePageRequest(request: Partial<PageRequest>): PageRequest
   );
   return request.sort ? { page, size, sort: request.sort } : { page, size };
 }
+
+import { Observable, defer, of, switchMap, throwError } from 'rxjs';
+
+/** Lỗi nạp đa trang không trọn: khóa lưu, người dùng thử nạp lại. */
+export const INCOMPLETE_PAGE_LOAD = 'INCOMPLETE_PAGE_LOAD';
+
+/** Một trang kết quả kèm tổng số bản ghi phía Backend. */
+export interface PageResult<T> {
+  readonly rows: readonly T[];
+  readonly total: number;
+}
+
+/**
+ * Nạp trọn mọi trang của một danh sách phân trang phía server, dùng
+ * chung hai portal. Dừng khi đã đủ tổng; trang rỗng bất thường khi
+ * chưa đủ tổng là nạp thiếu (ném INCOMPLETE_PAGE_LOAD) thay vì lặp vô
+ * hạn hoặc âm thầm thiếu dữ liệu. Khử trùng theo khóa để trang chồng
+ * lấn không nhân đôi lựa chọn. Hủy đăng ký hủy cả chuỗi nạp.
+ */
+export function collectAllPages<T>(
+  fetchPage: (page: number) => Observable<PageResult<T>>,
+  keyOf: (item: T) => string,
+): Observable<T[]> {
+  const step = (page: number, collected: Map<string, T>): Observable<T[]> =>
+    fetchPage(page).pipe(
+      switchMap((result) => {
+        for (const row of result.rows) {
+          const key = keyOf(row);
+          if (!collected.has(key)) collected.set(key, row);
+        }
+        if (result.rows.length > 0 && collected.size < result.total) {
+          if (page >= 1000) return throwError(() => new Error(INCOMPLETE_PAGE_LOAD));
+          return step(page + 1, collected);
+        }
+        if (collected.size < result.total) {
+          return throwError(() => new Error(INCOMPLETE_PAGE_LOAD));
+        }
+        return of([...collected.values()]);
+      }),
+    );
+  return defer(() => step(0, new Map<string, T>()));
+}

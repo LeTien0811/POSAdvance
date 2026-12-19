@@ -13,7 +13,7 @@
   </div>
 </header>
 
-<section class="surface">
+<section class="pos-card">
   <div class="toolbar">
     <div class="levels" role="group" aria-label="Lọc trạng thái">
       <button type="button" [class.active]="statusFilter() === ''" (click)="selectStatus('')">Tất cả</button>
@@ -51,7 +51,9 @@
         </td>
         <td>{{ item.activityCode || '—' }}</td>
         <td>{{ item.sortOrder }}</td>
-        <td><span class="state" [class.active]="item.status === 'ACTIVE'">
+        <td><span class="pos-status-text"
+          [class.pos-status-text--active]="item.status === 'ACTIVE'"
+          [class.pos-status-text--inactive]="item.status !== 'ACTIVE'">
           {{ item.status === 'ACTIVE' ? 'Đang hoạt động' : 'Đã ngưng' }}</span></td>
         @if (canManage()) {
           <td><div class="actions">
@@ -59,7 +61,7 @@
               [disabled]="saving() || detailLoading()">Sửa</button>
             <button class="btn-sm btn-secondary" type="button" (click)="openStatus(item)"
               [disabled]="saving() || detailLoading()">
-              {{ item.status === 'ACTIVE' ? 'Ngưng dùng' : 'Kích hoạt' }}</button>
+              {{ item.status === 'ACTIVE' ? 'Ngưng hoạt động' : 'Kích hoạt' }}</button>
           </div></td>
         }
       </tr></ng-template>
@@ -107,20 +109,51 @@
 </p-dialog>
 
 <p-dialog appendTo="body"
-  [header]="nextStatus() === 'ACTIVE' ? 'Kích hoạt danh mục' : 'Ngưng danh mục'"
+  [header]="nextStatus() === 'ACTIVE' ? 'Kích hoạt danh mục' : 'Ngưng hoạt động & thay thế danh mục'"
   [visible]="statusOpen()" (visibleChange)="onStatusVisibleChange($event)" [modal]="true"
   [closable]="!saving()"
   [style]="{ width: '95vw', maxWidth: '560px' }">
   @if (statusTarget(); as target) {
     <p>
-      {{ nextStatus() === 'ACTIVE' ? 'Kích hoạt lại' : 'Ngưng dùng' }}
+      {{ nextStatus() === 'ACTIVE' ? 'Kích hoạt' : 'Ngưng hoạt động' }}
       <strong>{{ target.name }}</strong> <span class="code">{{ target.code }}</span>?
       @if (nextStatus() === 'INACTIVE') {
-        Doanh nghiệp sẽ không chọn được danh mục này cho sản phẩm mới;
-        nếu còn sản phẩm hoặc mẫu sản phẩm đang phụ thuộc, Backend sẽ chặn và báo số lượng.
+        Toàn bộ sản phẩm và mẫu sản phẩm đang phụ thuộc trên hệ thống sẽ
+        chuyển sang danh mục thay thế trong cùng một giao dịch.
       }
     </p>
     <form class="editor" (ngSubmit)="confirmStatus()">
+      @if (nextStatus() === 'INACTIVE') {
+        @if (replaceDataLoading()) {
+          <p class="muted" role="status">Đang đếm phụ thuộc và nạp danh mục thay thế…</p>
+        } @else if (replaceDataError()) {
+          <div class="notice error" role="alert">{{ replaceDataError() }}</div>
+          <button class="btn-sm btn-secondary" type="button" (click)="retryReplaceData()">Thử nạp lại</button>
+        } @else if (preview(); as counts) {
+          <p class="muted" role="status">
+            {{ counts.totalCount }} phụ thuộc sẽ chuyển:
+            {{ counts.activeProductCount }} sản phẩm đang hoạt động,
+            {{ counts.inactiveProductCount }} sản phẩm đã ngưng,
+            {{ counts.publishedTemplateCount }} mẫu sản phẩm đã công bố,
+            {{ counts.otherTemplateCount }} mẫu sản phẩm khác.
+            @if (replacementRequired()) {
+              Bắt buộc chọn danh mục thay thế đang hoạt động bên dưới.
+            } @else {
+              Không còn phụ thuộc nên có thể ngưng mà không cần danh mục thay thế.
+            }
+          </p>
+          <label>Danh mục thay thế {{ replacementRequired() ? '(bắt buộc)' : '(tùy chọn)' }}
+            <select [ngModel]="replacementId()" (ngModelChange)="replacementId.set($event)"
+              name="replacementId" aria-label="Chọn danh mục thay thế">
+              <option value="">Chưa chọn danh mục thay thế</option>
+              @for (option of replacementOptions(); track option.categoryId) {
+                <option [value]="option.categoryId">{{ option.name }} ({{ option.code }})</option>
+              }
+            </select>
+            <span class="hint">Chỉ danh mục hệ thống đang hoạt động, khác danh mục sắp ngưng.</span>
+          </label>
+        }
+      }
       <label>Lý do (bắt buộc)
         <textarea name="reason" rows="3" maxlength="500"
           [ngModel]="reason()" (ngModelChange)="reason.set($event)"
@@ -129,10 +162,12 @@
       </label>
       @if (breakdown(); as blocked) {
         <div class="notice error" role="alert">
-          Còn {{ blocked.totalCount }} phụ thuộc đang hoạt động nên chưa ngưng được:
-          {{ blocked.activeProductCount }} sản phẩm,
-          {{ blocked.publishedTemplateCount }} mẫu sản phẩm đã công bố.
-          Xử lý các phụ thuộc này rồi thử lại; lý do đã nhập được giữ nguyên.
+          Còn {{ blocked.totalCount }} phụ thuộc nên chưa ngưng được:
+          {{ blocked.activeProductCount }} sản phẩm đang hoạt động,
+          {{ blocked.inactiveProductCount ?? 0 }} sản phẩm đã ngưng,
+          {{ blocked.publishedTemplateCount }} mẫu sản phẩm đã công bố,
+          {{ blocked.otherTemplateCount ?? 0 }} mẫu sản phẩm khác.
+          Chọn danh mục thay thế rồi thử lại; lý do đã nhập được giữ nguyên.
         </div>
       }
       @if (statusError()) { <div class="notice error" role="alert">{{ statusError() }}</div> }
@@ -140,8 +175,8 @@
         <button class="btn-md btn-secondary" type="button"
           (click)="onStatusVisibleChange(false)" [disabled]="saving()">Hủy</button>
         <button class="btn-md btn-primary" type="submit"
-          [disabled]="saving() || !reasonValid()">
-          {{ saving() ? 'Đang xử lý…' : (nextStatus() === 'ACTIVE' ? 'Kích hoạt' : 'Ngưng dùng') }}</button>
+          [disabled]="!canConfirmStatus()">
+          {{ saving() ? 'Đang xử lý…' : (nextStatus() === 'ACTIVE' ? 'Kích hoạt' : 'Ngưng hoạt động &amp; thay thế') }}</button>
       </div>
     </form>
   }

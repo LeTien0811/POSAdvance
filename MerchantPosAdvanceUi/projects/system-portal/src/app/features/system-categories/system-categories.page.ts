@@ -5,6 +5,7 @@ import {
   EMPTY, Observable, Subject, catchError, finalize, map, of, switchMap, takeUntil, tap,
 } from 'rxjs';
 import { DialogModule } from 'primeng/dialog';
+import { collectAllPages } from '@pos-advance/shared';
 import { TableLazyLoadEvent, TableModule } from 'primeng/table';
 import { SystemSessionService } from '../../core/system-session.service';
 import {
@@ -12,6 +13,7 @@ import {
   SystemCategoriesApi,
   SystemCategoryItem,
   SystemCategoryPage,
+  SystemCategoryReplacementPreview,
   SystemCategoryStatus,
   dependencyBreakdown,
   describeSystemCategoryError,
@@ -111,6 +113,12 @@ export class SystemCategoriesPageComponent {
   readonly formError = signal('');
   readonly statusError = signal('');
   readonly breakdown = signal<CategoryDependencyBreakdown | null>(null);
+  /** Preview + đích thay thế khi ngưng danh mục đang hoạt động. */
+  readonly preview = signal<SystemCategoryReplacementPreview | null>(null);
+  readonly replacementOptions = signal<readonly SystemCategoryItem[]>([]);
+  readonly replacementId = signal('');
+  readonly replaceDataLoading = signal(false);
+  readonly replaceDataError = signal('');
   /** Reason là signal để bộ đếm ký tự cập nhật theo từng phím gõ. */
   readonly reason = signal('');
   searchText = '';
@@ -127,15 +135,26 @@ export class SystemCategoriesPageComponent {
     this.statusTarget()?.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE');
   readonly reasonLength = computed(() => this.reason().trim().length);
   readonly reasonValid = computed(() => validateCategoryReason(this.reason()) === '');
+  readonly replacementRequired = computed(() =>
+    this.nextStatus() === 'INACTIVE' && (this.preview()?.replacementRequired ?? false));
+  /** Khóa xác nhận khi đang nạp preview/đích, nạp lỗi/thiếu, thiếu đích/reason. */
+  readonly canConfirmStatus = computed(() =>
+    !this.saving() && this.reasonValid()
+    && (this.nextStatus() === 'ACTIVE'
+      || (!this.replaceDataLoading() && !this.replaceDataError()
+        && this.preview() !== null
+        && (!this.replacementRequired() || !!this.replacementId().trim()))));
 
   private readonly loadRequests = new Subject<{ keepNotice: boolean }>();
   private readonly detailRequests = new Subject<DetailRequest | null>();
+  private readonly replaceDataRequests = new Subject<string | null>();
   /** Hủy mutation đang chờ khi đổi lọc: không kẹt saving, modal đóng. */
   private readonly cancelMutations = new Subject<void>();
 
   constructor() {
     this.watchLoadRequests();
     this.watchDetailRequests();
+    this.watchReplaceDataRequests();
     // Không quyền đọc thì guard route đã chặn; ở đây cũng không gọi API.
     if (this.canRead()) this.load();
   }
@@ -166,6 +185,7 @@ export class SystemCategoriesPageComponent {
   private applyFilters(): void {
     this.cancelMutations.next();
     this.detailRequests.next(null);
+    this.replaceDataRequests.next(null);
     this.editorOpen.set(false);
     this.statusOpen.set(false);
     this.editing.set(null);
@@ -177,6 +197,11 @@ export class SystemCategoriesPageComponent {
     this.formError.set('');
     this.statusError.set('');
     this.breakdown.set(null);
+    this.preview.set(null);
+    this.replacementOptions.set([]);
+    this.replacementId.set('');
+    this.replaceDataLoading.set(false);
+    this.replaceDataError.set('');
     this.load();
   }
 
@@ -262,9 +287,74 @@ export class SystemCategoriesPageComponent {
         this.reason.set('');
         this.statusError.set('');
         this.breakdown.set(null);
+        this.preview.set(null);
+        this.replacementOptions.set([]);
+        this.replacementId.set('');
+        this.replaceDataError.set('');
         this.statusOpen.set(true);
+        // Ngưng danh mục đang hoạt động: nạp preview + đích ACTIVE
+        // (đa trang, khử trùng); kích hoạt lại không cần thay thế.
+        if (item.status === 'ACTIVE') {
+          this.replaceDataRequests.next(item.categoryId);
+        }
       }
     });
+  }
+
+  /**
+   * Nạp preview + danh mục hệ thống ACTIVE làm đích thay thế:
+   * Subject + switchMap hủy lần nạp cũ/đổi lọc, collectAllPages dừng
+   * đúng tổng, khử trùng, nạp thiếu thì lỗi và khóa xác nhận kèm nút
+   * thử lại. Đích loại chính danh mục nguồn.
+   */
+  private watchReplaceDataRequests(): void {
+    this.replaceDataRequests.pipe(
+      tap((categoryId) => {
+        this.replaceDataLoading.set(categoryId !== null);
+        if (categoryId !== null) this.replaceDataError.set('');
+      }),
+      switchMap((categoryId) => {
+        if (categoryId === null) return EMPTY;
+        const options = collectAllPages(
+          (page) => this.api.list('', 'ACTIVE', page, 100)
+            .pipe(map((result) => ({ rows: [...result.rows], total: result.total }))),
+          (item) => item.categoryId,
+        );
+        return this.api.replacementPreview(categoryId).pipe(
+          switchMap((preview) => options.pipe(
+            map((rows) => ({
+              preview: preview as SystemCategoryReplacementPreview | null,
+              rows: rows.filter((item) => item.categoryId !== categoryId)
+                as readonly SystemCategoryItem[] | null,
+              error: null as unknown,
+            })),
+          )),
+          catchError((error) => of({
+            preview: null as SystemCategoryReplacementPreview | null,
+            rows: null as readonly SystemCategoryItem[] | null,
+            error,
+          })),
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({ preview, rows, error }) => {
+      this.replaceDataLoading.set(false);
+      if (error !== null || preview === null || rows === null) {
+        this.preview.set(null);
+        this.replacementOptions.set([]);
+        this.replaceDataError.set(describeSystemCategoryError(error));
+        return;
+      }
+      this.preview.set(preview);
+      this.replacementOptions.set(rows);
+    });
+  }
+
+  /** Thử nạp lại preview/đích thay thế sau lỗi, giữ nguyên reason. */
+  retryReplaceData(): void {
+    const target = this.statusTarget();
+    if (!target || this.saving() || this.replaceDataLoading()) return;
+    this.replaceDataRequests.next(target.categoryId);
   }
 
   /**
@@ -379,6 +469,10 @@ export class SystemCategoriesPageComponent {
       return;
     }
     const nextStatus = this.nextStatus();
+    if (nextStatus === 'INACTIVE') {
+      this.confirmReplace(target);
+      return;
+    }
     this.saving.set(true);
     this.statusError.set('');
     this.breakdown.set(null);
@@ -398,6 +492,46 @@ export class SystemCategoriesPageComponent {
         this.notice.set(nextStatus === 'ACTIVE'
           ? 'Đã kích hoạt Category ' + item.name + ' (' + item.code + ').'
           : 'Đã ngưng Category ' + item.name + ' (' + item.code + ').');
+        this.load(true);
+      },
+      error: e => {
+        this.statusError.set(describeSystemCategoryError(e));
+        this.breakdown.set(dependencyBreakdown(e));
+      },
+    });
+  }
+
+  /**
+   * Ngưng kèm thay thế: bắt chọn đích ACTIVE khi preview còn phụ
+   * thuộc, reason bắt buộc, expectedVersion từ chi tiết mới nhất.
+   * Lỗi giữ nguyên modal/reason/đích đã chọn; thành công keepNotice
+   * kèm số sản phẩm/mẫu đã chuyển.
+   */
+  private confirmReplace(target: SystemCategoryItem): void {
+    if (!this.canConfirmStatus()) return;
+    const replacementId = this.replacementId().trim();
+    this.saving.set(true);
+    this.statusError.set('');
+    this.breakdown.set(null);
+    this.api.replaceAndInactivate(target.categoryId, {
+      ...(replacementId ? { replacementCategoryId: replacementId } : {}),
+      expectedVersion: target.version,
+      reason: this.reason().trim(),
+    }).pipe(
+      takeUntil(this.cancelMutations),
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.saving.set(false)),
+    ).subscribe({
+      next: result => {
+        this.statusOpen.set(false);
+        this.statusTarget.set(null);
+        this.reason.set('');
+        this.preview.set(null);
+        this.replacementId.set('');
+        this.notice.set('Đã ngưng danh mục ' + result.category.name
+          + ' (' + result.category.code + '); đã chuyển '
+          + result.movedProductCount + ' sản phẩm và '
+          + result.movedTemplateCount + ' mẫu sản phẩm sang danh mục thay thế.');
         this.load(true);
       },
       error: e => {

@@ -1,26 +1,27 @@
-import { Routes } from '@angular/router';
-import { SystemFieldDefinition } from '../../shared/section-page.component';
-import { section } from '../../shared/section-route';
+import { inject } from '@angular/core';
+import { CanActivateFn, Router, Routes } from '@angular/router';
+import { SystemSessionService } from '../../core/system-session.service';
+import { systemCategoryAccess } from './system-categories.api';
+import { SystemCategoriesPageComponent } from './system-categories.page';
+
+/**
+ * Guard route danh mục hệ thống (mục 5.1): chỉ mở khi catalogue
+ * View/Action Backend công bố SYSTEM_CATALOG (SYSTEM_CATEGORY_READ
+ * hoặc SYSTEM_CATEGORY_MANAGE song song legacy
+ * SYSTEM_CATEGORY_MANAGEMENT). Không quyền thì menu ẩn hẳn và vào
+ * thẳng URL cũng bị chặn về trang forbidden; Backend vẫn ép quyền
+ * từng API. Guard cha systemAuthGuard chạy trước và nạp catalogue
+ * vào SystemSessionService.
+ */
+export const systemCategoryGuard: CanActivateFn = () => {
+  const session = inject(SystemSessionService);
+  const router = inject(Router);
+  return systemCategoryAccess(session.views()).canRead
+    ? true
+    : router.createUrlTree(['/forbidden']);
+};
 
 /** Route của feature, tách khỏi app.routes.ts để sửa độc lập. */
-const SYSTEM_CATEGORY_FIELDS: readonly SystemFieldDefinition[] = [
-  { key: 'code', label: 'Mã' },
-  { key: 'name', label: 'Tên' },
-  { key: 'activityCode', label: 'Ngành' },
-  { key: 'status', label: 'Trạng thái' },
-  { key: 'sortOrder', label: 'Thứ tự' },
-  { key: 'initialCategory', label: 'Danh mục khởi tạo' },
-];
 export const systemCategoriesRoutes: Routes = [
-  section('', {
-        title: 'System Category & Configuration',
-        description: 'Danh mục hệ thống theo Owner Decisions còn hiệu lực.',
-        panels: [
-          {
-            title: 'Danh mục hệ thống',
-            loader: 'listSystemCategories',
-            fields: SYSTEM_CATEGORY_FIELDS,
-          },
-        ],
-      }),
+  { path: '', component: SystemCategoriesPageComponent, canActivate: [systemCategoryGuard] },
 ];

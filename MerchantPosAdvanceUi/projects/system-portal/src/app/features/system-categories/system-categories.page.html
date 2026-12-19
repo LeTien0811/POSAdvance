@@ -1,0 +1,148 @@
+<header class="heading">
+  <div>
+    <p class="eyebrow">QUẢN TRỊ HỆ THỐNG / DANH MỤC</p>
+    <h1>Danh mục hệ thống</h1>
+    <p class="muted">Category cấp hệ thống dùng chung cho mọi doanh nghiệp. Mã bắt buộc tiền tố SYS_ và bất biến sau khi tạo; ngưng dùng thay cho xóa.</p>
+  </div>
+  <div class="actions">
+    <button class="btn-md btn-secondary" type="button" (click)="load()" [disabled]="loading()">Làm mới</button>
+    @if (canManage()) {
+      <button class="btn-md btn-primary" type="button" (click)="openCreate()"
+        [disabled]="loading() || saving() || detailLoading()">Thêm danh mục</button>
+    }
+  </div>
+</header>
+
+<section class="surface">
+  <div class="toolbar">
+    <div class="levels" role="group" aria-label="Lọc trạng thái">
+      <button type="button" [class.active]="statusFilter() === ''" (click)="selectStatus('')">Tất cả</button>
+      <button type="button" [class.active]="statusFilter() === 'ACTIVE'" (click)="selectStatus('ACTIVE')">Đang hoạt động</button>
+      <button type="button" [class.active]="statusFilter() === 'INACTIVE'" (click)="selectStatus('INACTIVE')">Đã ngưng</button>
+    </div>
+    <form class="search" (ngSubmit)="submitSearch()">
+      <input aria-label="Tìm kiếm danh mục hệ thống" placeholder="Tìm theo tên, mã SYS_, mô tả"
+        [(ngModel)]="searchText" name="search">
+      <button class="btn-md btn-primary" type="submit" [disabled]="loading()">Tìm kiếm</button>
+    </form>
+  </div>
+
+  @if (!canManage()) {
+    <p class="muted" role="status">Bạn chỉ có quyền xem danh mục hệ thống. Cần quyền SYSTEM_CATEGORY_MANAGE để tạo, sửa hoặc đổi trạng thái.</p>
+  }
+  <p class="muted">{{ loading() ? 'Đang tải từ Backend' : (loaded() ? total() + ' danh mục hệ thống' : 'Chưa xác minh dữ liệu') }}</p>
+  @if (error()) { <div class="notice error" role="alert">{{ error() }}</div> }
+  @if (notice()) { <div class="notice" role="status">{{ notice() }}</div> }
+
+  @if (loaded() || loading()) {
+    <p-table [value]="rows()" [lazy]="true" (onLazyLoad)="onLazyLoad($event)"
+      [paginator]="true" [rows]="size()" [first]="page() * size()" [totalRecords]="total()"
+      [rowsPerPageOptions]="[10, 20, 50]" [rowHover]="true" [scrollable]="true"
+      [loading]="loading()" [tableStyle]="{ 'min-width': '62rem' }">
+      <ng-template pTemplate="header"><tr>
+        <th>Danh mục</th><th>Ngành (activityCode)</th><th>Thứ tự</th><th>Trạng thái</th>
+        @if (canManage()) { <th>Thao tác</th> }
+      </tr></ng-template>
+      <ng-template pTemplate="body" let-item><tr>
+        <td>
+          <span class="subject">{{ item.name }}</span>
+          <span class="code">{{ item.code }}</span>
+          @if (item.description) { <span class="description">{{ item.description }}</span> }
+        </td>
+        <td>{{ item.activityCode || '—' }}</td>
+        <td>{{ item.sortOrder }}</td>
+        <td><span class="state" [class.active]="item.status === 'ACTIVE'">
+          {{ item.status === 'ACTIVE' ? 'Đang hoạt động' : 'Đã ngưng' }}</span></td>
+        @if (canManage()) {
+          <td><div class="actions">
+            <button class="btn-sm btn-secondary" type="button" (click)="openEdit(item)"
+              [disabled]="saving() || detailLoading()">Sửa</button>
+            <button class="btn-sm btn-secondary" type="button" (click)="openStatus(item)"
+              [disabled]="saving() || detailLoading()">
+              {{ item.status === 'ACTIVE' ? 'Ngưng dùng' : 'Kích hoạt' }}</button>
+          </div></td>
+        }
+      </tr></ng-template>
+      <ng-template pTemplate="emptymessage"><tr>
+        <td [attr.colspan]="canManage() ? 5 : 4">Không có danh mục hệ thống phù hợp.</td>
+      </tr></ng-template>
+    </p-table>
+  }
+</section>
+
+<p-dialog appendTo="body"
+  [header]="editing() ? 'Sửa danh mục hệ thống' : 'Thêm danh mục hệ thống'"
+  [visible]="editorOpen()" (visibleChange)="onEditorVisibleChange($event)" [modal]="true"
+  [closable]="!saving()"
+  [style]="{ width: '95vw', maxWidth: '640px' }" [contentStyle]="{ maxHeight: '75vh', overflow: 'auto' }">
+  <form class="editor" (ngSubmit)="save()">
+    <label>Mã danh mục
+      <input name="code" [(ngModel)]="formCode" required maxlength="64"
+        [disabled]="!!editing()" placeholder="Ví dụ SYS_DO_UONG">
+      <span class="hint">{{ editing() ? 'Mã bất biến sau khi tạo, không sửa được.' : 'Bắt buộc bắt đầu bằng SYS_, tối đa 64 ký tự.' }}</span>
+    </label>
+    <label>Tên danh mục
+      <input name="name" [(ngModel)]="formName" required maxlength="120"
+        placeholder="Ví dụ Đồ uống">
+    </label>
+    <label>Ngành (activityCode, tùy chọn)
+      <input name="activityCode" [(ngModel)]="formActivityCode" maxlength="50"
+        placeholder="Ví dụ FNB">
+      <span class="hint">Chỉ để phân nhóm/hiển thị, để trống nếu không dùng.</span>
+    </label>
+    <label>Thứ tự hiển thị
+      <input name="sortOrder" type="number" step="1" [(ngModel)]="formSortOrder" required>
+    </label>
+    <label>Mô tả
+      <textarea name="description" [(ngModel)]="formDescription" rows="3"></textarea>
+    </label>
+    @if (formError()) { <div class="notice error" role="alert">{{ formError() }}</div> }
+    <div class="actions">
+      <button class="btn-md btn-secondary" type="button"
+        (click)="onEditorVisibleChange(false)" [disabled]="saving()">Hủy</button>
+      <button class="btn-md btn-primary" type="submit" [disabled]="saving()">
+        {{ saving() ? 'Đang lưu…' : 'Lưu' }}</button>
+    </div>
+  </form>
+</p-dialog>
+
+<p-dialog appendTo="body"
+  [header]="nextStatus() === 'ACTIVE' ? 'Kích hoạt danh mục' : 'Ngưng danh mục'"
+  [visible]="statusOpen()" (visibleChange)="onStatusVisibleChange($event)" [modal]="true"
+  [closable]="!saving()"
+  [style]="{ width: '95vw', maxWidth: '560px' }">
+  @if (statusTarget(); as target) {
+    <p>
+      {{ nextStatus() === 'ACTIVE' ? 'Kích hoạt lại' : 'Ngưng dùng' }}
+      <strong>{{ target.name }}</strong> <span class="code">{{ target.code }}</span>?
+      @if (nextStatus() === 'INACTIVE') {
+        Doanh nghiệp sẽ không chọn được danh mục này cho sản phẩm mới;
+        nếu còn sản phẩm hoặc mẫu sản phẩm đang phụ thuộc, Backend sẽ chặn và báo số lượng.
+      }
+    </p>
+    <form class="editor" (ngSubmit)="confirmStatus()">
+      <label>Lý do (bắt buộc)
+        <textarea name="reason" rows="3" maxlength="500"
+          [ngModel]="reason()" (ngModelChange)="reason.set($event)"
+          placeholder="Ví dụ Ngưng theo quyết định chuẩn hóa danh mục quý này"></textarea>
+        <span class="hint">{{ reasonLength() }}/500 ký tự</span>
+      </label>
+      @if (breakdown(); as blocked) {
+        <div class="notice error" role="alert">
+          Còn {{ blocked.totalCount }} phụ thuộc đang hoạt động nên chưa ngưng được:
+          {{ blocked.activeProductCount }} sản phẩm,
+          {{ blocked.publishedTemplateCount }} mẫu sản phẩm đã công bố.
+          Xử lý các phụ thuộc này rồi thử lại; lý do đã nhập được giữ nguyên.
+        </div>
+      }
+      @if (statusError()) { <div class="notice error" role="alert">{{ statusError() }}</div> }
+      <div class="actions">
+        <button class="btn-md btn-secondary" type="button"
+          (click)="onStatusVisibleChange(false)" [disabled]="saving()">Hủy</button>
+        <button class="btn-md btn-primary" type="submit"
+          [disabled]="saving() || !reasonValid()">
+          {{ saving() ? 'Đang xử lý…' : (nextStatus() === 'ACTIVE' ? 'Kích hoạt' : 'Ngưng dùng') }}</button>
+      </div>
+    </form>
+  }
+</p-dialog>

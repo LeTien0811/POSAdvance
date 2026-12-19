@@ -15,7 +15,8 @@ export class MachineServiceNotConfiguredError extends Error {
 /**
  * API client của System Portal.
  * Chỉ gọi contract GET thật đã tồn tại: Java Backend
- * (/api/v1/categories/system, /api/v1/permissions) và Machine Service
+ * (/api/v1/permissions; Category SYSTEM ở features/system-categories)
+ * và Machine Service
  * (/api/v1/models, /jobs, /admin/jobs/dead-letters,
  * /admin/observability/ai-pipeline, /runtime...).
  * Contract v1.1 đã có GET list scoped cho rules, legal-documents,
@@ -29,17 +30,6 @@ export class SystemApiService {
 
   // ---- Java Backend: contract thật hiện có ----
 
-  /** Danh mục hệ thống (CAT cấp hệ thống), Backend tự kiểm tra actor hệ thống. */
-  searchSystemCategories(keyword: string, request: Partial<PageRequest>): Observable<unknown> {
-    const page = normalizePageRequest({ sort: 'sortOrder,asc', ...request });
-    const params = new HttpParams()
-      .set('keyword', keyword)
-      .set('page', page.page)
-      .set('size', page.size)
-      .set('sort', page.sort ?? 'sortOrder,asc');
-    return this.http.get(`${environment.backendUrl}/api/v1/categories/system`, { params });
-  }
-
   /** Danh mục permission, Backend yêu cầu ROLE_MANAGEMENT. */
   searchPermissions(keyword: string, request: Partial<PageRequest>): Observable<unknown> {
     const page = normalizePageRequest(request);
@@ -48,11 +38,6 @@ export class SystemApiService {
       .set('page', page.page)
       .set('size', page.size);
     return this.http.get(`${environment.backendUrl}/api/v1/permissions`, { params });
-  }
-
-  /** Trang đầu danh mục hệ thống cho khu vực System Category. */
-  listSystemCategories(): Observable<unknown> {
-    return this.searchSystemCategories('', { page: 0, size: 20 });
   }
 
   /** Trang đầu danh mục permission cho khu vực System Roles. */

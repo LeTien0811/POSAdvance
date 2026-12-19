@@ -9,7 +9,6 @@ import { MachineServiceNotConfiguredError, SystemApiService } from '../core/syst
  */
 export type SystemLoaderName =
   | 'listPermissions'
-  | 'listSystemCategories'
   | 'listModels'
   | 'listRuntimeInstances'
   | 'gpuQueueSummary'

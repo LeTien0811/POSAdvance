@@ -194,4 +194,16 @@ class CategoryOwnerMigrationPgTest {
                        AND r.status='ACTIVE'"""));
         }
     }
+
+    @Test
+    void v5139AuditMovedTemplateCountColumnExists() throws Exception {
+        try (Connection c = DriverManager.getConnection(url, user, password)) {
+            assertEquals(1, scalar(c, """
+                    SELECT count(*) FROM information_schema.columns
+                    WHERE table_schema='category_schema'
+                      AND table_name='category_change_audit'
+                      AND column_name='moved_template_count'
+                      AND data_type='integer'"""));
+        }
+    }
 }

@@ -52,7 +52,7 @@ public class ProductChangeAudit {
     @Column(name = "context_id")
     private String contextId;
 
-    /** CREATE/ADOPT/UPDATE/STATUS/UOM_*/STORE_SETTING/IMAGE (CHECK o DB). */
+    /** CREATE/ADOPT/UPDATE/STATUS/UOM_x/STORE_SETTING/IMAGE (CHECK o DB). */
     @Column(name = "action", nullable = false, length = 32)
     private String action;
 

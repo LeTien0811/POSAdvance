@@ -13,6 +13,7 @@ import {
   MerchantProductItem,
   MerchantProductMode,
   MerchantProductPage,
+  MerchantStoreSetting,
   MerchantProductTemplate,
   MerchantProductsApi,
   collectAllPages,
@@ -275,7 +276,7 @@ class FakeMerchantProductsApi {
   templates(): Observable<readonly MerchantProductTemplate[]> {
     return of([TEMPLATE]);
   }
-  storeSettings(): Observable<readonly never[]> { return of([]); }
+  storeSettings(): Observable<readonly MerchantStoreSetting[]> { return of([]); }
   categories(_w: unknown, source: string): Observable<unknown> {
     return of({
       rows: [{

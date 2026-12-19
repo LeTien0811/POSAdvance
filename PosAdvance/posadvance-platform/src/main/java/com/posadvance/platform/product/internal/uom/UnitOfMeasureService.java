@@ -674,7 +674,7 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
         Product product = requireOwnedProduct(actor.merchantId(), productId);
         String sellingCode = normalizeCode(cmd.sellingUnitCode());
         UnitDto sellingUnit = requireActiveCanonicalUnit(sellingCode);
-        String baseCode = product.getUnitCode() == null ? "" : product.getUnitCode().trim().toUpperCase(Locale.ROOT);
+        String baseCode = product.getBaseUomCode() == null ? "" : product.getBaseUomCode().trim().toUpperCase(Locale.ROOT);
         if (sellingCode.equalsIgnoreCase(baseCode)) {
             throw new BusinessException("SELLING_UNIT_SAME_AS_BASE_UNIT", HttpStatus.BAD_REQUEST);
         }
@@ -998,7 +998,9 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
     }
 
     private BigDecimal validateConversionFactor(BigDecimal factor) {
-        if (factor == null || factor.signum() <= 0 || factor.compareTo(MAX_CONVERSION_FACTOR) > 0) {
+        // Dot 3B: base la don vi ton kho nho nhat, he so quy doi >= 1.
+        if (factor == null || factor.compareTo(BigDecimal.ONE) < 0
+                || factor.compareTo(MAX_CONVERSION_FACTOR) > 0) {
             throw new BusinessException("INVALID_CONVERSION_FACTOR", HttpStatus.BAD_REQUEST);
         }
         if (Math.max(0, factor.stripTrailingZeros().scale()) > 6) {

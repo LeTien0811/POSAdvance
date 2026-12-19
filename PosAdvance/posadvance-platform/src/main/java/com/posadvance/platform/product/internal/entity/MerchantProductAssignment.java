@@ -43,8 +43,22 @@ public class MerchantProductAssignment {
     @Column(name = "merchant_id", nullable = false)
     private String merchantId;
 
+    @Builder.Default
     @Column(name = "track_inventory", nullable = false)
-    private Boolean trackInventory;
+    private Boolean trackInventory = true;
+
+    /** Mau SYSTEM da adopt (products.initial_product = true); null neu tu tao. */
+    @Column(name = "source_product_id")
+    private String sourceProductId;
+
+    /** SKU duy nhat theo Merchant (partial unique khi du lieu sach). */
+    @Column(name = "sku", length = 64)
+    private String sku;
+
+    @jakarta.persistence.Version
+    @Builder.Default
+    @Column(name = "version", nullable = false)
+    private Long version = 0L;
 
     @Column(name = "created_by")
     private String createdBy;

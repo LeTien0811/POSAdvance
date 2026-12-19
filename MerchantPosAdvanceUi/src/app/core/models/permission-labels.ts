@@ -27,6 +27,8 @@ export const PERMISSION_CODE_LABELS: Record<string, string> = {
   SYSTEM_CATEGORY_READ: 'Xem danh mục hệ thống', SYSTEM_CATEGORY_MANAGE: 'Quản lý danh mục hệ thống',
   PRODUCT_MANAGE: 'Quản lý sản phẩm của doanh nghiệp',
   SYSTEM_PRODUCT_READ: 'Xem sản phẩm mẫu hệ thống', SYSTEM_PRODUCT_MANAGE: 'Quản lý sản phẩm mẫu hệ thống',
+  STORE_PRODUCT_OVERRIDE: 'Điều chỉnh cài đặt bán sản phẩm tại điểm kinh doanh',
+  STORE_PRODUCT_READ: 'Xem cài đặt bán sản phẩm tại điểm kinh doanh',
   UOM_READ: 'Xem đơn vị tính của doanh nghiệp', UOM_MANAGE: 'Quản lý đơn vị tính của doanh nghiệp',
   SYSTEM_UOM_READ: 'Xem đơn vị tính hệ thống', SYSTEM_UOM_MANAGE: 'Quản lý đơn vị tính hệ thống',
   SYSTEM_VAT_READ: 'Xem phân loại thuế GTGT hệ thống', SYSTEM_VAT_MANAGE: 'Quản lý phân loại thuế GTGT hệ thống',

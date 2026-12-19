@@ -226,13 +226,13 @@ public class VatClassificationStore {
                 ? jdbc.queryForObject("""
                         SELECT count(*) FROM product_schema.products
                         WHERE status = 'ACTIVE'
-                          AND (upper(vat_classification) = upper(?)
-                               OR upper(vat_classification) = upper(?))
+                          AND (upper(vat_classification_code) = upper(?)
+                               OR upper(vat_classification_code) = upper(?))
                         """, Long.class, code, legacyEnumCode)
                 : jdbc.queryForObject("""
                         SELECT count(*) FROM product_schema.products
                         WHERE status = 'ACTIVE'
-                          AND upper(vat_classification) = upper(?)
+                          AND upper(vat_classification_code) = upper(?)
                         """, Long.class, code);
         return count == null ? 0L : count;
     }
@@ -250,10 +250,10 @@ public class VatClassificationStore {
         String placeholders = String.join(",", Collections.nCopies(distinct.size(), "?"));
         Map<String, Long> result = new HashMap<>();
         jdbc.query("""
-                SELECT upper(vat_classification) AS value, count(*) AS total
+                SELECT upper(vat_classification_code) AS value, count(*) AS total
                 FROM product_schema.products
-                WHERE status = 'ACTIVE' AND upper(vat_classification) IN (%s)
-                GROUP BY upper(vat_classification)
+                WHERE status = 'ACTIVE' AND upper(vat_classification_code) IN (%s)
+                GROUP BY upper(vat_classification_code)
                 """.formatted(placeholders), rs -> {
             result.put(rs.getString("value"), rs.getLong("total"));
         }, distinct.toArray());

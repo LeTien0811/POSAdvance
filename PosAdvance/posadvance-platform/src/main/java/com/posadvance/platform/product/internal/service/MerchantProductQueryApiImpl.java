@@ -134,11 +134,11 @@ public class MerchantProductQueryApiImpl implements MerchantProductQueryApi {
                 null,
                 categoryId,
                 product.getName(),
-                product.getSku(),
+                assignment.getSku(),
                 product.getUnitCode(),
                 assignment.getTrackInventory(),
                 status,
-                null,
+                assignment.getSourceProductId(),
                 product.getProductKind(),
                 product.getVatClassification()));
     }

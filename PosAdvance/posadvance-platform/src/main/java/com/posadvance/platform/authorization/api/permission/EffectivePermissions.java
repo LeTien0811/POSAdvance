@@ -18,20 +18,22 @@ import java.util.Map;
  */
 public final class EffectivePermissions {
 
-    private static final Map<String, String> MANAGE_INCLUDES_READ = Map.of(
-            "MEMBER_MANAGE", "MEMBER_READ",
-            "MEMBER_ROLE_MANAGE", "MEMBER_ROLE_READ",
-            "SYSTEM_MEMBER_MANAGE", "SYSTEM_MEMBER_READ",
+    private static final Map<String, String> MANAGE_INCLUDES_READ = Map.ofEntries(
+            Map.entry("MEMBER_MANAGE", "MEMBER_READ"),
+            Map.entry("MEMBER_ROLE_MANAGE", "MEMBER_ROLE_READ"),
+            Map.entry("SYSTEM_MEMBER_MANAGE", "SYSTEM_MEMBER_READ"),
             // Commit 1 Category đợt 1 (V5_137): cặp chuẩn Category hai miền.
-            "CATEGORY_MANAGE", "CATEGORY_READ",
-            "SYSTEM_CATEGORY_MANAGE", "SYSTEM_CATEGORY_READ",
+            Map.entry("CATEGORY_MANAGE", "CATEGORY_READ"),
+            Map.entry("SYSTEM_CATEGORY_MANAGE", "SYSTEM_CATEGORY_READ"),
             // Media Dot 2 Commit 1a (V5_140): cap chuan Product hai mien.
-            "PRODUCT_MANAGE", "PRODUCT_READ",
-            "SYSTEM_PRODUCT_MANAGE", "SYSTEM_PRODUCT_READ",
+            Map.entry("PRODUCT_MANAGE", "PRODUCT_READ"),
+            Map.entry("SYSTEM_PRODUCT_MANAGE", "SYSTEM_PRODUCT_READ"),
             // Dot 3A Commit 1 (V5_142): ba cap chuan UOM/VAT hai mien.
-            "UOM_MANAGE", "UOM_READ",
-            "SYSTEM_UOM_MANAGE", "SYSTEM_UOM_READ",
-            "SYSTEM_VAT_MANAGE", "SYSTEM_VAT_READ");
+            Map.entry("UOM_MANAGE", "UOM_READ"),
+            Map.entry("SYSTEM_UOM_MANAGE", "SYSTEM_UOM_READ"),
+            Map.entry("SYSTEM_VAT_MANAGE", "SYSTEM_VAT_READ"),
+            // Dot 3B Commit 1 (V5_143): dieu chinh cai dat Diem bao gom doc.
+            Map.entry("STORE_PRODUCT_OVERRIDE", "STORE_PRODUCT_READ"));
 
     private EffectivePermissions() {
     }

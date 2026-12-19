@@ -203,7 +203,7 @@ public class UnitOfMeasureStore {
 
     public UnitDependencySummary unitDependencies(String code) {
         long productBase = queryCount(
-                "SELECT count(*) FROM product_schema.products WHERE upper(unit_code) = ?", code);
+                "SELECT count(*) FROM product_schema.products WHERE upper(base_uom_code) = ?", code);
         long convCount = queryCount(
                 "SELECT count(*) FROM product_schema.product_unit_conversions WHERE upper(selling_unit_code) = ? OR upper(base_unit_code) = ?",
                 code, code);
@@ -405,7 +405,7 @@ public class UnitOfMeasureStore {
                 SELECT count(*) FROM product_schema.products p
                 JOIN product_schema.merchant_product_assignment mpa
                   ON mpa.product_id = p.product_id AND mpa.merchant_id = ?
-                WHERE upper(p.unit_code) = ?
+                WHERE upper(p.base_uom_code) = ?
                 """, merchantId, code);
         long convCount = queryCount("""
                 SELECT count(*) FROM product_schema.product_unit_conversions
@@ -431,8 +431,8 @@ public class UnitOfMeasureStore {
         params.addAll(distinct);
         params.addAll(distinct);
         List<String> rows = jdbc.queryForList("""
-                SELECT DISTINCT upper(unit_code) FROM product_schema.products
-                WHERE upper(unit_code) IN (%s)
+                SELECT DISTINCT upper(base_uom_code) FROM product_schema.products
+                WHERE upper(base_uom_code) IN (%s)
                 UNION
                 SELECT DISTINCT upper(selling_unit_code)
                 FROM product_schema.product_unit_conversions
@@ -472,10 +472,10 @@ public class UnitOfMeasureStore {
         params.add(merchantId);
         params.addAll(distinct);
         List<String> rows = jdbc.queryForList("""
-                SELECT DISTINCT upper(p.unit_code) FROM product_schema.products p
+                SELECT DISTINCT upper(p.base_uom_code) FROM product_schema.products p
                 JOIN product_schema.merchant_product_assignment mpa
                   ON mpa.product_id = p.product_id AND mpa.merchant_id = ?
-                WHERE upper(p.unit_code) IN (%s)
+                WHERE upper(p.base_uom_code) IN (%s)
                 UNION
                 SELECT DISTINCT upper(selling_unit_code)
                 FROM product_schema.product_unit_conversions
@@ -539,7 +539,7 @@ public class UnitOfMeasureStore {
                        false AS ref_orders
                 FROM product_schema.product_unit_conversions c
                 JOIN product_schema.units_of_measure u ON u.code = c.selling_unit_code
-                WHERE c.merchant_id = ? AND c.status = 'ACTIVE' AND c.product_id IN (%s)
+                WHERE c.merchant_id = ? AND c.status = 'ACTIVE' AND NOT c.is_base AND c.product_id IN (%s)
                 ORDER BY c.conversion_factor ASC, c.selling_unit_code ASC
                 """.formatted(placeholders);
         List<ProductUnitConversionDto> rows = jdbc.query(sql, (rs, rowNum) -> mapConversion(rs), params.toArray());
@@ -572,7 +572,7 @@ public class UnitOfMeasureStore {
                        false AS ref_orders
                 FROM product_schema.product_unit_conversions c
                 JOIN product_schema.units_of_measure u ON u.code = c.selling_unit_code
-                WHERE c.merchant_id = ? AND c.product_id = ? AND c.selling_unit_code = ? AND c.status = 'ACTIVE'
+                WHERE c.merchant_id = ? AND c.product_id = ? AND c.selling_unit_code = ? AND c.status = 'ACTIVE' AND NOT c.is_base
                 """, (rs, rowNum) -> mapConversion(rs), merchantId, productId, sellingUnitCode);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
     }
@@ -606,6 +606,106 @@ public class UnitOfMeasureStore {
                 SET conversion_factor = ?, status = ?, version = version + 1, updated_by = ?, updated_at = ?
                 WHERE id = ? AND merchant_id = ? AND product_id = ? AND version = ?
                 """, factor, status, actorMembershipId, now, id, merchantId, productId, expectedVersion);
+    }
+
+
+    // --- Dot 3B Commit 1: dong base + barcode tren dong quy doi ---
+
+    /** Barcode cua dong base (null neu chua co dong base/barcode). */
+    public String findBaseBarcode(String merchantId, String productId) {
+        List<String> rows = jdbc.queryForList("""
+                SELECT barcode FROM product_schema.product_unit_conversions
+                WHERE merchant_id = ? AND product_id = ? AND is_base
+                """, String.class, merchantId, productId);
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    /** Barcode dong base theo lo product (guard rong, zero N+1). */
+    public java.util.Map<String, String> findBaseBarcodes(
+            String merchantId, Collection<String> productIds) {
+        if (productIds == null || productIds.isEmpty()) {
+            return java.util.Map.of();
+        }
+        List<String> ids = productIds.stream().distinct().toList();
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        List<Object> params = new ArrayList<>();
+        params.add(merchantId);
+        params.addAll(ids);
+        java.util.Map<String, String> result = new HashMap<>();
+        jdbc.query("""
+                SELECT product_id, barcode FROM product_schema.product_unit_conversions
+                WHERE merchant_id = ? AND is_base AND product_id IN (%s)
+                """.formatted(placeholders), rs -> {
+            result.put(rs.getString("product_id"), rs.getString("barcode"));
+        }, params.toArray());
+        return result;
+    }
+
+    /** Barcode da dung tren dong ACTIVE cua Merchant (tru san pham dang sua). */
+    public boolean existsActiveBarcode(String merchantId, String barcode,
+            String excludeProductId) {
+        if (barcode == null || barcode.isBlank()) {
+            return false;
+        }
+        return queryCount("""
+                SELECT count(*) FROM product_schema.product_unit_conversions
+                WHERE merchant_id = ? AND status = 'ACTIVE'
+                  AND lower(barcode) = lower(?)
+                  AND product_id <> ?
+                """, merchantId, barcode.trim(),
+                excludeProductId == null ? "" : excludeProductId) > 0;
+    }
+
+    /**
+     * Sinh/chuan hoa dong base (factor 1, mac dinh ban/nhap neu san
+     * pham chua co mac dinh ACTIVE) kem barcode; ON CONFLICT theo
+     * unique hien huu (merchant_id, product_id, selling_unit_code).
+     */
+    public void upsertBaseConversion(String merchantId, String productId,
+            String baseUnitCode, String barcode, String actorMembershipId) {
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        jdbc.update("""
+                INSERT INTO product_schema.product_unit_conversions
+                    (id, merchant_id, product_id, selling_unit_code, base_unit_code,
+                     conversion_factor, conversion_source, status, version,
+                     created_by, updated_by, created_at, updated_at,
+                     is_base, barcode, is_default_selling, is_default_purchasing)
+                VALUES (?, ?, ?, ?, ?, 1, 'MERCHANT_PACKAGING', 'ACTIVE', 0,
+                        ?, ?, ?, ?, true, ?, false, false)
+                ON CONFLICT (merchant_id, product_id, selling_unit_code) DO UPDATE
+                SET is_base = true, base_unit_code = EXCLUDED.base_unit_code,
+                    conversion_factor = 1, status = 'ACTIVE',
+                    barcode = EXCLUDED.barcode,
+                    updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
+                """, UUID.randomUUID(), merchantId, productId, baseUnitCode,
+                baseUnitCode, actorMembershipId, actorMembershipId, now, now,
+                barcode);
+        jdbc.update("""
+                UPDATE product_schema.product_unit_conversions c
+                SET is_default_selling = true
+                WHERE c.merchant_id = ? AND c.product_id = ? AND c.is_base
+                  AND NOT EXISTS (SELECT 1 FROM product_schema.product_unit_conversions d
+                                  WHERE d.product_id = c.product_id
+                                    AND d.status = 'ACTIVE' AND d.is_default_selling)
+                """, merchantId, productId);
+        jdbc.update("""
+                UPDATE product_schema.product_unit_conversions c
+                SET is_default_purchasing = true
+                WHERE c.merchant_id = ? AND c.product_id = ? AND c.is_base
+                  AND NOT EXISTS (SELECT 1 FROM product_schema.product_unit_conversions d
+                                  WHERE d.product_id = c.product_id
+                                    AND d.status = 'ACTIVE' AND d.is_default_purchasing)
+                """, merchantId, productId);
+    }
+
+    /** Cap nhat barcode dong base; tra so dong da sua (0 neu chua co dong base). */
+    public int updateBaseBarcode(String merchantId, String productId, String barcode,
+            String actorMembershipId) {
+        return jdbc.update("""
+                UPDATE product_schema.product_unit_conversions
+                SET barcode = ?, version = version + 1, updated_by = ?, updated_at = now()
+                WHERE merchant_id = ? AND product_id = ? AND is_base
+                """, barcode, actorMembershipId, merchantId, productId);
     }
 
     // --- Explicit Selling Unit Prices (minimal CP-02 contract) ---
@@ -689,18 +789,18 @@ public class UnitOfMeasureStore {
 
     public List<LegacyUnmappedProductUnit> findLegacyUnmappedProducts(String merchantId) {
         return jdbc.query("""
-                SELECT p.product_id, p.name, p.sku, p.unit_code, p.status
+                SELECT p.product_id, p.name, mpa.sku, p.base_uom_code, p.status
                 FROM product_schema.products p
                 JOIN product_schema.merchant_product_assignment mpa
                   ON mpa.product_id = p.product_id AND mpa.merchant_id = ?
-                LEFT JOIN product_schema.units_of_measure u ON u.code = upper(p.unit_code)
+                LEFT JOIN product_schema.units_of_measure u ON u.code = upper(p.base_uom_code)
                 WHERE u.code IS NULL
                 ORDER BY p.name ASC
                 """, (rs, rowNum) -> new LegacyUnmappedProductUnit(
                 rs.getString("product_id"),
                 rs.getString("name"),
                 rs.getString("sku"),
-                rs.getString("unit_code"),
+                rs.getString("base_uom_code"),
                 rs.getString("status")), merchantId);
     }
 

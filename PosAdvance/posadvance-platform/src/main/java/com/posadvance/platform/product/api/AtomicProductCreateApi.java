@@ -30,7 +30,8 @@ public interface AtomicProductCreateApi {
             PriceTaxBasis priceTaxBasis,
             String currencyCode,
             ProductKind productKind,
-            ProductType productType) {
+            ProductType productType,
+            String sourceProductId) {
 
         /** Constructor tương thích cho caller cũ chưa truyền productKind. */
         public Command(
@@ -38,7 +39,7 @@ public interface AtomicProductCreateApi {
                 String categoryId, boolean trackInventory, VatClassification vatClassification,
                 BigDecimal initialPrice, PriceTaxBasis priceTaxBasis, String currencyCode) {
             this(name, description, sku, barcode, unitCode, categoryId, trackInventory,
-                    vatClassification, initialPrice, priceTaxBasis, currencyCode, null, null);
+                    vatClassification, initialPrice, priceTaxBasis, currencyCode, null, null, null);
         }
 
         /** Constructor tuong thich caller da truyen productKind, chua co productType. */
@@ -48,7 +49,18 @@ public interface AtomicProductCreateApi {
                 BigDecimal initialPrice, PriceTaxBasis priceTaxBasis, String currencyCode,
                 ProductKind productKind) {
             this(name, description, sku, barcode, unitCode, categoryId, trackInventory,
-                    vatClassification, initialPrice, priceTaxBasis, currencyCode, productKind, null);
+                    vatClassification, initialPrice, priceTaxBasis, currencyCode, productKind, null, null);
+        }
+
+        /** Constructor tuong thich caller da truyen productType, chua co sourceProductId. */
+        public Command(
+                String name, String description, String sku, String barcode, String unitCode,
+                String categoryId, boolean trackInventory, VatClassification vatClassification,
+                BigDecimal initialPrice, PriceTaxBasis priceTaxBasis, String currencyCode,
+                ProductKind productKind, ProductType productType) {
+            this(name, description, sku, barcode, unitCode, categoryId, trackInventory,
+                    vatClassification, initialPrice, priceTaxBasis, currencyCode, productKind,
+                    productType, null);
         }
     }
 

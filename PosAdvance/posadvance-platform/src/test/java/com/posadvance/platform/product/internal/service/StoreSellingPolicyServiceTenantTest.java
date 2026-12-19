@@ -29,7 +29,7 @@ class StoreSellingPolicyServiceTenantTest {
                 UUID.randomUUID(), UUID.randomUUID(), false);
         assertThrows(ResponseStatusException.class,
                 () -> service.update(UUID.randomUUID(), UUID.randomUUID(), req));
-        verify(jdbc, never()).update(anyString(), any(), any(), any(), any(), any());
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
     }
 
     @Test

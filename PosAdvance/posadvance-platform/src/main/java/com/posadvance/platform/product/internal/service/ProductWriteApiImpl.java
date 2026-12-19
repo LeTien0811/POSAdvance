@@ -11,6 +11,7 @@ import com.posadvance.platform.product.api.dto.UpdateProductRequest;
 import com.posadvance.platform.product.internal.entity.Product;
 import com.posadvance.platform.product.internal.repository.MerchantProductAssignmentRepository;
 import com.posadvance.platform.product.internal.repository.ProductRepository;
+import com.posadvance.platform.product.internal.uom.UnitOfMeasureStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -26,6 +27,9 @@ public class ProductWriteApiImpl implements ProductWriteApi {
     private final MerchantProductAssignmentRepository assignmentRepository;
     private final CurrentActorContextProvider actorProvider;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private UnitOfMeasureStore unitStore;
+
     @Override
     @Transactional
     public ProductSummaryResponse createProduct(CreateProductRequest request) {
@@ -33,26 +37,9 @@ public class ProductWriteApiImpl implements ProductWriteApi {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
 
-        String sku = CleanNewEntityUtils.cleanField(request.sku());
-        String barcode = CleanNewEntityUtils.cleanField(request.barcode());
-
-        if (sku != null && productRepository.existsBySkuIgnoreCase(sku)) {
-            throw new BusinessException("SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
-        }
-        if (barcode != null && productRepository.existsByBarcodeIgnoreCase(barcode)) {
-            throw new BusinessException("BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
-        }
-
-        Product saved = productRepository.save(Product.builder()
-                .name(CleanNewEntityUtils.cleanField(request.name()))
-                .description(CleanNewEntityUtils.cleanField(request.description()))
-                .sku(sku)
-                .barcode(barcode)
-                .unitCode(CleanNewEntityUtils.cleanField(request.unitCode()))
-                .status(ProductCatalogPolicy.normalizeStatusForWrite(request.status(), "ACTIVE"))
-                .build());
-
-        return toSummaryResponse(saved);
+        // Dot 3B: san pham Merchant bat buoc base_uom/vat/kind + assignment;
+        // duong tao mo coi nay khong con hop le, caller dung AtomicProductCreateApi.
+        throw new BusinessException("PRODUCT_CREATE_REQUIRES_ATOMIC_API", HttpStatus.BAD_REQUEST);
     }
 
     @Override
@@ -69,20 +56,36 @@ public class ProductWriteApiImpl implements ProductWriteApi {
         // Base UOM cố định tại thời điểm tạo (DEC-07): gửi khác giá trị
         // hiện hành là lỗi client, không âm thầm đổi đơn vị gốc.
         String requestedUnit = CleanNewEntityUtils.cleanField(request.unitCode());
-        if (requestedUnit != null && !requestedUnit.equalsIgnoreCase(product.getUnitCode())) {
+        if (requestedUnit != null && !requestedUnit.equalsIgnoreCase(product.getBaseUomCode())) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
-        String newSku = CleanNewEntityUtils.checkFieldUpdate(request.sku(), product.getSku());
-        String newBarcode = CleanNewEntityUtils.checkFieldUpdate(request.barcode(), product.getBarcode());
+        var assignment = assignmentRepository
+                .findByMerchantIdAndProductId(actor.merchantId(), productId)
+                .orElseThrow(() -> new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
+        String currentBarcode = unitStore == null ? null
+                : unitStore.findBaseBarcode(actor.merchantId(), productId);
+        String newSku = CleanNewEntityUtils.checkFieldUpdate(request.sku(), assignment.getSku());
+        String newBarcode = CleanNewEntityUtils.checkFieldUpdate(request.barcode(), currentBarcode);
         requireSkuBarcodeUnique(actor.merchantId(), productId, newSku, newBarcode);
 
         product.setName(CleanNewEntityUtils.checkFieldUpdate(request.name(), product.getName()));
         product.setDescription(CleanNewEntityUtils.checkFieldUpdate(request.description(), product.getDescription()));
-        product.setSku(newSku);
-        product.setBarcode(newBarcode);
+        assignment.setSku(newSku);
+        assignment.setUpdatedBy(actor.membershipId());
+        assignmentRepository.save(assignment);
+        if (unitStore != null
+                && (newBarcode == null ? currentBarcode != null
+                        : !newBarcode.equals(currentBarcode))) {
+            if (unitStore.updateBaseBarcode(actor.merchantId(), productId,
+                    newBarcode, actor.membershipId()) == 0
+                    && product.getBaseUomCode() != null) {
+                unitStore.upsertBaseConversion(actor.merchantId(), productId,
+                        product.getBaseUomCode(), newBarcode, actor.membershipId());
+            }
+        }
         product.setStatus(ProductCatalogPolicy.normalizeStatusForWrite(request.status(), product.getStatus()));
 
-        return toSummaryResponse(product);
+        return toSummaryResponse(product, assignment.getSku(), newBarcode);
     }
 
     @Override
@@ -117,20 +120,16 @@ public class ProductWriteApiImpl implements ProductWriteApi {
         return actor;
     }
 
-    /** SKU/barcode duy nhất theo Merchant khi sửa, trừ chính Product đang sửa. */
+    /** SKU tren assignment, barcode tren dong base ACTIVE cua Merchant. */
     private void requireSkuBarcodeUnique(String merchantId, String productId, String sku, String barcode) {
-        List<String> ownedIds = assignmentRepository.findByMerchantId(merchantId).stream()
-                .map(a -> a.getProductId()).filter(id -> !id.equals(productId)).toList();
-        if (ownedIds.isEmpty()) {
-            return;
+        if (sku != null && assignmentRepository.findByMerchantId(merchantId).stream()
+                .filter(a -> !a.getProductId().equals(productId))
+                .anyMatch(a -> sku.equalsIgnoreCase(a.getSku()))) {
+            throw new BusinessException("SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
-        for (Product owned : productRepository.findAllById(ownedIds)) {
-            if (sku != null && sku.equalsIgnoreCase(owned.getSku())) {
-                throw new BusinessException("SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
-            }
-            if (barcode != null && barcode.equals(owned.getBarcode())) {
-                throw new BusinessException("BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
-            }
+        if (barcode != null && unitStore != null
+                && unitStore.existsActiveBarcode(merchantId, barcode, productId)) {
+            throw new BusinessException("BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
     }
 
@@ -138,14 +137,14 @@ public class ProductWriteApiImpl implements ProductWriteApi {
         return value == null || value.isBlank();
     }
 
-    private ProductSummaryResponse toSummaryResponse(Product product) {
+    private ProductSummaryResponse toSummaryResponse(Product product, String sku, String barcode) {
         return ProductSummaryResponse.builder()
                 .productId(product.getProductId())
                 .name(product.getName())
                 .description(product.getDescription())
-                .sku(product.getSku())
-                .barcode(product.getBarcode())
-                .unitCode(product.getUnitCode())
+                .sku(sku)
+                .barcode(barcode)
+                .unitCode(product.getBaseUomCode())
                 .status(product.getStatus())
                 .createdAt(product.getCreatedAt())
                 .updatedAt(product.getUpdatedAt())

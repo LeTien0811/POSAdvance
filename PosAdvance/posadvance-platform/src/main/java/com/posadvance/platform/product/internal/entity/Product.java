@@ -6,17 +6,26 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDateTime;
+import java.util.Locale;
+import java.util.Map;
 
+/**
+ * Dot 3B Commit 1 (DEC-PROD-01): mot bang products cho ca mau SYSTEM
+ * (initialProduct = true, templateCode bat buoc, baseUom/vat/kind duoc
+ * de trong de System Admin bo sung dan) va san pham Merchant
+ * (initialProduct = false, templateCode null, baseUom/vat/kind bat
+ * buoc o DB CHECK khi du lieu sach). SKU nam tren
+ * MerchantProductAssignment, barcode nam tren dong quy doi base;
+ * cot cu sku/barcode/unit_code/vat_classification giu vat ly toi
+ * commit don nhung entity khong map va khong dual-write nua.
+ */
 @Entity
-// SKU/barcode duy nhất theo Merchant được kiểm tra ở tầng service qua quan hệ
-// ownership (bảng products không có cột merchant_id); DB unique theo Merchant
-// cần migration phối hợp schema ownership, xem báo cáo CORE-02-03.
 @Table(name = "products", schema = "product_schema")
-@Getter 
-@Setter 
-@NoArgsConstructor 
-@AllArgsConstructor 
-@Builder 
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class Product {
 
     @Id
@@ -24,35 +33,42 @@ public class Product {
     @Column(name = "product_id")
     private String productId;
 
+    @Builder.Default
+    @Column(name = "initial_product", nullable = false)
+    private Boolean initialProduct = false;
+
+    /** Chi mau SYSTEM, bat bien sau tao; tien to SYS_ enforce o Service khi tao moi. */
+    @Column(name = "template_code", length = 64)
+    private String templateCode;
+
     @Column(name = "name", nullable = false, length = 200)
     private String name;
 
     @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 
-    @Column(name = "sku", length = 64)
-    private String sku;
+    @Column(name = "business_activity_code", length = 64)
+    private String businessActivityCode;
 
-    @Column(name = "barcode", length = 64)
-    private String barcode;
+    /** Chi ghi tu MediaAssetApi.verifyAndAttach hoac ke thua read-only khi adopt. */
+    @Column(name = "image_url", length = 1024)
+    private String imageUrl;
 
-    @Column(name = "unit_code", nullable = false, length = 24)
-    private String unitCode;
+    /** Khoa tham chieu code (SYSTEM hoac merchant_units cua dung Merchant). */
+    @Column(name = "base_uom_code", length = 32)
+    private String baseUomCode;
 
     @Builder.Default
     @Column(name = "status", nullable = false, length = 16)
     private String status = "ACTIVE";
 
-    /** Phân loại VAT người dùng chọn (DEC-07): RATE_0/5/8/10/KCT/KKKNT. */
-    @Column(name = "vat_classification", length = 16)
-    private String vatClassification;
+    /** Khoa tham chieu vat_classifications.code (VAT_0/5/8/10/KCT/KKKNT). */
+    @Column(name = "vat_classification_code", length = 32)
+    private String vatClassificationCode;
 
-    /** Bản chất sản phẩm (DEC-ORD-01): GOODS hoặc SERVICE; NULL cho dữ liệu lịch sử chưa phân loại. */
+    /** Ban chat san pham: GOODS hoac SERVICE; NULL tren mau chua khai. */
     @Column(name = "product_kind", length = 16)
     private String productKind;
-
-    @Column(name = "initial_product")
-    private String initialProduct;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -65,5 +81,68 @@ public class Product {
     @Version
     @Column(name = "version", nullable = false)
     private Long version;
-}
 
+    // --- Adapter tuong thich Commit 1: DTO/caller cu van dung ten
+    // unitCode/vatClassification (enum legacy RATE_*), du lieu that nam
+    // o cot moi. Khong dual-write cot cu. ---
+
+    private static final Map<String, String> LEGACY_TO_VAT_CODE = Map.of(
+            "RATE_0", "VAT_0", "RATE_5", "VAT_5",
+            "RATE_8", "VAT_8", "RATE_10", "VAT_10",
+            "KCT", "KCT", "KKKNT", "KKKNT");
+    private static final Map<String, String> VAT_CODE_TO_LEGACY = Map.of(
+            "VAT_0", "RATE_0", "VAT_5", "RATE_5",
+            "VAT_8", "RATE_8", "VAT_10", "RATE_10",
+            "KCT", "KCT", "KKKNT", "KKKNT");
+
+    /** Enum legacy (RATE_*) -> vat_classifications.code; ma la giu nguyen hoa. */
+    public static String vatCodeFromLegacy(String legacy) {
+        if (legacy == null || legacy.isBlank()) {
+            return null;
+        }
+        String normalized = legacy.trim().toUpperCase(Locale.ROOT);
+        return LEGACY_TO_VAT_CODE.getOrDefault(normalized, normalized);
+    }
+
+    /** vat_classifications.code -> enum legacy cho DTO cu; ma la giu nguyen. */
+    public static String legacyFromVatCode(String code) {
+        if (code == null || code.isBlank()) {
+            return null;
+        }
+        String normalized = code.trim().toUpperCase(Locale.ROOT);
+        return VAT_CODE_TO_LEGACY.getOrDefault(normalized, normalized);
+    }
+
+    public boolean isTemplate() {
+        return Boolean.TRUE.equals(initialProduct);
+    }
+
+    public String getUnitCode() {
+        return baseUomCode;
+    }
+
+    public void setUnitCode(String unitCode) {
+        this.baseUomCode = unitCode;
+    }
+
+    public String getVatClassification() {
+        return legacyFromVatCode(vatClassificationCode);
+    }
+
+    public void setVatClassification(String vatClassification) {
+        this.vatClassificationCode = vatCodeFromLegacy(vatClassification);
+    }
+
+    /** Builder tuong thich caller cu: unitCode/vatClassification ghi cot moi. */
+    public static class ProductBuilder {
+        public ProductBuilder unitCode(String unitCode) {
+            this.baseUomCode = unitCode;
+            return this;
+        }
+
+        public ProductBuilder vatClassification(String vatClassification) {
+            this.vatClassificationCode = vatCodeFromLegacy(vatClassification);
+            return this;
+        }
+    }
+}

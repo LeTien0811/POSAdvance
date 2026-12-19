@@ -75,9 +75,9 @@ class MerchantProductQueryApiImplTest {
     @Test
     void summaryUsesUnifiedDtoWithRealCategoryAndTrackingFlag() {
         Product product = Product.builder().productId("prod-1").name("Ca phe")
-                .sku("SKU-1").unitCode("LY").status("active").build();
+                .baseUomCode("LY").status("active").build();
         MerchantProductAssignment assignment = MerchantProductAssignment.builder()
-                .merchantId("merchant-1").productId("prod-1").trackInventory(true).build();
+                .merchantId("merchant-1").productId("prod-1").trackInventory(true).sku("SKU-1").build();
         when(products.findByProductId("prod-1")).thenReturn(Optional.of(product));
         when(assignments.findByProductIdIn(List.of("prod-1"))).thenReturn(List.of(assignment));
         when(productCategories.getByProductIds(List.of("prod-1"))).thenReturn(List.of(
@@ -95,7 +95,7 @@ class MerchantProductQueryApiImplTest {
     @Test
     void summaryOfOtherMerchantProductIsEmpty() {
         Product product = Product.builder().productId("prod-1").name("Ca phe")
-                .unitCode("LY").status("ACTIVE").build();
+                .baseUomCode("LY").status("ACTIVE").build();
         when(products.findByProductId("prod-1")).thenReturn(Optional.of(product));
         when(assignments.findByProductIdIn(List.of("prod-1"))).thenReturn(List.of(
                 MerchantProductAssignment.builder().merchantId("merchant-2")

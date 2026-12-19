@@ -80,10 +80,20 @@ public class ProductTemplateService {
         // ràng buộc UNIQUE (merchant_id, template_id) là lớp bảo vệ cuối
         // cho retry/đồng thời.
         String merchantId = SecurityUtils.getCurrentMerchantId();
+        // Dot 3B: mau da hop nhat vao products (template_code), ban thang
+        // la source_product_id; adopt trung kiem ca bang cu lan assignment.
+        java.util.List<String> winning = jdbcTemplate.queryForList(
+                "SELECT product_id FROM product_schema.products "
+                        + "WHERE initial_product = true AND lower(template_code) = lower(?)",
+                String.class, template.getTemplateCode());
+        String sourceProductId = winning.isEmpty() ? template.getTemplateId() : winning.getFirst();
         Integer adopted = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM product_schema.product_template_adoptions "
-                        + "WHERE merchant_id = ? AND template_id = ?",
-                Integer.class, merchantId, template.getTemplateId());
+                "SELECT (SELECT COUNT(*) FROM product_schema.product_template_adoptions "
+                        + "WHERE merchant_id = ? AND template_id = ?) "
+                        + "+ (SELECT COUNT(*) FROM product_schema.merchant_product_assignment "
+                        + "WHERE merchant_id = ? AND source_product_id = ?)",
+                Integer.class, merchantId, template.getTemplateId(),
+                merchantId, sourceProductId);
         if (adopted != null && adopted > 0) {
             throw new BusinessException("TEMPLATE_ALREADY_ADOPTED", HttpStatus.CONFLICT);
         }
@@ -103,7 +113,8 @@ public class ProductTemplateService {
                 request.priceTaxBasis(),
                 request.currencyCode(),
                 request.productKind(),
-                request.productType()));
+                request.productType(),
+                sourceProductId));
 
         // Ghi quan hệ adopt trong cùng transaction với việc tạo Product:
         // nếu request đồng thời đã adopt trước, UNIQUE sẽ chặn và toàn bộ

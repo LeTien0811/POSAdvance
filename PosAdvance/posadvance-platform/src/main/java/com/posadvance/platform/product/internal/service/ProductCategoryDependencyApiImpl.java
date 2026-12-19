@@ -54,16 +54,14 @@ public class ProductCategoryDependencyApiImpl implements ProductCategoryDependen
                                  AND a.category_id = ?)
                        OR EXISTS (SELECT 1
                                   FROM category_schema.merchant_categories_assignment a
-                                  WHERE a.product_id = p.initial_product
-                                    AND a.category_id = ?))
+                                  JOIN product_schema.merchant_product_assignment mpa
+                                    ON mpa.product_id = p.product_id
+                                   AND mpa.source_product_id = a.product_id
+                                  WHERE a.category_id = ?))
                 """, Long.class, categoryId.trim(), categoryId.trim());
-        // Nhánh (b): ProductTemplate PUBLISHED; bỏ nhánh này ở đợt hợp
-        // nhất template không đổi contract phía Category.
-        Long publishedTemplates = jdbcTemplate.queryForObject("""
-                SELECT COUNT(*)
-                FROM product_schema.product_templates t
-                WHERE t.category_id = ? AND t.status = 'PUBLISHED'
-                """, Long.class, categoryId.trim());
+        // Dot 3B: mau da hop nhat vao products (initial_product=true)
+        // va dem o nhanh (a); nhanh product_templates bo de khong dem trung.
+        Long publishedTemplates = 0L;
         return new CategoryDependencySummary(
                 activeProducts == null ? 0L : activeProducts,
                 publishedTemplates == null ? 0L : publishedTemplates);
@@ -88,20 +86,15 @@ public class ProductCategoryDependencyApiImpl implements ProductCategoryDependen
                               FROM category_schema.merchant_categories_assignment a
                               WHERE a.category_id = ?
                                 AND (a.product_id = p.product_id
-                                     OR a.product_id = p.initial_product))
+                                     OR EXISTS (SELECT 1
+                                                FROM product_schema.merchant_product_assignment mpa
+                                                WHERE mpa.product_id = p.product_id
+                                                  AND mpa.source_product_id = a.product_id)))
                 """, (rs, rowNum) -> new long[] {
                         rs.getLong("active_count"), rs.getLong("inactive_count") },
                 id);
-        var templates = jdbcTemplate.queryForObject("""
-                SELECT COUNT(CASE WHEN t.status = 'PUBLISHED' THEN 1 END)
-                           AS published_count,
-                       COUNT(CASE WHEN t.status <> 'PUBLISHED' THEN 1 END)
-                           AS other_count
-                FROM product_schema.product_templates t
-                WHERE t.category_id = ?
-                """, (rs, rowNum) -> new long[] {
-                        rs.getLong("published_count"), rs.getLong("other_count") },
-                id);
+        // Dot 3B: mau nam trong products, preview dem o bucket products.
+        var templates = new long[] { 0L, 0L };
         return new SystemCategoryDependencyPreview(
                 products[0], products[1], templates[0], templates[1]);
     }
@@ -128,7 +121,10 @@ public class ProductCategoryDependencyApiImpl implements ProductCategoryDependen
                               FROM category_schema.merchant_categories_assignment a
                               WHERE a.category_id = ?
                                 AND (a.product_id = p.product_id
-                                     OR a.product_id = p.initial_product))
+                                     OR EXISTS (SELECT 1
+                                                FROM product_schema.merchant_product_assignment mpa
+                                                WHERE mpa.product_id = p.product_id
+                                                  AND mpa.source_product_id = a.product_id)))
                 ORDER BY p.product_id ASC
                 FOR UPDATE OF p
                 """, String.class, from);

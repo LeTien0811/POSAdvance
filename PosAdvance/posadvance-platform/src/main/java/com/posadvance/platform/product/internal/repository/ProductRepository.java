@@ -10,47 +10,88 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
 
+/**
+ * Dot 3B Commit 1: SKU doc tu MerchantProductAssignment, barcode doc
+ * tu dong quy doi base (product_unit_conversions.is_base) qua native
+ * subquery trong cung module product; khong doc cot cu products.sku/
+ * barcode nua.
+ */
 public interface ProductRepository extends JpaRepository<Product, String>, JpaSpecificationExecutor<Product> {
 
     Optional<Product> findByProductId(String productId);
 
-    boolean existsBySkuIgnoreCase(String sku);
-
-    boolean existsByBarcodeIgnoreCase(String barcode);
-
-    @Query("""
-            select p from Product p
-            where (cast(:status as string) is null or p.status = cast(:status as string))
-              and (cast(:keyword as string) is null
-                   or lower(p.name) like lower(concat('%', cast(:keyword as string), '%')) escape '\\'
-                   or lower(p.sku) like lower(concat('%', cast(:keyword as string), '%')) escape '\\'
-                   or lower(p.barcode) like lower(concat('%', cast(:keyword as string), '%')) escape '\\')
-            """)
+    @Query(value = """
+            select p.* from product_schema.products p
+            left join product_schema.merchant_product_assignment mpa
+                on mpa.product_id = p.product_id
+            where (cast(:status as varchar) is null or p.status = cast(:status as varchar))
+              and (cast(:keyword as varchar) is null
+                   or lower(p.name) like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'
+                   or lower(coalesce(mpa.sku, '')) like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'
+                   or exists (select 1 from product_schema.product_unit_conversions c
+                              where c.product_id = p.product_id and c.is_base
+                                and lower(coalesce(c.barcode, ''))
+                                    like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'))
+            """,
+            countQuery = """
+            select count(*) from product_schema.products p
+            left join product_schema.merchant_product_assignment mpa
+                on mpa.product_id = p.product_id
+            where (cast(:status as varchar) is null or p.status = cast(:status as varchar))
+              and (cast(:keyword as varchar) is null
+                   or lower(p.name) like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'
+                   or lower(coalesce(mpa.sku, '')) like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'
+                   or exists (select 1 from product_schema.product_unit_conversions c
+                              where c.product_id = p.product_id and c.is_base
+                                and lower(coalesce(c.barcode, ''))
+                                    like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'))
+            """, nativeQuery = true)
     Page<Product> searchProducts(
             @Param("keyword") String keyword,
             @Param("status") String status,
             Pageable pageable);
 
     /**
-     * Tenant-scoped catalog search (PRD-03, PRD F1/F2). Ownership is the real
-     * MerchantProductAssignment link, filtered in the query before count/page;
-     * merchantId is never merely echoed into the response. Category filter
-     * uses the single current Product-Category assignment (CAT-06).
-     * Keyword must already be LIKE-escaped by the caller.
+     * Tenant-scoped catalog search. Ownership la MerchantProductAssignment,
+     * loc trong query truoc count/page; Category qua assignment canonical.
+     * Keyword phai duoc caller escape LIKE truoc.
      */
-    @Query("""
-            select p from Product p
-            join MerchantProductAssignment mpa
-                on mpa.productId = p.productId and mpa.merchantId = :merchantId
-            where (cast(:status as string) is null or p.status = cast(:status as string))
-              and (cast(:categoryId as string) is null or exists (
-                    select 1 from ProductCategoryAssignment pca
-                    where pca.product = p.productId and pca.categoryId = cast(:categoryId as string)))
-              and (cast(:keyword as string) is null
-                   or lower(p.name) like lower(concat('%', cast(:keyword as string), '%')) escape '\\'
-                   or lower(p.sku) like lower(concat('%', cast(:keyword as string), '%')) escape '\\'
-                   or lower(p.barcode) like lower(concat('%', cast(:keyword as string), '%')) escape '\\')
-            """)
+    @Query(value = """
+            select p.* from product_schema.products p
+            join product_schema.merchant_product_assignment mpa
+                on mpa.product_id = p.product_id and mpa.merchant_id = :merchantId
+            where p.initial_product = false
+              and (cast(:status as varchar) is null or p.status = cast(:status as varchar))
+              and (cast(:categoryId as varchar) is null or exists (
+                    select 1 from category_schema.merchant_categories_assignment pca
+                    where pca.product_id = p.product_id
+                      and pca.category_id = cast(:categoryId as varchar)))
+              and (cast(:keyword as varchar) is null
+                   or lower(p.name) like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'
+                   or lower(coalesce(mpa.sku, '')) like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'
+                   or exists (select 1 from product_schema.product_unit_conversions c
+                              where c.product_id = p.product_id and c.is_base
+                                and lower(coalesce(c.barcode, ''))
+                                    like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'))
+            """,
+            countQuery = """
+            select count(*) from product_schema.products p
+            join product_schema.merchant_product_assignment mpa
+                on mpa.product_id = p.product_id and mpa.merchant_id = :merchantId
+            where p.initial_product = false
+              and (cast(:status as varchar) is null or p.status = cast(:status as varchar))
+              and (cast(:categoryId as varchar) is null or exists (
+                    select 1 from category_schema.merchant_categories_assignment pca
+                    where pca.product_id = p.product_id
+                      and pca.category_id = cast(:categoryId as varchar)))
+              and (cast(:keyword as varchar) is null
+                   or lower(p.name) like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'
+                   or lower(coalesce(mpa.sku, '')) like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'
+                   or exists (select 1 from product_schema.product_unit_conversions c
+                              where c.product_id = p.product_id and c.is_base
+                                and lower(coalesce(c.barcode, ''))
+                                    like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'))
+            """, nativeQuery = true)
     Page<Product> searchProductsForMerchant(
             @Param("merchantId") String merchantId,
             @Param("categoryId") String categoryId,

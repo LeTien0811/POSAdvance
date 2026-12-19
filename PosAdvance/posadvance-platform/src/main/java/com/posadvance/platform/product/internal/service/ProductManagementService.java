@@ -170,7 +170,7 @@ public class ProductManagementService {
                 JOIN product_schema.merchant_product_assignment mpa
                   ON mpa.product_id = p.product_id AND mpa.merchant_id = ?
                 LEFT JOIN product_schema.units_of_measure u
-                  ON u.code = upper(p.unit_code)
+                  ON u.code = upper(p.base_uom_code)
                 WHERE 1=1
                 """);
         List<Object> params = new ArrayList<>();
@@ -217,7 +217,7 @@ public class ProductManagementService {
             String like = "%" + keyword.trim().toLowerCase(Locale.ROOT)
                     .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
             where.append(
-                    " AND (lower(p.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(p.sku, '')) LIKE ? ESCAPE '\\' OR lower(COALESCE(p.barcode, '')) LIKE ? ESCAPE '\\')");
+                    " AND (lower(p.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(mpa.sku, '')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM product_schema.product_unit_conversions bc WHERE bc.product_id = p.product_id AND bc.is_base AND lower(COALESCE(bc.barcode, '')) LIKE ? ESCAPE '\\'))");
             params.add(like);
             params.add(like);
             params.add(like);
@@ -226,20 +226,26 @@ public class ProductManagementService {
         Long total = jdbc.queryForObject("SELECT count(*) " + where, Long.class, params.toArray());
         long totalElements = total == null ? 0L : total;
 
-        List<Object> selectParams = new ArrayList<>(params);
+        // Thu tu tham so JDBC theo vi tri xuat hien: conv_count (?) trong
+        // SELECT truoc cac ? cua WHERE, roi LIMIT/OFFSET.
+        List<Object> selectParams = new ArrayList<>();
         selectParams.add(merchantId);
+        selectParams.addAll(params);
         selectParams.add(validSize);
         selectParams.add(validPage * validSize);
 
         String selectSql = """
-                SELECT p.product_id, p.name, p.description, p.sku, p.barcode, p.unit_code,
+                SELECT p.product_id, p.name, p.description, mpa.sku,
+                       (SELECT bc.barcode FROM product_schema.product_unit_conversions bc
+                        WHERE bc.product_id = p.product_id AND bc.is_base) AS barcode,
+                       p.base_uom_code AS unit_code,
                        u.display_name AS unit_display_name, u.symbol AS unit_symbol,
                        (u.code IS NOT NULL) AS unit_canonical,
                        NULL AS category_id, NULL AS category_name, p.product_kind,
                        COALESCE(mpa.track_inventory, true) AS track_inventory,
-                       p.vat_classification, p.status, p.initial_product, p.updated_at,
+                       p.vat_classification_code, p.status, mpa.source_product_id, p.updated_at,
                        (SELECT count(*) FROM product_schema.product_unit_conversions puc
-                        WHERE puc.merchant_id = ? AND puc.product_id = p.product_id AND puc.status = 'ACTIVE') AS conv_count
+                        WHERE puc.merchant_id = ? AND puc.product_id = p.product_id AND puc.status = 'ACTIVE' AND NOT puc.is_base) AS conv_count
                 """
                 + where + " ORDER BY p.name ASC, p.product_id ASC LIMIT ? OFFSET ?";
 
@@ -257,9 +263,9 @@ public class ProductManagementService {
                 rs.getString("category_name"),
                 rs.getString("product_kind"),
                 rs.getBoolean("track_inventory"),
-                rs.getString("vat_classification"),
+                Product.legacyFromVatCode(rs.getString("vat_classification_code")),
                 rs.getString("status"),
-                rs.getString("initial_product"),
+                rs.getString("source_product_id"),
                 rs.getLong("conv_count"),
                 rs.getTimestamp("updated_at") == null ? null : rs.getTimestamp("updated_at").toLocalDateTime()),
                 selectParams.toArray());
@@ -284,7 +290,7 @@ public class ProductManagementService {
         String categoryName = categoryId == null ? null
                 : categoryQueryApi.getCategoryNames(List.of(categoryId)).get(categoryId);
 
-        Optional<UnitDto> unitOpt = unitOfMeasureApi.findUnit(product.getUnitCode());
+        Optional<UnitDto> unitOpt = unitOfMeasureApi.findUnit(product.getBaseUomCode());
         var deps = unitStore.productDependencies(merchantId, product.getProductId());
         var conversions = unitStore.listConversions(merchantId, product.getProductId(), false);
 
@@ -292,9 +298,9 @@ public class ProductManagementService {
                 product.getProductId(),
                 product.getName(),
                 product.getDescription(),
-                product.getSku(),
-                product.getBarcode(),
-                product.getUnitCode(),
+                assignment.getSku(),
+                unitStore.findBaseBarcode(merchantId, product.getProductId()),
+                product.getBaseUomCode(),
                 unitOpt.map(UnitDto::displayName).orElse(null),
                 unitOpt.map(UnitDto::symbol).orElse(null),
                 unitOpt.isPresent(),
@@ -304,7 +310,7 @@ public class ProductManagementService {
                 Boolean.TRUE.equals(assignment.getTrackInventory()),
                 product.getVatClassification(),
                 product.getStatus(),
-                product.getInitialProduct(),
+                assignment.getSourceProductId(),
                 deps,
                 conversions,
                 product.getCreatedAt(),
@@ -330,7 +336,7 @@ public class ProductManagementService {
         // Base UOM cố định tại thời điểm tạo (DEC-07); không cho đổi đơn vị gốc nếu gửi
         // khác giá trị hiện hành.
         String requestedUnit = CleanNewEntityUtils.cleanField(cmd.unitCode());
-        if (requestedUnit != null && !requestedUnit.equalsIgnoreCase(product.getUnitCode())) {
+        if (requestedUnit != null && !requestedUnit.equalsIgnoreCase(product.getBaseUomCode())) {
             throw new BusinessException("BASE_UNIT_CHANGE_NOT_ALLOWED", HttpStatus.CONFLICT);
         }
 
@@ -382,14 +388,24 @@ public class ProductManagementService {
             assignmentRepository.save(assignment);
         }
 
-        String newSku = CleanNewEntityUtils.checkFieldUpdate(cmd.sku(), product.getSku());
-        String newBarcode = CleanNewEntityUtils.checkFieldUpdate(cmd.barcode(), product.getBarcode());
+        String currentBarcode = unitStore.findBaseBarcode(merchantId, product.getProductId());
+        String newSku = CleanNewEntityUtils.checkFieldUpdate(cmd.sku(), assignment.getSku());
+        String newBarcode = CleanNewEntityUtils.checkFieldUpdate(cmd.barcode(), currentBarcode);
         requireSkuBarcodeUnique(merchantId, product.getProductId(), newSku, newBarcode);
 
         product.setName(CleanNewEntityUtils.checkFieldUpdate(cmd.name(), product.getName()));
         product.setDescription(CleanNewEntityUtils.checkFieldUpdate(cmd.description(), product.getDescription()));
-        product.setSku(newSku);
-        product.setBarcode(newBarcode);
+        assignment.setSku(newSku);
+        assignment.setUpdatedBy(actor.membershipId());
+        assignmentRepository.save(assignment);
+        if (newBarcode == null ? currentBarcode != null : !newBarcode.equals(currentBarcode)) {
+            if (unitStore.updateBaseBarcode(merchantId, product.getProductId(),
+                    newBarcode, actor.membershipId()) == 0
+                    && product.getBaseUomCode() != null) {
+                unitStore.upsertBaseConversion(merchantId, product.getProductId(),
+                        product.getBaseUomCode(), newBarcode, actor.membershipId());
+            }
+        }
         product.setStatus(ProductCatalogPolicy.normalizeStatusForWrite(cmd.status(), product.getStatus()));
         if (cmd.productType() != null) {
             jdbc.update("UPDATE product_schema.products SET product_type = ? WHERE product_id = ?",
@@ -409,29 +425,26 @@ public class ProductManagementService {
         CurrentActorContext actor = requireMerchantContext();
         String merchantId = actor.merchantId().trim();
         StringBuilder sql = new StringBuilder("""
-                SELECT p.product_id, p.name, p.description, p.sku, p.barcode, p.unit_code,
+                SELECT p.product_id, p.name, p.description, NULL AS sku, NULL AS barcode,
+                       p.base_uom_code AS unit_code,
                        u.display_name AS unit_display_name, u.symbol AS unit_symbol,
-                       NULL AS category_id, NULL AS category_name, p.product_kind, p.vat_classification, p.status,
+                       NULL AS category_id, NULL AS category_name, p.product_kind,
+                       p.vat_classification_code, p.status,
                        EXISTS (
-                           SELECT 1 FROM product_schema.products mp
-                           JOIN product_schema.merchant_product_assignment mpa
-                             ON mpa.product_id = mp.product_id AND mpa.merchant_id = ?
-                           WHERE mp.initial_product = p.product_id
+                           SELECT 1 FROM product_schema.merchant_product_assignment mpa
+                           WHERE mpa.merchant_id = ?
+                             AND mpa.source_product_id = p.product_id
                        ) AS already_adopted
                 FROM product_schema.products p
-                LEFT JOIN product_schema.units_of_measure u ON u.code = upper(p.unit_code)
-                WHERE p.status = 'ACTIVE'
-                  AND NOT EXISTS (
-                      SELECT 1 FROM product_schema.merchant_product_assignment any_mpa
-                      WHERE any_mpa.product_id = p.product_id
-                  )
+                LEFT JOIN product_schema.units_of_measure u ON u.code = upper(p.base_uom_code)
+                WHERE p.status = 'ACTIVE' AND p.initial_product = true
                 """);
         List<Object> params = new ArrayList<>();
         params.add(merchantId);
         if (keyword != null && !keyword.isBlank()) {
             String like = "%" + keyword.trim().toLowerCase(Locale.ROOT)
                     .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
-            sql.append(" AND (lower(p.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(p.sku, '')) LIKE ? ESCAPE '\\')");
+            sql.append(" AND (lower(p.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(p.template_code, '')) LIKE ? ESCAPE '\\')");
             params.add(like);
             params.add(like);
         }
@@ -448,7 +461,7 @@ public class ProductManagementService {
                 rs.getString("category_id"),
                 rs.getString("category_name"),
                 rs.getString("product_kind"),
-                rs.getString("vat_classification"),
+                Product.legacyFromVatCode(rs.getString("vat_classification_code")),
                 rs.getString("status"),
                 rs.getBoolean("already_adopted")), params.toArray());
         Map<String, String[]> catByProduct = categoryProjection(
@@ -473,10 +486,7 @@ public class ProductManagementService {
                 .orElseThrow(() -> new BusinessException("TEMPLATE_NOT_FOUND", HttpStatus.NOT_FOUND));
         // Template SYSTEM không thuộc Merchant nào; cấm adopt Product của Merchant
         // khác.
-        boolean ownedByAnyMerchant = jdbc.queryForObject(
-                "SELECT count(*) FROM product_schema.merchant_product_assignment WHERE product_id = ?",
-                Long.class, template.getProductId()) > 0;
-        if (ownedByAnyMerchant || !"ACTIVE".equalsIgnoreCase(template.getStatus())) {
+        if (!template.isTemplate() || !"ACTIVE".equalsIgnoreCase(template.getStatus())) {
             throw new BusinessException("TEMPLATE_NOT_FOUND", HttpStatus.NOT_FOUND);
         }
 
@@ -534,15 +544,15 @@ public class ProductManagementService {
 
         String unitCode = (cmd.unitCode() != null && !cmd.unitCode().isBlank())
                 ? cmd.unitCode().trim()
-                : template.getUnitCode();
+                : template.getBaseUomCode();
 
         // Tạo bản sao thuộc Merchant nguyên tử (Product + Assignment + Category +
         // InitialPrice).
         AtomicProductCreateApi.Result created = atomicProductCreateApi.create(new AtomicProductCreateApi.Command(
                 template.getName(),
                 template.getDescription(),
-                cmd.sku() != null ? cmd.sku() : template.getSku(),
-                cmd.barcode() != null ? cmd.barcode() : template.getBarcode(),
+                cmd.sku(),
+                cmd.barcode(),
                 unitCode,
                 categoryId,
                 trackInventory,
@@ -550,12 +560,7 @@ public class ProductManagementService {
                 cmd.initialPrice(),
                 cmd.priceTaxBasis(),
                 cmd.currencyCode(),
-                resolvedKind));
-
-        productRepository.findByProductId(created.productId()).ifPresent(copy -> {
-            copy.setInitialProduct(template.getProductId());
-            productRepository.save(copy);
-        });
+                resolvedKind, null, template.getProductId()));
         return created;
     }
 
@@ -600,20 +605,13 @@ public class ProductManagementService {
     }
 
     private void requireSkuBarcodeUnique(String merchantId, String productId, String sku, String barcode) {
-        List<String> ownedIds = assignmentRepository.findByMerchantId(merchantId).stream()
-                .map(MerchantProductAssignment::getProductId)
-                .filter(id -> !id.equals(productId))
-                .toList();
-        if (ownedIds.isEmpty()) {
-            return;
+        if (sku != null && assignmentRepository.findByMerchantId(merchantId).stream()
+                .filter(a -> !a.getProductId().equals(productId))
+                .anyMatch(a -> sku.equalsIgnoreCase(a.getSku()))) {
+            throw new BusinessException("SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
-        for (Product owned : productRepository.findAllById(ownedIds)) {
-            if (sku != null && sku.equalsIgnoreCase(owned.getSku())) {
-                throw new BusinessException("SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
-            }
-            if (barcode != null && barcode.equals(owned.getBarcode())) {
-                throw new BusinessException("BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
-            }
+        if (barcode != null && unitStore.existsActiveBarcode(merchantId, barcode, productId)) {
+            throw new BusinessException("BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
     }
 }

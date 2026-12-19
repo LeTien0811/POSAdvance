@@ -21,6 +21,11 @@ public interface MerchantProductAssignmentRepository extends JpaRepository<Merch
 
     List<MerchantProductAssignment> findByProductIdIn(Collection<String> productIds);
 
+    boolean existsByMerchantIdAndSourceProductId(String merchantId, String sourceProductId);
+
+    Optional<MerchantProductAssignment> findByMerchantIdAndSourceProductId(
+            String merchantId, String sourceProductId);
+
     /** Khóa ghi assignment trong transaction caller để chốt tracking mode. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from MerchantProductAssignment a where a.merchantId = :merchantId and a.productId in :productIds")

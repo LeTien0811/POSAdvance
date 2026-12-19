@@ -17,6 +17,7 @@ import com.posadvance.platform.product.internal.entity.MerchantProductAssignment
 import com.posadvance.platform.product.internal.entity.Product;
 import com.posadvance.platform.product.internal.repository.MerchantProductAssignmentRepository;
 import com.posadvance.platform.product.internal.repository.ProductRepository;
+import com.posadvance.platform.product.internal.uom.UnitOfMeasureStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -45,6 +46,8 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
     private final ProductCapabilityService capabilityService;
     private final UnitOfMeasureApi unitOfMeasureApi;
     private final JdbcTemplate jdbcTemplate;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private UnitOfMeasureStore unitStore;
 
     // --- Hàm phụ trợ ---
 
@@ -67,18 +70,12 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
      * thống.
      */
     private void requireSkuBarcodeUnique(String merchantId, String sku, String barcode) {
-        List<String> ownedIds = assignmentRepository.findByMerchantId(merchantId).stream()
-                .map(MerchantProductAssignment::getProductId).toList();
-        if (ownedIds.isEmpty()) {
-            return;
+        if (sku != null && assignmentRepository.findByMerchantId(merchantId).stream()
+                .anyMatch(a -> sku.equalsIgnoreCase(a.getSku()))) {
+            throw new BusinessException("SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
-        for (Product owned : productRepository.findAllById(ownedIds)) {
-            if (sku != null && sku.equalsIgnoreCase(owned.getSku())) {
-                throw new BusinessException("SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
-            }
-            if (barcode != null && barcode.equals(owned.getBarcode())) {
-                throw new BusinessException("BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
-            }
+        if (barcode != null && unitStore != null && unitStore.existsActiveBarcode(merchantId, barcode, null)) {
+            throw new BusinessException("BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
     }
 
@@ -160,11 +157,11 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
         Product saved = productRepository.save(Product.builder()
                 .name(CleanNewEntityUtils.cleanField(command.name()))
                 .description(CleanNewEntityUtils.cleanField(command.description()))
-                .sku(sku)
-                .barcode(barcode)
-                .unitCode(canonicalUnitCode)
+                .initialProduct(false)
+                .baseUomCode(canonicalUnitCode)
                 .status("ACTIVE")
-                .vatClassification(command.vatClassification().name())
+                .vatClassificationCode(Product.vatCodeFromLegacy(
+                        command.vatClassification().name()))
                 .productKind(productKind.name())
                 .build());
         // ProductType/ProductKind ghi bang JDBC de khong phu thuoc entity cu;
@@ -182,9 +179,14 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
                 .merchantId(actor.merchantId())
                 .productId(saved.getProductId())
                 .trackInventory(command.trackInventory())
+                .sourceProductId(command.sourceProductId())
+                .sku(sku)
                 .createdBy(actor.membershipId())
                 .updatedBy(actor.membershipId())
                 .build());
+        // Dong base + barcode + mac dinh ban/nhap ngay khi tao (Dot 3B).
+        if (unitStore != null) unitStore.upsertBaseConversion(actor.merchantId(), saved.getProductId(),
+                canonicalUnitCode, barcode, actor.membershipId());
         // Đúng một Category; SYSTEM ACTIVE gán trực tiếp (kiểm tra ở Category module).
         categoryAssignmentWriteApi.createProductAssignmnent(
                 saved.getProductId(), command.categoryId().trim());
@@ -208,7 +210,7 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
                 .orElseThrow(() -> new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
         boolean owned = assignmentRepository.existsByMerchantIdAndProductId(
                 actor.merchantId(), sourceProductId);
-        boolean systemSource = !isNullOrBlank(source.getInitialProduct()) || owned;
+        boolean systemSource = source.isTemplate() || owned;
         if (!systemSource) {
             // Không sao chép Product của Merchant khác chỉ bằng id.
             throw new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND);
@@ -231,11 +233,9 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
                 : assignmentRepository
                         .findByMerchantIdAndProductId(actor.merchantId(), sourceProductId)
                         .map(a -> Boolean.TRUE.equals(a.getTrackInventory())).orElse(true);
-        Result created = create(new Command(source.getName(), source.getDescription(),
-                null, null, source.getUnitCode(), categories.get(0).categoryId(),
-                trackInventory, vat, initialPrice, priceTaxBasis, currencyCode, sourceKind));
-        productRepository.findByProductId(created.productId())
-                .ifPresent(copy -> copy.setInitialProduct(sourceProductId));
-        return created;
+        return create(new Command(source.getName(), source.getDescription(),
+                null, null, source.getBaseUomCode(), categories.get(0).categoryId(),
+                trackInventory, vat, initialPrice, priceTaxBasis, currencyCode, sourceKind,
+                null, sourceProductId));
     }
 }

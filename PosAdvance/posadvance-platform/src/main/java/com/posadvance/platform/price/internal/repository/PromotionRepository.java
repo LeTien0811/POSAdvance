@@ -2,7 +2,9 @@ package com.posadvance.platform.price.internal.repository;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,12 +14,16 @@ import com.posadvance.platform.price.internal.entity.Promotion;
 import com.posadvance.platform.price.internal.enums.PromotionScopeType;
 import com.posadvance.platform.price.internal.enums.PromotionStatus;
 
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Subquery;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface PromotionRepository extends JpaRepository<Promotion, String> {
+public interface PromotionRepository extends JpaRepository<Promotion, String>,
+        JpaSpecificationExecutor<Promotion> {
 
     Optional<Promotion> findByIdAndMerchantId(String id, String merchantId);
 
@@ -68,25 +74,57 @@ public interface PromotionRepository extends JpaRepository<Promotion, String> {
      * chương trình áp cho Điểm đó: phạm vi Chuỗi Kinh Doanh hoặc
      * phạm vi Điểm chứa Điểm này (khuôn đọc của Điểm Kinh Doanh và
      * bộ lọc Điểm của Chuỗi).
+     *
+     * <p>Specification thay cho JPQL {@code (:param IS NULL OR ...)}:
+     * tham số Instant null trong mẫu đó không suy được kiểu trên
+     * PostgreSQL (could not determine data type of parameter, UAT
+     * 2026-12-20 mở trang khuyến mãi 500). Filter null thì bỏ hẳn
+     * mệnh đề, không bind tham số null nào.
      */
-    @Query("SELECT p FROM Promotion p WHERE p.merchantId = :merchantId "
-            + "AND (:status IS NULL OR p.status = :status) "
-            + "AND (:scopeType IS NULL OR p.scopeType = :scopeType) "
-            + "AND (cast(:keyword as string) IS NULL "
-            + "OR locate(lower(cast(:keyword as string)), lower(p.name)) > 0) "
-            + "AND (:fromTime IS NULL OR p.endsAt > :fromTime) "
-            + "AND (:toTime IS NULL OR p.startsAt < :toTime) "
-            + "AND (:appliesToStoreId IS NULL "
-            + "OR p.scopeType = com.posadvance.platform.price.internal.enums.PromotionScopeType.MERCHANT "
-            + "OR EXISTS (SELECT ps.id FROM PromotionStore ps "
-            + "WHERE ps.promotionId = p.id AND ps.storeId = :appliesToStoreId))")
-    Page<Promotion> search(
-            @Param("merchantId") String merchantId,
-            @Param("status") PromotionStatus status,
-            @Param("scopeType") PromotionScopeType scopeType,
-            @Param("keyword") String keyword,
-            @Param("appliesToStoreId") String appliesToStoreId,
-            @Param("fromTime") Instant fromTime,
-            @Param("toTime") Instant toTime,
-            Pageable pageable);
+    default Page<Promotion> search(
+            String merchantId,
+            PromotionStatus status,
+            PromotionScopeType scopeType,
+            String keyword,
+            String appliesToStoreId,
+            Instant fromTime,
+            Instant toTime,
+            Pageable pageable) {
+        Specification<Promotion> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("merchantId"), merchantId));
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status));
+            }
+            if (scopeType != null) {
+                predicates.add(cb.equal(root.get("scopeType"), scopeType));
+            }
+            if (keyword != null) {
+                predicates.add(cb.greaterThan(
+                        cb.function("locate", Integer.class,
+                                cb.lower(cb.literal(keyword)),
+                                cb.lower(root.<String>get("name"))),
+                        0));
+            }
+            if (fromTime != null) {
+                predicates.add(cb.greaterThan(root.<Instant>get("endsAt"), fromTime));
+            }
+            if (toTime != null) {
+                predicates.add(cb.lessThan(root.<Instant>get("startsAt"), toTime));
+            }
+            if (appliesToStoreId != null) {
+                Subquery<String> storeSubquery = query.subquery(String.class);
+                var promotionStore = storeSubquery.from(
+                        com.posadvance.platform.price.internal.entity.PromotionStore.class);
+                storeSubquery.select(promotionStore.get("id"))
+                        .where(cb.equal(promotionStore.get("promotionId"), root.get("id")),
+                                cb.equal(promotionStore.get("storeId"), appliesToStoreId));
+                predicates.add(cb.or(
+                        cb.equal(root.get("scopeType"), PromotionScopeType.MERCHANT),
+                        cb.exists(storeSubquery)));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+        return findAll(spec, pageable);
+    }
 }

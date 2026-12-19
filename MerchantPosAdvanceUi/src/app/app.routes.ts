@@ -9,7 +9,6 @@ import { ServerErrorComponent } from './features/server_error/pages/server-error
 import { authGuard, permissionGuard, wizardGuard } from './core/guards/auth.guard';
 import { ProductListPage } from './features/dashboard/pages/products/pages/product-list/product-list.page';
 import { InventoryListPage } from './features/dashboard/pages/products/pages/inventory-list/inventory-list.page';
-import { CategoryListPage } from './features/dashboard/pages/products/pages/category-list/category-list.page';
 import { PricingHubPage } from './features/dashboard/pages/products/pages/pricing-hub/pricing-hub.page';
 import { OrdersListPage } from './features/dashboard/pages/orders/pages/orders-list/orders-list.page';
 import { OrderCreatePage } from './features/dashboard/pages/orders/pages/orders-create/order-create.page';
@@ -158,7 +157,10 @@ export const routes: Routes = [
           },
           {
             path: 'categories',
-            component: CategoryListPage,
+            loadChildren: () =>
+              import('./features/dashboard/pages/products/pages/category-list/category-list.routes').then(
+                (m) => m.categoryListRoutes,
+              ),
           },
           {
             path: 'templates',

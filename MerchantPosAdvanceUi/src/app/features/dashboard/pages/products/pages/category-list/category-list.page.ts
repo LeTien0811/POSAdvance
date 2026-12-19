@@ -1,650 +1,908 @@
-import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
-import { PERMISSIONS, ACTION_POLICIES } from '../../../../../../core/authorization/permissions';
-import { HasPermissionDirective } from '../../../../../../core/authorization/has-permission.directive';
-import { Observable, Subscription, of, throwError } from 'rxjs';
 import {
-  ChangeDetectionStrategy,
   Component,
   DestroyRef,
-  OnInit,
   computed,
   effect,
-  untracked,
   inject,
   signal,
+  untracked,
 } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-import { TableLazyLoadEvent, TableModule } from 'primeng/table';
-import { ButtonModule } from 'primeng/button';
-import { TagModule } from 'primeng/tag';
-import { SkeletonModule } from 'primeng/skeleton';
-import { DialogModule } from 'primeng/dialog';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { finalize, switchMap, tap } from 'rxjs/operators';
-import { SearchBarComponent } from '../../../../../../shared/components/search-bar/search-bar.component';
-import { ProductDeleteModalComponent } from '../../components/product-delete-modal/product-delete-modal.component';
-import { CategoryCreateEditModalComponent } from '../../components/category-create-edit-modal/category-create-edit-modal.component';
-import { CategoryService } from '../../../../../../core/services/products/category.service';
+import { FormsModule } from '@angular/forms';
 import {
-  Category,
-  CategoryPurpose,
-  CategoryRequest,
-  CategoryTreeItem,
-  CategoryView,
-} from '../../../../../../shared/interfaces/category.interface';
-import { PrimeTableAdapter } from '../../../../../../shared/utils/prime-table.adapter';
-import { NotificationService } from '../../../../../../core/notifications/notification.service';
-import { NGXLogger } from '../../../../../../core/services/systems/logger.service';
+  EMPTY,
+  Observable,
+  Subject,
+  catchError,
+  finalize,
+  map,
+  of,
+  switchMap,
+  takeUntil,
+  tap,
+} from 'rxjs';
+import { DialogModule } from 'primeng/dialog';
+import { TableLazyLoadEvent, TableModule } from 'primeng/table';
+import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
+import { WorkspaceTarget } from '../../../../../../core/authorization/authorization.model';
 import { StoreContextService } from '../../../../../../core/services/merchants/store-context.service';
+import {
+  CategoryCopyCustomizePayload,
+  CategoryListApi,
+  CategoryProductOption,
+  CategoryReplacementPreview,
+  CategorySource,
+  CategoryStatusValue,
+  CategoryWorkspaceRef,
+  MerchantCategoryItem,
+  MerchantCategoryPage,
+  collectAllPages,
+  describeMerchantCategoryError,
+} from './category-list.api';
 
+/** Giới hạn form khớp Backend/DB: code 64, name 120, activityCode 50. */
+export const MERCHANT_CATEGORY_CODE_MAX = 64;
+export const MERCHANT_CATEGORY_NAME_MAX = 120;
+export const MERCHANT_CATEGORY_ACTIVITY_MAX = 50;
+export const MERCHANT_CATEGORY_REASON_MAX = 500;
+
+/**
+ * Validate form tạo/sửa/copy phía FE (Backend vẫn chốt lại 400):
+ * mã mới của doanh nghiệp không được bắt đầu SYS_ (không phân biệt
+ * hoa/thường); sửa không xét mã vì mã bất biến. Trả rỗng khi hợp lệ.
+ */
+export function validateMerchantCategoryForm(input: {
+  readonly creating: boolean;
+  readonly code: string;
+  readonly name: string;
+  readonly activityCode: string;
+  readonly sortOrder: number | null;
+}): string {
+  const code = input.code.trim();
+  const name = input.name.trim();
+  if (input.creating) {
+    if (!code) return 'Cần nhập mã Category.';
+    if (/^SYS_/i.test(code)) {
+      return 'Mã Category của doanh nghiệp không được bắt đầu bằng SYS_ (tiền tố dành cho hệ thống).';
+    }
+    if (code.length > MERCHANT_CATEGORY_CODE_MAX) {
+      return 'Mã Category tối đa ' + MERCHANT_CATEGORY_CODE_MAX + ' ký tự.';
+    }
+  }
+  if (!name) return 'Cần nhập tên Category.';
+  if (name.length > MERCHANT_CATEGORY_NAME_MAX) {
+    return 'Tên Category tối đa ' + MERCHANT_CATEGORY_NAME_MAX + ' ký tự.';
+  }
+  if (input.activityCode.trim().length > MERCHANT_CATEGORY_ACTIVITY_MAX) {
+    return 'Mã ngành (activityCode) tối đa ' + MERCHANT_CATEGORY_ACTIVITY_MAX + ' ký tự.';
+  }
+  if (input.sortOrder === null || !Number.isInteger(input.sortOrder)) {
+    return 'Thứ tự hiển thị phải là số nguyên.';
+  }
+  return '';
+}
+
+/** Reason Merchant Portal tùy chọn; nếu nhập thì tối đa 500 sau trim. */
+export function validateMerchantCategoryReason(reason: string): string {
+  return reason.trim().length > MERCHANT_CATEGORY_REASON_MAX
+    ? 'Lý do tối đa ' + MERCHANT_CATEGORY_REASON_MAX + ' ký tự sau khi cắt khoảng trắng.'
+    : '';
+}
+
+/** Yêu cầu nạp chi tiết trước khi mở modal sửa/copy/ngưng-thay thế. */
+interface DetailRequest {
+  readonly workspace: CategoryWorkspaceRef;
+  readonly categoryId: string;
+  readonly mode: 'edit' | 'copy' | 'replace' | 'status';
+}
+
+/**
+ * Logic view trang Category Merchant Portal (Commit 6/7, mục 5.2):
+ * hai tab Danh mục của doanh nghiệp / Danh mục hệ thống, p-table lazy
+ * phân trang phía Backend, nút thao tác theo cờ Backend
+ * editable/copyable/statusEditable/disabledReason. GROUP lọc Merchant
+ * con và chỉ đọc kèm banner; STORE chỉ đọc ẩn nút ghi; MERCHANT tạo
+ * (chặn SYS_ ở form), sửa, modal Tùy chỉnh bản sao thay
+ * category-adopt-modal, modal Ngưng dùng & Thay thế bắt chọn đích
+ * ACTIVE khi totalCount > 0. HTML ở category-list.page.html, CSS ở
+ * category-list.page.css, gọi API ở category-list.api.ts, route ở
+ * category-list.routes.ts. Guard FE mục 5.3: Subject + switchMap hủy
+ * request cũ khi đổi WorkingContext/tab/lọc, đóng modal, hủy nạp đa
+ * trang, reset filter/page/error, không kẹt saving; keepNotice sau
+ * lưu/copy/thay thế; p-table không bắn đúp, [first] đồng bộ.
+ */
 @Component({
   selector: 'app-category-list',
   standalone: true,
-  imports: [
-    HasPermissionDirective,
-    CommonModule,
-    FormsModule,
-    TableModule,
-    ButtonModule,
-    TagModule,
-    SkeletonModule,
-    DialogModule,
-    SearchBarComponent,
-    ProductDeleteModalComponent,
-    CategoryCreateEditModalComponent,
-  ],
+  imports: [FormsModule, TableModule, DialogModule],
   templateUrl: './category-list.page.html',
-  styleUrls: ['./category-list.page.scss'],
-  changeDetection: ChangeDetectionStrategy.OnPush,
+  styleUrls: ['./category-list.page.css'],
 })
-export class CategoryListPage implements OnInit {
-  readonly authorization = inject(AuthorizationFacade);
-  get permissions() {
-    return PERMISSIONS;
-  }
-  get actions() {
-    return ACTION_POLICIES;
-  }
-  private readonly categoryService = inject(CategoryService);
-  private readonly notificationService = inject(NotificationService);
-  private readonly logger = inject(NGXLogger);
+export class CategoryListPage {
+  private readonly api = inject(CategoryListApi);
+  private readonly authorization = inject(AuthorizationFacade);
+  private readonly storeContext = inject(StoreContextService);
   private readonly destroyRef = inject(DestroyRef);
-  readonly storeContextService = inject(StoreContextService);
 
-  // Data signals
-  readonly categories = signal<Category[]>([]);
-  readonly totalRecords = signal<number>(0);
-  readonly pageSize = signal<number>(10);
-  readonly isLoading = signal<boolean>(false);
-  readonly errorMessage = signal<string | null>(null);
+  readonly rows = signal<readonly MerchantCategoryItem[]>([]);
+  readonly total = signal(0);
+  readonly page = signal(0);
+  readonly size = signal(20);
+  readonly loading = signal(false);
+  readonly loaded = signal(false);
+  readonly error = signal('');
+  readonly notice = signal('');
+  /** Tab nguồn: MERCHANT = của doanh nghiệp, SYSTEM = hệ thống. */
+  readonly sourceTab = signal<CategorySource>('MERCHANT');
+  /** Lọc trạng thái: '' = tất cả, hoặc ACTIVE/INACTIVE. */
+  readonly statusFilter = signal<'' | CategoryStatusValue>('');
+  searchText = '';
 
-  // View mode: Flat Table vs Hierarchical Tree
-  // DEC-CAT: the supported backend contract is flat; never start on a blocked tree endpoint.
-  readonly viewMode = signal<'TABLE' | 'TREE'>('TABLE');
-  private readonly tree = signal<CategoryTreeItem[]>([]);
-  private treeRequest?: Subscription;
-  readonly treeLoading = signal(false);
-  readonly treeError = signal<string | null>(null);
-  readonly categoryTree = computed(() => {
-    const rows: { node: CategoryTreeItem; depth: number }[] = [];
-    const append = (nodes: CategoryTreeItem[], depth: number): void => {
-      for (const node of nodes) {
-        rows.push({ node, depth });
-        append(node.children ?? [], depth + 1);
-      }
-    };
-    append(this.tree(), 0);
-    return rows;
+  /** Merchant con được lọc khi GROUP; rỗng = chưa chọn. */
+  readonly childMerchantId = signal('');
+  readonly childMerchants = signal<readonly WorkspaceTarget[]>([]);
+  readonly childMerchantsLoading = signal(false);
+  readonly childMerchantsError = signal('');
+
+  readonly editorOpen = signal(false);
+  readonly copyOpen = signal(false);
+  readonly replaceOpen = signal(false);
+  readonly statusOpen = signal(false);
+  readonly saving = signal(false);
+  readonly detailLoading = signal(false);
+  readonly editing = signal<MerchantCategoryItem | null>(null);
+  readonly copySource = signal<MerchantCategoryItem | null>(null);
+  readonly replaceTarget = signal<MerchantCategoryItem | null>(null);
+  readonly statusTarget = signal<MerchantCategoryItem | null>(null);
+  readonly formError = signal('');
+  readonly copyError = signal('');
+  readonly replaceError = signal('');
+  readonly statusError = signal('');
+  formCode = '';
+  formName = '';
+  formActivityCode = '';
+  formDescription = '';
+  formSortOrder: number | null = 0;
+  copyCode = '';
+  copyName = '';
+  copyActivityCode = '';
+  copyDescription = '';
+  copySortOrder: number | null = 0;
+  /** Sản phẩm chọn chuyển khi copy; nạp đa trang đầy đủ mới cho lưu. */
+  readonly copyProducts = signal<readonly CategoryProductOption[]>([]);
+  readonly copyProductsLoading = signal(false);
+  readonly copyProductsError = signal('');
+  readonly selectedProductIds = signal<ReadonlySet<string>>(new Set());
+  /** Xem trước + đích thay thế; đích gồm SYSTEM và riêng ACTIVE. */
+  readonly preview = signal<CategoryReplacementPreview | null>(null);
+  readonly previewLoading = signal(false);
+  readonly replacementOptions = signal<readonly MerchantCategoryItem[]>([]);
+  readonly replacementOptionsLoading = signal(false);
+  readonly replacementOptionsError = signal('');
+  readonly replacementId = signal('');
+  readonly reason = signal('');
+
+  /**
+   * Workspace của trang từ một computed contextType + contextId
+   * (WorkingContext Backend là nguồn sự thật, không suy từ
+   * merchantId/membershipScope client). Mọi request chụp ref này và
+   * gắn WORKSPACE_CONTEXT_TARGET ở tầng API.
+   */
+  readonly workspace = computed<CategoryWorkspaceRef | null>(() => {
+    const type = this.storeContext.contextType();
+    const wc = this.storeContext.workingContext();
+    if (type === 'GROUP') {
+      const id = wc?.groupId ?? this.storeContext.groupId();
+      return id ? { type, id } : null;
+    }
+    if (type === 'MERCHANT') {
+      const id = wc?.merchantId ?? this.storeContext.merchantId();
+      return id ? { type, id } : null;
+    }
+    if (type === 'STORE') {
+      const id = wc?.storeId ?? this.storeContext.currentStoreId();
+      return id ? { type, id } : null;
+    }
+    return null;
   });
+  readonly isGroup = computed(() => this.workspace()?.type === 'GROUP');
+  readonly isStore = computed(() => this.workspace()?.type === 'STORE');
+  readonly isMerchant = computed(() => this.workspace()?.type === 'MERCHANT');
+  /** Chỉ MERCHANT mới ghi; GROUP/STORE chỉ đọc (Backend vẫn ép 403). */
+  readonly canWriteContext = computed(() => this.isMerchant());
+  readonly canCreate = computed(() =>
+    this.canWriteContext()
+    && this.authorization.canAny([
+      'CATEGORY_MANAGE', 'CATEGORY_CREATE', 'CATEGORY_MANAGEMENT',
+    ]));
+  /**
+   * GROUP tab doanh nghiệp chưa chọn Merchant con: không gọi list
+   * (Backend trả 400), hiện gợi ý chọn Merchant con thay vì bảng rỗng.
+   */
+  readonly needsChildMerchant = computed(() =>
+    this.isGroup() && this.sourceTab() === 'MERCHANT' && !this.childMerchantId());
+  /** GROUP tab hệ thống chưa chọn con: productCount null, hiện "—". */
+  readonly productCountUnknown = computed(() =>
+    this.isGroup() && this.sourceTab() === 'SYSTEM' && !this.childMerchantId());
+  readonly nextStatus = computed<CategoryStatusValue>(() =>
+    this.statusTarget()?.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE');
+  readonly reasonLength = computed(() => this.reason().trim().length);
+  readonly selectedProductCount = computed(() => this.selectedProductIds().size);
+  /** Bắt chọn đích thay thế khi còn Product (ACTIVE + INACTIVE). */
+  readonly replacementRequired = computed(() => (this.preview()?.totalCount ?? 0) > 0);
+  readonly canConfirmReplace = computed(() =>
+    !this.saving()
+    && !this.previewLoading()
+    && this.preview() !== null
+    && !this.replacementOptionsLoading()
+    && !this.replacementOptionsError()
+    && (!this.replacementRequired() || !!this.replacementId().trim()));
 
-  // Three-Scope Management Signals
-  readonly selectedScope = signal<CategoryView>(
-    'MERCHANT',
-  );
-  readonly selectedPurpose = signal<CategoryPurpose>('MANAGEMENT');
-  readonly includeEmpty = signal<boolean>(true);
+  private readonly loadRequests = new Subject<{ keepNotice: boolean }>();
+  private readonly detailRequests = new Subject<DetailRequest | null>();
+  private readonly childRequests = new Subject<CategoryWorkspaceRef | null>();
+  private readonly copyProductRequests = new Subject<{
+    workspace: CategoryWorkspaceRef;
+    categoryId: string;
+  } | null>();
+  private readonly replaceDataRequests = new Subject<{
+    workspace: CategoryWorkspaceRef;
+    categoryId: string;
+  } | null>();
+  /** Hủy mutation đang chờ khi đổi context/tab/lọc: không kẹt saving. */
+  private readonly cancelMutations = new Subject<void>();
+  private lastWorkspaceKey = '';
 
-  // Filters
-  readonly searchQuery = signal<string>('');
-  readonly selectedFilter = signal<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
-
-  // Modal Thêm / Chỉnh sửa danh mục
-  readonly showCreateEditModal = signal<boolean>(false);
-  readonly selectedCategoryForEdit = signal<Category | null>(null);
-  readonly isSubmitting = signal<boolean>(false);
-
-  // Modal Tiếp nhận danh mục (Category Adoption Wizard)
-  readonly showAdoptModal = signal<boolean>(false);
-  readonly selectedCategoryForAdopt = signal<Category | null>(null);
-
-  // Dialog chuyển sản phẩm sang danh mục thay thế rồi ngừng kích hoạt
-  readonly showReplaceModal = signal<boolean>(false);
-  readonly categoryToReplace = signal<Category | null>(null);
-  readonly replacementOptions = signal<Category[]>([]);
-  readonly replacementId = signal<string>('');
-  readonly isReplacing = signal<boolean>(false);
-  readonly replaceError = signal<string | null>(null);
-  // Tìm kiếm + phân trang phía máy chủ cho danh mục thay thế (không giới hạn 100 đầu).
-  readonly replaceSearch = signal<string>('');
-  readonly replacePage = signal<number>(0);
-  readonly replaceTotal = signal<number>(0);
-  readonly replaceLoading = signal<boolean>(false);
-  readonly selectedReplacement = signal<Category | null>(null);
-  // Số sản phẩm bị ảnh hưởng từ máy chủ; null = chưa rõ, không suy diễn 0.
-  readonly affectedProductCount = signal<number | null>(null);
-  readonly previewLoading = signal<boolean>(false);
-  private replaceSearchTimer?: ReturnType<typeof setTimeout>;
-  private replaceRequestSeq = 0;
-  readonly replacePageSize = 20;
-  readonly replaceTotalPages = computed(() =>
-    Math.max(1, Math.ceil(this.replaceTotal() / this.replacePageSize)));
-
-  // Modal Xóa an toàn
-  readonly isDeleteModalOpen = signal<boolean>(false);
-  readonly selectedCategory = signal<Category | null>(null);
-  readonly isDeleting = signal<boolean>(false);
-
-  // Cache lazy load event để trigger lại query khi filter/search thay đổi
-  private lastLazyEvent: TableLazyLoadEvent | null = null;
-
-  // Inline metrics strip
-  readonly activeCount = computed(
-    () => this.categories().filter((c) => c.status === 'ACTIVE').length,
-  );
-  readonly inactiveCount = computed(
-    () => this.categories().filter((c) => c.status === 'INACTIVE').length,
-  );
-
-  private listRequest?: Subscription;
   constructor() {
+    this.watchLoadRequests();
+    this.watchDetailRequests();
+    this.watchChildRequests();
+    this.watchCopyProductRequests();
+    this.watchReplaceDataRequests();
+    // Đổi WorkingContext (kể cả F5 nạp lại quyền): reset toàn bộ trạng
+    // thái trang rồi nạp lại theo context mới; chưa sẵn sàng thì dọn
+    // dữ liệu cũ, không hiện Category của context trước.
     effect(() => {
-      this.storeContextService.currentStoreId();
+      const workspace = this.workspace();
       const ready = this.authorization.ready();
+      const key = ready && workspace ? workspace.type + ':' + workspace.id : '';
       untracked(() => {
-        if (!ready) {
-          this.listRequest?.unsubscribe();
-          this.treeRequest?.unsubscribe();
-          this.tree.set([]);
-          this.categories.set([]);
-          return;
-        }
-        this.selectedScope.set(
-          'MERCHANT',
-        );
-        if (this.lastLazyEvent) {
-          this.lastLazyEvent = { ...this.lastLazyEvent, first: 0 };
-        }
-        this.loadData();
+        if (key === this.lastWorkspaceKey) return;
+        this.lastWorkspaceKey = key;
+        this.resetForContextChange();
+        if (!key || !workspace) return;
+        if (workspace.type === 'GROUP') this.childRequests.next(workspace);
+        this.load();
       });
     });
   }
 
-  ngOnInit(): void {
-    // Context changes trigger the first load.
+  /** Tải danh sách; keepNotice giữ banner thành công sau khi lưu. */
+  load(keepNotice = false): void {
+    this.loadRequests.next({ keepNotice });
+  }
+
+  /** Đổi tab nguồn: đóng modal, hủy nạp đa trang, reset lọc/trang. */
+  selectTab(source: CategorySource): void {
+    if (this.sourceTab() === source) return;
+    this.sourceTab.set(source);
+    this.applyFilters();
+  }
+
+  submitSearch(): void {
+    this.applyFilters();
+  }
+
+  selectStatus(status: '' | CategoryStatusValue): void {
+    if (this.statusFilter() === status) return;
+    this.statusFilter.set(status);
+    this.applyFilters();
+  }
+
+  /** GROUP chọn Merchant con để lọc; rỗng = chưa chọn (không tự chọn). */
+  selectChildMerchant(merchantId: string): void {
+    if (this.childMerchantId() === merchantId) return;
+    this.childMerchantId.set(merchantId);
+    this.applyFilters();
+  }
+
+  retryChildMerchants(): void {
+    const workspace = this.workspace();
+    if (workspace?.type === 'GROUP') this.childRequests.next(workspace);
   }
 
   /**
-   * Chuyển đổi chế độ xem: Bảng phẳng vs Cây phân cấp
+   * Đổi tab/lọc/Merchant con (guard 5.3.1): đóng modal, hủy nạp chi
+   * tiết/đa trang và mutation đang chờ phía FE, reset page/error,
+   * không kẹt saving. Hủy HTTP phía FE không hủy transaction Backend
+   * nếu request đã tới nơi; danh sách nạp lại phản ánh trạng thái thật.
    */
-  toggleViewMode(mode: 'TABLE' | 'TREE'): void {
-    this.viewMode.set('TABLE');
+  private applyFilters(): void {
+    this.closeAllModals();
+    this.page.set(0);
+    this.error.set('');
+    this.load();
+  }
+
+  private resetForContextChange(): void {
+    this.closeAllModals();
+    this.childRequests.next(null);
+    this.childMerchantId.set('');
+    this.childMerchants.set([]);
+    this.childMerchantsLoading.set(false);
+    this.childMerchantsError.set('');
+    this.searchText = '';
+    this.statusFilter.set('');
+    this.page.set(0);
+    this.rows.set([]);
+    this.total.set(0);
+    this.loaded.set(false);
+    this.error.set('');
+    this.notice.set('');
+  }
+
+  private closeAllModals(): void {
+    this.cancelMutations.next();
+    this.detailRequests.next(null);
+    this.copyProductRequests.next(null);
+    this.replaceDataRequests.next(null);
+    this.editorOpen.set(false);
+    this.copyOpen.set(false);
+    this.replaceOpen.set(false);
+    this.statusOpen.set(false);
+    this.editing.set(null);
+    this.copySource.set(null);
+    this.replaceTarget.set(null);
+    this.statusTarget.set(null);
+    this.saving.set(false);
+    this.detailLoading.set(false);
+    this.copyProductsLoading.set(false);
+    this.previewLoading.set(false);
+    this.replacementOptionsLoading.set(false);
+    this.formError.set('');
+    this.copyError.set('');
+    this.replaceError.set('');
+    this.statusError.set('');
   }
 
   /**
-   * Xử lý sự kiện Lazy Load phát ra từ PrimeNG p-table
+   * Luồng tải danh sách: switchMap hủy request cũ nên response về
+   * muộn không đổ dữ liệu của tab/lọc/context cũ; catchError trong
+   * switchMap để một lỗi không giết luồng. Chụp tab/lọc/workspace tại
+   * thời điểm phát request; keepNotice không bị tap() xóa banner.
+   * GROUP tab doanh nghiệp chưa chọn Merchant con thì không gọi list.
+   */
+  private watchLoadRequests(): void {
+    this.loadRequests.pipe(
+      tap(({ keepNotice }) => {
+        this.loading.set(true);
+        this.error.set('');
+        if (!keepNotice) this.notice.set('');
+      }),
+      switchMap(({ keepNotice }) => {
+        const workspace = this.workspace();
+        const request = {
+          keyword: this.searchText,
+          status: this.statusFilter(),
+          source: this.sourceTab(),
+          merchantId: this.isGroup() ? this.childMerchantId() || undefined : undefined,
+          page: this.page(),
+          size: this.size(),
+          keepNotice,
+        };
+        if (!workspace || !this.authorization.ready() || this.needsChildMerchant()) {
+          return of({
+            page: null as MerchantCategoryPage<MerchantCategoryItem> | null,
+            error: null as unknown,
+            skipped: true,
+          });
+        }
+        return this.api.list(workspace, request).pipe(
+          map((page) => ({
+            page: page as MerchantCategoryPage<MerchantCategoryItem> | null,
+            error: null as unknown,
+            skipped: false,
+          })),
+          catchError((error) => of({
+            page: null as MerchantCategoryPage<MerchantCategoryItem> | null,
+            error,
+            skipped: false,
+          })),
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({ page, error, skipped }) => {
+      this.loading.set(false);
+      if (skipped) {
+        this.rows.set([]);
+        this.total.set(0);
+        this.loaded.set(false);
+        return;
+      }
+      if (error !== null || page === null) {
+        if (error !== null) this.error.set(describeMerchantCategoryError(error));
+        return;
+      }
+      this.rows.set(page.rows);
+      this.total.set(page.total);
+      this.loaded.set(true);
+    });
+  }
+
+  /** Nạp Merchant con của GROUP đa trang; lỗi hiện kèm nút thử lại. */
+  private watchChildRequests(): void {
+    this.childRequests.pipe(
+      tap((workspace) => {
+        this.childMerchantsLoading.set(workspace !== null);
+        if (workspace !== null) this.childMerchantsError.set('');
+      }),
+      switchMap((workspace) => {
+        if (workspace === null) return EMPTY;
+        return collectAllPages(
+          (page) => this.api.childMerchants(workspace, page, 100)
+            .pipe(map((result) => ({ rows: [...result.rows], total: result.total }))),
+          (target) => target.id,
+        ).pipe(
+          map((rows) => ({ rows: rows as readonly WorkspaceTarget[] | null, error: null as unknown })),
+          catchError((error) => of({ rows: null as readonly WorkspaceTarget[] | null, error })),
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({ rows, error }) => {
+      this.childMerchantsLoading.set(false);
+      if (error !== null || rows === null) {
+        this.childMerchantsError.set(
+          'Không tải được danh sách doanh nghiệp con. ' + describeMerchantCategoryError(error));
+        return;
+      }
+      this.childMerchants.set(rows);
+    });
+  }
+
+  /**
+   * Nạp chi tiết mới nhất trước khi mở modal để expectedVersion đúng
+   * và cờ Backend còn hiệu lực; switchMap hủy lần nạp trước, đổi
+   * context/tab/lọc phát null để hủy hẳn.
+   */
+  private watchDetailRequests(): void {
+    this.detailRequests.pipe(
+      tap((request) => {
+        this.detailLoading.set(request !== null);
+        if (request !== null) this.error.set('');
+      }),
+      switchMap((request) => {
+        if (request === null) return EMPTY;
+        const merchantId = request.workspace.type === 'GROUP'
+          ? this.childMerchantId() || undefined
+          : undefined;
+        return this.api.detail(request.workspace, request.categoryId, merchantId).pipe(
+          map((item) => ({ request, item: item as MerchantCategoryItem | null, error: null as unknown })),
+          catchError((error) => of({ request, item: null as MerchantCategoryItem | null, error })),
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({ request, item, error }) => {
+      this.detailLoading.set(false);
+      if (error !== null || item === null) {
+        this.error.set(describeMerchantCategoryError(error));
+        return;
+      }
+      if (request.mode === 'edit') {
+        this.editing.set(item);
+        this.formCode = item.code;
+        this.formName = item.name;
+        this.formActivityCode = item.activityCode ?? '';
+        this.formDescription = item.description ?? '';
+        this.formSortOrder = item.sortOrder;
+        this.formError.set('');
+        this.editorOpen.set(true);
+      } else if (request.mode === 'copy') {
+        this.copySource.set(item);
+        this.copyCode = '';
+        this.copyName = item.name;
+        this.copyActivityCode = item.activityCode ?? '';
+        this.copyDescription = item.description ?? '';
+        this.copySortOrder = item.sortOrder;
+        this.copyError.set('');
+        this.selectedProductIds.set(new Set());
+        this.copyProducts.set([]);
+        this.copyOpen.set(true);
+        this.copyProductRequests.next({
+          workspace: request.workspace,
+          categoryId: item.categoryId,
+        });
+      } else if (request.mode === 'replace') {
+        this.replaceTarget.set(item);
+        this.replacementId.set('');
+        this.reason.set('');
+        this.replaceError.set('');
+        this.preview.set(null);
+        this.replacementOptions.set([]);
+        this.replaceOpen.set(true);
+        this.replaceDataRequests.next({
+          workspace: request.workspace,
+          categoryId: item.categoryId,
+        });
+      } else {
+        this.statusTarget.set(item);
+        this.reason.set('');
+        this.statusError.set('');
+        this.statusOpen.set(true);
+      }
+    });
+  }
+
+  /**
+   * Nạp đa trang sản phẩm của Category nguồn cho modal copy (guard
+   * 5.3.2): collectAllPages dừng khi trang rỗng/đủ tổng, khử trùng
+   * productId; nạp dở/lỗi thì khóa nút Lưu kèm nút thử lại, không
+   * cho lưu với danh sách chọn thiếu.
+   */
+  private watchCopyProductRequests(): void {
+    this.copyProductRequests.pipe(
+      tap((request) => {
+        this.copyProductsLoading.set(request !== null);
+        if (request !== null) this.copyProductsError.set('');
+      }),
+      switchMap((request) => {
+        if (request === null) return EMPTY;
+        return collectAllPages(
+          (page) => this.api.productsOfCategory(
+            request.workspace, request.categoryId, page, 100)
+            .pipe(map((result) => ({ rows: [...result.rows], total: result.total }))),
+          (product) => product.productId,
+        ).pipe(
+          map((rows) => ({ rows: rows as readonly CategoryProductOption[] | null, error: null as unknown })),
+          catchError((error) => of({ rows: null as readonly CategoryProductOption[] | null, error })),
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({ rows, error }) => {
+      this.copyProductsLoading.set(false);
+      if (error !== null || rows === null) {
+        this.copyProductsError.set(
+          'Chưa nạp đủ sản phẩm của danh mục nguồn nên chưa lưu được. '
+          + describeMerchantCategoryError(error));
+        return;
+      }
+      this.copyProducts.set(rows);
+    });
+  }
+
+  retryCopyProducts(): void {
+    const workspace = this.workspace();
+    const source = this.copySource();
+    if (workspace && source) {
+      this.copyProductRequests.next({ workspace, categoryId: source.categoryId });
+    }
+  }
+
+  /**
+   * Nạp xem trước + đích thay thế (SYSTEM ACTIVE dùng trực tiếp và
+   * Category riêng ACTIVE của Merchant, khác nguồn) đa trang; lỗi
+   * nạp đích khóa nút xác nhận kèm thử lại (guard 5.3.2).
+   */
+  private watchReplaceDataRequests(): void {
+    this.replaceDataRequests.pipe(
+      tap((request) => {
+        this.previewLoading.set(request !== null);
+        this.replacementOptionsLoading.set(request !== null);
+        if (request !== null) {
+          this.replaceError.set('');
+          this.replacementOptionsError.set('');
+        }
+      }),
+      switchMap((request) => {
+        if (request === null) return EMPTY;
+        const options = (source: CategorySource) => collectAllPages(
+          (page) => this.api.list(request.workspace, {
+            keyword: '',
+            status: 'ACTIVE',
+            source,
+            page,
+            size: 100,
+          }).pipe(map((result) => ({ rows: [...result.rows], total: result.total }))),
+          (item) => item.categoryId,
+        );
+        return this.api.replacementPreview(request.workspace, request.categoryId).pipe(
+          switchMap((preview) => options('SYSTEM').pipe(
+            switchMap((system) => options('MERCHANT').pipe(
+              map((own) => ({
+                preview: preview as CategoryReplacementPreview | null,
+                rows: [...system, ...own]
+                  .filter((item) => item.categoryId !== request.categoryId)
+                  as readonly MerchantCategoryItem[] | null,
+                error: null as unknown,
+              })),
+            )),
+          )),
+          catchError((error) => of({
+            preview: null as CategoryReplacementPreview | null,
+            rows: null as readonly MerchantCategoryItem[] | null,
+            error,
+          })),
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({ preview, rows, error }) => {
+      this.previewLoading.set(false);
+      this.replacementOptionsLoading.set(false);
+      if (error !== null || preview === null || rows === null) {
+        this.replacementOptionsError.set(
+          'Chưa nạp đủ dữ liệu thay thế nên chưa xác nhận được. '
+          + describeMerchantCategoryError(error));
+        return;
+      }
+      this.preview.set(preview);
+      this.replacementOptions.set(rows);
+    });
+  }
+
+  retryReplaceData(): void {
+    const workspace = this.workspace();
+    const target = this.replaceTarget();
+    if (workspace && target) {
+      this.replaceDataRequests.next({ workspace, categoryId: target.categoryId });
+    }
+  }
+
+  /**
+   * p-table lazy load (guard 5.3.3): chặn size <= 0 và bắn đúp khi
+   * page/size chưa đổi; [first]="page() * size()" đồng bộ phân trang.
    */
   onLazyLoad(event: TableLazyLoadEvent): void {
-    this.lastLazyEvent = event;
-    this.loadData(event);
+    const size = event.rows ?? this.size();
+    if (!Number.isFinite(size) || size <= 0) return;
+    const page = Math.floor((event.first ?? 0) / size);
+    if (page === this.page() && size === this.size()) return;
+    this.page.set(page);
+    this.size.set(size);
+    this.load();
   }
 
-  /**
-   * Tải dữ liệu phân trang từ backend qua PrimeTableAdapter hỗ trợ 3 Scope
-   */
-  loadData(event?: TableLazyLoadEvent | null): void {
-    this.listRequest?.unsubscribe();
-    this.categories.set([]);
-    this.totalRecords.set(0);
-    const lazyEvent = event || this.lastLazyEvent || { first: 0, rows: this.pageSize() };
-    this.lastLazyEvent = lazyEvent;
-
-    const customFilters =
-      this.selectedFilter() !== 'ALL' ? { status: this.selectedFilter() } : undefined;
-
-    const query = PrimeTableAdapter.toPageQuery(
-      lazyEvent,
-      this.searchQuery(),
-      customFilters,
-    );
-
-    this.isLoading.set(true);
-    this.errorMessage.set(null);
-
-    this.listRequest = this.categoryService
-      .getCategoriesPaged(query, {
-        view: 'MERCHANT',
-        storeId: this.storeContextService.currentStoreId() || undefined,
-        purpose: this.selectedPurpose(),
-        includeEmpty: this.includeEmpty(),
-      })
-      .pipe(
-        finalize(() => this.isLoading.set(false)),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe({
-        next: (pageResult) => {
-          this.categories.set(pageResult.items);
-          this.totalRecords.set(pageResult.totalElements);
-        },
-        error: (err: unknown) => {
-          this.logger.error('Lỗi khi tải danh sách danh mục từ backend:', err);
-          this.errorMessage.set(
-            this.categoryErrorMessage(err, 'Không tải được danh mục. Vui lòng thử lại.'),
-          );
-        },
-      });
+  /** Mở modal tạo mới: chỉ MERCHANT đủ quyền, mã không SYS_. */
+  openCreate(): void {
+    if (!this.canCreate() || this.saving() || this.detailLoading()) return;
+    this.editing.set(null);
+    this.formCode = '';
+    this.formName = '';
+    this.formActivityCode = '';
+    this.formDescription = '';
+    this.formSortOrder = 0;
+    this.formError.set('');
+    this.editorOpen.set(true);
   }
 
-  loadTree(): void {
-    this.treeRequest?.unsubscribe();
-    this.tree.set([]);
-    this.treeError.set(null);
-    if (this.viewMode() !== 'TREE' || !this.authorization.ready()) return;
-
-    const scope = this.selectedScope();
-    const storeId = this.storeContextService.currentStoreId();
-    if (scope === 'STORE' && !storeId) return;
-    const request: Observable<CategoryTreeItem[]> = scope === 'STORE' && storeId
-      ? this.categoryService.getStoreCategoryTree(storeId)
-      : this.categoryService.getCategoryTreeFromBackend(undefined, scope);
-    this.treeLoading.set(true);
-    this.treeRequest = request
-      .pipe(finalize(() => this.treeLoading.set(false)), takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (tree) => this.tree.set(tree),
-        error: (err) => this.treeError.set(
-          err?.status === 404 && scope === 'STORE'
-            ? 'Backend hiện chưa có API cây cửa hàng. Hãy tải bản backend đã cập nhật.'
-            : err?.error?.message || 'Không thể tải cây danh mục.',
-        ),
-      });
+  /** Sửa metadata: chỉ khi cờ editable Backend cho phép. */
+  openEdit(item: MerchantCategoryItem): void {
+    const workspace = this.workspace();
+    if (!workspace || !item.editable || this.saving() || this.detailLoading()) return;
+    this.detailRequests.next({ workspace, categoryId: item.categoryId, mode: 'edit' });
   }
 
-  onScopeChange(scope: CategoryView): void {
-    if ((scope === 'MERCHANT' || scope === 'SYSTEM') && !this.authorization.isOwner()) return;
-    if (scope === 'MERCHANT') this.storeContextService.selectMerchantScope();
-    if (scope === 'STORE' && !this.storeContextService.currentStoreId()) return;
-    this.selectedScope.set('MERCHANT');
-    if (this.lastLazyEvent) {
-      this.lastLazyEvent = { ...this.lastLazyEvent, first: 0 };
+  /** Tùy chỉnh bản sao: chỉ khi cờ copyable (SYSTEM ACTIVE ở MERCHANT). */
+  openCopy(item: MerchantCategoryItem): void {
+    const workspace = this.workspace();
+    if (!workspace || !item.copyable || this.saving() || this.detailLoading()) return;
+    this.detailRequests.next({ workspace, categoryId: item.categoryId, mode: 'copy' });
+  }
+
+  /** Ngưng dùng & thay thế: Category riêng đang hoạt động, cờ statusEditable. */
+  openReplace(item: MerchantCategoryItem): void {
+    const workspace = this.workspace();
+    if (!workspace || !item.statusEditable || item.status !== 'ACTIVE'
+      || this.saving() || this.detailLoading()) return;
+    this.detailRequests.next({ workspace, categoryId: item.categoryId, mode: 'replace' });
+  }
+
+  /** Kích hoạt lại Category riêng đã ngưng, cờ statusEditable. */
+  openStatus(item: MerchantCategoryItem): void {
+    const workspace = this.workspace();
+    if (!workspace || !item.statusEditable || item.status === 'ACTIVE'
+      || this.saving() || this.detailLoading()) return;
+    this.detailRequests.next({ workspace, categoryId: item.categoryId, mode: 'status' });
+  }
+
+  onEditorVisibleChange(visible: boolean): void {
+    if (!visible && this.saving()) return;
+    this.editorOpen.set(visible);
+  }
+
+  onCopyVisibleChange(visible: boolean): void {
+    if (!visible && this.saving()) return;
+    if (!visible) this.copyProductRequests.next(null);
+    this.copyOpen.set(visible);
+  }
+
+  onReplaceVisibleChange(visible: boolean): void {
+    if (!visible && this.saving()) return;
+    if (!visible) this.replaceDataRequests.next(null);
+    this.replaceOpen.set(visible);
+  }
+
+  onStatusVisibleChange(visible: boolean): void {
+    if (!visible && this.saving()) return;
+    this.statusOpen.set(visible);
+  }
+
+  toggleProduct(productId: string, checked: boolean): void {
+    const next = new Set(this.selectedProductIds());
+    if (checked) next.add(productId);
+    else next.delete(productId);
+    this.selectedProductIds.set(next);
+  }
+
+  isProductSelected(productId: string): boolean {
+    return this.selectedProductIds().has(productId);
+  }
+
+  /** Lưu modal tạo/sửa; lỗi giữ nguyên modal và dữ liệu đã nhập. */
+  save(): void {
+    const workspace = this.workspace();
+    if (!workspace || !this.canWriteContext() || this.saving()) return;
+    const editing = this.editing();
+    const invalid = validateMerchantCategoryForm({
+      creating: editing === null,
+      code: this.formCode,
+      name: this.formName,
+      activityCode: this.formActivityCode,
+      sortOrder: this.formSortOrder,
+    });
+    if (invalid) {
+      this.formError.set(invalid);
+      return;
     }
-    this.loadData();
-  }
-
-  onStoreChange(storeId: string): void {
-    this.storeContextService.setCurrentStore(storeId);
-    if (this.lastLazyEvent) {
-      this.lastLazyEvent = { ...this.lastLazyEvent, first: 0 };
-    }
-    this.loadData();
-  }
-
-  getStoreName(storeId?: string): string {
-    if (!storeId) return 'Tất cả chi nhánh';
-    const found = this.storeContextService.stores().find((s) => (s.storeId || s.id) === storeId);
-    return found?.storeName || found?.name || storeId;
-  }
-
-  onPurposeChange(purpose: CategoryPurpose): void {
-    this.selectedPurpose.set(purpose);
-    if (this.lastLazyEvent) {
-      this.lastLazyEvent = { ...this.lastLazyEvent, first: 0 };
-    }
-    this.loadData();
-  }
-
-  onIncludeEmptyChange(include: boolean): void {
-    this.includeEmpty.set(include);
-    if (this.lastLazyEvent) {
-      this.lastLazyEvent = { ...this.lastLazyEvent, first: 0 };
-    }
-    this.loadData();
-  }
-
-  onSearch(query: string): void {
-    this.searchQuery.set(query);
-    if (this.lastLazyEvent) {
-      this.lastLazyEvent = { ...this.lastLazyEvent, first: 0 };
-    }
-    this.loadData();
-  }
-
-  onFilterChange(status: 'ALL' | 'ACTIVE' | 'INACTIVE'): void {
-    this.selectedFilter.set(status);
-    if (this.lastLazyEvent) {
-      this.lastLazyEvent = { ...this.lastLazyEvent, first: 0 };
-    }
-    this.loadData();
-  }
-
-  openCreateModal(): void {
-    if (!this.authorization.can('CATEGORY_CREATE') && !this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
-    this.selectedCategoryForEdit.set(null);
-    this.showCreateEditModal.set(true);
-  }
-
-  openEditModal(category: Category): void {
-    if (!this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
-    if (category.scope === 'SYSTEM') return;
-    if (category.storeId && category.storeId !== this.storeContextService.currentStoreId()) return;
-    this.selectedCategoryForEdit.set(category);
-    this.showCreateEditModal.set(true);
-  }
-
-  closeCreateEditModal(): void {
-    this.showCreateEditModal.set(false);
-    this.selectedCategoryForEdit.set(null);
-  }
-
-  openAdoptModal(category?: Category): void {
-    if (!category || category.scope !== 'SYSTEM' || category.status !== 'ACTIVE') return;
-    if (!this.authorization.can(this.permissions.CATEGORY.ADOPTION) && !this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
-    this.selectedCategoryForAdopt.set(category);
-    this.showAdoptModal.set(true);
-  }
-
-  closeAdoptModal(): void {
-    this.showAdoptModal.set(false);
-    this.selectedCategoryForAdopt.set(null);
-  }
-
-  confirmInitialCategory(): void {
-    const category = this.selectedCategoryForAdopt();
-    if (!category || category.scope !== 'SYSTEM' || category.status !== 'ACTIVE' || this.isSubmitting()) return;
-    if (!this.authorization.can(this.permissions.CATEGORY.ADOPTION) && !this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
-    this.isSubmitting.set(true);
-    this.categoryService.useInitialCategory(String(category.id)).pipe(
-      finalize(() => this.isSubmitting.set(false)), takeUntilDestroyed(this.destroyRef),
+    const payload = {
+      code: editing ? editing.code : this.formCode.trim().toUpperCase(),
+      activityCode: this.formActivityCode.trim(),
+      name: this.formName.trim(),
+      description: this.formDescription.trim(),
+      sortOrder: this.formSortOrder ?? 0,
+      ...(editing ? { expectedVersion: editing.version } : {}),
+    };
+    const request: Observable<MerchantCategoryItem> = editing
+      ? this.api.update(workspace, editing.categoryId, payload)
+      : this.api.create(workspace, payload);
+    this.saving.set(true);
+    this.formError.set('');
+    request.pipe(
+      takeUntil(this.cancelMutations),
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.saving.set(false)),
     ).subscribe({
-      next: () => { this.closeAdoptModal(); this.notificationService.success('Đã tiếp nhận danh mục hệ thống.'); this.loadData(); },
-      error: (err) => this.notificationService.error(this.categoryErrorMessage(err, 'Không thể tiếp nhận danh mục.')),
+      next: (item) => {
+        this.editorOpen.set(false);
+        this.editing.set(null);
+        this.notice.set(editing
+          ? 'Đã lưu danh mục ' + item.name + ' (' + item.code + ').'
+          : 'Đã tạo danh mục ' + item.name + ' (' + item.code + ').');
+        this.load(true);
+      },
+      error: (e) => this.formError.set(describeMerchantCategoryError(e)),
     });
   }
 
-  onAdoptionComplete(): void {
-    this.loadData();
-  }
-
-  onSaveCategory(payload: CategoryRequest): void {
-    const currentCat = this.selectedCategoryForEdit();
-    if (!this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)
-      && (currentCat || !this.authorization.can('CATEGORY_CREATE'))) return;
-    this.isSubmitting.set(true);
-
-    if (currentCat) {
-      const version = currentCat.version;
-      if (version == null) {
-        this.isSubmitting.set(false);
-        this.notificationService.error('Thiếu phiên bản danh mục. Vui lòng tải lại.');
-        return;
-      }
-
-      const parentId = payload.parentCategoryId == null ? null : String(payload.parentCategoryId);
-      const parentChanged = parentId !== (currentCat.parentCategoryId == null
-        ? null : String(currentCat.parentCategoryId));
-      // Mọi trường modal cho sửa đều phải được so sánh và gửi đi; trước đây
-      // status/code/activityCode bị bỏ qua âm thầm (đổi trạng thái đóng modal
-      // như đã lưu nhưng backend không nhận được gì).
-      const detailsChanged = payload.name !== currentCat.name
-        || (payload.description ?? '') !== (currentCat.description ?? '')
-        || (payload.code ?? '') !== (currentCat.code ?? '')
-        || (payload.activityCode ?? '') !== (currentCat.activityCode ?? '')
-        || (payload.status ?? currentCat.status ?? 'ACTIVE') !== (currentCat.status ?? 'ACTIVE');
-      const updateDetails = (expectedVersion: number) => this.categoryService.updateCategory(
-        currentCat.id, {
-          name: payload.name,
-          description: payload.description,
-          code: payload.code ?? null,
-          activityCode: payload.activityCode,
-          status: payload.status,
-          expectedVersion,
-        },
-      );
-      let parentSaved = false;
-      let save: Observable<Category>;
-      if (parentChanged) {
-        save = this.categoryService.reparentCategory(String(currentCat.id), parentId, version).pipe(
-          tap(() => { parentSaved = true; }),
-          switchMap((updated) => {
-            if (!detailsChanged) return of(updated);
-            if (updated.version == null) {
-              return throwError(() => new Error('Thiếu phiên bản sau khi đổi danh mục cha.'));
-            }
-            return updateDetails(updated.version);
-          }),
-        );
-      } else if (detailsChanged) {
-        save = updateDetails(version);
-      } else {
-        this.isSubmitting.set(false);
-        this.closeCreateEditModal();
-        return;
-      }
-      save
-        .pipe(
-          finalize(() => this.isSubmitting.set(false)),
-          takeUntilDestroyed(this.destroyRef),
-        )
-        .subscribe({
-          next: () => {
-            this.notificationService.success('Cập nhật danh mục thành công.');
-            this.closeCreateEditModal();
-            this.loadData();
-          },
-          error: (err: any) => {
-            this.logger.error('Lỗi khi cập nhật danh mục:', err);
-            const msg = this.categoryErrorMessage(err, 'Không thể cập nhật danh mục.');
-            if (parentSaved) {
-              this.closeCreateEditModal();
-              this.loadData();
-              this.notificationService.error('Đã đổi danh mục cha. Chưa lưu nội dung: ' + msg);
-              return;
-            }
-            this.notificationService.error(msg);
-          },
-        });
-    } else {
-      this.categoryService
-        .createCategory(payload)
-        .pipe(
-          finalize(() => this.isSubmitting.set(false)),
-          takeUntilDestroyed(this.destroyRef),
-        )
-        .subscribe({
-          next: () => {
-            this.notificationService.success('Thêm mới danh mục thành công.');
-            this.closeCreateEditModal();
-            this.loadData();
-          },
-          error: (err: any) => {
-            this.logger.error('Lỗi khi tạo danh mục:', err);
-            const msg = err?.message || 'Không thể tạo danh mục. Vui lòng thử lại.';
-            this.notificationService.error(msg);
-          },
-        });
+  /**
+   * Xác nhận tùy chỉnh bản sao: mã mới không SYS_, chỉ chuyển sản
+   * phẩm đã chọn; nạp sản phẩm chưa đủ thì khóa lưu (guard 5.3.2).
+   */
+  confirmCopy(): void {
+    const workspace = this.workspace();
+    const source = this.copySource();
+    if (!workspace || !source || !source.copyable || this.saving()
+      || this.copyProductsLoading() || this.copyProductsError()) return;
+    const invalid = validateMerchantCategoryForm({
+      creating: true,
+      code: this.copyCode,
+      name: this.copyName,
+      activityCode: this.copyActivityCode,
+      sortOrder: this.copySortOrder,
+    });
+    if (invalid) {
+      this.copyError.set(invalid);
+      return;
     }
+    const payload: CategoryCopyCustomizePayload = {
+      code: this.copyCode.trim().toUpperCase(),
+      name: this.copyName.trim(),
+      description: this.copyDescription.trim(),
+      activityCode: this.copyActivityCode.trim(),
+      sortOrder: this.copySortOrder ?? 0,
+      productIds: [...this.selectedProductIds()],
+    };
+    this.saving.set(true);
+    this.copyError.set('');
+    this.api.copyCustomize(workspace, source.categoryId, payload).pipe(
+      takeUntil(this.cancelMutations),
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.saving.set(false)),
+    ).subscribe({
+      next: (item) => {
+        this.copyOpen.set(false);
+        this.copySource.set(null);
+        this.notice.set(
+          'Đã tạo bản sao ' + item.name + ' (' + item.code + '), chuyển '
+          + (item.movedProductCount ?? 0) + ' sản phẩm. Danh mục hệ thống gốc không đổi.');
+        this.load(true);
+      },
+      error: (e) => this.copyError.set(describeMerchantCategoryError(e)),
+    });
   }
 
-  openReplaceModal(category: Category): void {
-    if (!this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
-    if (category.scope === 'SYSTEM') return;
-    this.categoryToReplace.set(category);
-    this.replacementId.set('');
-    this.selectedReplacement.set(null);
-    this.replaceError.set(null);
-    this.replacementOptions.set([]);
-    this.replaceSearch.set('');
-    this.replacePage.set(0);
-    this.replaceTotal.set(0);
-    this.affectedProductCount.set(null);
-    this.showReplaceModal.set(true);
-    this.loadReplacementOptions(0);
-    this.loadReplacementPreview(category);
-  }
-
-  /** Nạp một trang danh mục thay thế theo từ khóa; máy chủ phân trang/tìm kiếm. */
-  loadReplacementOptions(page: number): void {
-    const target = this.categoryToReplace();
-    if (!target) return;
-    const seq = ++this.replaceRequestSeq;
-    this.replaceLoading.set(true);
-    this.categoryService
-      .getCategoriesPaged(
-        { page, size: this.replacePageSize, search: this.replaceSearch().trim() || undefined },
-        { view: 'MERCHANT' },
-      )
-      .pipe(finalize(() => { if (seq === this.replaceRequestSeq) this.replaceLoading.set(false); }),
-        takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (result) => {
-          if (seq !== this.replaceRequestSeq) return;
-          this.replacePage.set(page);
-          this.replaceTotal.set(result.totalElements);
-          this.replacementOptions.set(
-            result.items.filter((c) => c.status === 'ACTIVE' && c.scope !== 'SYSTEM'
-              && String(c.id) !== String(target.id)),
-          );
-        },
-        error: () => {
-          if (seq === this.replaceRequestSeq) {
-            this.replaceError.set('Không thể tải danh sách danh mục thay thế.');
-          }
-        },
-      });
-  }
-
-  onReplaceSearch(value: string): void {
-    this.replaceSearch.set(value);
-    clearTimeout(this.replaceSearchTimer);
-    this.replaceSearchTimer = setTimeout(() => this.loadReplacementOptions(0), 300);
-  }
-
-  onReplacePage(delta: number): void {
-    const next = this.replacePage() + delta;
-    if (next < 0 || next >= this.replaceTotalPages() || this.replaceLoading()) return;
-    this.loadReplacementOptions(next);
-  }
-
-  selectReplacement(option: Category): void {
-    this.replacementId.set(String(option.id));
-    this.selectedReplacement.set(option);
-  }
-
-  private loadReplacementPreview(category: Category): void {
-    this.previewLoading.set(true);
-    this.categoryService
-      .getReplacementPreview(category.id)
-      .pipe(finalize(() => this.previewLoading.set(false)), takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (preview) => {
-          if (String(this.categoryToReplace()?.id) === String(category.id)) {
-            this.affectedProductCount.set(preview.affectedProductCount);
-          }
-        },
-        // Lỗi xem trước không chặn thao tác; số lượng hiển thị là chưa rõ.
-        error: () => this.affectedProductCount.set(null),
-      });
-  }
-
-  closeReplaceModal(): void {
-    if (this.isReplacing()) return;
-    clearTimeout(this.replaceSearchTimer);
-    this.replaceRequestSeq++;
-    this.showReplaceModal.set(false);
-    this.categoryToReplace.set(null);
-    this.replacementId.set('');
-    this.selectedReplacement.set(null);
-    this.affectedProductCount.set(null);
-  }
-
-  onConfirmReplace(): void {
-    if (!this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
-    const category = this.categoryToReplace();
-    const replacementId = this.replacementId();
-    if (!category || !replacementId || this.isReplacing()) return;
-    this.isReplacing.set(true);
-    this.replaceError.set(null);
-    this.categoryService
-      .replaceAndInactivateCategory(category.id, replacementId)
-      .pipe(finalize(() => this.isReplacing.set(false)), takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (moved) => {
-          this.notificationService.success(
-            `Đã chuyển ${moved} sản phẩm và ngừng kích hoạt danh mục "${category.name}".`,
-          );
-          this.showReplaceModal.set(false);
-          this.categoryToReplace.set(null);
-          this.loadData();
-        },
-        error: (err: any) => {
-          this.logger.error('Lỗi khi thay thế danh mục:', err);
-          this.replaceError.set(err?.error?.message || err?.message
-            || 'Không thể thay thế danh mục. Vui lòng thử lại.');
-        },
-      });
-  }
-
-  openDeleteModal(category: Category): void {
-    if (!this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
-    this.selectedCategory.set(category);
-    this.isDeleteModalOpen.set(true);
-  }
-
-  closeDeleteModal(): void {
-    this.isDeleteModalOpen.set(false);
-    this.selectedCategory.set(null);
-  }
-
-  // Backend trả mã lỗi nghiệp vụ thô; dịch sang hướng dẫn hành động được.
-  private categoryErrorMessage(err: any, fallback: string): string {
-    const raw = String(err?.error?.message || err?.error?.code || err?.message || '');
-    if (raw.includes('CATEGORY_VERSION_CONFLICT')) {
-      return 'Danh mục vừa được người khác cập nhật. Vui lòng tải lại danh sách rồi thử lại.';
+  /**
+   * Xác nhận ngưng + thay thế: totalCount > 0 bắt chọn đích ACTIVE;
+   * replacementCategoryId trim, rỗng gửi undefined (guard 5.3.5).
+   */
+  confirmReplace(): void {
+    const workspace = this.workspace();
+    const target = this.replaceTarget();
+    if (!workspace || !target || !this.canConfirmReplace()) return;
+    const invalidReason = validateMerchantCategoryReason(this.reason());
+    if (invalidReason) {
+      this.replaceError.set(invalidReason);
+      return;
     }
-    if (raw.includes('CATEGORY_HAS_PRODUCTS_USE_REPLACEMENT')) {
-      return 'Danh mục đang có sản phẩm nên không thể ngừng kích hoạt trực tiếp. '
-        + 'Hãy dùng chức năng thay thế danh mục để chuyển sản phẩm sang danh mục khác trước.';
+    if (this.replacementRequired() && !this.replacementId().trim()) {
+      this.replaceError.set(
+        'Danh mục còn ' + (this.preview()?.totalCount ?? 0)
+        + ' sản phẩm nên bắt buộc chọn danh mục thay thế đang hoạt động.');
+      return;
     }
-    if (err?.status === 403) return 'Không đủ quyền truy cập danh mục trong ngữ cảnh hiện tại (403). Kiểm tra quyền và phạm vi làm việc.';
-    if (err?.status === 401) return 'Phiên đăng nhập không còn hợp lệ (401).';
-    if (err?.status === 0) return 'Không thể kết nối đến máy chủ quản lý danh mục.';
-    return raw || fallback;
+    this.saving.set(true);
+    this.replaceError.set('');
+    this.api.replaceAndInactivate(
+      workspace,
+      target.categoryId,
+      this.replacementId().trim() || '',
+      target.version,
+      this.reason(),
+    ).pipe(
+      takeUntil(this.cancelMutations),
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.saving.set(false)),
+    ).subscribe({
+      next: (moved) => {
+        this.replaceOpen.set(false);
+        this.replaceTarget.set(null);
+        this.notice.set(
+          'Đã ngưng danh mục ' + target.name + ' và chuyển ' + moved + ' sản phẩm.');
+        this.load(true);
+      },
+      error: (e) => this.replaceError.set(describeMerchantCategoryError(e)),
+    });
   }
 
-  onConfirmDelete(): void {
-    if (!this.authorization.can(this.permissions.CATEGORY.MANAGEMENT)) return;
-    const category = this.selectedCategory();
-    if (!category) return;
-
-    this.isDeleting.set(true);
-    this.categoryService
-      .deleteCategory(category.id)
-      .pipe(
-        finalize(() => this.isDeleting.set(false)),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe({
-        next: (msg) => {
-          this.notificationService.success(msg || 'Đã ngừng kích hoạt danh mục.');
-          this.closeDeleteModal();
-          this.loadData();
-        },
-        error: (err: any) => {
-          this.logger.error('Lỗi khi ngừng kích hoạt danh mục:', err);
-          const msg = this.categoryErrorMessage(err, 'Không thể ngừng kích hoạt danh mục. Vui lòng thử lại.');
-          this.notificationService.error(msg);
-        },
-      });
+  /** Kích hoạt lại với reason tùy chọn; lỗi giữ nguyên modal. */
+  confirmStatus(): void {
+    const workspace = this.workspace();
+    const target = this.statusTarget();
+    if (!workspace || !target || this.saving()) return;
+    const invalidReason = validateMerchantCategoryReason(this.reason());
+    if (invalidReason) {
+      this.statusError.set(invalidReason);
+      return;
+    }
+    const nextStatus = this.nextStatus();
+    const reason = this.reason().trim();
+    this.saving.set(true);
+    this.statusError.set('');
+    this.api.changeStatus(workspace, target.categoryId, {
+      status: nextStatus,
+      ...(reason ? { reason } : {}),
+      expectedVersion: target.version,
+    }).pipe(
+      takeUntil(this.cancelMutations),
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.saving.set(false)),
+    ).subscribe({
+      next: (item) => {
+        this.statusOpen.set(false);
+        this.statusTarget.set(null);
+        this.reason.set('');
+        this.notice.set('Đã kích hoạt lại danh mục ' + item.name + ' (' + item.code + ').');
+        this.load(true);
+      },
+      error: (e) => this.statusError.set(describeMerchantCategoryError(e)),
+    });
   }
 }

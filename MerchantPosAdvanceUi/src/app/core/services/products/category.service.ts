@@ -29,6 +29,10 @@ export interface CategoryScopeQueryOptions {
   storeId?: string;
   purpose?: CategoryPurpose;
   includeEmpty?: boolean;
+  // Contract 2c: lọc nguồn/trạng thái/Merchant con (GROUP) phía Backend.
+  source?: 'SYSTEM' | 'MERCHANT';
+  status?: string;
+  merchantId?: string;
 }
 
 @Injectable({
@@ -73,7 +77,10 @@ export class CategoryService {
       code: cat.code || `CAT-${cat.id}`,
       name: cat.name || '',
       status: cat.status || 'ACTIVE',
-      productCount: typeof cat.productCount === 'number' ? cat.productCount : Number(cat.productCount || 0),
+      // Giữ null (GROUP tab SYSTEM chưa chọn Merchant con), không ép 0.
+      productCount: cat.productCount === null || cat.productCount === undefined
+        ? null
+        : Number(cat.productCount),
       sellableProductCount: typeof cat.sellableProductCount === 'number' ? cat.sellableProductCount : Number(cat.sellableProductCount || 0),
       purpose: cat.purpose || 'MANAGEMENT',
       view: cat.view || 'FULL_VIEW',
@@ -226,9 +233,8 @@ export class CategoryService {
    * Scope cây (Tree Scope): SINGLE, WITH_ANCESTORS, SUBTREE
    * Trạng thái đồng bộ (Sync): syncSubscription boolean
    */
-  public useInitialCategory(categoryId: string): Observable<unknown> {
-    return this.apiService.post<unknown>(`${this.baseUrl}/${encodeURIComponent(categoryId)}/use-initial`, {});
-  }
+  // Commit 6/7: caller /use-initial đã gỡ dứt điểm; mô hình adopt chấm
+  // dứt, thay bằng POST /{id}/copy-customize ở category-list.api.ts.
 
   public adoptForMerchant(sourceCategoryId: string, adoptionMode: CategoryAdoptionMode) {
     return this.blocked<{ adoptedCount: number; message: string }>('Category adoption for Merchant');
@@ -291,6 +297,9 @@ export class CategoryService {
     if (query.search && query.search.trim().length > 0) {
       params['keyword'] = query.search.trim();
     }
+    if (scopeOptions?.source) params['source'] = scopeOptions.source;
+    if (scopeOptions?.status) params['status'] = scopeOptions.status;
+    if (scopeOptions?.merchantId?.trim()) params['merchantId'] = scopeOptions.merchantId.trim();
     this.logger.debug(`CategoryService.getCategoriesPaged: Gọi ${endpoint}`, params);
 
     return this.apiService
@@ -410,11 +419,19 @@ export class CategoryService {
   /**
    * Xóa danh mục
    */
-  public deleteCategory(id: string | number): Observable<string> {
+  public deleteCategory(
+    id: string | number,
+    expectedVersion?: number,
+    reason?: string,
+  ): Observable<string> {
     const categoryId = String(id);
-    // Backend has no DELETE; deactivation is PATCH /{id}/inactive.
+    // Backend has no DELETE; deactivation is PATCH /{id}/inactive và
+    // expectedVersion bắt buộc (thiếu 400, lệch 409, contract 2c).
+    const body: Record<string, unknown> = { status: 'INACTIVE' };
+    if (expectedVersion !== undefined) body['expectedVersion'] = expectedVersion;
+    if (reason?.trim()) body['reason'] = reason.trim();
     return this.apiService
-      .patch<ApiResponse<string> | string>(`${this.baseUrl}/${encodeURIComponent(categoryId)}/inactive`, {})
+      .patch<ApiResponse<string> | string>(`${this.baseUrl}/${encodeURIComponent(categoryId)}/inactive`, body)
       .pipe(
         map((res) => {
           if (res && typeof res === 'object' && 'data' in res) {
@@ -432,9 +449,21 @@ export class CategoryService {
 
   public getReplacementPreview(
     id: string | number,
-  ): Observable<{ categoryId: string; affectedProductCount: number }> {
+  ): Observable<{
+    categoryId: string;
+    affectedProductCount: number;
+    activeCount: number;
+    inactiveCount: number;
+    totalCount: number;
+  }> {
     return this.apiService
-      .get<ApiResponse<{ categoryId: string; affectedProductCount: number }>>(
+      .get<ApiResponse<{
+        categoryId: string;
+        affectedProductCount: number;
+        activeCount: number;
+        inactiveCount: number;
+        totalCount: number;
+      }>>(
         `${this.baseUrl}/${encodeURIComponent(String(id))}/replacement-preview`,
       )
       .pipe(map((res) => {
@@ -442,6 +471,9 @@ export class CategoryService {
         return {
           categoryId: String(data.categoryId),
           affectedProductCount: Number(data.affectedProductCount || 0),
+          activeCount: Number(data.activeCount || 0),
+          inactiveCount: Number(data.inactiveCount || 0),
+          totalCount: Number(data.totalCount ?? data.affectedProductCount ?? 0),
         };
       }));
   }
@@ -454,12 +486,21 @@ export class CategoryService {
   public replaceAndInactivateCategory(
     id: string | number,
     replacementCategoryId: string | number,
+    expectedVersion?: number,
+    reason?: string,
   ): Observable<number> {
     const categoryId = String(id);
+    // expectedVersion bắt buộc ở Backend; replacementCategoryId trim,
+    // rỗng thành undefined, không bao giờ gửi chuỗi rỗng "".
+    const body: Record<string, unknown> = {};
+    const replacement = String(replacementCategoryId).trim() || undefined;
+    if (replacement) body['replacementCategoryId'] = replacement;
+    if (expectedVersion !== undefined) body['expectedVersion'] = expectedVersion;
+    if (reason?.trim()) body['reason'] = reason.trim();
     return this.apiService
       .post<ApiResponse<number> | number>(
         `${this.baseUrl}/${encodeURIComponent(categoryId)}/replace-and-inactivate`,
-        { replacementCategoryId: String(replacementCategoryId) },
+        body,
       )
       .pipe(
         map((res) =>

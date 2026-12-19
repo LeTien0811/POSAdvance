@@ -23,7 +23,15 @@ export interface Category {
   updatedByMembershipId?: string;
   createdAt?: string;
   updatedAt?: string;
-  productCount?: string | number;
+  // null khi GROUP xem tab SYSTEM chưa chọn Merchant con (contract 2c).
+  productCount?: string | number | null;
+  categoryId?: string;
+  // Cờ Backend tính theo WorkingContext; FE chỉ phản ánh.
+  editable?: boolean;
+  copyable?: boolean;
+  statusEditable?: boolean;
+  disabledReason?: string | null;
+  movedProductCount?: number | null;
   sellableProductCount?: number;
   purpose?: CategoryPurpose | string;
   view?: CategoryView | string;

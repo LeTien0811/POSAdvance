@@ -1,373 +1,330 @@
-<div class="category-management-page w-full flex-1 min-h-0 flex flex-col gap-4 p-4 sm:p-6 lg:p-8">
-  <!-- 1. Header: Tiêu đề súc tích, phân cấp tự nhiên -->
-  <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0">
-    <div>
-      <h1 class="text-2xl font-bold text-greyScale-900 tracking-tight">Quản lý Danh mục</h1>
-      <p class="text-sm text-greyScale-600 mt-0.5">
-        Danh mục phẳng của Merchant và danh mục tham chiếu hệ thống. Các cửa hàng dùng chung danh mục Merchant.
-      </p>
-    </div>
-
-    <div class="flex items-center gap-2.5 shrink-0">
-      @if (selectedScope() === 'SYSTEM') {
-        <span class="text-xs text-greyScale-500 italic bg-greyScale-100 px-3 py-1.5 rounded-lg border border-greyScale-200">
-          Danh mục chuẩn hệ thống (Chỉ xem)
-        </span>
-      } @else {
-        <button *hasPermission="{anyOf: ['CATEGORY_CREATE', permissions.CATEGORY.MANAGEMENT]}"
-          type="button"
-          (click)="openCreateModal()"
-          class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white font-medium text-sm transition cursor-pointer shadow-xs"
-          aria-label="Thêm mới danh mục"
-        >
-          <i class="pi pi-plus text-sm"></i>
-          <span>Thêm danh mục</span>
-        </button>
-      }
-    </div>
-  </header>
-
-    <!-- 3. Data-First Container: Toolbar + Hàng tóm tắt số liệu gọn + Bảng dữ liệu chính -->
-  <div class="rounded-xl bg-white border border-greyScale-100 overflow-hidden flex flex-col shadow-xs flex-1 min-h-0">
-    <!-- Toolbar: Tìm kiếm, Bộ lọc trạng thái & Tóm tắt số lượng -->
-    <div class="p-3.5 sm:p-4 border-b border-greyScale-100 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-white shrink-0">
-      <div class="w-full sm:w-72">
-        <app-search-bar
-          (search)="onSearch($event)"
-          placeholder="Tìm tên, mã danh mục..."
-        ></app-search-bar>
-      </div>
-
-      <div class="flex flex-wrap items-center justify-between lg:justify-end gap-3">
-        <!-- Inline Metrics Strip -->
-        <div class="hidden sm:inline-flex items-center gap-2 text-xs text-greyScale-500 font-medium border-l border-greyScale-200 pl-3">
-          <span>Tổng: <strong class="text-greyScale-900 tabular-nums">{{ totalRecords() }}</strong></span>
-          <span class="text-greyScale-300">·</span>
-          <span>Hoạt động (trang này): <strong class="text-emerald-700 tabular-nums">{{ activeCount() }}</strong></span>
-          <span class="text-greyScale-300">·</span>
-          <span>Tạm ngưng (trang này): <strong class="text-amber-700 tabular-nums">{{ inactiveCount() }}</strong></span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Error Banner -->
-    @if (errorMessage()) {
-      <div class="m-4 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 flex items-center justify-between text-sm">
-        <div class="flex items-center gap-2">
-          <i class="pi pi-exclamation-circle text-base"></i>
-          <span>{{ errorMessage() }}</span>
-        </div>
-        <button
-          type="button"
-          (click)="loadData()"
-          class="px-3 py-1 rounded-lg bg-red-100 hover:bg-red-200 text-red-800 text-xs font-medium transition cursor-pointer"
-        >
-          Thử lại
-        </button>
-      </div>
-    }
-
-        @if (viewMode() === 'TABLE') {
-      <div class="flex-1 overflow-hidden relative">
-        <p-table
-          [value]="categories()"
-          [lazy]="true"
-          (onLazyLoad)="onLazyLoad($event)"
-          [paginator]="true"
-          [rows]="pageSize()"
-          [totalRecords]="totalRecords()"
-          [loading]="isLoading()"
-          [rowsPerPageOptions]="[10, 25, 50]"
-          [rowHover]="true"
-          [scrollable]="true"
-          scrollHeight="flex"
-          styleClass="p-datatable-sm"
-        >
-          <!-- Skeleton Loading Template -->
-          <ng-template pTemplate="loadingbody">
-            @for (i of [1, 2, 3, 4, 5, 6, 7, 8]; track i) {
-              <tr>
-                <td class="p-3.5"><p-skeleton width="120px" height="1.25rem" /></td>
-                <td class="p-3.5"><p-skeleton width="90px" height="1.25rem" /></td>
-                @if (selectedScope() === 'STORE') {
-                  <td class="p-3.5"><p-skeleton width="70px" height="1.25rem" /></td>
-                }
-                <td class="p-3.5"><p-skeleton width="110px" height="1.25rem" /></td>
-                <td class="p-3.5"><p-skeleton width="60px" height="1.25rem" /></td>
-                <td class="p-3.5"><p-skeleton width="70px" height="1.25rem" /></td>
-                <td class="p-3.5"><p-skeleton width="80px" height="1.25rem" /></td>
-                <td class="p-3.5 text-right"><p-skeleton width="60px" height="1.25rem" class="ml-auto" /></td>
-              </tr>
-            }
-          </ng-template>
-
-          <!-- Table Header -->
-          <ng-template pTemplate="header">
-            <tr class="bg-greyScale-50 text-xs font-semibold text-greyScale-600 uppercase tracking-wider">
-              <th pSortableColumn="name" class="p-3.5 text-left whitespace-nowrap">
-                Tên danh mục <p-sortIcon field="name" />
-              </th>
-              <th pSortableColumn="code" class="p-3.5 text-left whitespace-nowrap">
-                Mã danh mục <p-sortIcon field="code" />
-              </th>
-              <th class="p-3.5 text-left whitespace-nowrap">
-                Nguồn danh mục
-              </th>
-              @if (selectedScope() === 'STORE') {
-                <th class="p-3.5 text-left whitespace-nowrap">
-                  Phạm vi áp dụng
-                </th>
-              }
-              <th class="p-3.5 text-left whitespace-nowrap">
-                Ngành hàng / Hoạt động
-              </th>
-              <th class="p-3.5 text-right whitespace-nowrap">
-                Số sản phẩm
-              </th>
-              <th pSortableColumn="status" class="p-3.5 text-center whitespace-nowrap">
-                Trạng thái <p-sortIcon field="status" />
-              </th>
-              <th class="p-3.5 text-right whitespace-nowrap">Thao tác</th>
-            </tr>
-          </ng-template>
-
-          <!-- Table Body -->
-          <ng-template pTemplate="body" let-category>
-            <tr class="border-b border-greyScale-100 hover:bg-greyScale-25 transition-colors text-sm text-greyScale-700">
-              <td class="p-3.5 font-medium text-greyScale-900 whitespace-nowrap">
-                <div class="flex items-center gap-2">
-                  <span>{{ category.name }}</span>
-                  @if (category.isPrimary) {
-                    <span class="text-[10px] px-1.5 py-0.5 bg-primary-0 text-primary-400 rounded border border-primary-100">Chính</span>
-                  }
-                  @if (category.adoptionType && category.adoptionType !== 'NONE') {
-                    <span class="text-[10px] px-1.5 py-0.5 bg-secondary-0 text-secondary-300 rounded border border-secondary-100">
-                      {{ category.adoptionType }}
-                    </span>
-                  }
-                </div>
-              </td>
-
-              <td class="p-3.5 font-mono text-xs text-greyScale-600 whitespace-nowrap">
-                {{ category.code || 'CAT-' + category.id }}
-              </td>
-
-              <td class="p-3.5 text-xs text-greyScale-500 whitespace-nowrap">
-                {{ category.scope === 'SYSTEM' ? 'Hệ thống' : 'Merchant' }}
-              </td>
-
-              @if (selectedScope() === 'STORE') {
-                <td class="p-3.5 whitespace-nowrap">
-                  @if (category.scope === 'STORE' || category.storeId) {
-                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-secondary-0 text-secondary-300 border border-secondary-100">
-                      <i class="pi pi-shop text-[10px]"></i>
-                      <span>{{ getStoreName(category.storeId) }}</span>
-                    </span>
-                  } @else {
-                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-greyScale-100 text-greyScale-700 border border-greyScale-200">
-                      <i class="pi pi-building text-[10px]"></i>
-                      <span>Toàn Doanh nghiệp</span>
-                    </span>
-                  }
-                </td>
-              }
-
-              <td class="p-3.5 text-xs text-greyScale-600 whitespace-nowrap">
-                {{ category.activityCode || 'Mặc định' }}
-              </td>
-
-              <td class="p-3.5 text-right font-medium tabular-nums whitespace-nowrap">
-                {{ category.productCount || 0 }}
-              </td>
-
-              <td class="p-3.5 text-center whitespace-nowrap">
-                @if (category.status === 'ACTIVE') {
-                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
-                    Hoạt động
-                  </span>
-                } @else {
-                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
-                    <span class="w-1.5 h-1.5 rounded-full bg-amber-600"></span>
-                    Tạm ngưng
-                  </span>
-                }
-              </td>
-
-              <td class="p-3.5 text-right whitespace-nowrap">
-                @if (category.scope !== 'SYSTEM') {
-                  <div class="inline-flex items-center justify-end gap-1">
-
-                    <button *hasPermission="permissions.CATEGORY.MANAGEMENT"
-                      type="button"
-                      (click)="openEditModal(category)"
-                      class="p-1.5 rounded text-greyScale-600 hover:text-primary-300 hover:bg-greyScale-50 transition cursor-pointer"
-                      title="Chỉnh sửa danh mục"
-                      aria-label="Chỉnh sửa danh mục"
-                    >
-                      <i class="pi pi-pencil text-sm"></i>
-                    </button>
-                    <button *hasPermission="permissions.CATEGORY.MANAGEMENT"
-                      type="button"
-                      (click)="openReplaceModal(category)"
-                      class="p-1.5 rounded text-greyScale-600 hover:text-amber-600 hover:bg-amber-50 transition cursor-pointer"
-                      title="Chuyển sản phẩm sang danh mục khác rồi ngừng kích hoạt"
-                      aria-label="Thay thế danh mục"
-                    >
-                      <i class="pi pi-arrow-right-arrow-left text-sm"></i>
-                    </button>
-                    <button *hasPermission="permissions.CATEGORY.MANAGEMENT"
-                      type="button"
-                      (click)="openDeleteModal(category)"
-                      class="p-1.5 rounded text-greyScale-600 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                      title="Ngừng hoạt động danh mục"
-                      aria-label="Ngừng kích hoạt danh mục"
-                    >
-                      <i class="pi pi-ban text-sm"></i>
-                    </button>
-                  </div>
-                } @else {
-                  <div class="inline-flex items-center justify-end gap-1">
-                    <button *hasPermission="{anyOf: [permissions.CATEGORY.ADOPTION, permissions.CATEGORY.MANAGEMENT]}"
-                      type="button"
-                      [disabled]="category.status !== 'ACTIVE'"
-                      (click)="openAdoptModal(category)"
-                      class="px-2 py-1 rounded text-xs bg-secondary-0 hover:bg-secondary-50 text-secondary-300 border border-secondary-200 font-medium transition cursor-pointer"
-                    >
-                      Tiếp nhận
-                    </button>
-                  </div>
-                }
-              </td>
-            </tr>
-          </ng-template>
-
-          <ng-template pTemplate="emptymessage">
-            <tr>
-              <td [attr.colspan]="selectedScope() === 'STORE' ? 8 : 7" class="text-center p-8 text-greyScale-500">
-                <div class="flex flex-col items-center justify-center gap-2">
-                  <i class="pi pi-inbox text-2xl text-greyScale-400"></i>
-                  <p class="text-sm">Không tìm thấy danh mục nào phù hợp trong phạm vi đã chọn.</p>
-                </div>
-              </td>
-            </tr>
-          </ng-template>
-        </p-table>
-      </div>
+<header class="heading">
+  <div>
+    <p class="eyebrow">SẢN PHẨM / DANH MỤC</p>
+    <h1>Quản lý danh mục</h1>
+    <p class="muted">
+      Danh mục phẳng của doanh nghiệp và danh mục hệ thống dùng trực tiếp.
+      Muốn đổi tên/mã riêng từ danh mục hệ thống thì tùy chỉnh bản sao;
+      ngưng dùng thay cho xóa.
+    </p>
+  </div>
+  <div class="actions">
+    <button class="btn-md btn-secondary" type="button" (click)="load()" [disabled]="loading()">Làm mới</button>
+    @if (canCreate() && sourceTab() === 'MERCHANT') {
+      <button class="btn-md btn-primary" type="button" (click)="openCreate()"
+        [disabled]="loading() || saving() || detailLoading()">Thêm danh mục</button>
     }
   </div>
-</div>
+</header>
 
-<!-- Modal tạo / chỉnh sửa danh mục -->
-@if (showCreateEditModal()) {
-  <app-category-create-edit-modal
-    [isOpen]="showCreateEditModal()"
-    [category]="selectedCategoryForEdit()"
-    [allCategories]="categories()"
-    [isSubmitting]="isSubmitting()"
-    (confirm)="onSaveCategory($event)"
-    (cancel)="closeCreateEditModal()"
-  ></app-category-create-edit-modal>
-}
+<section class="surface">
+  <div class="tabs" role="tablist" aria-label="Nguồn danh mục">
+    <button type="button" role="tab" [class.active]="sourceTab() === 'MERCHANT'"
+      [attr.aria-selected]="sourceTab() === 'MERCHANT'" (click)="selectTab('MERCHANT')">
+      Danh mục của doanh nghiệp
+    </button>
+    <button type="button" role="tab" [class.active]="sourceTab() === 'SYSTEM'"
+      [attr.aria-selected]="sourceTab() === 'SYSTEM'" (click)="selectTab('SYSTEM')">
+      Danh mục hệ thống
+    </button>
+  </div>
 
-<!-- Canonical use-initial: only SYSTEM -> Merchant; no Store/tree/sync wizard. -->
-<p-dialog header="Tiếp nhận danh mục hệ thống" [visible]="showAdoptModal()" (visibleChange)="!$event && !isSubmitting() && closeAdoptModal()" [modal]="true" [closable]="!isSubmitting()">
-  @if (selectedCategoryForAdopt(); as category) {
-    <p>Tiếp nhận danh mục <strong>{{ category.name }}</strong> vào Merchant hiện tại. Cửa hàng dùng chung danh mục Merchant.</p>
-    <div class="flex justify-end gap-2 mt-4">
-      <button type="button" class="btn-md btn-secondary" [disabled]="isSubmitting()" (click)="closeAdoptModal()">Hủy</button>
-      <button type="button" class="btn-md btn-primary" [disabled]="isSubmitting()" (click)="confirmInitialCategory()">Tiếp nhận</button>
+  @if (isGroup()) {
+    <div class="notice" role="status">
+      Bạn đang ở cấp nhóm (GROUP) nên chỉ xem được danh mục. Muốn tạo, sửa,
+      tùy chỉnh bản sao hoặc ngưng dùng, hãy chuyển sang cấp doanh nghiệp
+      (MERCHANT) của doanh nghiệp con tương ứng.
+    </div>
+    <div class="toolbar">
+      <label class="child-filter">
+        Doanh nghiệp con
+        <select [ngModel]="childMerchantId()" (ngModelChange)="selectChildMerchant($event)"
+          [disabled]="childMerchantsLoading()" aria-label="Lọc theo doanh nghiệp con">
+          <option value="">Chưa chọn doanh nghiệp con</option>
+          @for (child of childMerchants(); track child.id) {
+            <option [value]="child.id">{{ child.name }}</option>
+          }
+        </select>
+      </label>
+      @if (childMerchantsLoading()) { <span class="muted">Đang tải doanh nghiệp con…</span> }
+      @if (childMerchantsError()) {
+        <span class="error-text" role="alert">{{ childMerchantsError() }}</span>
+        <button class="btn-sm btn-secondary" type="button" (click)="retryChildMerchants()">Thử lại</button>
+      }
+    </div>
+  }
+  @if (isStore()) {
+    <div class="notice" role="status">
+      Bạn đang ở cấp cửa hàng (STORE) nên chỉ xem được danh mục đang hoạt động.
+      Việc tạo/sửa danh mục thực hiện ở cấp doanh nghiệp (MERCHANT).
+    </div>
+  }
+
+  <div class="toolbar">
+    <div class="levels" role="group" aria-label="Lọc trạng thái">
+      <button type="button" [class.active]="statusFilter() === ''" (click)="selectStatus('')">Tất cả</button>
+      <button type="button" [class.active]="statusFilter() === 'ACTIVE'" (click)="selectStatus('ACTIVE')">Đang hoạt động</button>
+      <button type="button" [class.active]="statusFilter() === 'INACTIVE'" (click)="selectStatus('INACTIVE')">Đã ngưng</button>
+    </div>
+    <form class="search" (ngSubmit)="submitSearch()">
+      <input aria-label="Tìm kiếm danh mục" placeholder="Tìm theo tên, mã, mô tả"
+        [(ngModel)]="searchText" name="search">
+      <button class="btn-md btn-primary" type="submit" [disabled]="loading()">Tìm kiếm</button>
+    </form>
+  </div>
+
+  <p class="muted">
+    {{ loading() ? 'Đang tải từ Backend' : (loaded() ? total() + ' danh mục' : 'Chưa xác minh dữ liệu') }}
+  </p>
+  @if (error()) { <div class="notice error" role="alert">{{ error() }}</div> }
+  @if (notice()) { <div class="notice" role="status">{{ notice() }}</div> }
+
+  @if (needsChildMerchant()) {
+    <div class="notice" role="status">
+      Hãy chọn một doanh nghiệp con ở trên để xem danh mục riêng của doanh
+      nghiệp đó. Hệ thống không tự chọn doanh nghiệp đầu tiên để tránh hiểu
+      nhầm số liệu.
+    </div>
+  } @else if (loaded() || loading()) {
+    <p-table [value]="rows()" [lazy]="true" (onLazyLoad)="onLazyLoad($event)"
+      [paginator]="true" [rows]="size()" [first]="page() * size()" [totalRecords]="total()"
+      [rowsPerPageOptions]="[10, 20, 50]" [rowHover]="true" [scrollable]="true"
+      [loading]="loading()" [tableStyle]="{ 'min-width': '62rem' }">
+      <ng-template pTemplate="header"><tr>
+        <th>Danh mục</th><th>Ngành (activityCode)</th><th>Thứ tự</th>
+        <th>Số sản phẩm</th><th>Trạng thái</th>
+        @if (canWriteContext()) { <th>Thao tác</th> }
+      </tr></ng-template>
+      <ng-template pTemplate="body" let-item><tr>
+        <td>
+          <span class="subject">{{ item.name }}</span>
+          <span class="code">{{ item.code }}</span>
+          @if (item.description) { <span class="description">{{ item.description }}</span> }
+          @if (item.disabledReason && canWriteContext()) {
+            <span class="description">{{ item.disabledReason }}</span>
+          }
+        </td>
+        <td>{{ item.activityCode || '—' }}</td>
+        <td>{{ item.sortOrder }}</td>
+        <td>
+          @if (item.productCount === null || item.productCount === undefined) {
+            <span title="Chọn doanh nghiệp con để xem số sản phẩm của doanh nghiệp đó">—</span>
+          } @else {
+            {{ item.productCount }}
+          }
+        </td>
+        <td><span class="state" [class.active]="item.status === 'ACTIVE'">
+          {{ item.status === 'ACTIVE' ? 'Đang hoạt động' : 'Đã ngưng' }}</span></td>
+        @if (canWriteContext()) {
+          <td><div class="actions">
+            @if (item.editable) {
+              <button class="btn-sm btn-secondary" type="button" (click)="openEdit(item)"
+                [disabled]="saving() || detailLoading()">Sửa</button>
+            }
+            @if (item.copyable) {
+              <button class="btn-sm btn-secondary" type="button" (click)="openCopy(item)"
+                [disabled]="saving() || detailLoading()">Tùy chỉnh bản sao</button>
+            }
+            @if (item.statusEditable && item.status === 'ACTIVE') {
+              <button class="btn-sm btn-secondary" type="button" (click)="openReplace(item)"
+                [disabled]="saving() || detailLoading()">Ngưng dùng &amp; thay thế</button>
+            }
+            @if (item.statusEditable && item.status !== 'ACTIVE') {
+              <button class="btn-sm btn-secondary" type="button" (click)="openStatus(item)"
+                [disabled]="saving() || detailLoading()">Kích hoạt lại</button>
+            }
+          </div></td>
+        }
+      </tr></ng-template>
+      <ng-template pTemplate="emptymessage"><tr>
+        <td [attr.colspan]="canWriteContext() ? 6 : 5" class="muted">
+          Không tìm thấy danh mục nào phù hợp trong phạm vi hiện tại.
+        </td>
+      </tr></ng-template>
+    </p-table>
+    @if (productCountUnknown()) {
+      <p class="muted" role="status">
+        Cột số sản phẩm đang để "—" vì chưa chọn doanh nghiệp con. Chọn một
+        doanh nghiệp con ở trên để xem số sản phẩm của đúng doanh nghiệp đó.
+      </p>
+    }
+  }
+</section>
+
+<p-dialog [header]="editing() ? 'Sửa danh mục' : 'Thêm danh mục'"
+  [visible]="editorOpen()" (visibleChange)="onEditorVisibleChange($event)"
+  [modal]="true" [closable]="!saving()" [style]="{ width: '32rem', maxWidth: '94vw' }">
+  <div class="editor">
+    <label>Mã danh mục
+      <input [(ngModel)]="formCode" name="formCode" [disabled]="!!editing()"
+        placeholder="Ví dụ: DO_UONG" autocomplete="off">
+      <span class="hint">
+        {{ editing() ? 'Mã bất biến sau khi tạo.' : 'Không được bắt đầu bằng SYS_ (tiền tố dành cho hệ thống).' }}
+      </span>
+    </label>
+    <label>Tên danh mục
+      <input [(ngModel)]="formName" name="formName" placeholder="Ví dụ: Đồ uống">
+    </label>
+    <label>Ngành (activityCode)
+      <input [(ngModel)]="formActivityCode" name="formActivityCode" placeholder="Ví dụ: FNB">
+    </label>
+    <label>Mô tả
+      <textarea [(ngModel)]="formDescription" name="formDescription" rows="3"></textarea>
+    </label>
+    <label>Thứ tự hiển thị
+      <input type="number" [(ngModel)]="formSortOrder" name="formSortOrder">
+    </label>
+    @if (formError()) { <div class="notice error" role="alert">{{ formError() }}</div> }
+    <div class="actions">
+      <button class="btn-md btn-secondary" type="button"
+        (click)="onEditorVisibleChange(false)" [disabled]="saving()">Hủy</button>
+      <button class="btn-md btn-primary" type="button" (click)="save()" [disabled]="saving()">
+        {{ saving() ? 'Đang lưu…' : 'Lưu danh mục' }}
+      </button>
+    </div>
+  </div>
+</p-dialog>
+
+<p-dialog header="Tùy chỉnh bản sao danh mục hệ thống"
+  [visible]="copyOpen()" (visibleChange)="onCopyVisibleChange($event)"
+  [modal]="true" [closable]="!saving()" [style]="{ width: '36rem', maxWidth: '94vw' }">
+  @if (copySource(); as source) {
+    <div class="editor">
+      <p class="muted">
+        Tạo bản sao riêng của doanh nghiệp từ danh mục hệ thống
+        <strong>{{ source.name }}</strong> ({{ source.code }}). Bản gốc hệ
+        thống không đổi; chỉ sản phẩm được chọn mới chuyển sang bản sao.
+      </p>
+      <label>Mã bản sao
+        <input [(ngModel)]="copyCode" name="copyCode" placeholder="Ví dụ: DO_UONG_RIENG" autocomplete="off">
+        <span class="hint">Mã mới bắt buộc, không được bắt đầu bằng SYS_.</span>
+      </label>
+      <label>Tên bản sao
+        <input [(ngModel)]="copyName" name="copyName">
+      </label>
+      <label>Ngành (activityCode)
+        <input [(ngModel)]="copyActivityCode" name="copyActivityCode">
+      </label>
+      <label>Mô tả
+        <textarea [(ngModel)]="copyDescription" name="copyDescription" rows="2"></textarea>
+      </label>
+      <label>Thứ tự hiển thị
+        <input type="number" [(ngModel)]="copySortOrder" name="copySortOrder">
+      </label>
+      <div>
+        <p class="field-label">Sản phẩm chuyển sang bản sao ({{ selectedProductCount() }} đã chọn)</p>
+        @if (copyProductsLoading()) {
+          <p class="muted">Đang nạp toàn bộ sản phẩm của danh mục nguồn…</p>
+        } @else if (copyProductsError()) {
+          <div class="notice error" role="alert">{{ copyProductsError() }}</div>
+          <button class="btn-sm btn-secondary" type="button" (click)="retryCopyProducts()">Thử nạp lại</button>
+        } @else if (copyProducts().length === 0) {
+          <p class="muted">Danh mục nguồn chưa có sản phẩm nào của doanh nghiệp; vẫn tạo được bản sao.</p>
+        } @else {
+          <div class="option-list">
+            @for (product of copyProducts(); track product.productId) {
+              <label class="option-row">
+                <input type="checkbox" [checked]="isProductSelected(product.productId)"
+                  (change)="toggleProduct(product.productId, $any($event.target).checked)">
+                <span>{{ product.name }}</span>
+                @if (product.sku) { <span class="code">{{ product.sku }}</span> }
+                @if (product.status && product.status !== 'ACTIVE') {
+                  <span class="muted">({{ product.status }})</span>
+                }
+              </label>
+            }
+          </div>
+        }
+      </div>
+      @if (copyError()) { <div class="notice error" role="alert">{{ copyError() }}</div> }
+      <div class="actions">
+        <button class="btn-md btn-secondary" type="button"
+          (click)="onCopyVisibleChange(false)" [disabled]="saving()">Hủy</button>
+        <button class="btn-md btn-primary" type="button" (click)="confirmCopy()"
+          [disabled]="saving() || copyProductsLoading() || !!copyProductsError()">
+          {{ saving() ? 'Đang tạo bản sao…' : 'Tạo bản sao' }}
+        </button>
+      </div>
     </div>
   }
 </p-dialog>
 
-<!-- Modal xác nhận ngừng kích hoạt danh mục -->
-@if (isDeleteModalOpen() && selectedCategory()) {
-  <app-product-delete-modal
-    [isOpen]="isDeleteModalOpen()"
-    [expectedName]="selectedCategory()?.name || ''"
-    [isLoading]="isDeleting()"
-    (confirm)="onConfirmDelete()"
-    (cancel)="closeDeleteModal()"
-    (close)="closeDeleteModal()"
-  ></app-product-delete-modal>
-}
+<p-dialog header="Ngưng dùng &amp; thay thế danh mục"
+  [visible]="replaceOpen()" (visibleChange)="onReplaceVisibleChange($event)"
+  [modal]="true" [closable]="!saving()" [style]="{ width: '36rem', maxWidth: '94vw' }">
+  @if (replaceTarget(); as target) {
+    <div class="editor">
+      <p class="muted">
+        Ngưng danh mục <strong>{{ target.name }}</strong> ({{ target.code }}).
+        Toàn bộ sản phẩm của doanh nghiệp đang gắn danh mục này sẽ chuyển sang
+        danh mục thay thế trong cùng một giao dịch.
+      </p>
+      @if (previewLoading() || replacementOptionsLoading()) {
+        <p class="muted">Đang đếm sản phẩm và nạp danh mục thay thế…</p>
+      } @else if (replacementOptionsError()) {
+        <div class="notice error" role="alert">{{ replacementOptionsError() }}</div>
+        <button class="btn-sm btn-secondary" type="button" (click)="retryReplaceData()">Thử nạp lại</button>
+      } @else if (preview(); as counts) {
+        <p class="muted" role="status">
+          {{ counts.totalCount }} sản phẩm sẽ bị ảnh hưởng
+          ({{ counts.activeCount }} đang hoạt động, {{ counts.inactiveCount }} đã ngưng).
+          @if (replacementRequired()) {
+            Bắt buộc chọn danh mục thay thế đang hoạt động bên dưới.
+          } @else {
+            Không còn sản phẩm nào nên có thể ngưng mà không cần danh mục thay thế.
+          }
+        </p>
+        <label>Danh mục thay thế {{ replacementRequired() ? '(bắt buộc)' : '(tùy chọn)' }}
+          <select [ngModel]="replacementId()" (ngModelChange)="replacementId.set($event)"
+            aria-label="Chọn danh mục thay thế">
+            <option value="">Chưa chọn danh mục thay thế</option>
+            @for (option of replacementOptions(); track option.categoryId) {
+              <option [value]="option.categoryId">
+                {{ option.name }} ({{ option.code }}){{ option.scope === 'SYSTEM' ? ' — hệ thống' : ' — của doanh nghiệp' }}
+              </option>
+            }
+          </select>
+          <span class="hint">Đích gồm danh mục hệ thống dùng trực tiếp và danh mục riêng đang hoạt động của doanh nghiệp.</span>
+        </label>
+      }
+      <label>Lý do (tùy chọn, tối đa 500 ký tự)
+        <textarea [ngModel]="reason()" (ngModelChange)="reason.set($event)"
+          name="replaceReason" rows="2"></textarea>
+        <span class="hint">{{ reasonLength() }}/500 ký tự sau khi cắt khoảng trắng.</span>
+      </label>
+      @if (replaceError()) { <div class="notice error" role="alert">{{ replaceError() }}</div> }
+      <div class="actions">
+        <button class="btn-md btn-secondary" type="button"
+          (click)="onReplaceVisibleChange(false)" [disabled]="saving()">Hủy</button>
+        <button class="btn-md btn-primary" type="button" (click)="confirmReplace()"
+          [disabled]="!canConfirmReplace()">
+          {{ saving() ? 'Đang ngưng…' : 'Ngưng dùng &amp; thay thế' }}
+        </button>
+      </div>
+    </div>
+  }
+</p-dialog>
 
-<!-- Dialog thay thế danh mục: chuyển sản phẩm rồi ngừng kích hoạt danh mục cũ -->
-<p-dialog
-  header="Thay thế danh mục"
-  [visible]="showReplaceModal()"
-  (visibleChange)="$event ? null : closeReplaceModal()"
-  [modal]="true"
-  [closable]="!isReplacing()"
-  [style]="{ width: '28rem', maxWidth: '92vw' }"
->
-  @if (categoryToReplace(); as target) {
-    <div class="flex flex-col gap-3">
-      <p class="text-sm text-greyScale-600">
-        Toàn bộ sản phẩm của danh mục <strong>{{ target.name }}</strong> sẽ được chuyển
-        sang danh mục thay thế, sau đó danh mục cũ bị ngừng kích hoạt. Thao tác này
-        thực hiện nguyên tử trên máy chủ.
+<p-dialog header="Kích hoạt lại danh mục"
+  [visible]="statusOpen()" (visibleChange)="onStatusVisibleChange($event)"
+  [modal]="true" [closable]="!saving()" [style]="{ width: '32rem', maxWidth: '94vw' }">
+  @if (statusTarget(); as target) {
+    <div class="editor">
+      <p class="muted">
+        Kích hoạt lại danh mục <strong>{{ target.name }}</strong> ({{ target.code }})
+        để tiếp tục dùng cho sản phẩm của doanh nghiệp.
       </p>
-      <p class="text-sm rounded border border-greyScale-200 bg-greyScale-50 px-3 py-2">
-        @if (previewLoading()) {
-          Đang đếm sản phẩm bị ảnh hưởng…
-        } @else if (affectedProductCount() !== null) {
-          <strong>{{ affectedProductCount() }}</strong> sản phẩm sẽ được chuyển sang danh mục thay thế.
-        } @else {
-          Chưa đếm được số sản phẩm bị ảnh hưởng; máy chủ sẽ báo số thực tế sau khi chuyển.
-        }
-      </p>
-      <label class="text-sm font-medium" for="replacementSearch">Danh mục thay thế</label>
-      <input
-        id="replacementSearch"
-        type="search"
-        class="w-full rounded border border-greyScale-200 px-3 py-2 text-sm"
-        placeholder="Tìm theo tên hoặc mã danh mục…"
-        [ngModel]="replaceSearch()"
-        (ngModelChange)="onReplaceSearch($event)"
-        [disabled]="isReplacing()"
-      />
-      @if (selectedReplacement(); as chosen) {
-        <p class="text-xs text-greyScale-600">Đã chọn: <strong>{{ chosen.name }}</strong></p>
-      }
-      <div class="max-h-56 overflow-y-auto rounded border border-greyScale-200 divide-y divide-greyScale-100">
-        @for (option of replacementOptions(); track option.id) {
-          <button type="button"
-            class="w-full text-left px-3 py-2 text-sm hover:bg-greyScale-50"
-            [class.bg-primary-0]="replacementId() === '' + option.id"
-            (click)="selectReplacement(option)" [disabled]="isReplacing()">
-            {{ option.name }}
-            <span class="text-xs text-greyScale-500">({{ option.productCount || 0 }} sản phẩm)</span>
-          </button>
-        }
-        @if (replacementOptions().length === 0 && !replaceLoading()) {
-          <p class="px-3 py-2 text-xs text-greyScale-500">
-            Không có danh mục thay thế khả dụng ở trang này (cần danh mục khác đang hoạt động).
-          </p>
-        }
-        @if (replaceLoading()) {
-          <p class="px-3 py-2 text-xs text-greyScale-500">Đang tải…</p>
-        }
-      </div>
-      <div class="flex items-center justify-between text-xs text-greyScale-600">
-        <button type="button" class="px-2 py-1 rounded border disabled:opacity-50"
-          (click)="onReplacePage(-1)" [disabled]="replacePage() === 0 || replaceLoading()">Trang trước</button>
-        <span>Trang {{ replacePage() + 1 }}/{{ replaceTotalPages() }} · {{ replaceTotal() }} danh mục</span>
-        <button type="button" class="px-2 py-1 rounded border disabled:opacity-50"
-          (click)="onReplacePage(1)"
-          [disabled]="replacePage() + 1 >= replaceTotalPages() || replaceLoading()">Trang sau</button>
-      </div>
-      @if (replaceError()) {
-        <p class="text-sm text-red-600">{{ replaceError() }}</p>
-      }
-      <div class="flex justify-end gap-2 pt-2">
-        <button type="button" class="px-3 py-2 rounded border text-sm"
-          (click)="closeReplaceModal()" [disabled]="isReplacing()">Hủy</button>
-        <button type="button"
-          class="px-3 py-2 rounded bg-primary-300 text-white text-sm disabled:opacity-50"
-          (click)="onConfirmReplace()" [disabled]="!replacementId() || isReplacing()">
-          {{ isReplacing() ? 'Đang chuyển…' : 'Chuyển và ngừng kích hoạt' }}
+      <label>Lý do (tùy chọn, tối đa 500 ký tự)
+        <textarea [ngModel]="reason()" (ngModelChange)="reason.set($event)"
+          name="statusReason" rows="2"></textarea>
+        <span class="hint">{{ reasonLength() }}/500 ký tự sau khi cắt khoảng trắng.</span>
+      </label>
+      @if (statusError()) { <div class="notice error" role="alert">{{ statusError() }}</div> }
+      <div class="actions">
+        <button class="btn-md btn-secondary" type="button"
+          (click)="onStatusVisibleChange(false)" [disabled]="saving()">Hủy</button>
+        <button class="btn-md btn-primary" type="button" (click)="confirmStatus()" [disabled]="saving()">
+          {{ saving() ? 'Đang kích hoạt…' : 'Kích hoạt lại' }}
         </button>
       </div>
     </div>

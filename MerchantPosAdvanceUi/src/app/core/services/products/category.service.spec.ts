@@ -164,8 +164,9 @@ describe('CategoryService - flat backend contract and legacy helper isolation', 
 
     it('deleteCategory dùng PATCH inactive vì backend không có DELETE', () => {
       mockApiService.patch.mockReturnValue(of({ success: true, data: null }));
-      service.deleteCategory('cat-1').subscribe();
-      expect(mockApiService.patch).toHaveBeenCalledWith('/api/v1/categories/cat-1/inactive', {});
+      service.deleteCategory('cat-1', 3).subscribe();
+      expect(mockApiService.patch).toHaveBeenCalledWith('/api/v1/categories/cat-1/inactive',
+        { status: 'INACTIVE', expectedVersion: 3 });
       expect(mockApiService.delete).not.toHaveBeenCalled();
     });
 

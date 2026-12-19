@@ -196,4 +196,30 @@ class VatClassificationServiceTest {
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
         assertEquals("VAT_SYSTEM_ONLY", ex.getMessage());
     }
+
+    @Test
+    void updateAndStatusChangeWithoutLegacyCode() {
+        // Ma moi TESST legacy null: ca PUT sua va PATCH trang thai deu
+        // qua countActiveDependencies, khong duoc vo DB_500 (hoi quy).
+        VatSummaryView existing = vat("TESST", null, "TAXABLE", "5.00",
+                null, null, "ACTIVE");
+        VatSummaryView renamed = vat("TESST", null, "TAXABLE", "5.00",
+                null, null, "ACTIVE");
+        VatSummaryView inactive = vat("TESST", null, "TAXABLE", "5.00",
+                null, null, "INACTIVE");
+        when(store.countActiveDependencies("TESST", null)).thenReturn(0L);
+        when(store.findByCode("TESST"))
+                .thenReturn(Optional.of(existing), Optional.of(renamed),
+                        Optional.of(existing), Optional.of(inactive));
+        when(store.updateMetadata(eq("TESST"), eq(1L), eq("Ten moi"), any(),
+                any(), any(), any(), eq("membership-1"))).thenReturn(1);
+        when(store.updateStatus("TESST", 1L, "INACTIVE", "membership-1"))
+                .thenReturn(1);
+
+        assertEquals("TESST", service.updateVat("TESST",
+                new UpdateVatCommand(1L, null, null, "Ten moi", null, null,
+                        null, null, null, null, null, null, "sua ten")).code());
+        assertEquals("INACTIVE", service.changeVatStatus("TESST", "INACTIVE",
+                1L, "ngung ma").status());
+    }
 }

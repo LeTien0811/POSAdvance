@@ -3,7 +3,6 @@ package com.posadvance.platform.category.internal.service;
 import com.posadvance.platform.category.api.CategoryQueryApi;
 import com.posadvance.platform.category.api.dto.CategoryResponse;
 import com.posadvance.platform.category.api.dto.CategorySummaryView;
-import com.posadvance.platform.category.api.dto.SystemCategoryResponse;
 import com.posadvance.platform.category.api.enums.ScopeEnum;
 import com.posadvance.platform.category.internal.entity.Category;
 import com.posadvance.platform.category.internal.repository.CategoryRepository;
@@ -63,24 +62,6 @@ public class CategoryQueryApiImpl implements CategoryQueryApi {
                 category,
                 currentActor.merchantId(),
                 productCountByCategoryId.getOrDefault(category.getCategoryId(), 0L)));
-    }
-
-    @Override
-    public Page<SystemCategoryResponse> searchForSystem(String search, Pageable pageAble) {
-        // CAT-08: system directory is for the System Actor only. The
-        // @RequirePermission aspect only resolves merchant/group actors, so
-        // this endpoint fails closed here instead. How a System Actor is
-        // represented in CurrentActorContext is BLOCKED_DECISION (see report);
-        // until then only an explicit SYSTEM scope/type passes.
-        CurrentActorContext actor = catProvider.current();
-        if (actor == null || !("SYSTEM".equals(actor.membershipScope())
-                || "SYSTEM_MANAGER".equals(actor.membershipType())
-                || "SYSTEM".equals(actor.membershipType()))) {
-            throw new BusinessException("CATEGORY_ACCESS_DENIED", HttpStatus.FORBIDDEN);
-        }
-        String keyword = normalizeKeyword(search);
-        return repository.searchForSystem(keyword, pageAble)
-                .map(this::toSystemCategoryResponse);
     }
 
     @Override
@@ -262,16 +243,4 @@ public class CategoryQueryApiImpl implements CategoryQueryApi {
                 .build();
     }
 
-    private SystemCategoryResponse toSystemCategoryResponse(Category category) {
-        return new SystemCategoryResponse(
-                category.getCategoryId(),
-                category.getCode(),
-                category.getActivityCode(),
-                category.getName(),
-                category.getDescription(),
-                category.getStatus(),
-                category.getSortOrder(),
-                category.isInitialCategory(),
-                category.getVersion());
-    }
 }

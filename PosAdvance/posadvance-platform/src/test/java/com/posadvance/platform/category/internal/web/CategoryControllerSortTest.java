@@ -1,6 +1,7 @@
 package com.posadvance.platform.category.internal.web;
 
 import com.posadvance.platform.category.api.CategoryQueryApi;
+import com.posadvance.platform.category.api.SystemCategoryApi;
 import com.posadvance.platform.category.api.CategoryWriteApi;
 import com.posadvance.platform.category.api.MerchantCategoryAssignmentQueryApi;
 import com.posadvance.platform.category.api.MerchantCategoryAssignmentWriteApi;
@@ -27,6 +28,7 @@ class CategoryControllerSortTest {
     private final CategoryQueryApi queryApi = mock(CategoryQueryApi.class);
     private final CategoryController controller = new CategoryController(
             queryApi,
+            mock(SystemCategoryApi.class),
             mock(CategoryWriteApi.class),
             mock(MerchantCategoryAssignmentQueryApi.class),
             mock(MerchantCategoryAssignmentWriteApi.class));
@@ -64,7 +66,7 @@ class CategoryControllerSortTest {
     @Test
     void invalidDirectionIsRejectedWithBadField() {
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> controller.searchSystemCategory(null, 0, 10, "name,sideways"));
+                () -> controller.searchSystemCategory(null, null, 0, 10, "name,sideways"));
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
     }
 

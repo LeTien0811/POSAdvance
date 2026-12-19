@@ -35,15 +35,24 @@ public interface CategoryRepository extends JpaRepository<Category, String>,
                @Param("keyword") String keyword,
                Pageable pageable);
 
+     // Danh sách SYSTEM (Commit 3/7, 2b): tìm kiếm literal locate()
+     // trên name/code/description, không LIKE %keyword% nên %/_ trong
+     // từ khóa không thành wildcard; keyword đã trim + lower ở service.
+     // Lọc status trước phân trang; chỉ Category SYSTEM, không bao giờ
+     // trả Category riêng của Merchant.
      @Query("""
                select c from Category c
                where c.initialCategory = true
+                 and (cast(:status as string) is null or c.status = cast(:status as string))
                  and (cast(:keyword as string) is null
-                      or lower(c.name) like lower(concat('%', cast(:keyword as string), '%')) escape '\\'
-                      or lower(c.code) like lower(concat('%', cast(:keyword as string), '%')) escape '\\')
+                      or locate(cast(:keyword as string), lower(c.name)) > 0
+                      or locate(cast(:keyword as string), lower(c.code)) > 0
+                      or locate(cast(:keyword as string),
+                                lower(coalesce(c.description, ''))) > 0)
                """)
      Page<Category> searchForSystem(
                @Param("keyword") String keyword,
+               @Param("status") String status,
                Pageable pageable);
 
      Optional<Category> findByCategoryId(String categoryId);

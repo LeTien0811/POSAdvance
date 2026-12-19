@@ -55,4 +55,29 @@ class CanonicalCatalogEndpointPermissionTest {
         assertFalse(actions(CategoryController.class, "create").contains("CATEGORY_READ"));
         assertTrue(actions(ProductController.class, "update").contains("PRODUCT_MANAGEMENT"));
     }
+
+    @Test
+    void systemCategoryEndpointsRequireSystemPermissions() {
+        // Commit 3/7 (2b): /categories/system* bắt buộc
+        // SYSTEM_CATEGORY_READ/MANAGE song song SYSTEM_CATEGORY_MANAGEMENT;
+        // READ không thành quyền ghi, quyền Merchant không qua đường System.
+        assertTrue(actions(CategoryController.class, "searchSystemCategory")
+                .contains("SYSTEM_CATEGORY_READ"));
+        assertTrue(actions(CategoryController.class, "searchSystemCategory")
+                .contains("SYSTEM_CATEGORY_MANAGEMENT"));
+        assertTrue(actions(CategoryController.class, "systemCategoryDetail")
+                .contains("SYSTEM_CATEGORY_READ"));
+        assertTrue(actions(CategoryController.class, "createSystemCategory")
+                .contains("SYSTEM_CATEGORY_MANAGE"));
+        assertTrue(actions(CategoryController.class, "updateSystemCategory")
+                .contains("SYSTEM_CATEGORY_MANAGE"));
+        assertTrue(actions(CategoryController.class, "changeSystemCategoryStatus")
+                .contains("SYSTEM_CATEGORY_MANAGE"));
+        assertFalse(actions(CategoryController.class, "createSystemCategory")
+                .contains("SYSTEM_CATEGORY_READ"));
+        assertFalse(actions(CategoryController.class, "createSystemCategory")
+                .contains("CATEGORY_MANAGE"));
+        assertFalse(actions(CategoryController.class, "searchSystemCategory")
+                .contains("CATEGORY_READ"));
+    }
 }

@@ -2,7 +2,6 @@ package com.posadvance.platform.category.api;
 
 import com.posadvance.platform.category.api.dto.CategoryResponse;
 import com.posadvance.platform.category.api.dto.CategorySummaryView;
-import com.posadvance.platform.category.api.dto.SystemCategoryResponse;
 import com.posadvance.platform.product.api.spi.CategoryLookupSpi;
 
 
@@ -18,8 +17,7 @@ public interface CategoryQueryApi  {
     // Tim tat ca cac category bao gom Hẹ Thong Va Cho Merchant -> Chi trong merchant
     Page<CategoryResponse> searchForMerchant(String keyWork, Pageable pageAble);
     
-    // chi tim category he thong
-    Page<SystemCategoryResponse> searchForSystem(String keyWork, Pageable pageAble);
+    // Danh sách/CRUD Category SYSTEM ở SystemCategoryApi (Commit 3/7, 2b).
 
     List<String>  findCategoryIdsByActivityCode(String activityCode);
 

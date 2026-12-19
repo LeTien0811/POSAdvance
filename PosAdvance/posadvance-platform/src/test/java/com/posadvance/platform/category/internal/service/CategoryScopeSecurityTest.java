@@ -71,9 +71,14 @@ class CategoryScopeSecurityTest {
 
     @Test
     void systemDirectoryRejectsMerchantActor() {
+        // Commit 3/7 (2b): danh sách SYSTEM chuyển sang SystemCategoryApi,
+        // actor Customer bị chặn 403 kể cả khi có quyền Category Merchant.
+        var systemCategories = new SystemCategoryApiImpl(
+                categories, actors, productCategoryApi, mock(CategoryAuditWriter.class));
         when(actors.current()).thenReturn(actor("merchant-1"));
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> query.searchForSystem(null, org.springframework.data.domain.PageRequest.of(0, 10)));
+                () -> systemCategories.search(null, null,
+                        org.springframework.data.domain.PageRequest.of(0, 10)));
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
     }
 

@@ -1,6 +1,7 @@
 package com.posadvance.platform.category.internal.web;
 
 import com.posadvance.platform.category.api.CategoryQueryApi;
+import com.posadvance.platform.category.api.SystemCategoryApi;
 import com.posadvance.platform.category.api.CategoryWriteApi;
 import com.posadvance.platform.category.api.MerchantCategoryAssignmentQueryApi;
 import com.posadvance.platform.category.api.MerchantCategoryAssignmentWriteApi;
@@ -10,6 +11,8 @@ import com.posadvance.platform.category.api.dto.CategoryResponse;
 import com.posadvance.platform.category.api.dto.ManagerCategoryMerchantRequest;
 import com.posadvance.platform.category.api.dto.MerchantCategoryDto;
 import com.posadvance.platform.category.api.dto.SystemCategoryResponse;
+import com.posadvance.platform.category.api.dto.SystemCategoryStatusRequest;
+import com.posadvance.platform.category.api.dto.SystemCategoryUpsertRequest;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.security.RequirePermission;
 import com.posadvance.platform.common.dto.ApiResponse;
@@ -31,6 +34,7 @@ import java.util.Set;
 public class CategoryController {
 
     private final CategoryQueryApi categoryQueryApi;
+    private final SystemCategoryApi systemCategoryApi;
     private final CategoryWriteApi categoryWriteApi;
     private final MerchantCategoryAssignmentQueryApi merchantCategoryQueryApi;
     private final MerchantCategoryAssignmentWriteApi merchantCategoryWriteApi;
@@ -47,15 +51,54 @@ public class CategoryController {
         return ResponseEntity.ok(ApiResponse.ok(categoryQueryApi.searchForMerchant(keyword, pageable)));
     }
 
+    // Quản trị Category SYSTEM (Commit 3/7, 2b): bắt buộc actor miền
+    // SYSTEM (service chốt lại) + SYSTEM_CATEGORY_READ/MANAGE song song
+    // SYSTEM_CATEGORY_MANAGEMENT qua UAT. Customer đọc SYSTEM qua
+    // GET /api/v1/categories theo WorkingContext, không qua đường này.
     @GetMapping("/system")
+    @RequirePermission(action = "SYSTEM_CATEGORY_READ,SYSTEM_CATEGORY_MANAGE,SYSTEM_CATEGORY_MANAGEMENT", resourceType = "SYSTEM_CATEGORY")
     public ResponseEntity<ApiResponse<Page<SystemCategoryResponse>>> searchSystemCategory(
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(defaultValue = "sortOrder,asc") String sort) {
         int validSize = Math.min(Math.max(1, size), 100);
         Pageable pageable = PageRequest.of(Math.max(0, page), validSize, parseCategorySort(sort));
-        return ResponseEntity.ok(ApiResponse.ok(categoryQueryApi.searchForSystem(keyword, pageable)));
+        return ResponseEntity.ok(ApiResponse.ok(
+                systemCategoryApi.search(keyword, status, pageable)));
+    }
+
+    @GetMapping("/system/{categoryId}")
+    @RequirePermission(action = "SYSTEM_CATEGORY_READ,SYSTEM_CATEGORY_MANAGE,SYSTEM_CATEGORY_MANAGEMENT", resourceType = "SYSTEM_CATEGORY", resourceIdParam = "categoryId")
+    public ResponseEntity<ApiResponse<SystemCategoryResponse>> systemCategoryDetail(
+            @PathVariable String categoryId) {
+        return ResponseEntity.ok(ApiResponse.ok(systemCategoryApi.detail(categoryId)));
+    }
+
+    @PostMapping("/system")
+    @RequirePermission(action = "SYSTEM_CATEGORY_MANAGE,SYSTEM_CATEGORY_MANAGEMENT", resourceType = "SYSTEM_CATEGORY")
+    public ResponseEntity<ApiResponse<SystemCategoryResponse>> createSystemCategory(
+            @RequestBody SystemCategoryUpsertRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(systemCategoryApi.create(request)));
+    }
+
+    @PutMapping("/system/{categoryId}")
+    @RequirePermission(action = "SYSTEM_CATEGORY_MANAGE,SYSTEM_CATEGORY_MANAGEMENT", resourceType = "SYSTEM_CATEGORY", resourceIdParam = "categoryId")
+    public ResponseEntity<ApiResponse<SystemCategoryResponse>> updateSystemCategory(
+            @PathVariable String categoryId,
+            @RequestBody SystemCategoryUpsertRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                systemCategoryApi.update(categoryId, request)));
+    }
+
+    @PatchMapping("/system/{categoryId}/status")
+    @RequirePermission(action = "SYSTEM_CATEGORY_MANAGE,SYSTEM_CATEGORY_MANAGEMENT", resourceType = "SYSTEM_CATEGORY", resourceIdParam = "categoryId")
+    public ResponseEntity<ApiResponse<SystemCategoryResponse>> changeSystemCategoryStatus(
+            @PathVariable String categoryId,
+            @RequestBody SystemCategoryStatusRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                systemCategoryApi.changeStatus(categoryId, request)));
     }
 
     @GetMapping("/{categoryId}")

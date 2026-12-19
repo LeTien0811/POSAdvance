@@ -70,4 +70,12 @@ public class NativeStoreIdentityProvisioning {
             throw ex;
         }
     }
+
+    // Constructor tường minh thay @RequiredArgsConstructor của Lombok.
+    public NativeStoreIdentityProvisioning(ProcessedIdentityService processed, KeycloakIdentityClientService keycloak, NativeStoreIdentityReconciler reconciler) {
+        this.processed = processed;
+        this.keycloak = keycloak;
+        this.reconciler = reconciler;
+    }
+
 }

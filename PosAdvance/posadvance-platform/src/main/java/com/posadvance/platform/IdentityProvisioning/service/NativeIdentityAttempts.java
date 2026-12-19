@@ -114,4 +114,10 @@ public class NativeIdentityAttempts {
         return new Evidence(a.getOperationId(), a.getKeycloakUserId(), a.getSourceRevision(), a.getLeaseToken(),
                 a.isRoleRequired(), a.getPhase(), a.isMutationCompleted(), a.getObservedPresent());
     }
+
+    // Constructor tường minh thay @RequiredArgsConstructor của Lombok.
+    public NativeIdentityAttempts(NativeIdentityAttemptRepository rows) {
+        this.rows = rows;
+    }
+
 }

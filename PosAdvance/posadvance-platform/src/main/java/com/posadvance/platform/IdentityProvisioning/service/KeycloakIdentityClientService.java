@@ -1,5 +1,8 @@
 package com.posadvance.platform.IdentityProvisioning.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.util.Collections;
 import java.util.List;
 
@@ -15,6 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 @Slf4j
 public class KeycloakIdentityClientService {
+    private static final Logger log = LoggerFactory.getLogger(KeycloakIdentityClientService.class);
     private final Keycloak keyCloak;
     public KeycloakIdentityClientService(@Qualifier("identityKeycloakClient") Keycloak keyCloak) {
         this.keyCloak = keyCloak;

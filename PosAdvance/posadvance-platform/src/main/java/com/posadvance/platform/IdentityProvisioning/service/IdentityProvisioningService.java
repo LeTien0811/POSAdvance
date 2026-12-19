@@ -1,5 +1,8 @@
 package com.posadvance.platform.IdentityProvisioning.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.util.List;
 
 import org.springframework.stereotype.Service;
@@ -17,6 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @RequiredArgsConstructor
 public class IdentityProvisioningService {
+    private static final Logger log = LoggerFactory.getLogger(IdentityProvisioningService.class);
     private final KeycloakIdentityClientService keycloakIdentityClientService;
     private final ProcessedIdentityService processedIdentityService;
 
@@ -105,4 +109,11 @@ public class IdentityProvisioningService {
             throw new BusinessException("Error processing role assignment request");
         }
     }
+
+    // Constructor tường minh thay @RequiredArgsConstructor của Lombok.
+    public IdentityProvisioningService(KeycloakIdentityClientService keycloakIdentityClientService, ProcessedIdentityService processedIdentityService) {
+        this.keycloakIdentityClientService = keycloakIdentityClientService;
+        this.processedIdentityService = processedIdentityService;
+    }
+
 }

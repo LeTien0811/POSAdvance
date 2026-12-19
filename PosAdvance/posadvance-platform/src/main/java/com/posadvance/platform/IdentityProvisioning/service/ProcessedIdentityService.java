@@ -1,5 +1,8 @@
 package com.posadvance.platform.IdentityProvisioning.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -19,6 +22,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 @Slf4j
 public class ProcessedIdentityService {
+    private static final Logger log = LoggerFactory.getLogger(ProcessedIdentityService.class);
     private final ProcessedEventsRepository processedEventsRepository;
 
     public boolean hasProcessedEvent(String eventId, List<String> eventStatus) {
@@ -193,4 +197,10 @@ public class ProcessedIdentityService {
     public void eventStatusBlockedConfiguration(String id) {
         updateProcessedEvent(id, EventStatus.BLOCKED_CONFIGURATION, "STORE_STAFF_REALM_ROLE_NOT_CONFIGURED");
     }
+
+    // Constructor tường minh thay @RequiredArgsConstructor của Lombok.
+    public ProcessedIdentityService(ProcessedEventsRepository processedEventsRepository) {
+        this.processedEventsRepository = processedEventsRepository;
+    }
+
 }

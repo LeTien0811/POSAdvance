@@ -4,16 +4,10 @@ import com.posadvance.platform.category.api.CategoryQueryApi;
 import com.posadvance.platform.category.api.ProductCategoryAssignmentQueryApi;
 import com.posadvance.platform.category.api.dto.CategorySummaryView;
 import com.posadvance.platform.category.api.dto.ProductCategoryDto;
-import com.posadvance.platform.common.context.CurrentActorContext;
-import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.inventory.api.InventoryTransactionQueryApi;
 import com.posadvance.platform.order.api.OrderTransactionQueryApi;
 import com.posadvance.platform.product.api.ProductCatalogQueryApi;
-import com.posadvance.platform.product.api.UnitOfMeasureApi;
-import com.posadvance.platform.product.api.UnitOfMeasureApi.UnitDto;
-import com.posadvance.platform.product.api.VatClassificationApi;
-import com.posadvance.platform.product.api.VatClassificationApi.VatSummaryView;
 import com.posadvance.platform.price.api.PricingQueryApi;
 import com.posadvance.platform.product.api.spi.ProductPricingLookupSpi;
 import com.posadvance.platform.product.api.spi.ProductPricingLookupSpi.EffectivePriceSummary;
@@ -27,9 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -46,8 +38,9 @@ import java.util.stream.Collectors;
  * module khác. Đợt 4 Commit 2a: giá đúng từng đơn vị qua
  * PricingQueryApi của module Price (một lệnh gọi lô/trang, bốn tầng
  * ADR-PRICING-004); giá hiển thị đơn vị cơ sở kèm khuyến mãi qua
- * ProductPricingLookupSpi như trước. PricingQueryApi không phụ
- * thuộc Product nên không vòng bean product <-> price.
+ * ProductPricingLookupSpi như trước. Tra cứu Product/UOM thuần nằm ở
+ * ProductUomQueryApiImpl (không gọi SPI giá) để PricingUnitResolver
+ * không kéo vòng bean product <-> price.
  *
  * <p>Số query cố định: summaries = 1 Product + 1 assignment Category
  * + 1 Category summary + tối đa 2 UOM summary + 1 VAT summary;
@@ -65,13 +58,14 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
     private final JdbcTemplate jdbc;
     private final ProductCategoryAssignmentQueryApi categoryAssignments;
     private final CategoryQueryApi categoryQueryApi;
-    private final UnitOfMeasureApi unitOfMeasureApi;
-    private final VatClassificationApi vatClassificationApi;
     private final ProductPricingLookupSpi pricingLookup;
     private final UnitOfMeasureStore unitStore;
     private final OrderTransactionQueryApi orderTransactions;
     private final InventoryTransactionQueryApi inventoryTransactions;
-    private final CurrentActorContextProvider actorProvider;
+    // Tra cứu Product/UOM thuần (không gọi SPI giá): ủy quyền
+    // findSummariesByIds/validateProductUomForTransaction và dùng
+    // chung hàm phụ trợ, cắt vòng bean product <-> price.
+    private final ProductUomQueryApiImpl uomQuery;
 
     // Đợt 4 Commit 2a: field-inject, không đổi constructor hiện hữu.
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -83,156 +77,6 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
                     HttpStatus.SERVICE_UNAVAILABLE);
         }
         return pricingQueryApi;
-    }
-
-    // --- Hàm phụ trợ: phạm vi actor + chuẩn hóa đầu vào ---
-
-    /**
-     * Actor thuộc Merchant khác merchantId yêu cầu thì 403; actor
-     * SYSTEM/nội bộ không có Merchant vẫn bị giới hạn bởi SQL đã lọc
-     * assignment đúng Merchant và tự chịu trách nhiệm phân quyền.
-     */
-    private void requireActorMerchantMatches(String merchantId) {
-        CurrentActorContext actor;
-        try {
-            actor = actorProvider.current();
-        } catch (RuntimeException ex) {
-            return;
-        }
-        if (actor != null && actor.merchantId() != null && !actor.merchantId().isBlank()
-                && !actor.merchantId().trim().equals(merchantId)) {
-            throw new BusinessException("PRODUCT_ACCESS_DENIED", HttpStatus.FORBIDDEN);
-        }
-    }
-
-    private boolean actorMerchantMatches(String merchantId) {
-        try {
-            CurrentActorContext actor = actorProvider.current();
-            return actor != null && actor.merchantId() != null
-                    && actor.merchantId().trim().equals(merchantId);
-        } catch (RuntimeException ex) {
-            return false;
-        }
-    }
-
-    private String requireMerchantId(String merchantId) {
-        if (merchantId == null || merchantId.isBlank()) {
-            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
-        }
-        String normalized = merchantId.trim();
-        requireActorMerchantMatches(normalized);
-        return normalized;
-    }
-
-    private List<String> normalizeIds(Collection<String> ids) {
-        if (ids == null || ids.isEmpty()) {
-            return List.of();
-        }
-        return ids.stream().filter(id -> id != null && !id.isBlank())
-                .map(String::trim).distinct().toList();
-    }
-
-    private String placeholders(int size) {
-        return String.join(",", Collections.nCopies(size, "?"));
-    }
-
-    // --- Hàm phụ trợ: đọc cột từ queryForList ---
-
-    private String str(Map<String, Object> row, String column) {
-        Object value = row.get(column);
-        return value == null ? null : value.toString();
-    }
-
-    private boolean bool(Map<String, Object> row, String column, boolean fallback) {
-        Object value = row.get(column);
-        return value instanceof Boolean b ? b : fallback;
-    }
-
-    private BigDecimal decimal(Map<String, Object> row, String column) {
-        Object value = row.get(column);
-        if (value instanceof BigDecimal bd) {
-            return bd;
-        }
-        return value instanceof Number n ? new BigDecimal(n.toString()) : null;
-    }
-
-    private long longVal(Map<String, Object> row, String column) {
-        Object value = row.get(column);
-        return value instanceof Number n ? n.longValue() : 0L;
-    }
-
-    private Integer intVal(Map<String, Object> row, String column) {
-        Object value = row.get(column);
-        return value instanceof Number n ? n.intValue() : null;
-    }
-
-    // --- Hàm phụ trợ: enrich summaries theo lô ---
-
-    private static final String PRODUCT_COLUMNS = """
-            p.product_id, p.name, p.description, p.image_url, p.base_uom_code,
-            p.vat_classification_code, p.product_kind, p.status, p.version,
-            mpa.merchant_id, mpa.sku, mpa.track_inventory, mpa.source_product_id,
-            base.barcode AS base_barcode
-            """;
-
-    private Map<String, ProductSummaryView> enrichSummaries(
-            String merchantId, List<Map<String, Object>> rows) {
-        if (rows.isEmpty()) {
-            return Map.of();
-        }
-        List<String> productIds = rows.stream().map(r -> str(r, "product_id")).toList();
-        Map<String, String> categoryIdByProduct = new HashMap<>();
-        for (ProductCategoryDto dto : categoryAssignments.getByProductIds(productIds)) {
-            // Mot Category canonical moi Product; trung thi giu dong dau
-            // tien deterministic theo thu tu API tra ve.
-            categoryIdByProduct.putIfAbsent(dto.productId(), dto.categoryId());
-        }
-        Set<String> categoryIds = categoryIdByProduct.values().stream()
-                .filter(id -> id != null && !id.isBlank()).collect(Collectors.toSet());
-        // Category summary scope theo actor Merchant (contract Category
-        // dot 1); caller noi bo khong actor nhan categoryId, summary null.
-        Map<String, CategorySummaryView> categories = categoryIds.isEmpty()
-                || !actorMerchantMatches(merchantId)
-                ? Map.of()
-                : categoryQueryApi.findSummariesByIds(categoryIds);
-        Set<String> uomCodes = rows.stream().map(r -> str(r, "base_uom_code"))
-                .filter(c -> c != null && !c.isBlank()).collect(Collectors.toSet());
-        Map<String, UnitDto> uoms = uomCodes.isEmpty()
-                ? Map.of() : unitOfMeasureApi.findSummariesByCodes(merchantId, uomCodes);
-        Set<String> vatCodes = rows.stream().map(r -> str(r, "vat_classification_code"))
-                .filter(c -> c != null && !c.isBlank()).collect(Collectors.toSet());
-        Map<String, VatSummaryView> vats = vatCodes.isEmpty()
-                ? Map.of() : vatClassificationApi.findSummariesByCodes(vatCodes);
-
-        Map<String, ProductSummaryView> result = new LinkedHashMap<>();
-        for (Map<String, Object> row : rows) {
-            String productId = str(row, "product_id");
-            String categoryId = categoryIdByProduct.get(productId);
-            String baseUomCode = str(row, "base_uom_code");
-            String vatCode = str(row, "vat_classification_code");
-            result.put(productId, new ProductSummaryView(
-                    productId,
-                    str(row, "merchant_id"),
-                    str(row, "name"),
-                    str(row, "description"),
-                    str(row, "image_url"),
-                    str(row, "sku"),
-                    str(row, "base_barcode"),
-                    baseUomCode,
-                    vatCode,
-                    str(row, "product_kind"),
-                    str(row, "status"),
-                    bool(row, "track_inventory", false),
-                    str(row, "source_product_id"),
-                    categoryId,
-                    categoryId == null ? null : categories.get(categoryId),
-                    baseUomCode == null ? null
-                            : uoms.get(baseUomCode.trim().toUpperCase(Locale.ROOT)),
-                    vatCode == null ? null
-                            : vats.get(vatCode.trim().toUpperCase(Locale.ROOT)),
-                    longVal(row, "version")));
-        }
-        return result;
     }
 
     private void uomLinesFor(
@@ -254,23 +98,23 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
                 WHERE c.merchant_id = ? AND c.status = 'ACTIVE'
                   AND c.product_id IN (%s)
                 ORDER BY c.conversion_factor ASC, c.selling_unit_code ASC
-                """.formatted(placeholders(productIds.size()));
+                """.formatted(uomQuery.placeholders(productIds.size()));
         List<Object> params = new ArrayList<>();
         params.add(merchantId);
         params.addAll(productIds);
         for (Map<String, Object> row : jdbc.queryForList(sql, params.toArray())) {
-            byProduct.computeIfAbsent(str(row, "product_id"), k -> new ArrayList<>())
+            byProduct.computeIfAbsent(uomQuery.str(row, "product_id"), k -> new ArrayList<>())
                     .add(new ProductUomLine(
-                            str(row, "selling_unit_code"),
-                            str(row, "display_name"),
-                            str(row, "symbol"),
-                            decimal(row, "conversion_factor"),
-                            str(row, "barcode"),
-                            bool(row, "is_base", false),
-                            bool(row, "is_default_selling", false),
-                            bool(row, "is_default_purchasing", false),
-                            str(row, "status"),
-                            longVal(row, "version")));
+                            uomQuery.str(row, "selling_unit_code"),
+                            uomQuery.str(row, "display_name"),
+                            uomQuery.str(row, "symbol"),
+                            uomQuery.decimal(row, "conversion_factor"),
+                            uomQuery.str(row, "barcode"),
+                            uomQuery.bool(row, "is_base", false),
+                            uomQuery.bool(row, "is_default_selling", false),
+                            uomQuery.bool(row, "is_default_purchasing", false),
+                            uomQuery.str(row, "status"),
+                            uomQuery.longVal(row, "version")));
         }
     }
 
@@ -282,40 +126,16 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
     // --- Nghiệp vụ chính ---
 
     @Override
-    @Transactional(readOnly = true)
     public Map<String, ProductSummaryView> findSummariesByIds(
             String merchantId, Collection<String> productIds) {
-        List<String> ids = normalizeIds(productIds);
-        if (ids.isEmpty()) {
-            return Map.of();
-        }
-        String merchant = requireMerchantId(merchantId);
-        List<Object> params = new ArrayList<>();
-        params.add(merchant);
-        params.addAll(ids);
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT %s
-                FROM product_schema.products p
-                JOIN product_schema.merchant_product_assignment mpa
-                  ON mpa.product_id = p.product_id AND mpa.merchant_id = ?
-                LEFT JOIN product_schema.product_unit_conversions base
-                  ON base.merchant_id = mpa.merchant_id
-                 AND base.product_id = p.product_id AND base.is_base
-                WHERE p.initial_product = false
-                  AND p.product_id IN (%s)
-                """.formatted(PRODUCT_COLUMNS, placeholders(ids.size())),
-                params.toArray());
-        return enrichSummaries(merchant, rows);
+        return uomQuery.findSummariesByIds(merchantId, productIds);
     }
-
-    @Override
-    @Transactional(readOnly = true)
     public Optional<PosSellableView> findPosSellableByScanCode(
             String merchantId, String storeId, String scanCode) {
         if (scanCode == null || scanCode.isBlank()) {
             return Optional.empty();
         }
-        String merchant = requireMerchantId(merchantId);
+        String merchant = uomQuery.requireMerchantId(merchantId);
         String store = storeId == null ? "" : storeId.trim();
         String code = scanCode.trim();
 
@@ -342,7 +162,7 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
                   AND lower(c.barcode) = lower(?)
                 ORDER BY p.product_id ASC, c.selling_unit_code ASC
                 LIMIT 2
-                """.formatted(PRODUCT_COLUMNS), merchant, store, merchant, code);
+                """.formatted(ProductUomQueryApiImpl.PRODUCT_COLUMNS), merchant, store, merchant, code);
 
         if (rows.isEmpty()) {
             // 2. Fallback SKU ve dong base (index lower(sku) V5_144).
@@ -368,31 +188,31 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
                     WHERE mpa.merchant_id = ? AND lower(mpa.sku) = lower(?)
                     ORDER BY p.product_id ASC
                     LIMIT 2
-                    """.formatted(PRODUCT_COLUMNS), store, merchant, code);
+                    """.formatted(ProductUomQueryApiImpl.PRODUCT_COLUMNS), store, merchant, code);
         }
         if (rows.isEmpty()) {
             return Optional.empty();
         }
         if (rows.size() > 1
-                && !str(rows.get(0), "product_id").equals(str(rows.get(1), "product_id"))) {
+                && !uomQuery.str(rows.get(0), "product_id").equals(uomQuery.str(rows.get(1), "product_id"))) {
             // Du lieu ban trung barcode/SKU (unique bi bo qua o V5_143):
             // fail-closed, khong doan san pham ban tai POS.
             throw new BusinessException("PRODUCT_SCAN_CODE_AMBIGUOUS", HttpStatus.CONFLICT);
         }
         Map<String, Object> row = rows.get(0);
-        ProductSummaryView product = enrichSummaries(merchant, List.of(row))
-                .get(str(row, "product_id"));
-        boolean baseUnit = bool(row, "scanned_is_base", false);
-        boolean sellingEnabled = bool(row, "selling_enabled", true);
-        boolean posVisible = bool(row, "pos_visible", true);
-        String conversionStatus = str(row, "conversion_status");
+        ProductSummaryView product = uomQuery.enrichSummaries(merchant, List.of(row))
+                .get(uomQuery.str(row, "product_id"));
+        boolean baseUnit = uomQuery.bool(row, "scanned_is_base", false);
+        boolean sellingEnabled = uomQuery.bool(row, "selling_enabled", true);
+        boolean posVisible = uomQuery.bool(row, "pos_visible", true);
+        String conversionStatus = uomQuery.str(row, "conversion_status");
         boolean effectiveSellable = "ACTIVE".equals(product.status())
                 && (conversionStatus == null || "ACTIVE".equals(conversionStatus))
                 && sellingEnabled && posVisible;
 
         // Giá đúng đơn vị quét trúng qua PricingQueryApi (một khóa);
         // đơn vị cơ sở giữ giá hiển thị kèm khuyến mãi qua SPI cũ.
-        String scannedUomCode = str(row, "scanned_uom_code");
+        String scannedUomCode = uomQuery.str(row, "scanned_uom_code");
         if (scannedUomCode == null || scannedUomCode.isBlank()) {
             scannedUomCode = product.baseUomCode();
         }
@@ -418,9 +238,9 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
         }
         return Optional.of(new PosSellableView(
                 product,
-                str(row, "scanned_uom_code"),
-                decimal(row, "conversion_factor"),
-                str(row, "scanned_barcode"),
+                uomQuery.str(row, "scanned_uom_code"),
+                uomQuery.decimal(row, "conversion_factor"),
+                uomQuery.str(row, "scanned_barcode"),
                 baseUnit,
                 sellingEnabled,
                 posVisible,
@@ -440,7 +260,7 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
         if (query == null || query.storeId() == null || query.storeId().isBlank()) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
-        String merchant = requireMerchantId(query.merchantId());
+        String merchant = uomQuery.requireMerchantId(query.merchantId());
         String store = query.storeId().trim();
         int page = Math.max(0, query.page());
         int size = Math.min(Math.max(1, query.size()), MAX_PAGE_SIZE);
@@ -505,12 +325,12 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
                 ORDER BY s.display_order ASC NULLS LAST,
                          lower(p.name) ASC, p.product_id ASC
                 LIMIT ? OFFSET ?
-                """.formatted(PRODUCT_COLUMNS, filterSql), pageParams.toArray());
+                """.formatted(ProductUomQueryApiImpl.PRODUCT_COLUMNS, filterSql), pageParams.toArray());
         if (rows.isEmpty()) {
             return new PageResult<>(List.of(), total == null ? 0L : total, page, size);
         }
-        List<String> productIds = rows.stream().map(r -> str(r, "product_id")).toList();
-        Map<String, ProductSummaryView> summaries = enrichSummaries(merchant, rows);
+        List<String> productIds = rows.stream().map(r -> uomQuery.str(r, "product_id")).toList();
+        Map<String, ProductSummaryView> summaries = uomQuery.enrichSummaries(merchant, rows);
         Map<String, List<ProductUomLine>> linesByProduct = new HashMap<>();
         uomLinesFor(merchant, productIds, linesByProduct);
         Map<String, EffectivePriceSummary> prices =
@@ -527,7 +347,7 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
 
         List<StoreSellableItem> items = new ArrayList<>();
         for (Map<String, Object> row : rows) {
-            String productId = str(row, "product_id");
+            String productId = uomQuery.str(row, "product_id");
             EffectivePriceSummary price = basePrice(prices, productId);
             BigDecimal effectivePrice = price == null ? null : price.effectivePrice();
             boolean priceConfigured = effectivePrice != null;
@@ -558,9 +378,9 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
             items.add(new StoreSellableItem(
                     summaries.get(productId),
                     lines,
-                    bool(row, "selling_enabled", true),
-                    bool(row, "pos_visible", true),
-                    intVal(row, "display_order"),
+                    uomQuery.bool(row, "selling_enabled", true),
+                    uomQuery.bool(row, "pos_visible", true),
+                    uomQuery.intVal(row, "display_order"),
                     true,
                     priceConfigured,
                     priceConfigured ? PRICE_CONFIGURED : PRICE_NOT_CONFIGURED,
@@ -576,99 +396,10 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
     }
 
     @Override
-    @Transactional
     public Map<ProductUomKey, ProductUomView> validateProductUomForTransaction(
             String merchantId, Collection<ProductUomKey> keys) {
-        if (keys == null || keys.isEmpty()) {
-            return Map.of();
-        }
-        List<ProductUomKey> normalized = keys.stream()
-                .filter(k -> k != null && k.productId() != null && !k.productId().isBlank()
-                        && k.uomCode() != null && !k.uomCode().isBlank())
-                .map(k -> new ProductUomKey(k.productId().trim(),
-                        k.uomCode().trim().toUpperCase(Locale.ROOT)))
-                .distinct().toList();
-        if (normalized.isEmpty()) {
-            return Map.of();
-        }
-        String merchant = requireMerchantId(merchantId);
-        List<String> productIds = normalized.stream().map(ProductUomKey::productId)
-                .distinct().sorted().toList();
-        List<String> uomCodes = normalized.stream().map(ProductUomKey::uomCode)
-                .distinct().toList();
-
-        // Khoa FOR SHARE Product tang dan roi dong quy doi trong
-        // transaction cua caller: ngung Product/dong quy doi (FOR
-        // UPDATE) khong chen giua validate va ghi giao dich.
-        List<Object> productParams = new ArrayList<>();
-        productParams.add(merchant);
-        productParams.addAll(productIds);
-        Map<String, Map<String, Object>> products = new HashMap<>();
-        for (Map<String, Object> row : jdbc.queryForList("""
-                SELECT p.product_id, p.status, p.product_kind,
-                       p.vat_classification_code, p.base_uom_code, p.version
-                FROM product_schema.products p
-                JOIN product_schema.merchant_product_assignment mpa
-                  ON mpa.product_id = p.product_id AND mpa.merchant_id = ?
-                WHERE p.initial_product = false
-                  AND p.product_id IN (%s)
-                ORDER BY p.product_id ASC
-                FOR SHARE OF p
-                """.formatted(placeholders(productIds.size())), productParams.toArray())) {
-            products.put(str(row, "product_id"), row);
-        }
-        if (products.isEmpty()) {
-            return Map.of();
-        }
-        List<Object> conversionParams = new ArrayList<>();
-        conversionParams.add(merchant);
-        conversionParams.addAll(productIds);
-        conversionParams.addAll(uomCodes);
-        Map<ProductUomKey, Map<String, Object>> conversions = new HashMap<>();
-        for (Map<String, Object> row : jdbc.queryForList("""
-                SELECT product_id, upper(selling_unit_code) AS uom_code,
-                       base_unit_code, conversion_factor, barcode, is_base, version
-                FROM product_schema.product_unit_conversions
-                WHERE merchant_id = ? AND status = 'ACTIVE'
-                  AND product_id IN (%s)
-                  AND upper(selling_unit_code) IN (%s)
-                ORDER BY product_id ASC, selling_unit_code ASC
-                FOR SHARE
-                """.formatted(placeholders(productIds.size()),
-                        placeholders(uomCodes.size())), conversionParams.toArray())) {
-            conversions.put(new ProductUomKey(
-                    str(row, "product_id"), str(row, "uom_code")), row);
-        }
-
-        Map<ProductUomKey, ProductUomView> result = new LinkedHashMap<>();
-        for (ProductUomKey key : normalized) {
-            Map<String, Object> product = products.get(key.productId());
-            Map<String, Object> conversion = conversions.get(key);
-            if (product == null || conversion == null
-                    || !"ACTIVE".equals(str(product, "status"))) {
-                continue;
-            }
-            BigDecimal factor = decimal(conversion, "conversion_factor");
-            if (factor == null || factor.compareTo(BigDecimal.ONE) < 0) {
-                continue;
-            }
-            result.put(key, new ProductUomView(
-                    key.productId(),
-                    merchant,
-                    key.uomCode(),
-                    str(conversion, "base_unit_code"),
-                    factor,
-                    bool(conversion, "is_base", false),
-                    str(conversion, "barcode"),
-                    str(product, "status"),
-                    str(product, "product_kind"),
-                    str(product, "vat_classification_code"),
-                    longVal(conversion, "version"),
-                    longVal(product, "version")));
-        }
-        return Map.copyOf(result);
+        return uomQuery.validateProductUomForTransaction(merchantId, keys);
     }
-
 
     @Override
     @Transactional(readOnly = true)
@@ -677,7 +408,7 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
         if (query == null) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
-        String merchant = requireMerchantId(query.merchantId());
+        String merchant = uomQuery.requireMerchantId(query.merchantId());
         int page = Math.max(0, query.page());
         int size = Math.min(Math.max(1, query.size()), 500);
         String keyword = query.keyword() == null || query.keyword().isBlank()
@@ -726,7 +457,7 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
                 List.of(merchant, keyword, keyword, keyword, keyword));
         if (categoryProductIds != null) {
             fromWhere.append(" AND p.product_id IN (")
-                    .append(placeholders(categoryProductIds.size())).append(") ");
+                    .append(uomQuery.placeholders(categoryProductIds.size())).append(") ");
             filterParams.addAll(categoryProductIds);
         }
         Long total = jdbc.queryForObject(
@@ -750,7 +481,7 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
         }
         // Category cua trang qua API module Category (batch, zero N+1).
         List<String> productIds = rows.stream()
-                .map(r -> str(r, "product_id")).distinct().toList();
+                .map(r -> uomQuery.str(r, "product_id")).distinct().toList();
         Map<String, String> categoryIdByProduct = new HashMap<>();
         for (ProductCategoryDto dto : categoryAssignments.getByProductIds(productIds)) {
             categoryIdByProduct.putIfAbsent(dto.productId(), dto.categoryId());
@@ -758,29 +489,29 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
         Set<String> categoryIds = categoryIdByProduct.values().stream()
                 .filter(id -> id != null && !id.isBlank()).collect(Collectors.toSet());
         Map<String, CategorySummaryView> categories = categoryIds.isEmpty()
-                || !actorMerchantMatches(merchant)
+                || !uomQuery.actorMerchantMatches(merchant)
                 ? Map.of()
                 : categoryQueryApi.findSummariesByIds(categoryIds);
         List<ProductUnitCandidate> content = new ArrayList<>();
         for (Map<String, Object> row : rows) {
-            String productId = str(row, "product_id");
+            String productId = uomQuery.str(row, "product_id");
             String catId = categoryIdByProduct.get(productId);
             CategorySummaryView cat = catId == null ? null : categories.get(catId);
             content.add(new ProductUnitCandidate(
                     productId,
-                    str(row, "merchant_id"),
-                    str(row, "name"),
-                    str(row, "sku"),
+                    uomQuery.str(row, "merchant_id"),
+                    uomQuery.str(row, "name"),
+                    uomQuery.str(row, "sku"),
                     catId,
                     cat == null ? null : cat.name(),
-                    str(row, "unit_code"),
-                    str(row, "unit_name"),
-                    bool(row, "is_base", false),
-                    str(row, "status"),
-                    str(row, "product_kind"),
-                    bool(row, "track_inventory", false),
-                    str(row, "vat_classification_code"),
-                    longVal(row, "version")));
+                    uomQuery.str(row, "unit_code"),
+                    uomQuery.str(row, "unit_name"),
+                    uomQuery.bool(row, "is_base", false),
+                    uomQuery.str(row, "status"),
+                    uomQuery.str(row, "product_kind"),
+                    uomQuery.bool(row, "track_inventory", false),
+                    uomQuery.str(row, "vat_classification_code"),
+                    uomQuery.longVal(row, "version")));
         }
         return new PageResult<>(List.copyOf(content),
                 total == null ? 0L : total, page, size);
@@ -812,19 +543,19 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
                     0, 0, 0, 0, 0, false, false);
         }
         Map<String, Object> row = rows.get(0);
-        String merchantId = str(row, "merchant_id");
+        String merchantId = uomQuery.str(row, "merchant_id");
         long orderItemCount = merchantId == null ? 0L
                 : orderTransactions.countOrderItemsForProduct(merchantId, id);
         long inventoryCount = merchantId == null ? 0L
                 : inventoryTransactions.countInventoryDependencies(merchantId, id);
-        long adoptionCount = longVal(row, "adoption_count");
-        long conversionCount = longVal(row, "conversion_count");
-        long storeSettingCount = longVal(row, "store_setting_count");
+        long adoptionCount = uomQuery.longVal(row, "adoption_count");
+        long conversionCount = uomQuery.longVal(row, "conversion_count");
+        long storeSettingCount = uomQuery.longVal(row, "store_setting_count");
         boolean hasTransactions = orderItemCount > 0 || inventoryCount > 0;
         boolean inUse = adoptionCount > 0 || conversionCount > 0
                 || storeSettingCount > 0 || hasTransactions;
         return new ProductDependencySummary(
-                id, true, bool(row, "initial_product", false), merchantId,
+                id, true, uomQuery.bool(row, "initial_product", false), merchantId,
                 adoptionCount, conversionCount, storeSettingCount,
                 orderItemCount, inventoryCount, hasTransactions, inUse);
     }

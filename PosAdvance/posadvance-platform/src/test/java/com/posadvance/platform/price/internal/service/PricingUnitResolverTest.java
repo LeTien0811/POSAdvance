@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.product.api.ProductCatalogQueryApi;
+import com.posadvance.platform.product.api.ProductUomQueryApi;
 
 /**
  * Đợt 4 Commit 1: phân giải đơn vị ghi giá — caller cũ không truyền
@@ -23,8 +24,8 @@ import com.posadvance.platform.product.api.ProductCatalogQueryApi;
  */
 class PricingUnitResolverTest {
 
-    private ProductCatalogQueryApi catalog() {
-        return mock(ProductCatalogQueryApi.class);
+    private ProductUomQueryApi catalog() {
+        return mock(ProductUomQueryApi.class);
     }
 
     private ProductCatalogQueryApi.ProductSummaryView summary(String baseUom) {
@@ -34,7 +35,7 @@ class PricingUnitResolverTest {
                 null, null, 0L);
     }
 
-    private void stubValidatedUnit(ProductCatalogQueryApi catalog, String unitCode) {
+    private void stubValidatedUnit(ProductUomQueryApi catalog, String unitCode) {
         var key = new ProductCatalogQueryApi.ProductUomKey("prod-1", unitCode);
         when(catalog.validateProductUomForTransaction("merchant-1", List.of(key)))
                 .thenReturn(Map.of(key, new ProductCatalogQueryApi.ProductUomView(
@@ -45,7 +46,7 @@ class PricingUnitResolverTest {
 
     @Test
     void absentUnitCodeResolvesBaseUnit() {
-        ProductCatalogQueryApi catalog = catalog();
+        ProductUomQueryApi catalog = catalog();
         when(catalog.findSummariesByIds(eq("merchant-1"), anyCollection()))
                 .thenReturn(Map.of("prod-1", summary("CAN")));
         stubValidatedUnit(catalog, "CAN");
@@ -57,7 +58,7 @@ class PricingUnitResolverTest {
 
     @Test
     void explicitUnitCodeMustBelongToProduct() {
-        ProductCatalogQueryApi catalog = catalog();
+        ProductUomQueryApi catalog = catalog();
         when(catalog.findSummariesByIds(eq("merchant-1"), anyCollection()))
                 .thenReturn(Map.of("prod-1", summary("CAN")));
         var key = new ProductCatalogQueryApi.ProductUomKey("prod-1", "CARTON");
@@ -81,7 +82,7 @@ class PricingUnitResolverTest {
 
     @Test
     void unresolvableBaseUnitFailsClosed() {
-        ProductCatalogQueryApi catalog = catalog();
+        ProductUomQueryApi catalog = catalog();
         // Lan 1: catalog khong tra san pham -> fail-closed. Lan 2:
         // fallback base unit + summary ACTIVE + validate FOR SHARE.
         when(catalog.findSummariesByIds(eq("merchant-1"), anyCollection()))

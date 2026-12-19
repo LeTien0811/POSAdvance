@@ -69,9 +69,11 @@ class ProductCatalogQueryApiImplTest {
     private final CurrentActorContextProvider actors =
             mock(CurrentActorContextProvider.class);
     private final PricingQueryApi pricingQuery = mock(PricingQueryApi.class);
+    private final ProductUomQueryApiImpl uomQuery = new ProductUomQueryApiImpl(
+            jdbc, categoryAssignments, categories, uoms, vats, actors);
     private final ProductCatalogQueryApiImpl service = new ProductCatalogQueryApiImpl(
-            jdbc, categoryAssignments, categories, uoms, vats, pricing,
-            unitStore, orderTx, inventoryTx, actors);
+            jdbc, categoryAssignments, categories, pricing,
+            unitStore, orderTx, inventoryTx, uomQuery);
 
     {
         // Đợt 4 Commit 2a: giá đúng đơn vị qua PricingQueryApi.

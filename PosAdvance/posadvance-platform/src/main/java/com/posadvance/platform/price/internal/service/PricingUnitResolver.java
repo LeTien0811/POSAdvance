@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.product.api.ProductCatalogQueryApi;
+import com.posadvance.platform.product.api.ProductUomQueryApi;
 
 import lombok.RequiredArgsConstructor;
 
@@ -20,7 +21,8 @@ import lombok.RequiredArgsConstructor;
  * Phân giải đơn vị bán cho đường ghi giá Đợt 4 Commit 1.
  *
  * <p>Caller cũ không truyền unitCode thì giá thuộc đơn vị cơ sở của
- * sản phẩm (lấy qua ProductCatalogQueryApi của module Product, không
+ * sản phẩm (lấy qua ProductUomQueryApi thuần của module Product,
+ * không gọi SPI giá nên không vòng bean product <-> price, không
  * query chéo schema). Caller truyền unitCode tường minh thì xác minh
  * cặp (productId, unitCode) thuộc đúng Chuỗi Kinh Doanh và đang ACTIVE
  * qua {@code validateProductUomForTransaction} (FOR SHARE trong
@@ -31,7 +33,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class PricingUnitResolver {
 
-    private final ProductCatalogQueryApi productCatalogQueryApi;
+    private final ProductUomQueryApi productUomQueryApi;
 
     /**
      * @param requestedUnitCode unitCode caller truyền, null/rỗng = đơn vị cơ sở
@@ -67,7 +69,7 @@ public class PricingUnitResolver {
             return Map.of();
         }
         Map<String, String> result = new LinkedHashMap<>();
-        productCatalogQueryApi.findSummariesByIds(merchantId, productIds)
+        productUomQueryApi.findSummariesByIds(merchantId, productIds)
                 .forEach((id, summary) -> {
                     String base = normalize(summary.baseUomCode());
                     if (base != null) {
@@ -118,8 +120,8 @@ public class PricingUnitResolver {
                 .collect(Collectors.toSet());
         var summaries = productIds.isEmpty() ? Map.<String,
                 ProductCatalogQueryApi.ProductSummaryView>of()
-                : productCatalogQueryApi.findSummariesByIds(merchantId, productIds);
-        var validated = productCatalogQueryApi.validateProductUomForTransaction(
+                : productUomQueryApi.findSummariesByIds(merchantId, productIds);
+        var validated = productUomQueryApi.validateProductUomForTransaction(
                 merchantId, normalized);
         for (var key : normalized) {
             var summary = key.productId() == null ? null : summaries.get(key.productId());
@@ -145,7 +147,7 @@ public class PricingUnitResolver {
     }
 
     private String baseUnitOf(String merchantId, String productId) {
-        var summary = productCatalogQueryApi.findSummariesByIds(merchantId, List.of(productId))
+        var summary = productUomQueryApi.findSummariesByIds(merchantId, List.of(productId))
                 .get(productId);
         return summary == null ? null : normalize(summary.baseUomCode());
     }

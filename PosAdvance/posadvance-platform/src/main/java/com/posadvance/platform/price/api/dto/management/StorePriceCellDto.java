@@ -7,7 +7,7 @@ public record StorePriceCellDto(
         String storeName,
         BigDecimal price,
         boolean isOverride,
-        String priceSource, // "STORE_OVERRIDE", "MERCHANT_BASE", "NOT_CONFIGURED"
+        String priceSource, // "STORE_OVERRIDE", "MERCHANT_BASE", "NOT_CONFIGURED", "NOT_APPLICABLE"
         String status
 ) {}
 

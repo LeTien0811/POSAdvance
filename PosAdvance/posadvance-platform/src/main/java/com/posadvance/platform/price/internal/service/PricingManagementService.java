@@ -446,9 +446,11 @@ public class PricingManagementService {
             Map<String, StorePriceCellDto> cellMap = new LinkedHashMap<>();
             for (String sid : storeIds) {
                 String sName = storeNames.getOrDefault(sid, sid);
-                // Check scope invariant
+                // Sản phẩm bị giới hạn cho Điểm khác: không áp dụng tại Điểm này,
+                // phân biệt với chưa cấu hình giá; status để null vì không phải
+                // trạng thái ngưng hoạt động của sản phẩm hay Điểm Kinh Doanh.
                 if (p.storeId() != null && !p.storeId().equals(sid)) {
-                    cellMap.put(sid, new StorePriceCellDto(sid, sName, null, false, "NOT_APPLICABLE", "INACTIVE"));
+                    cellMap.put(sid, new StorePriceCellDto(sid, sName, null, false, "NOT_APPLICABLE", null));
                     continue;
                 }
 

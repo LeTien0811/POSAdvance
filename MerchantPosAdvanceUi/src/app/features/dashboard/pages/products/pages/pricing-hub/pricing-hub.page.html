@@ -371,7 +371,9 @@
         <td>{{ formatMoney(row.merchantBasePrice, 'VND') }}</td>
         @for (storeId of matrixStoreIds(); track storeId) {
           <td>
-            @if (row.storePrices?.[storeId]?.price !== null
+            @if (row.storePrices?.[storeId]?.priceSource === 'NOT_APPLICABLE') {
+              <span class="not-configured">Không áp dụng</span>
+            } @else if (row.storePrices?.[storeId]?.price !== null
               && row.storePrices?.[storeId]?.price !== undefined) {
               {{ formatMoney(row.storePrices[storeId].price, 'VND') }}
               @if (row.storePrices[storeId].isOverride) {

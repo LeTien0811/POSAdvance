@@ -50,6 +50,16 @@ const NOT_CONFIGURED: PricingRow = {
   effectiveTier: null, displayStatus: 'PRICE_NOT_CONFIGURED',
   merchantBaseVersion: null,
 };
+const MATRIX_NOT_APPLICABLE: PricingMatrixRow = {
+  productId: 'p-1', productName: 'Cà phê lon', sku: 'CF-LON',
+  unitCode: 'LON', categoryName: 'Đồ uống', merchantBasePrice: null,
+  storePrices: {
+    's-2': {
+      storeId: 's-2', storeName: 'Điểm 2', price: null,
+      isOverride: false, priceSource: 'NOT_APPLICABLE', status: null,
+    },
+  },
+};
 const WORKSPACE = { type: 'MERCHANT', id: 'm-1' } as const;
 
 describe('PricingHubApi contract 2b', () => {
@@ -281,6 +291,9 @@ describe('pricing form and bulk helpers', () => {
     expect(ZERO.configured).toBe(true);
     expect(formatPricingMoney(ZERO.effectivePrice, 'VND')).toBe('0 VND');
     expect(NOT_CONFIGURED.configured).toBe(false);
+    expect(MATRIX_NOT_APPLICABLE.storePrices?.['s-2'].priceSource)
+      .toBe('NOT_APPLICABLE');
+    expect(MATRIX_NOT_APPLICABLE.storePrices?.['s-2'].status).toBeNull();
     expect(formatPricingMoney(NOT_CONFIGURED.effectivePrice, 'VND')).toBe('—');
     expect(validatePricingForm({
       price: 0, scheduled: false, startsAt: '', endsAt: '',

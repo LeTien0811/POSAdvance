@@ -156,7 +156,9 @@ export interface PricingMatrixRow {
     readonly storeName: string;
     readonly price: number | null;
     readonly isOverride: boolean;
-    readonly priceSource: string | null;
+    readonly priceSource: 'STORE_OVERRIDE' | 'MERCHANT_BASE'
+      | 'NOT_CONFIGURED' | 'NOT_APPLICABLE' | null;
+    readonly status: string | null;
   }> | null;
 }
 

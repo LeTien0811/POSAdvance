@@ -66,7 +66,7 @@ export interface StorePriceCellDto {
   storeName: string | null;
   price?: number | null;
   isOverride: boolean;
-  priceSource: 'STORE_OVERRIDE' | 'MERCHANT_BASE' | 'NOT_CONFIGURED' | null;
+  priceSource: 'STORE_OVERRIDE' | 'MERCHANT_BASE' | 'NOT_CONFIGURED' | 'NOT_APPLICABLE' | null;
   status?: string | null;
 }
 

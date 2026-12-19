@@ -2,6 +2,7 @@ package com.posadvance.platform.price.internal.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -20,12 +21,16 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 
+import com.posadvance.platform.catalog.api.dto.ProductSummaryDto;
+import com.posadvance.platform.category.api.CategoryQueryApi;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.merchant.api.dto.StoreQueryDto;
 import com.posadvance.platform.merchant.api.merchant.MerchantQueryApi;
 import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
 import com.posadvance.platform.price.api.PricingQueryApi;
@@ -37,6 +42,7 @@ import com.posadvance.platform.price.internal.enums.PricingStatus;
 import com.posadvance.platform.price.internal.repository.MerchantProductBasePriceRepository;
 import com.posadvance.platform.price.internal.repository.ScheduledProductPricingRepository;
 import com.posadvance.platform.price.internal.repository.StoreProductBasePriceRepository;
+import com.posadvance.platform.product.api.MerchantProductQueryApi;
 import com.posadvance.platform.product.api.ProductCatalogQueryApi;
 
 /**
@@ -89,6 +95,52 @@ class PricingWorkingContextApiTest {
                 actor("MERCHANT", "m1", null, "g1"), "MERCHANT", "m1", branches);
         merchant.requireWritable();
         assertEquals(null, merchant.disabledReason());
+    }
+
+    @Test
+    void matrixStoreScopeMismatchIsNotApplicableNotInactive() throws Exception {
+        MerchantProductQueryApi products = mock(MerchantProductQueryApi.class);
+        MerchantQueryApi merchants = mock(MerchantQueryApi.class);
+        CategoryQueryApi categories = mock(CategoryQueryApi.class);
+        MerchantProductBasePriceRepository merchantBase =
+                mock(MerchantProductBasePriceRepository.class);
+        StoreProductBasePriceRepository storeBase =
+                mock(StoreProductBasePriceRepository.class);
+        CurrentActorContextProvider actors = mock(CurrentActorContextProvider.class);
+        when(actors.current()).thenReturn(actor("MERCHANT", "m1", null, "g1"));
+        when(merchants.isStoreActive("m1", "s1")).thenReturn(true);
+        when(merchants.isStoreActive("m1", "s2")).thenReturn(true);
+        when(merchants.findStoreById("s1")).thenReturn(Optional.of(
+                new StoreQueryDto("s1", "m1", "Điểm 1", "ACTIVE")));
+        when(merchants.findStoreById("s2")).thenReturn(Optional.of(
+                new StoreQueryDto("s2", "m1", "Điểm 2", "ACTIVE")));
+        var product = new ProductSummaryDto(
+                "p1", "m1", "s1", "c1", "Cà phê lon", "CF-LON", "LON",
+                true, "ACTIVE", null, "GOODS", "VAT10");
+        when(products.searchProductsForPricing(
+                any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new PageImpl<>(
+                        List.of(product), PageRequest.of(0, 20), 1));
+        when(categories.getCategoryNames(any())).thenReturn(Map.of("c1", "Đồ uống"));
+        when(merchantBase.findByMerchantIdAndMerchantProductIdIn(any(), any()))
+                .thenReturn(List.of());
+        when(storeBase.findByMerchantIdAndStoreIdInAndMerchantProductIdInAndStatus(
+                any(), any(), any(), any())).thenReturn(List.of());
+        PricingManagementService service = new PricingManagementService(
+                products, merchants, categories, merchantBase, storeBase,
+                null, null, null, actors);
+        setField(service, "organizationBranches", branches());
+
+        var page = service.getPriceMatrix(
+                List.of("s1", "s2"), null, null, PageRequest.of(0, 20),
+                null, "MERCHANT", "m1");
+
+        var cells = page.getContent().get(0).storePrices();
+        assertEquals("NOT_CONFIGURED", cells.get("s1").priceSource());
+        assertNull(cells.get("s1").price());
+        assertEquals("NOT_APPLICABLE", cells.get("s2").priceSource());
+        assertNull(cells.get("s2").price());
+        assertNull(cells.get("s2").status());
     }
 
     @Test

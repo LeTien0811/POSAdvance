@@ -170,4 +170,28 @@ class CategoryOwnerMigrationPgTest {
                        AND r.merchant_id IS NULL"""));
         }
     }
+
+    @Test
+    void v5138CategoryOwnerGrantsRepairedActive() throws Exception {
+        try (Connection c = DriverManager.getConnection(url, user, password)) {
+            // Metadata chuẩn Owner đã khóa: MERCHANT/REDELEGABLE/ACTIVE.
+            assertEquals(2, scalar(c, """
+                    SELECT count(*) FROM authorization_schema.permissions
+                     WHERE code IN ('CATEGORY_READ','CATEGORY_MANAGE')
+                       AND permission_scope='MERCHANT' AND status='ACTIVE'
+                       AND grant_classification='REDELEGABLE'"""));
+            // Đủ 4 grant ACTIVE: GROUP_OWNER + V2_MERCHANT_OWNER x READ/MANAGE.
+            assertEquals(4, scalar(c, """
+                    SELECT count(*) FROM authorization_schema.business_roles r
+                      JOIN authorization_schema.permissions p
+                        ON p.code IN ('CATEGORY_READ','CATEGORY_MANAGE')
+                       AND p.permission_scope='MERCHANT' AND p.status='ACTIVE'
+                      JOIN authorization_schema.role_permissions_assignment a
+                        ON a.role_id=r.role_id AND a.permission_id=p.permission_id AND a.active=true
+                     WHERE r.code IN ('GROUP_OWNER','V2_MERCHANT_OWNER')
+                       AND r.merchant_id IS NULL AND r.owner_scope='SYSTEM'
+                       AND r.owner_id IS NULL AND r.initial_role=true
+                       AND r.status='ACTIVE'"""));
+        }
+    }
 }

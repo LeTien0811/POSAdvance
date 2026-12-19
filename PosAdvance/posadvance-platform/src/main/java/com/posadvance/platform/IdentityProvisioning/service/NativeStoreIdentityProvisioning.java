@@ -1,6 +1,5 @@
 package com.posadvance.platform.IdentityProvisioning.service;
 
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import com.posadvance.platform.IdentityProvisioning.dto.*;
@@ -9,7 +8,6 @@ import com.posadvance.platform.IdentityProvisioning.enums.EventStatus;
 import java.util.*;
 
 @Service
-@RequiredArgsConstructor
 public class NativeStoreIdentityProvisioning {
     private final ProcessedIdentityService processed;
     private final KeycloakIdentityClientService keycloak;

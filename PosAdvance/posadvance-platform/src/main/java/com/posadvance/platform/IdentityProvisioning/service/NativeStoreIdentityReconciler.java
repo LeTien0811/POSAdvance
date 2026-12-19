@@ -1,6 +1,5 @@
 package com.posadvance.platform.IdentityProvisioning.service;
 
-import lombok.RequiredArgsConstructor;
 
 import java.util.UUID;
 
@@ -13,7 +12,6 @@ import com.posadvance.platform.IdentityProvisioning.dto.NativeIdentitySourceCont
  * mutation. No DB transaction spans I/O.
  */
 @Service
-@RequiredArgsConstructor
 public class NativeStoreIdentityReconciler {
     private final NativeIdentitySourceClient source;
     private final NativeIdentityAttempts attempts;

@@ -15,12 +15,8 @@ import com.posadvance.platform.IdentityProvisioning.enums.EventStatus;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.IdentityProvisioning.repository.ProcessedEventsRepository;
 
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 @Service
-@RequiredArgsConstructor
-@Slf4j
 public class ProcessedIdentityService {
     private static final Logger log = LoggerFactory.getLogger(ProcessedIdentityService.class);
     private final ProcessedEventsRepository processedEventsRepository;

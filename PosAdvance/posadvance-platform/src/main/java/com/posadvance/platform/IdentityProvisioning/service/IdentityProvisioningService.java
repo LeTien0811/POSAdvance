@@ -13,12 +13,8 @@ import com.posadvance.platform.IdentityProvisioning.enums.EventStatus;
 import com.posadvance.platform.IdentityProvisioning.enums.ProvisionableIdentityRole;
 import com.posadvance.platform.common.exception.BusinessException;
 
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 @Service
-@Slf4j
-@RequiredArgsConstructor
 public class IdentityProvisioningService {
     private static final Logger log = LoggerFactory.getLogger(IdentityProvisioningService.class);
     private final KeycloakIdentityClientService keycloakIdentityClientService;

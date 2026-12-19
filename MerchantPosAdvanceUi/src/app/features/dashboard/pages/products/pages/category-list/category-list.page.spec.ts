@@ -1,7 +1,7 @@
 import { HttpContext } from '@angular/common/http';
 import { WritableSignal, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Observable, Subject, of } from 'rxjs';
+import { Observable, Subject, of, throwError } from 'rxjs';
 import { WORKSPACE_CONTEXT_TARGET } from '../../../../../../core/auth-http-context';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
 import { StoreContextService } from '../../../../../../core/services/merchants/store-context.service';
@@ -174,6 +174,7 @@ class FakeCategoryListApi {
   readonly replaceRequests: Subject<number>[] = [];
   childRows: readonly { id: string; name: string; type: string; merchantId: string; merchantName: string }[] = [];
   products: readonly CategoryProductOption[] = [];
+  productsError = false;
   preview: CategoryReplacementPreview = {
     categoryId: 'own-1', affectedProductCount: 2,
     activeCount: 1, inactiveCount: 1, totalCount: 2,
@@ -212,6 +213,9 @@ class FakeCategoryListApi {
     return subject;
   }
   productsOfCategory(): Observable<MerchantCategoryPage<CategoryProductOption>> {
+    if (this.productsError) {
+      return throwError(() => ({ error: { errorCode: 'NETWORK_ERROR' } }));
+    }
     return of({ rows: this.products, total: this.products.length });
   }
   childMerchants(): Observable<MerchantCategoryPage<never>> {
@@ -360,5 +364,51 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
     api.replaceRequests[0].next(2);
     expect(page.replaceOpen()).toBeFalse();
     expect(page.notice()).toContain('chuyển 2 sản phẩm');
+  });
+
+  it('workspace switch closes modal, cancels stale list, no stuck saving', () => {
+    const page = createPage('MERCHANT');
+    page.openCreate();
+    expect(page.editorOpen()).toBeTrue();
+    contextType.set('STORE');
+    workingContext.set({
+      contextType: 'STORE', groupId: null, merchantId: null, storeId: 's-1',
+    });
+    TestBed.flushEffects();
+    expect(page.editorOpen()).toBeFalse();
+    expect(page.saving()).toBeFalse();
+    expect(page.canWriteContext()).toBeFalse();
+    expect(page.rows()).toEqual([]);
+    // Response của request MERCHANT cũ về muộn không đổ dữ liệu cũ.
+    api.listRequests[0].next({ rows: [OWN], total: 1 });
+    expect(page.rows()).toEqual([]);
+    api.listRequests[1].next({ rows: [OWN], total: 1 });
+    expect(page.rows()).toEqual([OWN]);
+  });
+
+  it('copy products load error locks save until retry succeeds', () => {
+    const page = createPage('MERCHANT');
+    api.productsError = true;
+    api.listRequests[0].next({ rows: [SYSTEM], total: 1 });
+    page.selectTab('SYSTEM');
+    api.listRequests[1].next({ rows: [SYSTEM], total: 1 });
+    page.openCopy(SYSTEM);
+    api.detailRequests[0].next(SYSTEM);
+    expect(page.copyOpen()).toBeTrue();
+    expect(page.copyProductsError()).not.toBe('');
+    page.copyCode = 'DO_UONG_RIENG';
+    page.confirmCopy();
+    // Nạp đa trang lỗi: khóa Lưu, không gửi copy với danh sách thiếu.
+    expect(api.copyRequests.length).toBe(0);
+    expect(page.saving()).toBeFalse();
+    api.productsError = false;
+    api.products = [
+      { productId: 'p-1', name: 'Trà', sku: 'SKU1', status: 'ACTIVE' },
+    ];
+    page.retryCopyProducts();
+    expect(page.copyProductsError()).toBe('');
+    expect(page.copyProducts().length).toBe(1);
+    page.confirmCopy();
+    expect(api.copyRequests.length).toBe(1);
   });
 });

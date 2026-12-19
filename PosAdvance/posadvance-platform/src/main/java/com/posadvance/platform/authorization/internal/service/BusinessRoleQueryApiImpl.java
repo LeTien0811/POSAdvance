@@ -48,6 +48,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 
 @Service
 @RequiredArgsConstructor
@@ -69,6 +70,12 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
     private final GroupQueryApi groups;
     private final MerchantQueryApi merchants;
     private final StoreQueryApi stores;
+    // @Lazy phá vòng bean: GroupCapabilityLifecycle -> GroupWriteApiImpl
+    // -> BusinessRoleQueryApiImpl -> GroupCapabilityApi. Capability chỉ đọc
+    // lúc xử lý request (cổng capability khi khóa role), không cần khi khởi
+    // tạo bean; lombok.config đã khai copyableAnnotations để @Lazy sang tham
+    // số constructor do @RequiredArgsConstructor sinh ra.
+    @Lazy
     private final GroupCapabilityApi capabilities;
 
     private String groupForMerchant(String merchantId) {

@@ -1,6 +1,7 @@
 package com.posadvance.platform.product.internal.customer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -214,6 +215,38 @@ class CustomerProductServiceTest {
                 () -> service.createUnit(null, null, "p1", new UnitRequest(
                         "BOX", null, new BigDecimal("24"), null, null, null,
                         null, null, null, null))).getStatus());
+    }
+
+    @Test
+    void capabilityErrorsKeepCodeInErrorCodeAndVietnameseMessage() {
+        // Chuỗi chỉ bán Hàng hóa (SALES -> GOODS) mà tạo Dịch vụ:
+        // errorCode phải là mã máy đọc, message là tiếng Việt,
+        // không đảo field như lỗi 2026-12-19.
+        when(capabilityService.resolveForMerchant("merchant-1")).thenReturn(
+                new ProductCapabilityService.ProductKindCapability("GOODS_ONLY", true,
+                        List.of(ProductKind.GOODS), ProductKind.GOODS,
+                        List.of("SALES"), null));
+        ProductCreateRequest service = new ProductCreateRequest("Dich vu", null,
+                "DV1", null, "PCS", "cat-1", false, VatClassification.RATE_8,
+                null, null, null, ProductKind.SERVICE, null);
+        BusinessException notAllowed = assertThrows(BusinessException.class,
+                () -> service.create(null, null, service));
+        assertEquals(HttpStatus.BAD_REQUEST, notAllowed.getStatus());
+        assertEquals("PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY",
+                notAllowed.getErrorCode());
+        assertTrue(notAllowed.getMessage().contains("Chuỗi Kinh Doanh"),
+                notAllowed.getMessage());
+
+        when(capabilityService.resolveForMerchant("merchant-1")).thenReturn(
+                new ProductCapabilityService.ProductKindCapability("UNCONFIGURED",
+                        false, List.of(), null, List.of(), null));
+        BusinessException unconfigured = assertThrows(BusinessException.class,
+                () -> service.create(null, null, createRequest()));
+        assertEquals(HttpStatus.CONFLICT, unconfigured.getStatus());
+        assertEquals("BUSINESS_CAPABILITY_UNCONFIGURED",
+                unconfigured.getErrorCode());
+        assertTrue(unconfigured.getMessage().contains("chưa cấu hình"),
+                unconfigured.getMessage());
     }
 
     @Test

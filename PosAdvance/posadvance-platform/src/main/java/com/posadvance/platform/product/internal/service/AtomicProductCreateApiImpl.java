@@ -60,7 +60,7 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
         if (actor == null || isNullOrBlank(actor.merchantId())
                 || isNullOrBlank(actor.membershipId())
                 || "STORE".equals(actor.membershipScope())) {
-            throw new BusinessException("PRODUCT_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+            throw err("PRODUCT_ACCESS_DENIED", HttpStatus.FORBIDDEN);
         }
         return actor;
     }
@@ -72,10 +72,10 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
     private void requireSkuBarcodeUnique(String merchantId, String sku, String barcode) {
         if (sku != null && assignmentRepository.findByMerchantId(merchantId).stream()
                 .anyMatch(a -> sku.equalsIgnoreCase(a.getSku()))) {
-            throw new BusinessException("PRODUCT_SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
+            throw err("PRODUCT_SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
         if (barcode != null && unitStore != null && unitStore.existsActiveBarcode(merchantId, barcode, null)) {
-            throw new BusinessException("PRODUCT_BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+            throw err("PRODUCT_BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
     }
 
@@ -85,13 +85,13 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
                 || isNullOrBlank(command.unitCode()) || isNullOrBlank(command.categoryId())
                 || command.vatClassification() == null
                 || command.initialPrice() == null || command.initialPrice().signum() <= 0) {
-            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+            throw err("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
         // SERVICE khong co ton kho: chan o diem tao nguyen tu de moi caller
         // (create thuong, adopt, copy) deu khong tao duoc to hop sai, thay vi
         // chi chan o tung controller/service rieng le.
         if (command.productKind() == ProductKind.SERVICE && command.trackInventory()) {
-            throw new BusinessException("SERVICE_INVENTORY_TRACKING_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
+            throw err("SERVICE_INVENTORY_TRACKING_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
         }
     }
 
@@ -107,17 +107,17 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
     static ProductKind resolveProductKind(ProductKind requested, boolean trackInventory,
             ProductCapabilityService.ProductKindCapability capability) {
         if (capability == null || !capability.configured()) {
-            throw new BusinessException("BUSINESS_CAPABILITY_UNCONFIGURED", HttpStatus.CONFLICT);
+            throw err("BUSINESS_CAPABILITY_UNCONFIGURED", HttpStatus.CONFLICT);
         }
         ProductKind resolved = requested != null ? requested : capability.defaultKind();
         if (resolved == null) {
-            throw new BusinessException("PRODUCT_KIND_REQUIRED", HttpStatus.BAD_REQUEST);
+            throw err("PRODUCT_KIND_REQUIRED", HttpStatus.BAD_REQUEST);
         }
         if (!capability.supports(resolved)) {
-            throw new BusinessException("PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY", HttpStatus.BAD_REQUEST);
+            throw err("PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY", HttpStatus.BAD_REQUEST);
         }
         if (resolved == ProductKind.SERVICE && trackInventory) {
-            throw new BusinessException("SERVICE_INVENTORY_TRACKING_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
+            throw err("SERVICE_INVENTORY_TRACKING_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
         }
         return resolved;
     }
@@ -144,8 +144,7 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
         if (command.sourceProductId() != null && assignmentRepository
                 .existsByMerchantIdAndSourceProductId(actor.merchantId(),
                         command.sourceProductId())) {
-            throw new BusinessException("PRODUCT_ALREADY_ADOPTED",
-                    HttpStatus.CONFLICT);
+            throw err("PRODUCT_ALREADY_ADOPTED", HttpStatus.CONFLICT);
         }
         String sku = CleanNewEntityUtils.cleanField(command.sku());
         String barcode = CleanNewEntityUtils.cleanField(command.barcode());
@@ -213,23 +212,23 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
             PriceTaxBasis priceTaxBasis, String currencyCode) {
         CurrentActorContext actor = requireMerchantActor();
         Product source = productRepository.findByProductId(sourceProductId)
-                .orElseThrow(() -> new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> err("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
         boolean owned = assignmentRepository.existsByMerchantIdAndProductId(
                 actor.merchantId(), sourceProductId);
         boolean systemSource = source.isTemplate() || owned;
         if (!systemSource) {
             // Không sao chép Product của Merchant khác chỉ bằng id.
-            throw new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND);
+            throw err("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND);
         }
         VatClassification vat = isNullOrBlank(source.getVatClassification())
                 ? null
                 : VatClassification.valueOf(source.getVatClassification());
         if (vat == null) {
-            throw new BusinessException("PRODUCT_VAT_NOT_CONFIGURED", HttpStatus.CONFLICT);
+            throw err("PRODUCT_VAT_NOT_CONFIGURED", HttpStatus.CONFLICT);
         }
         var categories = categoryAssignmentQueryApi.getByProductIds(List.of(sourceProductId));
         if (categories.size() != 1) {
-            throw new BusinessException("PRODUCT_CATEGORY_NOT_CONFIGURED", HttpStatus.CONFLICT);
+            throw err("PRODUCT_CATEGORY_NOT_CONFIGURED", HttpStatus.CONFLICT);
         }
         ProductKind sourceKind = isNullOrBlank(source.getProductKind())
                 ? null
@@ -243,5 +242,10 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
                 null, null, source.getBaseUomCode(), categories.get(0).categoryId(),
                 trackInventory, vat, initialPrice, priceTaxBasis, currencyCode, sourceKind,
                 null, sourceProductId));
+    }
+
+    /** Mã lỗi máy đọc vào errorCode, message giữ mã (FE diễn giải). */
+    private BusinessException err(String code, HttpStatus status) {
+        return new BusinessException(code, status, code);
     }
 }

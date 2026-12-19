@@ -179,6 +179,15 @@ export interface MerchantProductPage<T> {
   readonly total: number;
 }
 
+export interface MerchantProductCapability {
+  readonly mode: string;
+  readonly configured: boolean;
+  readonly allowedKinds: readonly MerchantProductKind[];
+  readonly defaultKind: MerchantProductKind | null;
+  readonly activityGroupCodes: readonly string[];
+  readonly message: string | null;
+}
+
 export interface MerchantProductCategoryOption {
   readonly categoryId: string;
   readonly name: string;
@@ -576,6 +585,45 @@ export class MerchantProductsApi {
     return this.api
       .get<unknown>(this.baseUrl, params, undefined, this.context(workspace))
       .pipe(map((payload) => toPage<MerchantProductItem>(payload)));
+  }
+
+  /**
+   * Capability Hàng hóa/Dịch vụ của Chuỗi Kinh Doanh trong
+   * WorkingContext của tab; Backend chốt scope, FE chỉ dùng để
+   * pre-fill/disable lựa chọn loại sản phẩm.
+   */
+  capabilities(
+    workspace: MerchantProductWorkspaceRef,
+  ): Observable<MerchantProductCapability> {
+    return this.api
+      .get<unknown>(
+        this.baseUrl + '/capabilities', undefined, undefined,
+        this.context(workspace),
+      )
+      .pipe(map((payload) => {
+        const data = unwrapData(payload);
+        if (!isRecord(data) || !Array.isArray(data['allowedKinds'])) {
+          throw new Error('Backend trả capability sản phẩm không đúng hợp đồng.');
+        }
+        const allowedKinds = data['allowedKinds'].filter(
+          (kind): kind is MerchantProductKind =>
+            kind === 'GOODS' || kind === 'SERVICE');
+        const defaultKind = data['defaultKind'] === 'GOODS'
+          || data['defaultKind'] === 'SERVICE'
+          ? data['defaultKind'] : null;
+        return {
+          mode: typeof data['mode'] === 'string' ? data['mode'] : '',
+          configured: data['configured'] === true,
+          allowedKinds,
+          defaultKind,
+          activityGroupCodes: Array.isArray(data['activityGroupCodes'])
+            ? data['activityGroupCodes'].filter(
+              (code): code is string => typeof code === 'string')
+            : [],
+          message: typeof data['message'] === 'string'
+            ? data['message'] : null,
+        };
+      }));
   }
 
   detail(

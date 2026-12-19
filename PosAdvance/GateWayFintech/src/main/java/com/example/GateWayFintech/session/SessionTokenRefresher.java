@@ -46,7 +46,8 @@ public class SessionTokenRefresher {
             WebSessionServerOAuth2AuthorizedClientRepository.class.getName() + ".AUTHORIZED_CLIENTS";
 
     public enum Outcome {
-        REFRESHED, SKIPPED_NO_REFRESH_TOKEN, SKIPPED_INVALID_REFRESH_TOKEN, FAILED_TRANSIENT
+        REFRESHED, SKIPPED_NO_REFRESH_TOKEN, SKIPPED_INVALID_REFRESH_TOKEN, FAILED_TRANSIENT,
+        FAILED_CORRUPT_SESSION
     }
 
     public record RefreshResult(String subject, String correlationId, int sessions,
@@ -87,6 +88,23 @@ public class SessionTokenRefresher {
                     log.info("session-refresh subject={} correlation={} sessions={} outcomes={}",
                             subject, correlationId, names.size(), names);
                     return new RefreshResult(subject, correlationId, names.size(), names);
+                })
+                // Hash zombie làm hỏng findByPrincipalName của cả
+                // subject: phân loại outcome riêng để worker biết
+                // chưa refresh được phiên nào (không nuốt thành
+                // success rỗng, không 500 trần). Mapper an toàn ở
+                // RedisSessionConfig xóa zombie khi đọc; lỗi khác
+                // vẫn lan lên như cũ. invalid_grant vẫn chỉ skip
+                // từng phiên ở classify(), không hủy session.
+                .onErrorResume(ex -> {
+                    if (!CorruptSessionErrors.isCorrupt(ex)) {
+                        return Mono.error(ex);
+                    }
+                    log.warn("session-refresh subject={} correlation={} "
+                            + "outcome=FAILED_CORRUPT_SESSION type={}",
+                            subject, correlationId, ex.getClass().getSimpleName());
+                    return Mono.just(new RefreshResult(subject, correlationId, 0,
+                            List.of(Outcome.FAILED_CORRUPT_SESSION.name())));
                 });
     }
 
@@ -135,6 +153,11 @@ public class SessionTokenRefresher {
     }
 
     static Outcome classify(Throwable ex, String correlationId) {
+        if (CorruptSessionErrors.isCorrupt(ex)) {
+            log.warn("session-refresh correlation={} outcome=FAILED_CORRUPT_SESSION",
+                    correlationId);
+            return Outcome.FAILED_CORRUPT_SESSION;
+        }
         if (ex instanceof WebClientResponseException response) {
             String body = response.getResponseBodyAsString();
             if (body != null && body.contains("invalid_grant")) {
@@ -150,6 +173,10 @@ public class SessionTokenRefresher {
     }
 
     private static Outcome worst(Outcome a, Outcome b) {
+        if (a == Outcome.FAILED_CORRUPT_SESSION
+                || b == Outcome.FAILED_CORRUPT_SESSION) {
+            return Outcome.FAILED_CORRUPT_SESSION;
+        }
         if (a == Outcome.FAILED_TRANSIENT || b == Outcome.FAILED_TRANSIENT) {
             return Outcome.FAILED_TRANSIENT;
         }

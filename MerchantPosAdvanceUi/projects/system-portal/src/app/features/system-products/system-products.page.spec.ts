@@ -307,6 +307,30 @@ describe('SystemProductsPageComponent guards', () => {
     expect(broken.saveLocked()).toBe(true);
   });
 
+  it('loadOptions dedupes in-flight request instead of aborting it', () => {
+    let categoryCalls = 0;
+    const pending = new Subject<{ rows: unknown[]; total: number }>();
+    const page = createPage(['READ', 'MANAGE'], {
+      list: () => {
+        categoryCalls++;
+        return pending;
+      },
+    });
+    api.listRequests[0].next({ rows: [ITEM], total: 1 });
+    page.openCreate();
+    page.loadOptions();
+    page.loadOptions();
+    expect(categoryCalls).toBe(1);
+    expect(page.optionsLoading()).toBe(true);
+    pending.next({
+      rows: [{ categoryId: 'cat-1', code: 'SYS_DO_UONG', name: 'Đồ uống' }],
+      total: 1,
+    });
+    pending.complete();
+    expect(page.optionsReady()).toBe(true);
+    expect(page.optionsLoading()).toBe(false);
+  });
+
   it('onLazyLoad no double-fire; 409 keeps modal+reason; keepNotice after save', () => {
     const page = createPage();
     api.listRequests[0].next({ rows: [ITEM], total: 1 });

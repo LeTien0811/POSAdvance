@@ -9,6 +9,7 @@ import { AuthorizationFacade } from '../../../../../../core/authorization/author
 import { StoreContextService } from '../../../../../../core/services/merchants/store-context.service';
 import { ApiService } from '../../../../../../core/services/systems/api.service';
 import {
+  MerchantProductCapability,
   MerchantProductDetail,
   MerchantProductItem,
   MerchantProductMode,
@@ -83,7 +84,13 @@ describe('MerchantProductsApi contract Backend 2c', () => {
             || url.endsWith('/store-selling-settings')
             || url === '/api/v1/units' || url === '/api/v1/vat-classifications')
           ? []
-          : url.endsWith('/status') && !url.includes('/units/')
+          : url.endsWith('/capabilities')
+            ? {
+              mode: 'GOODS_ONLY', configured: true, allowedKinds: ['GOODS'],
+              defaultKind: 'GOODS', activityGroupCodes: ['SALES'],
+              message: null,
+            }
+            : url.endsWith('/status') && !url.includes('/units/')
             ? { product: ITEM, stockOnHand: 1, stockWarning: null }
             : url.includes('/units')
               ? { sellingUnitCode: 'THUNG' }
@@ -113,6 +120,7 @@ describe('MerchantProductsApi contract Backend 2c', () => {
       keyword: 'cà phê', categoryId: '', status: 'ACTIVE',
       productKind: '', page: 0, size: 20,
     }).subscribe();
+    api.capabilities(WORKSPACE).subscribe();
     api.templates(WORKSPACE, '').subscribe();
     api.adopt(WORKSPACE, {
       templateId: 't-1', name: 'Cà phê', description: null, sku: 'CF-1',
@@ -144,6 +152,7 @@ describe('MerchantProductsApi contract Backend 2c', () => {
 
     const urls = calls.map((call) => call.method + ' ' + call.url);
     expect(urls).toContain('GET /api/v1/products');
+    expect(urls).toContain('GET /api/v1/products/capabilities');
     expect(urls).toContain('GET /api/v1/products/templates');
     expect(urls).toContain('POST /api/v1/products/adopt');
     expect(urls).toContain('PUT /api/v1/products/p-1');
@@ -281,6 +290,13 @@ describe('MerchantProductsApi contract Backend 2c', () => {
 });
 
 class FakeMerchantProductsApi {
+  capabilityResult: MerchantProductCapability = {
+    mode: 'MIXED', configured: true,
+    allowedKinds: ['GOODS', 'SERVICE'], defaultKind: null,
+    activityGroupCodes: ['SALES', 'SERVICE'], message: null,
+  };
+  capabilityFails = false;
+  capabilityCalls = 0;
   listCalls: unknown[] = [];
   listRequests: Subject<MerchantProductPage<MerchantProductItem>>[] = [];
   adoptCalls: unknown[] = [];
@@ -294,6 +310,12 @@ class FakeMerchantProductsApi {
     const subject = new Subject<MerchantProductPage<MerchantProductItem>>();
     this.listRequests.push(subject);
     return subject;
+  }
+  capabilities(): Observable<MerchantProductCapability> {
+    this.capabilityCalls++;
+    return this.capabilityFails
+      ? throwError(() => new Error('capability down'))
+      : of(this.capabilityResult);
   }
   templates(): Observable<readonly MerchantProductTemplate[]> {
     return of([TEMPLATE]);
@@ -489,6 +511,52 @@ describe('MerchantProductsPage three contexts and guards', () => {
     expect(api.listCalls.length).toBe(before + 1);
     page.onLazyLoad({ first: 20, rows: 0 });
     expect(api.listCalls.length).toBe(before + 1);
+  });
+
+  it('capability GOODS_ONLY pre-fills kind and disables SERVICE', () => {
+    const page = createPage('MERCHANT');
+    api.capabilityResult = {
+      mode: 'GOODS_ONLY', configured: true, allowedKinds: ['GOODS'],
+      defaultKind: 'GOODS', activityGroupCodes: ['SALES'], message: null,
+    };
+    page.openCreate();
+    expect(api.capabilityCalls).toBe(1);
+    expect(page.formKind).toBe('GOODS');
+    expect(page.kindAllowed('GOODS')).toBe(true);
+    expect(page.kindAllowed('SERVICE')).toBe(false);
+    expect(page.capabilityHint()).toContain('bán Hàng hóa');
+    expect(page.capabilityBlocksSave()).toBe(false);
+    page.onKindChange('SERVICE');
+    expect(page.capabilityBlocksSave()).toBe(true);
+    expect(page.formLocked()).toBe(true);
+    expect(page.capabilityHint()).toContain('Bổ sung hoạt động');
+  });
+
+  it('adopt SERVICE template is blocked when chain only sells goods', () => {
+    const page = createPage('MERCHANT', 'templates');
+    api.capabilityResult = {
+      mode: 'GOODS_ONLY', configured: true, allowedKinds: ['GOODS'],
+      defaultKind: 'GOODS', activityGroupCodes: ['SALES'], message: null,
+    };
+    page.openAdopt({ ...TEMPLATE, productKind: 'SERVICE' });
+    expect(page.formKind).toBe('SERVICE');
+    expect(page.capabilityBlocksSave()).toBe(true);
+    expect(page.formLocked()).toBe(true);
+    page.formSku = 'DV-1';
+    page.formBaseUomCode = 'LON';
+    page.formVatCode = 'VAT_10';
+    page.submitForm();
+    expect(api.adoptCalls.length).toBe(0);
+  });
+
+  it('capability load failure warns but does not hard-lock the form', () => {
+    const page = createPage('MERCHANT');
+    api.capabilityFails = true;
+    page.openCreate();
+    expect(page.capability()).toBeNull();
+    expect(page.capabilityError()).toContain('vẫn lưu được');
+    expect(page.capabilityBlocksSave()).toBe(false);
+    expect(page.kindAllowed('SERVICE')).toBe(true);
   });
 
   it('STORE reads catalog and edits only its own store setting', () => {

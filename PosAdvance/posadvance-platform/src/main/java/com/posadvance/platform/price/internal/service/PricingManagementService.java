@@ -932,7 +932,7 @@ public class PricingManagementService {
 
     // --- Bulk theo cặp sản phẩm/đơn vị (Commit 2b) ---
 
-    private record SortedBulkItem(BulkPriceAdjustmentRequest.BulkPriceItem item,
+    record SortedBulkItem(BulkPriceAdjustmentRequest.BulkPriceItem item,
             PricingWriteSupport.BulkKey key) {
     }
 

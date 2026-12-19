@@ -41,7 +41,7 @@ class ProductOneTableMappingTest {
     }
 
     @Test
-    void presetIdWithNullVersionIsNewEntityNotDetached() {
+    void presetIdWithNullVersionIsNewEntityNotDetached() throws Exception {
         // Regression UAT 2026-12-19: System/Customer gan productId
         // truoc attach media, version null. Persistable.isNew() phai
         // true de save() di persist thay vi Hibernate bao detached
@@ -54,9 +54,16 @@ class ProductOneTableMappingTest {
 
         Product atomic = Product.builder().name("Ca phe").build();
         assertTrue(atomic.isNew());
-        atomic.assignIdIfMissing();
+        // assignIdIfMissing/markNotNew la @PrePersist/@PostPersist
+        // package-private trong entity; goi qua reflection de test
+        // khong ep main mo public chi vi test khac package.
+        var assign = Product.class.getDeclaredMethod("assignIdIfMissing");
+        assign.setAccessible(true);
+        assign.invoke(atomic);
         assertNotNull(atomic.getProductId());
-        atomic.markNotNew();
+        var mark = Product.class.getDeclaredMethod("markNotNew");
+        mark.setAccessible(true);
+        mark.invoke(atomic);
         assertFalse(atomic.isNew());
     }
 

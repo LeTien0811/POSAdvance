@@ -245,11 +245,11 @@ class CustomerProductServiceTest {
                 new ProductCapabilityService.ProductKindCapability("GOODS_ONLY", true,
                         List.of(ProductKind.GOODS), ProductKind.GOODS,
                         List.of("SALES"), null));
-        ProductCreateRequest service = new ProductCreateRequest("Dich vu", null,
+        ProductCreateRequest serviceRequest = new ProductCreateRequest("Dich vu", null,
                 "DV1", null, "PCS", "cat-1", false, VatClassification.RATE_8,
                 null, null, null, ProductKind.SERVICE, null);
         BusinessException notAllowed = assertThrows(BusinessException.class,
-                () -> service.create(null, null, service));
+                () -> service.create(null, null, serviceRequest));
         assertEquals(HttpStatus.BAD_REQUEST, notAllowed.getStatus());
         assertEquals("PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY",
                 notAllowed.getErrorCode());

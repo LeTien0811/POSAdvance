@@ -31,8 +31,10 @@ class ProductControllerTest {
 
     private final CustomerProductService customerProducts =
             mock(CustomerProductService.class);
+    private final ProductCapabilityService capabilityService =
+            mock(ProductCapabilityService.class);
     private final ProductController controller =
-            new ProductController(customerProducts);
+            new ProductController(customerProducts, capabilityService);
 
     private ProductView view() {
         return new ProductView("p1", "merchant-1", "Ca phe", null, "CF1", null,
@@ -59,12 +61,12 @@ class ProductControllerTest {
                         com.posadvance.platform.product.api.enums.ProductKind.GOODS),
                 com.posadvance.platform.product.api.enums.ProductKind.GOODS,
                 java.util.List.of("SALES"), null);
-        when(customerProducts.capabilities("MERCHANT", "merchant-1", null))
+        when(capabilityService.resolveForCurrentMerchant())
                 .thenReturn(capability);
-        var response = controller.capabilities("MERCHANT", "merchant-1", null);
+        var response = controller.capabilities();
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals("GOODS_ONLY", response.getBody().getData().mode());
-        verify(customerProducts).capabilities("MERCHANT", "merchant-1", null);
+        verify(capabilityService).resolveForCurrentMerchant();
     }
 
     @Test

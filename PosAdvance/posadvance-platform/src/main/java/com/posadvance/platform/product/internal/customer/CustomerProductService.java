@@ -169,6 +169,11 @@ public class CustomerProductService {
     }
 
     public record StatusRequest(String status, Long expectedVersion, String reason) {
+
+        /** expectedVersion bat buoc o service (thieu 400, lech 409). */
+        public Long requireExpectedVersion() {
+            return expectedVersion;
+        }
     }
 
     public record StatusResult(ProductView product, BigDecimal stockOnHand,
@@ -189,6 +194,11 @@ public class CustomerProductService {
     public record UnitStatusRequest(String status, Long expectedVersion,
             String replacementDefaultSellingUomCode,
             String replacementDefaultPurchasingUomCode, String reason) {
+
+        /** expectedVersion bat buoc o service (thieu 400, lech 409). */
+        public Long requireExpectedVersion() {
+            return expectedVersion;
+        }
     }
 
     public record StoreSettingView(

@@ -1,0 +1,180 @@
+<header class="heading">
+  <div>
+    <p class="eyebrow">QUẢN TRỊ HỆ THỐNG / THUẾ GTGT</p>
+    <h1>Phân loại thuế GTGT</h1>
+    <p class="muted">Danh mục phân loại thuế dùng chung toàn hệ thống. {{ immutableNote }}. Thay đổi chỉ áp dụng cho giao dịch mới, lịch sử giữ nguyên.</p>
+  </div>
+  <div class="actions">
+    <button class="btn-md btn-secondary" type="button" (click)="load()" [disabled]="loading()">Làm mới</button>
+    @if (canManage()) {
+      <button class="btn-md btn-primary" type="button" (click)="openCreate()"
+        [disabled]="loading() || saving()">Thêm mã thuế</button>
+    }
+  </div>
+</header>
+
+<section class="pos-card">
+  <div class="toolbar">
+    <div class="levels" role="group" aria-label="Lọc trạng thái">
+      <button type="button" [class.active]="statusFilter() === ''" (click)="selectStatus('')">Tất cả</button>
+      <button type="button" [class.active]="statusFilter() === 'ACTIVE'" (click)="selectStatus('ACTIVE')">Đang hoạt động</button>
+      <button type="button" [class.active]="statusFilter() === 'INACTIVE'" (click)="selectStatus('INACTIVE')">Đã ngưng</button>
+    </div>
+    <div class="search">
+      <select aria-label="Lọc loại thuế" [ngModel]="treatmentFilter()" name="treatmentFilter"
+        (ngModelChange)="selectTreatment($event)">
+        <option value="">Mọi loại thuế</option>
+        <option value="TAXABLE">Chịu thuế</option>
+        <option value="EXEMPT">Không chịu thuế</option>
+        <option value="NOT_DECLARED">Không kê khai, không nộp</option>
+      </select>
+      <form class="search" (ngSubmit)="submitSearch()">
+        <input aria-label="Tìm kiếm phân loại thuế" placeholder="Tìm theo tên, mã, mô tả, mã hóa đơn điện tử"
+          [(ngModel)]="searchText" name="search">
+        <button class="btn-md btn-primary" type="submit" [disabled]="loading()">Tìm kiếm</button>
+      </form>
+    </div>
+  </div>
+
+  @if (!canManage()) {
+    <p class="muted" role="status">Bạn chỉ có quyền xem phân loại thuế. Cần quyền SYSTEM_VAT_MANAGE để tạo, sửa hoặc đổi trạng thái.</p>
+  }
+  <p class="muted">{{ loading() ? 'Đang tải từ Backend' : (loaded() ? total() + ' mã phân loại thuế' : 'Chưa xác minh dữ liệu') }}</p>
+  @if (error()) { <div class="notice error" role="alert">{{ error() }}</div> }
+  @if (notice()) { <div class="notice" role="status">{{ notice() }}</div> }
+
+  @if (loaded() || loading()) {
+    <p-table [value]="rows()" [lazy]="true" (onLazyLoad)="onLazyLoad($event)"
+      [paginator]="true" [rows]="size()" [first]="page() * size()" [totalRecords]="total()"
+      [rowsPerPageOptions]="[10, 20, 50]" [rowHover]="true" [scrollable]="true"
+      [loading]="loading()" [tableStyle]="{ 'min-width': '68rem' }">
+      <ng-template pTemplate="header"><tr>
+        <th>Phân loại thuế</th><th>Loại thuế</th><th>Thuế suất</th>
+        <th>Mã hóa đơn điện tử</th><th>Hiệu lực</th><th>Trạng thái</th>
+        @if (canManage()) { <th>Thao tác</th> }
+      </tr></ng-template>
+      <ng-template pTemplate="body" let-item><tr>
+        <td>
+          <span class="subject">{{ item.name }}</span>
+          <span class="code">{{ item.code }}</span>
+          @if (item.description) { <span class="description">{{ item.description }}</span> }
+        </td>
+        <td>{{ treatmentLabels[item.taxTreatment] || item.taxTreatment }}</td>
+        <td>{{ item.ratePercent === null ? '—' : item.ratePercent + '%' }}</td>
+        <td>{{ item.einvoiceTaxCode || '—' }}</td>
+        <td>{{ item.effectiveFrom || '…' }} → {{ item.effectiveTo || '…' }}</td>
+        <td><span class="pos-status-text"
+          [class.pos-status-text--active]="item.status === 'ACTIVE'"
+          [class.pos-status-text--inactive]="item.status !== 'ACTIVE'">
+          {{ item.status === 'ACTIVE' ? 'Đang hoạt động' : 'Đã ngưng' }}</span></td>
+        @if (canManage()) {
+          <td><div class="actions">
+            <button class="btn-sm btn-secondary" type="button" (click)="openEdit(item)"
+              [disabled]="saving()">Sửa</button>
+            <button class="btn-sm btn-secondary" type="button" (click)="openStatus(item)"
+              [disabled]="saving()">
+              {{ item.status === 'ACTIVE' ? 'Ngưng hoạt động' : 'Kích hoạt' }}</button>
+          </div></td>
+        }
+      </tr></ng-template>
+      <ng-template pTemplate="emptymessage"><tr>
+        <td [attr.colspan]="canManage() ? 7 : 6">Không có mã phân loại thuế phù hợp.</td>
+      </tr></ng-template>
+    </p-table>
+  }
+</section>
+
+<p-dialog appendTo="body"
+  [header]="editing() ? 'Sửa phân loại thuế' : 'Thêm mã phân loại thuế'"
+  [visible]="editorOpen()" (visibleChange)="onEditorVisibleChange($event)" [modal]="true"
+  [closable]="!saving()"
+  [style]="{ width: '95vw', maxWidth: '640px' }" [contentStyle]="{ maxHeight: '75vh', overflow: 'auto' }">
+  <form class="editor" (ngSubmit)="save()">
+    @if (editing()) {
+      <div class="notice" role="note">{{ immutableNote }}.</div>
+    }
+    <label>Mã phân loại thuế
+      <input name="code" [(ngModel)]="formCode" required maxlength="32"
+        (input)="onFormCodeInput()" [disabled]="!!editing()"
+        placeholder="Ví dụ VAT_8">
+      <span class="hint">{{ editing() ? 'Mã bất biến sau khi tạo.' : 'Nhập xong tên sẽ tự gợi ý mã; bạn tự sửa mã thì hệ thống không ghi đè nữa.' }}</span>
+    </label>
+    <label>Tên phân loại thuế
+      <input name="name" [(ngModel)]="formName" required maxlength="120"
+        (blur)="onFormNameBlur()" placeholder="Ví dụ Thuế GTGT 8%">
+    </label>
+    <label>Loại thuế
+      <select name="taxTreatment" [ngModel]="formTreatment"
+        (ngModelChange)="onTreatmentChange($event)" [disabled]="!!editing()">
+        <option value="TAXABLE">Chịu thuế</option>
+        <option value="EXEMPT">Không chịu thuế</option>
+        <option value="NOT_DECLARED">Không kê khai, không nộp</option>
+      </select>
+      @if (editing()) { <span class="hint">Loại thuế bất biến sau khi tạo.</span> }
+    </label>
+    <label>Thuế suất (%)
+      <input name="ratePercent" type="number" step="0.01" min="0" max="100"
+        [(ngModel)]="formRatePercent"
+        [disabled]="!!editing() || formTreatment !== 'TAXABLE'"
+        placeholder="Ví dụ 8">
+      <span class="hint">{{ editing() ? 'Thuế suất bất biến sau khi tạo.' : 'Chỉ mã chịu thuế mới có thuế suất; mã không chịu thuế/không kê khai để trống.' }}</span>
+    </label>
+    <label>Mã hóa đơn điện tử (tùy chọn)
+      <input name="einvoiceTaxCode" [(ngModel)]="formEinvoiceTaxCode" maxlength="32">
+    </label>
+    <label>Bắt đầu hiệu lực (tùy chọn)
+      <input name="effectiveFrom" type="date" [(ngModel)]="formEffectiveFrom"
+        [disabled]="effectiveFromLocked()">
+      @if (effectiveFromLocked()) {
+        <span class="hint">Mã đã có sản phẩm sử dụng nên ngày bắt đầu hiệu lực bị khóa.</span>
+      }
+    </label>
+    <label>Hết hiệu lực (tùy chọn, gia hạn tại đây)
+      <input name="effectiveTo" type="date" [(ngModel)]="formEffectiveTo">
+    </label>
+    <label>Mô tả / phạm vi áp dụng
+      <textarea name="description" [(ngModel)]="formDescription" rows="3"></textarea>
+    </label>
+    <label>Lý do thay đổi (bắt buộc)
+      <textarea name="formReason" [(ngModel)]="formReason" rows="2" maxlength="500"
+        placeholder="Ví dụ Cập nhật phạm vi áp dụng theo chính sách mới"></textarea>
+    </label>
+    @if (formError()) { <div class="notice error" role="alert">{{ formError() }}</div> }
+    <div class="actions">
+      <button class="btn-md btn-secondary" type="button"
+        (click)="onEditorVisibleChange(false)" [disabled]="saving()">Hủy</button>
+      <button class="btn-md btn-primary" type="submit" [disabled]="saving()">
+        {{ saving() ? 'Đang lưu…' : 'Lưu' }}</button>
+    </div>
+  </form>
+</p-dialog>
+
+<p-dialog appendTo="body"
+  [header]="nextStatus() === 'ACTIVE' ? 'Kích hoạt mã thuế' : 'Ngưng hoạt động mã thuế'"
+  [visible]="statusOpen()" (visibleChange)="onStatusVisibleChange($event)" [modal]="true"
+  [closable]="!saving()"
+  [style]="{ width: '95vw', maxWidth: '560px' }" [contentStyle]="{ maxHeight: '75vh', overflow: 'auto' }">
+  <form class="editor" (ngSubmit)="confirmStatus()">
+    @if (statusTarget(); as target) {
+      <p class="muted">{{ nextStatus() === 'ACTIVE'
+        ? 'Kích hoạt lại mã ' + target.name + ' (' + target.code + ') để chọn được cho giao dịch mới trong cửa sổ hiệu lực.'
+        : 'Ngưng mã ' + target.name + ' (' + target.code + '): lịch sử vẫn hiển thị, không chọn được cho giao dịch mới. Còn sản phẩm đang dùng thì Backend chặn kèm số lượng.' }}</p>
+    }
+    <label>Lý do (bắt buộc, {{ reasonLength() }}/500)
+      <textarea name="reason" [ngModel]="reason()" (ngModelChange)="reason.set($event)"
+        rows="3" maxlength="500"></textarea>
+    </label>
+    @if (dependencyCount() !== null) {
+      <div class="notice error" role="alert">
+        Còn {{ dependencyCount() }} sản phẩm đang sử dụng mã này.
+      </div>
+    }
+    @if (statusError()) { <div class="notice error" role="alert">{{ statusError() }}</div> }
+    <div class="actions">
+      <button class="btn-md btn-secondary" type="button"
+        (click)="onStatusVisibleChange(false)" [disabled]="saving()">Hủy</button>
+      <button class="btn-md btn-primary" type="submit" [disabled]="saving()">
+        {{ saving() ? 'Đang lưu…' : (nextStatus() === 'ACTIVE' ? 'Kích hoạt' : 'Ngưng hoạt động') }}</button>
+    </div>
+  </form>
+</p-dialog>

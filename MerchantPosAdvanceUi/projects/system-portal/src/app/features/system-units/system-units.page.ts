@@ -1,379 +1,389 @@
-import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { SystemApiService } from '../../core/system-api.service';
+import {
+  EMPTY, Observable, Subject, catchError, finalize, map, of, switchMap, takeUntil, tap,
+} from 'rxjs';
+import { DialogModule } from 'primeng/dialog';
+import { TableLazyLoadEvent, TableModule } from 'primeng/table';
+import { suggestCategoryCode } from '@pos-advance/shared';
+import { SystemSessionService } from '../../core/system-session.service';
+import {
+  SystemUnitItem,
+  SystemUnitPage,
+  SystemUnitStatus,
+  SystemUnitsApi,
+  UNIT_GROUPS,
+  UNIT_GROUP_LABELS,
+  UnitDependencyBreakdown,
+  describeSystemUnitError,
+  systemUnitAccess,
+  unitDependencyBreakdown,
+} from './system-units.api';
 
-interface SystemUnitRow {
-  code: string;
-  displayName: string;
-  symbol: string;
-  unitGroup: string;
-  status: 'ACTIVE' | 'INACTIVE';
-  decimalPrecision: number;
-  allowFractional: boolean;
-  standardBaseCode?: string | null;
-  standardFactor?: number | null;
-  version: number;
+export const SYSTEM_UNIT_CODE_MAX = 24;
+export const SYSTEM_UNIT_NAME_MAX = 120;
+export const SYSTEM_UNIT_SYMBOL_MAX = 24;
+export const SYSTEM_UNIT_REASON_MAX = 500;
+
+/** Validate form tạo/sửa phía FE (Backend vẫn chốt lại 400/409). */
+export function validateSystemUnitForm(input: {
+  readonly creating: boolean;
+  readonly code: string;
+  readonly displayName: string;
+  readonly symbol: string;
+  readonly allowFractional: boolean;
+  readonly decimalPrecision: number | null;
+  readonly reason: string;
+}): string {
+  const code = input.code.trim();
+  if (input.creating) {
+    if (!code) return 'Cần nhập mã đơn vị.';
+    if (!/^SYS_.+/i.test(code)) {
+      return 'Mã đơn vị hệ thống phải bắt đầu bằng SYS_ (ví dụ SYS_KET).';
+    }
+    if (code.length > SYSTEM_UNIT_CODE_MAX) {
+      return 'Mã đơn vị tạo mới tối đa ' + SYSTEM_UNIT_CODE_MAX + ' ký tự.';
+    }
+  }
+  if (!input.displayName.trim()) return 'Cần nhập tên hiển thị.';
+  if (input.displayName.trim().length > SYSTEM_UNIT_NAME_MAX) {
+    return 'Tên hiển thị tối đa ' + SYSTEM_UNIT_NAME_MAX + ' ký tự.';
+  }
+  if (!input.symbol.trim()) return 'Cần nhập ký hiệu.';
+  if (input.symbol.trim().length > SYSTEM_UNIT_SYMBOL_MAX) {
+    return 'Ký hiệu tối đa ' + SYSTEM_UNIT_SYMBOL_MAX + ' ký tự.';
+  }
+  const precision = input.decimalPrecision ?? 0;
+  if (!Number.isInteger(precision) || precision < 0 || precision > 4) {
+    return 'Số chữ số thập phân phải là số nguyên từ 0 đến 4.';
+  }
+  if (!input.allowFractional && precision !== 0) {
+    return 'Đơn vị không cho phép số thập phân thì số chữ số thập phân phải bằng 0.';
+  }
+  return validateSystemUnitReason(input.reason);
 }
 
-interface UnitDependency {
-  code: string;
-  productBaseCount: number;
-  conversionCount: number;
-  orderItemCount: number;
-  inUse: boolean;
+export function validateSystemUnitReason(reason: string): string {
+  const trimmed = reason.trim();
+  if (!trimmed) return 'Cần nhập lý do trước khi xác nhận.';
+  if (trimmed.length > SYSTEM_UNIT_REASON_MAX) {
+    return 'Lý do tối đa ' + SYSTEM_UNIT_REASON_MAX + ' ký tự sau khi cắt khoảng trắng.';
+  }
+  return '';
 }
-
-const UNIT_GROUPS = ['COUNT', 'PACKAGING', 'MASS', 'VOLUME', 'LENGTH', 'AREA', 'TIME', 'SERVICE'] as const;
 
 /**
- * Trang quản trị danh mục Đơn vị tính chuẩn cấp SYSTEM (CP-02).
- * Chỉ dành cho System Portal (Backend kiểm tra SYSTEM_UNIT_MANAGEMENT).
+ * Logic view trang đơn vị tính hệ thống (Đợt 3A Commit 3): p-table
+ * lazy phân trang Backend, lọc nhóm/trạng thái, tìm kiếm literal,
+ * modal tạo/sửa (mã SYS_ bất biến khi sửa, gợi ý mã từ tên, khóa
+ * nhóm/thập phân/quy đổi chuẩn theo fieldsLocked của Backend), modal
+ * ngưng/kích hoạt reason bắt buộc + breakdown phụ thuộc khi 409.
+ * HTML/CSS/API/route tách file riêng. Guard FE: Subject + switchMap
+ * hủy request cũ, đổi lọc đóng modal, keepNotice sau lưu, onLazyLoad
+ * không bắn đúp, [first] đồng bộ.
  */
 @Component({
   selector: 'app-system-units-page',
   standalone: true,
-  imports: [CommonModule, FormsModule],
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `
-    <section class="p-4 sm:p-6 flex flex-col gap-5 max-w-6xl mx-auto">
-      <header class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 class="text-xl font-bold text-greyScale-900">Danh mục Đơn vị tính chuẩn (SYSTEM)</h1>
-          <p class="text-sm text-greyScale-600">
-            Quản lý đơn vị tính chuẩn dùng chung toàn hệ thống. Đơn vị đã tham chiếu không thể xóa vật lý hoặc đổi nhóm đo lường.
-          </p>
-        </div>
-        <button
-          type="button"
-          class="px-3.5 py-2 text-sm font-semibold rounded-lg bg-primary-100 text-white"
-          (click)="startCreate()"
-        >
-          + Thêm đơn vị chuẩn
-        </button>
-      </header>
-
-      @if (errorMessage()) {
-        <div class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {{ errorMessage() }}
-        </div>
-      }
-      @if (successMessage()) {
-        <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-          {{ successMessage() }}
-        </div>
-      }
-
-      <!-- Bộ lọc -->
-      <div class="flex flex-wrap items-center gap-3">
-        <input
-          type="search"
-          placeholder="Tìm theo mã, tên, ký hiệu..."
-          class="px-3 py-2 text-sm rounded-lg border border-greyScale-200 bg-white min-w-[220px]"
-          [ngModel]="keyword()"
-          (ngModelChange)="keyword.set($event)"
-          (keyup.enter)="load()"
-        />
-        <select
-          class="px-3 py-2 text-sm rounded-lg border border-greyScale-200 bg-white"
-          [ngModel]="groupFilter()"
-          (ngModelChange)="groupFilter.set($event); load()"
-        >
-          <option value="">Tất cả nhóm đo lường</option>
-          @for (g of unitGroups; track g) {
-            <option [value]="g">{{ g }}</option>
-          }
-        </select>
-        <select
-          class="px-3 py-2 text-sm rounded-lg border border-greyScale-200 bg-white"
-          [ngModel]="statusFilter()"
-          (ngModelChange)="statusFilter.set($event); load()"
-        >
-          <option value="">Mọi trạng thái</option>
-          <option value="ACTIVE">ACTIVE</option>
-          <option value="INACTIVE">INACTIVE</option>
-        </select>
-        <button
-          type="button"
-          class="px-3 py-2 text-sm rounded-lg border border-greyScale-300 bg-white"
-          (click)="load()"
-        >
-          Tải lại
-        </button>
-      </div>
-
-      <!-- Form tạo / chỉnh sửa tối thiểu -->
-      @if (editorOpen()) {
-        <div class="rounded-xl border border-greyScale-200 bg-white p-4 flex flex-col gap-3">
-          <h2 class="text-sm font-bold text-greyScale-900">
-            {{ editingCode() ? 'Chỉnh sửa đơn vị ' + editingCode() : 'Tạo đơn vị tính chuẩn mới' }}
-          </h2>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <input
-              type="text"
-              placeholder="Mã chuẩn (VD: BOTTLE)"
-              class="px-3 py-2 text-sm font-mono uppercase rounded-lg border border-greyScale-200"
-              [disabled]="!!editingCode()"
-              [ngModel]="formCode()"
-              (ngModelChange)="formCode.set($event)"
-            />
-            <input
-              type="text"
-              placeholder="Tên hiển thị (VD: Chai)"
-              class="px-3 py-2 text-sm rounded-lg border border-greyScale-200"
-              [ngModel]="formDisplayName()"
-              (ngModelChange)="formDisplayName.set($event)"
-            />
-            <input
-              type="text"
-              placeholder="Ký hiệu (VD: chai)"
-              class="px-3 py-2 text-sm rounded-lg border border-greyScale-200"
-              [ngModel]="formSymbol()"
-              (ngModelChange)="formSymbol.set($event)"
-            />
-            <select
-              class="px-3 py-2 text-sm rounded-lg border border-greyScale-200 bg-white"
-              [ngModel]="formGroup()"
-              (ngModelChange)="formGroup.set($event)"
-            >
-              @for (g of unitGroups; track g) {
-                <option [value]="g">{{ g }}</option>
-              }
-            </select>
-            <label class="flex items-center gap-2 text-sm text-greyScale-800">
-              <input
-                type="checkbox"
-                [ngModel]="formAllowFractional()"
-                (ngModelChange)="onFractionalToggle($event)"
-              />
-              Cho phép số thập phân
-            </label>
-            <input
-              type="number"
-              min="0"
-              max="4"
-              placeholder="Số chữ số thập phân (0-4)"
-              class="px-3 py-2 text-sm rounded-lg border border-greyScale-200"
-              [disabled]="!formAllowFractional()"
-              [ngModel]="formPrecision()"
-              (ngModelChange)="formPrecision.set($event)"
-            />
-          </div>
-          <div class="flex items-center justify-end gap-2">
-            <button type="button" class="px-3 py-1.5 text-sm rounded border border-greyScale-300" (click)="editorOpen.set(false)">
-              Hủy
-            </button>
-            <button
-              type="button"
-              [disabled]="isSaving()"
-              class="px-3.5 py-1.5 text-sm font-semibold rounded bg-primary-100 text-white disabled:opacity-50"
-              (click)="save()"
-            >
-              {{ isSaving() ? 'Đang lưu...' : 'Lưu đơn vị' }}
-            </button>
-          </div>
-        </div>
-      }
-
-      @if (selectedDeps(); as dep) {
-        <div class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          Tham chiếu đơn vị <strong class="font-mono">{{ dep.code }}</strong>:
-          {{ dep.productBaseCount }} sản phẩm gốc · {{ dep.conversionCount }} quy đổi bán · {{ dep.orderItemCount }} dòng đơn hàng.
-        </div>
-      }
-
-      <!-- Bảng danh sách -->
-      <div class="overflow-x-auto rounded-xl border border-greyScale-200 bg-white">
-        <table class="w-full text-left text-sm">
-          <thead class="bg-greyScale-50 border-b border-greyScale-200 text-xs uppercase text-greyScale-600">
-            <tr>
-              <th class="px-3 py-2.5">Mã</th>
-              <th class="px-3 py-2.5">Tên hiển thị</th>
-              <th class="px-3 py-2.5">Ký hiệu</th>
-              <th class="px-3 py-2.5">Nhóm</th>
-              <th class="px-3 py-2.5">Thập phân</th>
-              <th class="px-3 py-2.5">Trạng thái</th>
-              <th class="px-3 py-2.5 text-right">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (u of units(); track u.code) {
-              <tr class="border-b border-greyScale-100">
-                <td class="px-3 py-2 font-mono font-semibold">{{ u.code }}</td>
-                <td class="px-3 py-2">{{ u.displayName }}</td>
-                <td class="px-3 py-2">{{ u.symbol }}</td>
-                <td class="px-3 py-2">{{ u.unitGroup }}</td>
-                <td class="px-3 py-2">{{ u.allowFractional ? u.decimalPrecision + ' số' : 'Nguyên' }}</td>
-                <td class="px-3 py-2">
-                  <span
-                    class="px-2 py-0.5 rounded-full text-xs font-semibold"
-                    [class.bg-emerald-50]="u.status === 'ACTIVE'"
-                    [class.text-emerald-700]="u.status === 'ACTIVE'"
-                    [class.bg-greyScale-100]="u.status !== 'ACTIVE'"
-                    [class.text-greyScale-600]="u.status !== 'ACTIVE'"
-                  >
-                    {{ u.status }}
-                  </span>
-                </td>
-                <td class="px-3 py-2 text-right flex justify-end gap-2">
-                  <button type="button" class="text-xs underline text-greyScale-700" (click)="inspectDeps(u.code)">
-                    Kiểm tra dùng
-                  </button>
-                  <button type="button" class="text-xs underline text-primary-100" (click)="startEdit(u)">
-                    Sửa
-                  </button>
-                  <button type="button" class="text-xs underline text-amber-700" (click)="toggleStatus(u)">
-                    {{ u.status === 'ACTIVE' ? 'Ngưng' : 'Kích hoạt' }}
-                  </button>
-                </td>
-              </tr>
-            } @empty {
-              <tr>
-                <td colspan="7" class="px-4 py-6 text-center text-greyScale-500">
-                  {{ isLoading() ? 'Đang tải danh mục đơn vị chuẩn...' : 'Không có đơn vị phù hợp.' }}
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
-    </section>
-  `,
+  imports: [FormsModule, TableModule, DialogModule],
+  templateUrl: './system-units.page.html',
+  styleUrls: ['./system-units.page.css'],
 })
-export class SystemUnitsPageComponent implements OnInit {
-  private readonly api = inject(SystemApiService);
+export class SystemUnitsPageComponent {
+  private readonly api = inject(SystemUnitsApi);
+  private readonly session = inject(SystemSessionService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly unitGroups = UNIT_GROUPS;
-  readonly units = signal<SystemUnitRow[]>([]);
-  readonly isLoading = signal(false);
-  readonly isSaving = signal(false);
-  readonly errorMessage = signal<string | null>(null);
-  readonly successMessage = signal<string | null>(null);
-  readonly selectedDeps = signal<UnitDependency | null>(null);
-
-  readonly keyword = signal('');
+  readonly groupLabels = UNIT_GROUP_LABELS;
+  readonly rows = signal<readonly SystemUnitItem[]>([]);
+  readonly total = signal(0);
+  readonly page = signal(0);
+  readonly size = signal(20);
+  readonly loading = signal(false);
+  readonly loaded = signal(false);
+  readonly error = signal('');
+  readonly notice = signal('');
+  readonly statusFilter = signal<'' | SystemUnitStatus>('');
   readonly groupFilter = signal('');
-  readonly statusFilter = signal('');
-
   readonly editorOpen = signal(false);
-  readonly editingCode = signal<string | null>(null);
-  readonly editingVersion = signal<number>(0);
-  readonly formCode = signal('');
-  readonly formDisplayName = signal('');
-  readonly formSymbol = signal('');
-  readonly formGroup = signal<string>('COUNT');
-  readonly formAllowFractional = signal(false);
-  readonly formPrecision = signal(0);
+  readonly statusOpen = signal(false);
+  readonly saving = signal(false);
+  readonly editing = signal<SystemUnitItem | null>(null);
+  readonly statusTarget = signal<SystemUnitItem | null>(null);
+  readonly formError = signal('');
+  readonly statusError = signal('');
+  readonly breakdown = signal<UnitDependencyBreakdown | null>(null);
+  readonly reason = signal('');
+  searchText = '';
+  formCode = '';
+  formDisplayName = '';
+  formSymbol = '';
+  formGroup = 'COUNT';
+  formAllowFractional = false;
+  formPrecision: number | null = 0;
+  formStandardBaseCode = '';
+  formStandardFactor: number | null = null;
+  formDescription = '';
+  formReason = '';
+  private formCodeManuallyEdited = false;
 
-  ngOnInit(): void {
+  private readonly access = computed(() => systemUnitAccess(this.session.views()));
+  readonly canRead = computed(() => this.access().canRead);
+  readonly canManage = computed(() => this.access().canManage);
+  readonly nextStatus = computed<SystemUnitStatus>(() =>
+    this.statusTarget()?.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE');
+  readonly reasonLength = computed(() => this.reason().trim().length);
+  readonly fieldsLocked = computed(() => this.editing()?.fieldsLocked ?? false);
+
+  private readonly loadRequests = new Subject<{ keepNotice: boolean }>();
+  private readonly cancelMutations = new Subject<void>();
+
+  constructor() {
+    this.watchLoadRequests();
+    if (this.canRead()) this.load();
+  }
+
+  load(keepNotice = false): void {
+    this.loadRequests.next({ keepNotice });
+  }
+
+  submitSearch(): void {
+    this.applyFilters();
+  }
+
+  selectStatus(status: '' | SystemUnitStatus): void {
+    if (this.statusFilter() === status) return;
+    this.statusFilter.set(status);
+    this.applyFilters();
+  }
+
+  selectGroup(group: string): void {
+    if (this.groupFilter() === group) return;
+    this.groupFilter.set(group);
+    this.applyFilters();
+  }
+
+  private applyFilters(): void {
+    this.cancelMutations.next();
+    this.editorOpen.set(false);
+    this.statusOpen.set(false);
+    this.editing.set(null);
+    this.statusTarget.set(null);
+    this.saving.set(false);
+    this.page.set(0);
+    this.error.set('');
+    this.formError.set('');
+    this.statusError.set('');
+    this.breakdown.set(null);
     this.load();
   }
 
-  load(): void {
-    this.isLoading.set(true);
-    this.errorMessage.set(null);
-    this.api
-      .listSystemUnits({
-        keyword: this.keyword(),
-        unitGroup: this.groupFilter(),
-        status: this.statusFilter(),
-      })
-      .subscribe({
-        next: (res) => {
-          const data = ((res as { data?: unknown })?.data ?? res) as { content?: SystemUnitRow[] };
-          this.units.set(data?.content ?? []);
-          this.isLoading.set(false);
-        },
-        error: (err) => {
-          this.isLoading.set(false);
-          this.errorMessage.set(err?.error?.message || 'Không thể tải danh mục đơn vị tính chuẩn.');
-        },
-      });
+  private watchLoadRequests(): void {
+    this.loadRequests.pipe(
+      tap(({ keepNotice }) => {
+        this.loading.set(true);
+        this.error.set('');
+        if (!keepNotice) this.notice.set('');
+      }),
+      switchMap(({ keepNotice }) => {
+        const request = {
+          keyword: this.searchText,
+          unitGroup: this.groupFilter(),
+          status: this.statusFilter(),
+          page: this.page(),
+          size: this.size(),
+          keepNotice,
+        };
+        if (!this.canRead()) {
+          return of({ page: null as SystemUnitPage | null, error: null as unknown });
+        }
+        return this.api.list(request.keyword, request.unitGroup, request.status,
+          request.page, request.size).pipe(
+          map(page => ({ page: page as SystemUnitPage | null, error: null as unknown })),
+          catchError(error => of({ page: null as SystemUnitPage | null, error })),
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({ page, error }) => {
+      this.loading.set(false);
+      if (error !== null || page === null) {
+        if (error !== null) this.error.set(describeSystemUnitError(error));
+        return;
+      }
+      this.rows.set(page.rows);
+      this.total.set(page.total);
+      this.loaded.set(true);
+    });
   }
 
-  startCreate(): void {
-    this.editingCode.set(null);
-    this.editingVersion.set(0);
-    this.formCode.set('');
-    this.formDisplayName.set('');
-    this.formSymbol.set('');
-    this.formGroup.set('COUNT');
-    this.formAllowFractional.set(false);
-    this.formPrecision.set(0);
+  onLazyLoad(event: TableLazyLoadEvent): void {
+    const size = event.rows ?? this.size();
+    if (!Number.isFinite(size) || size <= 0) return;
+    const page = Math.floor((event.first ?? 0) / size);
+    if (page === this.page() && size === this.size()) return;
+    this.page.set(page);
+    this.size.set(size);
+    this.load();
+  }
+
+  openCreate(): void {
+    if (!this.canManage() || this.saving()) return;
+    this.editing.set(null);
+    this.formCodeManuallyEdited = false;
+    this.formCode = 'SYS_';
+    this.formDisplayName = '';
+    this.formSymbol = '';
+    this.formGroup = 'COUNT';
+    this.formAllowFractional = false;
+    this.formPrecision = 0;
+    this.formStandardBaseCode = '';
+    this.formStandardFactor = null;
+    this.formDescription = '';
+    this.formReason = '';
+    this.formError.set('');
     this.editorOpen.set(true);
   }
 
-  startEdit(u: SystemUnitRow): void {
-    this.editingCode.set(u.code);
-    this.editingVersion.set(u.version);
-    this.formCode.set(u.code);
-    this.formDisplayName.set(u.displayName);
-    this.formSymbol.set(u.symbol);
-    this.formGroup.set(u.unitGroup);
-    this.formAllowFractional.set(u.allowFractional);
-    this.formPrecision.set(u.decimalPrecision);
+  openEdit(item: SystemUnitItem): void {
+    if (!this.canManage() || this.saving()) return;
+    this.editing.set(item);
+    this.formCodeManuallyEdited = true;
+    this.formCode = item.code;
+    this.formDisplayName = item.displayName;
+    this.formSymbol = item.symbol;
+    this.formGroup = item.unitGroup;
+    this.formAllowFractional = item.allowFractional;
+    this.formPrecision = item.decimalPrecision;
+    this.formStandardBaseCode = item.standardBaseCode ?? '';
+    this.formStandardFactor = item.standardFactor;
+    this.formDescription = item.description ?? '';
+    this.formReason = '';
+    this.formError.set('');
     this.editorOpen.set(true);
+  }
+
+  openStatus(item: SystemUnitItem): void {
+    if (!this.canManage() || this.saving()) return;
+    this.statusTarget.set(item);
+    this.reason.set('');
+    this.statusError.set('');
+    this.breakdown.set(null);
+    this.statusOpen.set(true);
+  }
+
+  onFormCodeInput(): void {
+    this.formCodeManuallyEdited = true;
+  }
+
+  onFormNameBlur(): void {
+    if (this.editing() || this.formCodeManuallyEdited) return;
+    this.formCode = suggestCategoryCode(this.formDisplayName, 'SYS_')
+      .slice(0, SYSTEM_UNIT_CODE_MAX).replace(/_+$/g, '');
   }
 
   onFractionalToggle(checked: boolean): void {
-    this.formAllowFractional.set(checked);
-    if (!checked) this.formPrecision.set(0);
+    this.formAllowFractional = checked;
+    if (!checked) this.formPrecision = 0;
+  }
+
+  onEditorVisibleChange(visible: boolean): void {
+    if (!visible && this.saving()) return;
+    this.editorOpen.set(visible);
+  }
+
+  onStatusVisibleChange(visible: boolean): void {
+    if (!visible && this.saving()) return;
+    this.statusOpen.set(visible);
   }
 
   save(): void {
-    this.isSaving.set(true);
-    this.errorMessage.set(null);
-    this.successMessage.set(null);
-    const code = this.editingCode();
-    const obs = code
-      ? this.api.updateSystemUnit(code, {
-          version: this.editingVersion(),
-          displayName: this.formDisplayName().trim(),
-          symbol: this.formSymbol().trim(),
-          unitGroup: this.formGroup(),
-          allowFractional: this.formAllowFractional(),
-          decimalPrecision: this.formAllowFractional() ? Number(this.formPrecision()) : 0,
-        })
-      : this.api.createSystemUnit({
-          code: this.formCode().trim().toUpperCase(),
-          displayName: this.formDisplayName().trim(),
-          symbol: this.formSymbol().trim(),
-          unitGroup: this.formGroup(),
-          allowFractional: this.formAllowFractional(),
-          decimalPrecision: this.formAllowFractional() ? Number(this.formPrecision()) : 0,
-        });
-    obs.subscribe({
-      next: () => {
-        this.isSaving.set(false);
+    if (!this.canManage() || this.saving()) return;
+    const editing = this.editing();
+    const invalid = validateSystemUnitForm({
+      creating: editing === null,
+      code: this.formCode,
+      displayName: this.formDisplayName,
+      symbol: this.formSymbol,
+      allowFractional: this.formAllowFractional,
+      decimalPrecision: this.formPrecision,
+      reason: this.formReason,
+    });
+    if (invalid) {
+      this.formError.set(invalid);
+      return;
+    }
+    const payload = {
+      ...(editing ? {} : { code: this.formCode.trim().toUpperCase() }),
+      displayName: this.formDisplayName.trim(),
+      symbol: this.formSymbol.trim(),
+      unitGroup: this.formGroup,
+      decimalPrecision: this.formAllowFractional ? (this.formPrecision ?? 0) : 0,
+      allowFractional: this.formAllowFractional,
+      standardBaseCode: this.formStandardBaseCode.trim()
+        ? this.formStandardBaseCode.trim().toUpperCase() : null,
+      standardFactor: this.formStandardBaseCode.trim() ? this.formStandardFactor : null,
+      description: this.formDescription.trim(),
+      reason: this.formReason.trim(),
+      ...(editing ? { expectedVersion: editing.version } : {}),
+    };
+    const request: Observable<SystemUnitItem> = editing
+      ? this.api.update(editing.code, payload)
+      : this.api.create(payload);
+    this.saving.set(true);
+    this.formError.set('');
+    request.pipe(
+      takeUntil(this.cancelMutations),
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.saving.set(false)),
+    ).subscribe({
+      next: item => {
         this.editorOpen.set(false);
-        this.successMessage.set(code ? `Đã cập nhật đơn vị ${code}.` : 'Đã tạo đơn vị tính chuẩn.');
-        this.load();
+        this.editing.set(null);
+        this.notice.set(editing
+          ? 'Đã lưu đơn vị ' + item.displayName + ' (' + item.code + ').'
+          : 'Đã tạo đơn vị ' + item.displayName + ' (' + item.code + ').');
+        this.load(true);
       },
-      error: (err) => {
-        this.isSaving.set(false);
-        this.errorMessage.set(err?.error?.message || 'Lưu đơn vị tính thất bại.');
-      },
+      error: e => this.formError.set(describeSystemUnitError(e)),
     });
   }
 
-  toggleStatus(u: SystemUnitRow): void {
-    const next = u.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-    this.api.changeSystemUnitStatus(u.code, next, u.version).subscribe({
-      next: () => {
-        this.successMessage.set(`Đã chuyển ${u.code} sang ${next}.`);
-        this.load();
+  confirmStatus(): void {
+    const target = this.statusTarget();
+    if (!this.canManage() || !target || this.saving()) return;
+    const invalid = validateSystemUnitReason(this.reason());
+    if (invalid) {
+      this.statusError.set(invalid);
+      return;
+    }
+    const nextStatus = this.nextStatus();
+    this.saving.set(true);
+    this.statusError.set('');
+    this.breakdown.set(null);
+    this.api.changeStatus(target.code, {
+      status: nextStatus,
+      reason: this.reason().trim(),
+      expectedVersion: target.version,
+    }).pipe(
+      takeUntil(this.cancelMutations),
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.saving.set(false)),
+    ).subscribe({
+      next: item => {
+        this.statusOpen.set(false);
+        this.statusTarget.set(null);
+        this.reason.set('');
+        this.notice.set(nextStatus === 'ACTIVE'
+          ? 'Đã kích hoạt đơn vị ' + item.displayName + ' (' + item.code + ').'
+          : 'Đã ngưng đơn vị ' + item.displayName + ' (' + item.code + ').');
+        this.load(true);
       },
-      error: (err) => this.errorMessage.set(err?.error?.message || 'Không thể đổi trạng thái đơn vị.'),
-    });
-  }
-
-  inspectDeps(code: string): void {
-    this.api.getSystemUnitDependencies(code).subscribe({
-      next: (res) => {
-        const data = ((res as { data?: unknown })?.data ?? res) as UnitDependency;
-        this.selectedDeps.set(data);
+      error: e => {
+        this.statusError.set(describeSystemUnitError(e));
+        this.breakdown.set(unitDependencyBreakdown(e));
       },
-      error: () => this.errorMessage.set('Không thể kiểm tra phụ thuộc của đơn vị.'),
     });
   }
 }

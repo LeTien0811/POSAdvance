@@ -67,7 +67,8 @@ class PromotionSearchRepositoryPgTest {
         Instant now = Instant.now();
 
         EntityManagerFactory emf = new PersistenceConfiguration("promotion-search-pgtest")
-                .managedClass(Promotion.class, PromotionStore.class)
+                .managedClass(Promotion.class)
+                .managedClass(PromotionStore.class)
                 .property("jakarta.persistence.jdbc.driver", "org.postgresql.Driver")
                 .property("jakarta.persistence.jdbc.url", url)
                 .property("jakarta.persistence.jdbc.user", user)

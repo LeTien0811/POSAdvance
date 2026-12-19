@@ -23,6 +23,33 @@ public interface MerchantProductAssignmentRepository extends JpaRepository<Merch
 
     boolean existsByMerchantIdAndSourceProductId(String merchantId, String sourceProductId);
 
+    /** Tong luot adopt mot mau SYSTEM (chi so tong hop, khong lo Merchant). */
+    long countBySourceProductId(String sourceProductId);
+
+    /** Luot adopt con ACTIVE cua mot mau SYSTEM. */
+    @Query("""
+            select count(a) from MerchantProductAssignment a, Product p
+            where a.sourceProductId = :sourceProductId
+              and p.productId = a.productId
+              and p.initialProduct = false
+              and p.status = 'ACTIVE'
+            """)
+    long countActiveAdoptionsBySourceProductId(
+            @Param("sourceProductId") String sourceProductId);
+
+    /** Dem adopt theo lo mau cho trang danh sach, tranh N+1. */
+    @Query("""
+            select a.sourceProductId, count(a),
+                   sum(case when p.status = 'ACTIVE' then 1 else 0 end)
+            from MerchantProductAssignment a, Product p
+            where a.sourceProductId in :sourceProductIds
+              and p.productId = a.productId
+              and p.initialProduct = false
+            group by a.sourceProductId
+            """)
+    List<Object[]> countAdoptionsBySourceProductIds(
+            @Param("sourceProductIds") Collection<String> sourceProductIds);
+
     Optional<MerchantProductAssignment> findByMerchantIdAndSourceProductId(
             String merchantId, String sourceProductId);
 

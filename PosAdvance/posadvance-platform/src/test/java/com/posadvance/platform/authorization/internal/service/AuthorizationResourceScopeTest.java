@@ -145,6 +145,19 @@ class AuthorizationResourceScopeTest {
     }
 
     @Test
+    void systemProductResourceTypeIsRegisteredNotResourceScopeDenied() {
+        // Hoi quy Dot 3B Commit 2b: SystemProductController/Media SYSTEM
+        // dung resourceType SYSTEM_PRODUCT; thieu dang ky trong
+        // KNOWN_NON_ORGANIZATION_RESOURCE_TYPES thi bi
+        // RESOURCE_SCOPE_DENIED truoc ca kiem tra quyen. Actor Merchant
+        // khong co SYSTEM_PRODUCT_* (SYSTEM_ONLY) nen PERMISSION_DENIED.
+        var denied = authorization.author(
+                "SYSTEM_PRODUCT_READ", "SYSTEM_PRODUCT", "template-1", null, "subject-1");
+        assertFalse(denied.isAllowed());
+        assertEquals("PERMISSION_DENIED", denied.reason());
+    }
+
+    @Test
     void supplierAndCustomerResourceTypesAreAuthorizedWithinMerchantBranch() {
         assertTrue(authorization.author(
                 "SUPPLIER_DIRECTORY", "SUPPLIER", null, null, "subject-1").isAllowed());

@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -19,6 +20,54 @@ import java.util.Optional;
 public interface ProductRepository extends JpaRepository<Product, String>, JpaSpecificationExecutor<Product> {
 
     Optional<Product> findByProductId(String productId);
+
+    // --- Dot 3B Commit 2b: mau SYSTEM (initial_product = true) ---
+
+    /** Khoa ghi dong Product trong transaction sua/ngung mau. */
+    @org.springframework.data.jpa.repository.Lock(
+            jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Product p where p.productId = :productId")
+    Optional<Product> findByProductIdForUpdate(@Param("productId") String productId);
+
+    /** Trung template_code khong phan biet hoa/thuong tren mau SYSTEM. */
+    @Query("""
+            select (count(p) > 0) from Product p
+            where p.initialProduct = true
+              and lower(p.templateCode) = lower(:templateCode)
+            """)
+    boolean existsSystemTemplateCodeIgnoreCase(@Param("templateCode") String templateCode);
+
+    /**
+     * Danh sach mau SYSTEM loc truoc phan trang, tim literal locate()
+     * tren ten/template_code (khong wildcard LIKE). Chi initial_product
+     * = true; san pham Merchant khong bao gio lo qua duong System.
+     */
+    @Query(value = """
+            select p from Product p
+            where p.initialProduct = true
+              and (:status is null or p.status = :status)
+              and (:businessActivityCode is null
+                   or p.businessActivityCode = :businessActivityCode)
+              and (:keyword is null
+                   or locate(:keyword, lower(p.name)) > 0
+                   or locate(:keyword, lower(p.templateCode)) > 0)
+            order by p.name asc, p.templateCode asc
+            """,
+            countQuery = """
+            select count(p) from Product p
+            where p.initialProduct = true
+              and (:status is null or p.status = :status)
+              and (:businessActivityCode is null
+                   or p.businessActivityCode = :businessActivityCode)
+              and (:keyword is null
+                   or locate(:keyword, lower(p.name)) > 0
+                   or locate(:keyword, lower(p.templateCode)) > 0)
+            """)
+    Page<Product> searchSystemTemplates(
+            @Param("keyword") String keyword,
+            @Param("status") String status,
+            @Param("businessActivityCode") String businessActivityCode,
+            Pageable pageable);
 
     @Query(value = """
             select p.* from product_schema.products p

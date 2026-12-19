@@ -318,6 +318,37 @@ public class CategoryQueryApiImpl implements CategoryQueryApi {
     }
 
     @Override
+    public Map<String, CategorySummaryView> findSystemSummariesByIds(
+            Collection<String> categoryIds) {
+        List<String> ids = normalizeIds(categoryIds);
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return repository.findSystemSummariesByIds(ids).stream()
+                .collect(Collectors.toMap(CategorySummaryView::categoryId, view -> view));
+    }
+
+    @Override
+    @Transactional
+    public void lockAndValidateSystemCategory(String categoryId) {
+        if (categoryId == null || categoryId.isBlank()) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        // FOR SHARE trong transaction caller: ngung/sua Category
+        // (FOR UPDATE) khong chen giua kiem tra va ghi assignment mau.
+        Category category = repository.findByCategoryIdForShare(categoryId.trim())
+                .orElseThrow(() -> new BusinessException(
+                        "CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND));
+        if (!category.isInitialCategory()) {
+            // Category rieng cua Merchant: 404 anti-enumeration.
+            throw new BusinessException("CATEGORY_NOT_FOUND", HttpStatus.NOT_FOUND);
+        }
+        if (!"ACTIVE".equals(category.getStatus())) {
+            throw new BusinessException("CATEGORY_INACTIVE", HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    @Override
     public Map<String, CategoryLookupSpi.CategorySummary> getCategorySummaries(
             Collection<String> categoryIds) {
         // Mở rộng từ contract cũ, không tạo API trùng: cùng một query

@@ -7,6 +7,7 @@ import com.posadvance.platform.category.internal.entity.ProductCategoryAssignmen
 import com.posadvance.platform.category.internal.repository.ProductCategoryAssignmentRepository;
 import com.posadvance.platform.product.api.MerchantProductQueryApi;
 import com.posadvance.platform.common.context.CurrentActorContext;
+import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.common.utils.CleanNewEntityUtils;
@@ -73,6 +74,48 @@ public class ProductCategoryAssignmentWriteApiImpl implements ProductCategoryAss
         assignment.setUpdatedById(actor.membershipId());
 
         return toDto(assignment);
+    }
+
+    @Override
+    @Transactional
+    public ProductCategoryDto upsertSystemProductCategory(String productId, String categoryId) {
+        if (isNullOrBlank(productId) || isNullOrBlank(categoryId)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        CurrentActorContext actor = requireSystemActor();
+        String pid = productId.trim();
+        String cid = categoryId.trim();
+        var existing = repository.findByProductId(pid);
+        if (existing.size() > 1) {
+            // Du lieu ban nhieu assignment: fail-closed, khong tu sua.
+            throw new BusinessException(
+                    "PRODUCT_CATEGORY_ASSIGNMENT_DUPLICATED", HttpStatus.CONFLICT);
+        }
+        if (existing.isEmpty()) {
+            return toDto(repository.save(ProductCategoryAssignment.builder()
+                    .product(pid)
+                    .categoryId(cid)
+                    .createdById(actor.membershipId())
+                    .updatedById(actor.membershipId())
+                    .build()));
+        }
+        ProductCategoryAssignment assignment = existing.get(0);
+        if (!cid.equals(assignment.getCategoryId())) {
+            assignment.setCategoryId(cid);
+            assignment.setUpdatedById(actor.membershipId());
+        }
+        return toDto(assignment);
+    }
+
+    private CurrentActorContext requireSystemActor() {
+        CurrentActorContext actor = catProvider.current();
+        if (actor == null
+                || actor.membershipDomain() != MembershipDomain.SYSTEM
+                || !"SYSTEM".equals(actor.membershipScope())
+                || isNullOrBlank(actor.membershipId())) {
+            throw new BusinessException("CATEGORY_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+        }
+        return actor;
     }
 
     private CurrentActorContext requireMerchantActor() {

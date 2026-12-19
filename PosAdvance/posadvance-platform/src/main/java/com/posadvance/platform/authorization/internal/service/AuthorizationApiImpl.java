@@ -43,6 +43,12 @@ public class AuthorizationApiImpl implements AuthorizationApi {
      */
     private static final Set<String> KNOWN_NON_ORGANIZATION_RESOURCE_TYPES = Set.of(
             "CATEGORY", "PRODUCT", "STORE_PRODUCT", "PRICE", "PROMOTION", "INVENTORY", "UOM",
+            // Dot 3B Commit 2b: SystemProductController + Media SYSTEM
+            // dung resourceType SYSTEM_PRODUCT; thieu dang ky thi actor
+            // ngoai mien SYSTEM bi RESOURCE_SCOPE_DENIED truoc ca kiem
+            // tra quyen (bai hoc UOM Dot 3A). Quyen SYSTEM_PRODUCT_*
+            // SYSTEM_ONLY nen actor Merchant van PERMISSION_DENIED.
+            "SYSTEM_PRODUCT",
             "LOT", "ORDER", "SALES_RETURN", "SALES_REFUND", "FINANCE", "POLICY",
             "ROLE", "PERMISSION", "MEMBERSHIP", "CUSTOMER", "SUPPLIER",
             "MAIL_TEMPLATE", "MAIL_DELIVERY", "SYSTEM", "MACHINE");

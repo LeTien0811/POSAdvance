@@ -109,6 +109,19 @@ public interface CategoryRepository extends JpaRepository<Category, String>,
                @Param("merchantId") String merchantId,
                @Param("categoryIds") Collection<String> categoryIds);
 
+    // Tom tat chi Category SYSTEM theo lo (Dot 3B Commit 2b, System
+    // Portal): Category rieng cua Merchant bi loai ngay trong SQL.
+    @Query("""
+              select new com.posadvance.platform.category.api.dto.CategorySummaryView(
+                  c.categoryId, c.code, c.name, c.status, c.initialCategory,
+                  c.sortOrder, c.activityCode)
+              from Category c
+              where c.categoryId in :categoryIds
+                and c.initialCategory = true
+              """)
+    List<CategorySummaryView> findSystemSummariesByIds(
+              @Param("categoryIds") Collection<String> categoryIds);
+
      // Danh mục chọn được của Merchant (POS/tạo-adopt Product/
      // store-selling): SYSTEM ACTIVE + riêng ACTIVE của đúng Merchant,
      // một query có index đọc V5_137, sắp SYSTEM trước rồi sortOrder/tên.

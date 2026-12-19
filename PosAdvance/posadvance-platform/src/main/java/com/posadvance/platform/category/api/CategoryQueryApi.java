@@ -95,6 +95,25 @@ public interface CategoryQueryApi  {
     void lockAndValidateSelectableCategory(String merchantId, String categoryId,
                                            boolean requireSystemOnly);
 
+    /**
+     * Tom tat Category SYSTEM theo lo cho System Portal (Dot 3B Commit
+     * 2b): chi initialCategory=true, Category rieng cua Merchant bi
+     * loai khoi ket qua (khong lo ton tai), guard rong tra Map.of().
+     * Actor SYSTEM do caller (System Product) chot fail-closed truoc.
+     */
+    Map<String, CategorySummaryView> findSystemSummariesByIds(
+            Collection<String> categoryIds);
+
+    /**
+     * Khoa FOR SHARE Category SYSTEM va xac minh ACTIVE truoc khi gan
+     * cho mau san pham SYSTEM (Dot 3B Commit 2b). Khac ban Merchant:
+     * khong can merchantId; Category rieng cua Merchant tra 404
+     * anti-enumeration nhu khong ton tai. Caller goi trong transaction
+     * ghi cua minh, truoc UOM/VAT/Media/Product theo thu tu khoa
+     * toan cuc Category -> UOM -> VAT -> MediaAsset -> Product.
+     */
+    void lockAndValidateSystemCategory(String categoryId);
+
     String getCategoryName(String categoryId);
 
     void validateCategoryAccess(String categoryId, String merchantId);

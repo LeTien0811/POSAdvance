@@ -4,6 +4,7 @@ import { of } from 'rxjs';
 import { AuthService } from '../services/merchants/auth.service';
 import { permissionGuard } from './auth.guard';
 import { AuthorizationFacade } from '../authorization/authorization.facade';
+import { AuthzContextService } from '../authorization/authz-context.service';
 import { evaluatePolicy } from '../authorization/authorization.model';
 import { PERMISSIONS as P } from '../authorization/permissions';
 describe('Permission child route guard', () => {
@@ -26,6 +27,15 @@ describe('Permission child route guard', () => {
             canAccess: (policy: any) => evaluatePolicy(policy, codes, false, false),
           },
         },
+        {
+          // WC-04: guard đọc denyReason từ AuthzContextService; thiếu
+          // provider này service thật chưa bind trả UNRESOLVED mọi route.
+          provide: AuthzContextService,
+          useValue: {
+            denyReason: (policy: any) =>
+              evaluatePolicy(policy, codes, false, false) ? null : 'MISSING_PERMISSION',
+          },
+        },
       ],
     });
   });
@@ -44,15 +54,15 @@ describe('Permission child route guard', () => {
     codes.add(P.PRODUCT.CATALOG);
     expect(resolve('/dashboard/products/list')).toBe(true);
     expect(TestBed.inject(Router).serializeUrl(resolve('/dashboard/orders/create'))).toBe(
-      '/forbidden',
+      '/forbidden?reason=MISSING_PERMISSION',
     );
   });
 
   it('prevents ordinary Staff overview even with a finance code and blocks unknown routes', () => {
     codes.add(P.FINANCE.PAYMENT_DIRECTORY);
-    expect(TestBed.inject(Router).serializeUrl(resolve('/dashboard/overview'))).toBe('/forbidden');
+    expect(TestBed.inject(Router).serializeUrl(resolve('/dashboard/overview'))).toBe('/forbidden?reason=MISSING_PERMISSION');
     expect(TestBed.inject(Router).serializeUrl(resolve('/dashboard/not-implemented'))).toBe(
-      '/forbidden',
+      '/forbidden?reason=MISSING_PERMISSION',
     );
   });
 

@@ -130,7 +130,7 @@ describe('WS-PKG-01 — SidebarWorkspaceSwitcherComponent', () => {
     expect(fixture.nativeElement.querySelector('button[aria-controls="sidebar-workspace-tree"]')).toBeNull();
   });
 
-  it('differentiates workspaces sharing the same merchantId with composite key and sends canonical selectors on expand & switch', () => {
+  it('differentiates workspaces sharing the same merchantId with composite key, expand khong goi views, switch gui canonical selectors', () => {
     const dualChoices: MerchantWorkspace[] = [
       {
         merchantId: 'mrc-1',
@@ -156,29 +156,15 @@ describe('WS-PKG-01 — SidebarWorkspaceSwitcherComponent', () => {
     expect(workspaceCompositeKey(dualChoices[0])).not.toBe(workspaceCompositeKey(dualChoices[1]));
     expect(component.duplicateMerchantIds().has('mrc-1')).toBe(true);
 
-    authzStub.directoryContext.mockReturnValue(
-      of({
-        merchantId: 'mrc-1',
-        storeId: 'str-2',
-        membershipId: 'mem-store',
-        membershipType: 'STORE_STAFF',
-        membershipDomain: 'STORE',
-        membershipScope: 'STORE',
-        owner: false,
-        merchantViewAllowed: false,
-        groupViewAllowed: false,
-        stores: [{ storeId: 'str-2', storeName: 'Chi Nhánh Test E2E 2' }],
-        availablePermissions: [],
-        roles: [],
-        permissions: [],
-      } satisfies WorkspaceAuthorization),
-    );
+    // Mở node không gọi directoryContext (/views) nữa để tránh vòng
+    // lặp views; danh sách Điểm Kinh Doanh lấy từ workspace-targets.
+    component.targetResults.set([
+      { type: 'STORE', id: 'str-2', name: 'Chi Nhánh Test E2E 2', merchantId: 'mrc-1', merchantName: 'Đơn vị chung' },
+    ]);
 
     component.toggleMerchantStores(dualChoices[1]);
-    expect(authzStub.directoryContext).toHaveBeenCalledWith('mrc-1', {
-      membershipId: 'mem-store',
-      membershipDomain: 'STORE',
-    });
+    expect(authzStub.directoryContext).not.toHaveBeenCalled();
+    expect(component.isNodeExpanded(dualChoices[1])).toBe(true);
     expect(component.merchantViewAllowedFor(dualChoices[1])).toBe(false);
     expect(component.storesFor(dualChoices[1]).length).toBe(1);
 
@@ -196,7 +182,7 @@ describe('WS-PKG-01 — SidebarWorkspaceSwitcherComponent', () => {
     expect(router.navigateByUrl).toHaveBeenCalledWith('/dashboard/workspace');
   });
 
-  it('discards stale directoryContext response when user expands another workspace before first finishes', () => {
+  it('expand node khong goi directoryContext nen khong co response tre ghi cache', () => {
     const slow$ = new Subject<WorkspaceAuthorization>();
     const fast$ = new Subject<WorkspaceAuthorization>();
     authzStub.directoryContext.mockReturnValueOnce(slow$).mockReturnValueOnce(fast$);

@@ -24,17 +24,18 @@ export interface ProductPriceRequest {
 export interface PricingRowDto {
   productId: string;
   productName: string;
-  sku: string;
+  // Backend PricingRowDto: các trường dưới có thể null.
+  sku: string | null;
   unitCode: string;
-  categoryId?: string;
-  categoryName?: string;
-  storeId?: string;
-  productStatus: 'ACTIVE' | 'INACTIVE';
+  categoryId?: string | null;
+  categoryName?: string | null;
+  storeId?: string | null;
+  productStatus: string | null;
   merchantBasePrice?: number | null;
   storeBasePrice?: number | null;
   effectivePrice?: number | null;
-  currencyCode: string;
-  priceSource: string;
+  currencyCode: string | null;
+  priceSource: string | null;
   hasOverride: boolean;
   priceStatus?: string;
   priceUpdatedAt?: string;
@@ -62,23 +63,23 @@ export interface PricingRowDto {
 
 export interface StorePriceCellDto {
   storeId: string;
-  storeName: string;
-  price?: number;
+  storeName: string | null;
+  price?: number | null;
   isOverride: boolean;
-  priceSource: 'STORE_OVERRIDE' | 'MERCHANT_BASE' | 'NOT_CONFIGURED' | 'NOT_APPLICABLE';
-  status?: string;
+  priceSource: 'STORE_OVERRIDE' | 'MERCHANT_BASE' | 'NOT_CONFIGURED' | null;
+  status?: string | null;
 }
 
 export interface PriceMatrixRowDto {
   productId: string;
   productName: string;
-  sku: string;
-  unitCode: string;
-  categoryId?: string;
-  categoryName?: string;
-  storeId?: string;
-  merchantBasePrice?: number;
-  storePrices: Record<string, StorePriceCellDto>;
+  sku: string | null;
+  unitCode: string | null;
+  categoryId?: string | null;
+  categoryName?: string | null;
+  storeId?: string | null;
+  merchantBasePrice?: number | null;
+  storePrices: Record<string, StorePriceCellDto> | null;
 }
 
 export type BulkAdjustmentType =
@@ -110,8 +111,8 @@ export interface BulkPriceAdjustmentRequest {
 
 export interface BulkPriceItemPreviewDto {
   productId: string;
-  productName: string;
-  sku: string;
+  productName: string | null;
+  sku: string | null;
   currentPrice?: number | null;
   newPrice?: number | null;
   diffAmount?: number | null;
@@ -140,10 +141,10 @@ export interface PriceHistoryDetailDto {
   id: string;
   priceScope: 'SYSTEM_PRODUCT' | 'MERCHANT_PRODUCT' | 'STORE_PRODUCT' | 'SCHEDULED_PRICING';
   productId: string;
-  productName: string;
-  sku: string;
-  storeId?: string;
-  storeName?: string;
+  productName: string | null;
+  sku: string | null;
+  storeId?: string | null;
+  storeName?: string | null;
   changeType: string;
   oldPrice?: number;
   newPrice?: number;
@@ -157,17 +158,18 @@ export interface PriceHistoryDetailDto {
 
 export interface ScheduledPricingItem {
   id: string;
-  merchantId: string;
-  storeId?: string;
-  merchantProductId: string;
-  pricingMode: string;
-  baseSalePrice: number;
+  merchantId: string | null;
+  storeId?: string | null;
+  merchantProductId: string | null;
+  pricingMode: string | null;
+  baseSalePrice: number | null;
   startsAt: string;
-  endsAt: string;
-  // Đợt 4 (V5_145): PUBLISHED cũ chuẩn hóa thành ACTIVE.
-  status: 'DRAFT' | 'ACTIVE' | 'CANCELLED' | 'SUPERSEDED' | 'EXPIRED';
-  productId?: string;
-  unitCode?: string;
+  endsAt: string | null;
+  // Đợt 4 (V5_145): PUBLISHED cũ chuẩn hóa thành ACTIVE. EXPIRED
+  // là displayStatus tính động, không phải status lưu trữ.
+  status: 'DRAFT' | 'ACTIVE' | 'CANCELLED' | 'SUPERSEDED';
+  productId?: string | null;
+  unitCode?: string | null;
   createdByMembershipId?: string;
   createdAt: string;
   version?: number | null;

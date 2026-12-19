@@ -9,6 +9,7 @@ import { StoreContextService } from '../../../../../../core/services/merchants/s
 import { ApiService } from '../../../../../../core/services/systems/api.service';
 import {
   BulkPreview,
+  INCOMPLETE_PAGE_LOAD,
   PRICING_BASE_PERMISSIONS,
   PRICING_BULK_PERMISSIONS,
   PRICING_READ_PERMISSIONS,
@@ -53,9 +54,66 @@ describe('PricingHubApi contract 2b', () => {
     method: string; url: string; body?: unknown; params?: unknown;
     context?: HttpContext;
   }[];
+  let malformed = false;
 
   beforeEach(() => {
     calls = [];
+    malformed = false;
+    const scheduleFixture = {
+      id: 'sch-1', merchantId: 'm-1', storeId: 's-1',
+      merchantProductId: 'p-1', productId: 'p-1', unitCode: 'THUNG',
+      pricingMode: 'MANUAL', baseSalePrice: 300000,
+      startsAt: '2026-12-20T08:00:00', endsAt: '2026-12-21T08:00:00',
+      status: 'DRAFT', version: 1, displayStatus: 'DRAFT',
+      editable: true, disabledReason: null,
+    };
+    const fixtureFor = (method: string, url: string): unknown => {
+      if (malformed) return { data: { unexpected: true } };
+      if (url.includes('/bulk/preview')) {
+        return { data: {
+          totalCount: 1, validCount: 1, invalidCount: 0,
+          items: [{
+            productId: 'p-1', productName: 'Cà phê lon', sku: 'CF-LON',
+            currentPrice: 15000, newPrice: 16000, diffAmount: 1000,
+            diffPercent: 6.67, valid: true, validationError: null,
+            storeId: null, unitCode: 'LON',
+          }],
+        } };
+      }
+      if (url.includes('/bulk/commit')) {
+        return { data: {
+          committedCount: 1, committedAt: '2026-12-19T21:00:00',
+          status: 'SUCCESS', message: 'ok',
+        } };
+      }
+      if (url.includes('/catalog/prices/schedules')) {
+        return { data: scheduleFixture };
+      }
+      if (url.includes('/catalog/prices/base/')) {
+        return { data: {
+          id: 'base-1', productId: 'p-1', unitCode: 'LON',
+          baseSalePrice: 0, currencyCode: 'VND', status: 'ACTIVE',
+          version: 4,
+        } };
+      }
+      if (url.includes('/workspace-targets')) {
+        return { data: {
+          items: [{ type: 'MERCHANT', id: 'm-2', name: 'Chuỗi 2',
+            merchantId: 'm-2', merchantName: 'Chuỗi 2' }],
+          page: 0, size: 100, totalElements: 1,
+        } };
+      }
+      if (url.includes('/api/v1/categories')) {
+        return { data: {
+          content: [{ categoryId: 'c-1', name: 'Đồ uống', code: 'DU' }],
+          totalElements: 1,
+        } };
+      }
+      if (method === 'GET') {
+        return { data: { content: [CONFIGURED], totalElements: 1 } };
+      }
+      return { data: 'ok' };
+    };
     const record = (method: string) =>
       (url: string, a?: unknown, _h?: unknown, o?: { context?: HttpContext }) => {
         calls.push({
@@ -64,9 +122,7 @@ describe('PricingHubApi contract 2b', () => {
           params: method === 'GET' ? a : undefined,
           context: o?.context,
         });
-        return of({ data: method === 'GET'
-          ? { content: [CONFIGURED], totalElements: 1 }
-          : { committedCount: 1, message: 'ok' } });
+        return of(fixtureFor(method, url));
       };
     TestBed.configureTestingModule({
       providers: [{
@@ -163,6 +219,7 @@ describe('PricingHubApi contract 2b', () => {
     expect(duplicate).toContain('p-1');
     expect(duplicate).toContain('LON');
   });
+
   it('permission sets match Backend read/base/schedule/bulk', () => {
     expect([...PRICING_READ_PERMISSIONS]).toEqual(
       ['PRICING_READ', 'PRICING_MANAGE', 'PRICE_CATALOG']);
@@ -170,6 +227,41 @@ describe('PricingHubApi contract 2b', () => {
       ['PRICING_MANAGE', 'PRICE_MANAGEMENT']);
     expect([...PRICING_SCHEDULE_PERMISSIONS]).toContain('PRICE_SCHEDULING');
     expect([...PRICING_BULK_PERMISSIONS]).toContain('BULK_PRICE_MANAGEMENT');
+  });
+
+  it('targets/categories unwrap envelope and throw on bad shape', () => {
+    let total = -1;
+    api.childMerchants({ type: 'GROUP', id: 'g-1' }, 0, 100)
+      .subscribe((page) => total = page.total);
+    expect(total).toBe(1);
+    let categoryId = '';
+    api.categories(WORKSPACE, 'MERCHANT', 0, 100)
+      .subscribe((page) => categoryId = page.rows[0].categoryId);
+    expect(categoryId).toBe('c-1');
+    malformed = true;
+    expect(() => api.childMerchants(
+      { type: 'GROUP', id: 'g-1' }, 0, 100).subscribe())
+      .toThrow(INCOMPLETE_PAGE_LOAD);
+    expect(() => api.categories(WORKSPACE, 'MERCHANT', 0, 100).subscribe())
+      .toThrow();
+  });
+
+  it('bulk/schedule responses are validated, not blindly cast', () => {
+    let preview: BulkPreview | undefined;
+    api.bulkPreview(WORKSPACE, { items: [] })
+      .subscribe((value) => preview = value);
+    expect(preview?.validCount).toBe(1);
+    malformed = true;
+    expect(() => api.bulkPreview(WORKSPACE, { items: [] }).subscribe())
+      .toThrow('không đúng hợp đồng');
+    expect(() => api.bulkCommit(WORKSPACE, { items: [] }).subscribe())
+      .toThrow('không đúng hợp đồng');
+    expect(() => api.createSchedule(WORKSPACE, {
+      productId: 'p-1', merchantProductId: 'p-1', unitCode: 'LON',
+      pricingMode: 'MANUAL', baseSalePrice: 1,
+      startsAt: '2026-12-20T08:00:00', endsAt: '2026-12-21T08:00:00',
+      status: 'DRAFT',
+    }).subscribe()).toThrow('không đúng hợp đồng');
   });
 });
 
@@ -490,5 +582,54 @@ describe('PricingHubPage WorkingContext matrix and guards', () => {
     page.toggleSelected(CONFIGURED, true);
     page.openBulk();
     expect(page.bulkOpen()).toBe(false);
+  });
+
+  it('bulk selection snapshot survives paging to another page', () => {
+    const page = createPage('MERCHANT');
+    api.listRequests[0].next({ rows: [CONFIGURED, ZERO], total: 40 });
+    page.toggleSelected(CONFIGURED, true);
+    page.onLazyLoad({ first: 20, rows: 20 });
+    api.listRequests[1].next({ rows: [ZERO], total: 40 });
+    expect(page.selectedRows()).toEqual([CONFIGURED]);
+    expect(page.selectedCount()).toBe(1);
+    page.toggleSelected(ZERO, true);
+    expect(page.selectedRows()).toEqual([CONFIGURED, ZERO]);
+  });
+
+  it('invalidateBulkPreview clears preview and selectTab closes modal', () => {
+    const page = createPage('MERCHANT');
+    api.listRequests[0].next({ rows: [CONFIGURED], total: 1 });
+    page.toggleSelected(CONFIGURED, true);
+    page.openBulk();
+    page.previewBulk();
+    api.bulkPreviewRequests[0].next({
+      totalCount: 1, validCount: 1, invalidCount: 0, items: [],
+    });
+    expect(page.bulkPreview()).not.toBeNull();
+    page.invalidateBulkPreview();
+    expect(page.bulkPreview()).toBeNull();
+    page.closeBulk();
+    page.closeBulk();
+    expect(page.bulkOpen()).toBe(false);
+    page.openBaseEditor(CONFIGURED);
+    expect(page.editorOpen()).toBe(true);
+    page.selectTab('SCHEDULED');
+    expect(page.editorOpen()).toBe(false);
+    expect(page.tab()).toBe('SCHEDULED');
+  });
+
+  it('scheduleEditable respects Backend editable=false', () => {
+    const page = createPage('MERCHANT');
+    api.listRequests[0].next({ rows: [CONFIGURED], total: 1 });
+    const schedule = {
+      id: 'sch-1', merchantId: 'm-1', storeId: null,
+      merchantProductId: 'p-1', productId: 'p-1', unitCode: 'LON',
+      pricingMode: 'MANUAL', baseSalePrice: 14000,
+      startsAt: '2999-01-01T08:00:00', endsAt: '2999-01-02T08:00:00',
+      status: 'DRAFT', version: 1, displayStatus: 'DRAFT',
+      editable: false, disabledReason: 'Khóa',
+    };
+    expect(page.scheduleEditable(schedule)).toBe(false);
+    expect(page.scheduleEditable({ ...schedule, editable: true })).toBe(true);
   });
 });

@@ -145,6 +145,9 @@ export class PricingHubPage {
   readonly auditError = signal('');
 
   readonly selectedKeys = signal<ReadonlySet<string>>(new Set());
+  /** Snapshot dòng đã chọn theo khóa, giữ qua các trang bảng giá. */
+  readonly selectedRowMap =
+    signal<ReadonlyMap<string, PricingRow>>(new Map());
   readonly bulkOpen = signal(false);
   readonly bulkError = signal('');
   readonly bulkPreview = signal<BulkPreview | null>(null);
@@ -202,11 +205,13 @@ export class PricingHubPage {
   readonly needsChildMerchant = computed(() =>
     this.isGroup() && !this.childMerchantId());
   readonly selectedRows = computed(() =>
-    this.rows().filter((row) => this.selectedKeys().has(pricingRowKey(row))));
+    [...this.selectedRowMap().values()]);
   readonly selectedCount = computed(() => this.selectedKeys().size);
-  /** Khóa lưu khi danh mục chọn nạp thiếu (collectAllPages). */
-  readonly formLocked = computed(() =>
-    this.saving() || this.optionsLoading() || !!this.optionsError());
+  /**
+   * Khóa lưu chỉ khi đang lưu. Lỗi nạp danh mục lọc không khóa
+   * lưu giá (danh mục chỉ phục vụ bộ lọc, không phải payload giá).
+   */
+  readonly formLocked = computed(() => this.saving());
   readonly storeOptions = computed<readonly { id: string; name: string }[]>(() => {
     const workspace = this.workspace();
     if (!workspace) return [];
@@ -264,6 +269,8 @@ export class PricingHubPage {
 
   selectTab(tab: PricingHubTab): void {
     if (this.tab() === tab) return;
+    // Đóng modal + hủy mutation đang chờ trước khi chuyển tab.
+    this.closeAllModals();
     this.tab.set(tab);
     this.page.set(0);
     this.scheduledPage.set(0);
@@ -321,6 +328,7 @@ export class PricingHubPage {
     this.scheduledPage.set(0);
     this.matrixPage.set(0);
     this.selectedKeys.set(new Set());
+    this.selectedRowMap.set(new Map());
     this.error.set('');
     this.load();
   }
@@ -353,6 +361,7 @@ export class PricingHubPage {
     this.matrixRows.set([]);
     this.matrixTotal.set(0);
     this.selectedKeys.set(new Set());
+    this.selectedRowMap.set(new Map());
     this.loaded.set(false);
     this.error.set('');
     this.notice.set('');
@@ -526,7 +535,7 @@ export class PricingHubPage {
 
   /**
    * Danh mục chọn nạp đa trang đầy đủ (hệ thống + riêng của Chuỗi);
-   * thiếu thì khóa lưu kèm thử lại.
+   * thiếu thì báo lỗi lọc kèm thử lại, không khóa lưu giá.
    */
   private watchOptionsRequests(): void {
     this.optionsRequests.pipe(
@@ -579,7 +588,7 @@ export class PricingHubPage {
       if (skipped) return;
       if (error !== null || rows === null) {
         this.optionsError.set(
-          'Chưa tải đủ danh mục để lọc nên chưa lưu giá được. '
+          'Chưa tải đủ danh mục để lọc. '
           + describePricingError(error));
         return;
       }
@@ -601,7 +610,8 @@ export class PricingHubPage {
         return this.api.auditHistory(request.workspace, {
           productId: request.row.productId,
           unitCode: request.row.unitCode,
-          storeId: this.storeFilterId(),
+          storeId: request.workspace.type === 'STORE'
+            ? request.workspace.id : this.storeFilterId(),
           merchantId,
           page: 0,
           size: 50,
@@ -651,6 +661,15 @@ export class PricingHubPage {
 
   rowSchedulable(row: PricingRow): boolean {
     return this.canManageSchedule() && row.schedulable;
+  }
+
+  /** Tên Điểm cho cột ma trận, tra từ lựa chọn Điểm hiện tại. */
+  matrixStoreName(storeId: string): string {
+    return this.storeOptions().find((store) => store.id === storeId)?.name
+      ?? this.matrixRows()
+        .map((row) => row.storePrices?.[storeId]?.storeName)
+        .find((name) => !!name)
+      ?? 'Điểm Kinh Doanh';
   }
 
   nextScheduleRunning(row: PricingRow): boolean {
@@ -709,7 +728,7 @@ export class PricingHubPage {
   }
 
   closeEditor(): void {
-    if (this.saving()) return;
+    if (!this.editorOpen() || this.saving()) return;
     this.editorOpen.set(false);
     this.editingRow.set(null);
     this.editingSchedule.set(null);
@@ -852,6 +871,11 @@ export class PricingHubPage {
     const storeId = this.storeFilterId();
     if (!workspace || !this.rowWritable(row) || !storeId
       || row.storeBasePrice === null || this.saving()) return;
+    if (row.storeBaseVersion === null) {
+      this.error.set(
+        'Thiếu phiên bản giá riêng Điểm đã đọc. Tải lại bảng giá rồi thử lại.');
+      return;
+    }
     this.saving.set(true);
     this.api.deleteStoreBase(
       workspace, storeId, row.productId, row.unitCode, row.storeBaseVersion,
@@ -916,6 +940,7 @@ export class PricingHubPage {
   }
 
   closeAudit(): void {
+    if (!this.auditOpen()) return;
     this.auditRequests.next(null);
     this.auditOpen.set(false);
     this.auditRow.set(null);
@@ -923,6 +948,7 @@ export class PricingHubPage {
 
   toggleSelected(row: PricingRow, checked: boolean): void {
     const next = new Set(this.selectedKeys());
+    const snapshot = new Map(this.selectedRowMap());
     const key = pricingRowKey(row);
     if (checked) {
       if (next.size >= 100 && !next.has(key)) {
@@ -930,11 +956,20 @@ export class PricingHubPage {
         return;
       }
       next.add(key);
+      snapshot.set(key, row);
     } else {
       next.delete(key);
+      snapshot.delete(key);
     }
     this.selectedKeys.set(next);
+    this.selectedRowMap.set(snapshot);
+    this.invalidateBulkPreview();
+  }
+
+  /** Đổi đầu vào bulk (trừ lý do) thì xem trước cũ hết hiệu lực. */
+  invalidateBulkPreview(): void {
     this.bulkPreview.set(null);
+    this.bulkItems = [];
   }
 
   isSelected(row: PricingRow): boolean {
@@ -952,7 +987,7 @@ export class PricingHubPage {
   }
 
   closeBulk(): void {
-    if (this.bulkBusy()) return;
+    if (!this.bulkOpen() || this.bulkBusy()) return;
     this.bulkOpen.set(false);
     this.bulkError.set('');
     this.bulkPreview.set(null);
@@ -961,8 +996,7 @@ export class PricingHubPage {
   /** Xem trước bulk items; trùng cặp/thiếu base báo rõ, chưa ghi. */
   previewBulk(): void {
     const workspace = this.workspace();
-    if (!workspace || !this.canBulk() || this.bulkBusy()
-      || this.optionsLoading() || this.optionsError()) return;
+    if (!workspace || !this.canBulk() || this.bulkBusy()) return;
     const built = buildBulkItems({
       rows: this.selectedRows(),
       scope: this.bulkScope,
@@ -1018,6 +1052,7 @@ export class PricingHubPage {
         this.bulkPreview.set(null);
         this.bulkItems = [];
         this.selectedKeys.set(new Set());
+        this.selectedRowMap.set(new Map());
         this.notice.set(result.message
           || 'Đã điều chỉnh ' + result.committedCount + ' giá thành công.');
         this.load(true);
@@ -1050,6 +1085,7 @@ export class PricingHubPage {
   /** Lịch sửa được khi chưa chạy, chưa hết hạn/hủy/thay thế. */
   scheduleEditable(schedule: ScheduledPriceItem): boolean {
     return this.canManageSchedule()
+      && schedule.editable !== false
       && !isScheduleRunning(schedule)
       && schedule.displayStatus !== 'EXPIRED'
       && schedule.status !== 'CANCELLED'

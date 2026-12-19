@@ -32,6 +32,12 @@ public class UnitOfMeasureStore {
 
     private final JdbcTemplate jdbc;
 
+    private static final String SYSTEM_COLUMNS = """
+            code, display_name, symbol, unit_group, status, decimal_precision, allow_fractional,
+            standard_base_code, standard_factor, version, updated_at, description,
+            'SYSTEM' AS source
+            """;
+
     private static final RowMapper<UnitDto> UNIT_MAPPER = (rs, rowNum) -> new UnitDto(
             rs.getString("code"),
             rs.getString("display_name"),
@@ -43,7 +49,26 @@ public class UnitOfMeasureStore {
             rs.getString("standard_base_code"),
             rs.getBigDecimal("standard_factor"),
             rs.getLong("version"),
-            toOffset(rs, "updated_at"));
+            toOffset(rs, "updated_at"),
+            rs.getString("source"),
+            rs.getString("description"),
+            false);
+
+    private static final RowMapper<UnitDto> MERCHANT_UNIT_MAPPER = (rs, rowNum) -> new UnitDto(
+            rs.getString("code"),
+            rs.getString("display_name"),
+            rs.getString("symbol"),
+            rs.getString("unit_group"),
+            rs.getString("status"),
+            rs.getInt("decimal_precision"),
+            rs.getBoolean("allow_fractional"),
+            null,
+            null,
+            rs.getLong("version"),
+            toOffset(rs, "updated_at"),
+            "MERCHANT",
+            rs.getString("description"),
+            false);
 
     private static OffsetDateTime toOffset(ResultSet rs, String col) throws SQLException {
         return rs.getObject(col, OffsetDateTime.class);
@@ -51,11 +76,10 @@ public class UnitOfMeasureStore {
 
     public Optional<UnitDto> findUnit(String code) {
         List<UnitDto> rows = jdbc.query("""
-                SELECT code, display_name, symbol, unit_group, status, decimal_precision, allow_fractional,
-                       standard_base_code, standard_factor, version, updated_at
+                SELECT %s
                 FROM product_schema.units_of_measure
                 WHERE code = ?
-                """, UNIT_MAPPER, code);
+                """.formatted(SYSTEM_COLUMNS), UNIT_MAPPER, code);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
     }
 
@@ -70,11 +94,10 @@ public class UnitOfMeasureStore {
         }
         String placeholders = String.join(",", Collections.nCopies(distinct.size(), "?"));
         List<UnitDto> rows = jdbc.query("""
-                SELECT code, display_name, symbol, unit_group, status, decimal_precision, allow_fractional,
-                       standard_base_code, standard_factor, version, updated_at
+                SELECT %s
                 FROM product_schema.units_of_measure
                 WHERE code IN (%s)
-                """.formatted(placeholders), UNIT_MAPPER, distinct.toArray());
+                """.formatted(SYSTEM_COLUMNS, placeholders), UNIT_MAPPER, distinct.toArray());
         Map<String, UnitDto> map = new HashMap<>();
         for (UnitDto u : rows) {
             map.put(u.code(), u);
@@ -84,19 +107,22 @@ public class UnitOfMeasureStore {
 
     public List<UnitDto> searchUnits(String keyword, String unitGroup, String status, int limit, int offset) {
         StringBuilder sql = new StringBuilder("""
-                SELECT code, display_name, symbol, unit_group, status, decimal_precision, allow_fractional,
-                       standard_base_code, standard_factor, version, updated_at
+                SELECT %s
                 FROM product_schema.units_of_measure
                 WHERE 1=1
-                """);
+                """.formatted(SYSTEM_COLUMNS));
         List<Object> params = new ArrayList<>();
         if (keyword != null && !keyword.isBlank()) {
-            String like = "%" + keyword.trim().toLowerCase().replace("\\", "\\\\")
-                    .replace("%", "\\%").replace("_", "\\_") + "%";
-            sql.append(" AND (lower(code) LIKE ? ESCAPE '\\' OR lower(display_name) LIKE ? ESCAPE '\\' OR lower(symbol) LIKE ? ESCAPE '\\')");
-            params.add(like);
-            params.add(like);
-            params.add(like);
+            // Tim kiem literal: locate tranh ky tu dai dien %/_ cua LIKE.
+            String needle = keyword.trim().toLowerCase();
+            sql.append(" AND (locate(lower(?), lower(code)) > 0"
+                    + " OR locate(lower(?), lower(display_name)) > 0"
+                    + " OR locate(lower(?), lower(symbol)) > 0"
+                    + " OR locate(lower(?), lower(coalesce(description, ''))) > 0)");
+            params.add(needle);
+            params.add(needle);
+            params.add(needle);
+            params.add(needle);
         }
         if (unitGroup != null && !unitGroup.isBlank()) {
             sql.append(" AND unit_group = ?");
@@ -116,12 +142,16 @@ public class UnitOfMeasureStore {
         StringBuilder sql = new StringBuilder("SELECT count(*) FROM product_schema.units_of_measure WHERE 1=1");
         List<Object> params = new ArrayList<>();
         if (keyword != null && !keyword.isBlank()) {
-            String like = "%" + keyword.trim().toLowerCase().replace("\\", "\\\\")
-                    .replace("%", "\\%").replace("_", "\\_") + "%";
-            sql.append(" AND (lower(code) LIKE ? ESCAPE '\\' OR lower(display_name) LIKE ? ESCAPE '\\' OR lower(symbol) LIKE ? ESCAPE '\\')");
-            params.add(like);
-            params.add(like);
-            params.add(like);
+            // Tim kiem literal: locate tranh ky tu dai dien %/_ cua LIKE.
+            String needle = keyword.trim().toLowerCase();
+            sql.append(" AND (locate(lower(?), lower(code)) > 0"
+                    + " OR locate(lower(?), lower(display_name)) > 0"
+                    + " OR locate(lower(?), lower(symbol)) > 0"
+                    + " OR locate(lower(?), lower(coalesce(description, ''))) > 0)");
+            params.add(needle);
+            params.add(needle);
+            params.add(needle);
+            params.add(needle);
         }
         if (unitGroup != null && !unitGroup.isBlank()) {
             sql.append(" AND unit_group = ?");
@@ -137,29 +167,29 @@ public class UnitOfMeasureStore {
 
     public void insertUnit(String code, String displayName, String symbol, String unitGroup,
             int decimalPrecision, boolean allowFractional, String standardBaseCode, BigDecimal standardFactor,
-            String actorSubject) {
+            String description, String actorSubject) {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         jdbc.update("""
                 INSERT INTO product_schema.units_of_measure
                     (code, display_name, symbol, unit_group, status, decimal_precision, allow_fractional,
-                     standard_base_code, standard_factor, version, created_by, updated_by, created_at, updated_at)
-                VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, 0, ?, ?, ?, ?)
+                     standard_base_code, standard_factor, description, version, created_by, updated_by, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
                 """, code, displayName, symbol, unitGroup, decimalPrecision, allowFractional,
-                standardBaseCode, standardFactor, actorSubject, actorSubject, now, now);
+                standardBaseCode, standardFactor, description, actorSubject, actorSubject, now, now);
     }
 
     public int updateUnit(String code, long expectedVersion, String displayName, String symbol,
             String unitGroup, int decimalPrecision, boolean allowFractional,
-            String standardBaseCode, BigDecimal standardFactor, String actorSubject) {
+            String standardBaseCode, BigDecimal standardFactor, String description, String actorSubject) {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         return jdbc.update("""
                 UPDATE product_schema.units_of_measure
                 SET display_name = ?, symbol = ?, unit_group = ?, decimal_precision = ?, allow_fractional = ?,
-                    standard_base_code = ?, standard_factor = ?, version = version + 1,
+                    standard_base_code = ?, standard_factor = ?, description = ?, version = version + 1,
                     updated_by = ?, updated_at = ?
                 WHERE code = ? AND version = ?
                 """, displayName, symbol, unitGroup, decimalPrecision, allowFractional,
-                standardBaseCode, standardFactor, actorSubject, now, code, expectedVersion);
+                standardBaseCode, standardFactor, description, actorSubject, now, code, expectedVersion);
     }
 
     public int updateUnitStatus(String code, long expectedVersion, String status, String actorSubject) {
@@ -182,6 +212,297 @@ public class UnitOfMeasureStore {
                 code, code);
         return new UnitDependencySummary(code, productBase, convCount, orderCount,
                 (productBase + convCount + orderCount) > 0);
+    }
+
+
+    // --- Merchant Units (Dot 3A, lop rieng cua Chuoi Kinh Doanh) ---
+
+    private static final String MERCHANT_COLUMNS = """
+            code, display_name, symbol, unit_group, status, decimal_precision,
+            allow_fractional, version, updated_at, description
+            """;
+
+    public Optional<UnitDto> findMerchantUnit(String merchantId, String code) {
+        List<UnitDto> rows = jdbc.query("""
+                SELECT %s
+                FROM product_schema.merchant_units
+                WHERE merchant_id = ? AND code = ?
+                """.formatted(MERCHANT_COLUMNS), MERCHANT_UNIT_MAPPER, merchantId, code);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
+    }
+
+    /** Ma SYSTEM da ton tai (khong phan biet hoa/thuong) de chan namespace. */
+    public boolean existsSystemCode(String code) {
+        return queryCount(
+                "SELECT count(*) FROM product_schema.units_of_measure WHERE lower(code) = lower(?)",
+                code) > 0;
+    }
+
+    public Map<String, UnitDto> findMerchantUnitsByCodes(String merchantId,
+            Collection<String> codes) {
+        if (merchantId == null || merchantId.isBlank() || codes == null || codes.isEmpty()) {
+            return Map.of();
+        }
+        List<String> distinct = codes.stream().filter(c -> c != null && !c.isBlank())
+                .map(c -> c.trim().toUpperCase()).distinct().toList();
+        if (distinct.isEmpty()) {
+            return Map.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(distinct.size(), "?"));
+        List<Object> params = new ArrayList<>();
+        params.add(merchantId);
+        params.addAll(distinct);
+        List<UnitDto> rows = jdbc.query("""
+                SELECT %s
+                FROM product_schema.merchant_units
+                WHERE merchant_id = ? AND code IN (%s)
+                """.formatted(MERCHANT_COLUMNS, placeholders),
+                MERCHANT_UNIT_MAPPER, params.toArray());
+        Map<String, UnitDto> map = new HashMap<>();
+        for (UnitDto u : rows) {
+            map.put(u.code(), u);
+        }
+        return map;
+    }
+
+    public List<UnitDto> searchMerchantUnits(String merchantId, String keyword,
+            String unitGroup, String status, int limit, int offset) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT %s
+                FROM product_schema.merchant_units
+                WHERE merchant_id = ?
+                """.formatted(MERCHANT_COLUMNS));
+        List<Object> params = new ArrayList<>();
+        params.add(merchantId);
+        appendUnitFilters(sql, params, keyword, unitGroup, status);
+        sql.append(" ORDER BY display_name ASC, code ASC LIMIT ? OFFSET ?");
+        params.add(limit);
+        params.add(offset);
+        return jdbc.query(sql.toString(), MERCHANT_UNIT_MAPPER, params.toArray());
+    }
+
+    public long countMerchantUnits(String merchantId, String keyword,
+            String unitGroup, String status) {
+        StringBuilder sql = new StringBuilder(
+                "SELECT count(*) FROM product_schema.merchant_units WHERE merchant_id = ?");
+        List<Object> params = new ArrayList<>();
+        params.add(merchantId);
+        appendUnitFilters(sql, params, keyword, unitGroup, status);
+        Long total = jdbc.queryForObject(sql.toString(), Long.class, params.toArray());
+        return total == null ? 0L : total;
+    }
+
+    private void appendUnitFilters(StringBuilder sql, List<Object> params,
+            String keyword, String unitGroup, String status) {
+        if (keyword != null && !keyword.isBlank()) {
+            String needle = keyword.trim().toLowerCase();
+            sql.append(" AND (locate(lower(?), lower(code)) > 0"
+                    + " OR locate(lower(?), lower(display_name)) > 0"
+                    + " OR locate(lower(?), lower(symbol)) > 0"
+                    + " OR locate(lower(?), lower(coalesce(description, ''))) > 0)");
+            params.add(needle);
+            params.add(needle);
+            params.add(needle);
+            params.add(needle);
+        }
+        if (unitGroup != null && !unitGroup.isBlank()) {
+            sql.append(" AND unit_group = ?");
+            params.add(unitGroup.trim().toUpperCase());
+        }
+        if (status != null && !status.isBlank()) {
+            sql.append(" AND status = ?");
+            params.add(status.trim().toUpperCase());
+        }
+    }
+
+    public void insertMerchantUnit(String id, String merchantId, String code,
+            String displayName, String symbol, String unitGroup, int decimalPrecision,
+            boolean allowFractional, String description, String actorMembershipId) {
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        jdbc.update("""
+                INSERT INTO product_schema.merchant_units
+                    (id, merchant_id, code, display_name, symbol, description, unit_group,
+                     allow_fractional, decimal_precision, status, version,
+                     created_by, updated_by, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 0, ?, ?, ?, ?)
+                """, id, merchantId, code, displayName, symbol, description, unitGroup,
+                allowFractional, decimalPrecision, actorMembershipId, actorMembershipId,
+                now, now);
+    }
+
+    public int updateMerchantUnit(String merchantId, String code, long expectedVersion,
+            String displayName, String symbol, String unitGroup, int decimalPrecision,
+            boolean allowFractional, String description, String actorMembershipId) {
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        return jdbc.update("""
+                UPDATE product_schema.merchant_units
+                SET display_name = ?, symbol = ?, unit_group = ?, decimal_precision = ?,
+                    allow_fractional = ?, description = ?, version = version + 1,
+                    updated_by = ?, updated_at = ?
+                WHERE merchant_id = ? AND code = ? AND version = ?
+                """, displayName, symbol, unitGroup, decimalPrecision, allowFractional,
+                description, actorMembershipId, now, merchantId, code, expectedVersion);
+    }
+
+    public int updateMerchantUnitStatus(String merchantId, String code,
+            long expectedVersion, String status, String actorMembershipId) {
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        return jdbc.update("""
+                UPDATE product_schema.merchant_units
+                SET status = ?, version = version + 1, updated_by = ?, updated_at = ?
+                WHERE merchant_id = ? AND code = ? AND version = ?
+                """, status, actorMembershipId, now, merchantId, code, expectedVersion);
+    }
+
+    public List<UnitDto> findActiveSystemUnits(int limit) {
+        return jdbc.query("""
+                SELECT %s
+                FROM product_schema.units_of_measure
+                WHERE status = 'ACTIVE'
+                ORDER BY display_name ASC, code ASC LIMIT ?
+                """.formatted(SYSTEM_COLUMNS), UNIT_MAPPER, limit);
+    }
+
+    public List<UnitDto> findActiveMerchantUnits(String merchantId, int limit) {
+        return jdbc.query("""
+                SELECT %s
+                FROM product_schema.merchant_units
+                WHERE merchant_id = ? AND status = 'ACTIVE'
+                ORDER BY display_name ASC, code ASC LIMIT ?
+                """.formatted(MERCHANT_COLUMNS), MERCHANT_UNIT_MAPPER, merchantId, limit);
+    }
+
+    /** Khoa FOR SHARE dong SYSTEM trong transaction cua caller. */
+    public Optional<UnitDto> lockSystemUnitForShare(String code) {
+        List<UnitDto> rows = jdbc.query("""
+                SELECT %s
+                FROM product_schema.units_of_measure
+                WHERE code = ?
+                FOR SHARE
+                """.formatted(SYSTEM_COLUMNS), UNIT_MAPPER, code);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
+    }
+
+    /** Khoa FOR SHARE dong merchant_units dung Merchant trong transaction caller. */
+    public Optional<UnitDto> lockMerchantUnitForShare(String merchantId, String code) {
+        List<UnitDto> rows = jdbc.query("""
+                SELECT %s
+                FROM product_schema.merchant_units
+                WHERE merchant_id = ? AND code = ?
+                FOR SHARE
+                """.formatted(MERCHANT_COLUMNS), MERCHANT_UNIT_MAPPER, merchantId, code);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
+    }
+
+    /**
+     * Phu thuoc don vi rieng loc dung Merchant: Product co so qua
+     * assignment + quy doi cua Merchant. Nhanh dong don hang chua dem
+     * truoc Dot 3B (OrderItem chua luu nguon Merchant cua ma rieng);
+     * orderItemCount tra 0 va ghi ro o UnitOfMeasureApi.
+     */
+    public UnitDependencySummary merchantUnitDependencies(String merchantId, String code) {
+        long productBase = queryCount("""
+                SELECT count(*) FROM product_schema.products p
+                JOIN product_schema.merchant_product_assignment mpa
+                  ON mpa.product_id = p.product_id AND mpa.merchant_id = ?
+                WHERE upper(p.unit_code) = ?
+                """, merchantId, code);
+        long convCount = queryCount("""
+                SELECT count(*) FROM product_schema.product_unit_conversions
+                WHERE merchant_id = ?
+                  AND (upper(selling_unit_code) = ? OR upper(base_unit_code) = ?)
+                """, merchantId, code, code);
+        return new UnitDependencySummary(code, productBase, convCount, 0L,
+                (productBase + convCount) > 0);
+    }
+
+    /** Ma SYSTEM dang co phu thuoc (mot query cho ca trang, tranh N+1). */
+    public java.util.Set<String> lockedSystemCodes(Collection<String> codes) {
+        if (codes == null || codes.isEmpty()) {
+            return java.util.Set.of();
+        }
+        List<String> distinct = codes.stream().filter(c -> c != null && !c.isBlank())
+                .map(c -> c.trim().toUpperCase()).distinct().toList();
+        if (distinct.isEmpty()) {
+            return java.util.Set.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(distinct.size(), "?"));
+        List<Object> params = new ArrayList<>();
+        params.addAll(distinct);
+        params.addAll(distinct);
+        List<String> rows = jdbc.queryForList("""
+                SELECT DISTINCT upper(unit_code) FROM product_schema.products
+                WHERE upper(unit_code) IN (%s)
+                UNION
+                SELECT DISTINCT upper(selling_unit_code)
+                FROM product_schema.product_unit_conversions
+                WHERE upper(selling_unit_code) IN (%s)
+                UNION
+                SELECT DISTINCT upper(base_unit_code)
+                FROM product_schema.product_unit_conversions
+                WHERE upper(base_unit_code) IN (%s)
+                """.formatted(placeholders, placeholders, placeholders),
+                String.class, mergeParams(params, distinct));
+        return new java.util.HashSet<>(rows);
+    }
+
+    private Object[] mergeParams(List<Object> firstTwo, List<String> third) {
+        List<Object> all = new ArrayList<>(firstTwo);
+        all.addAll(third);
+        return all.toArray();
+    }
+
+    /** Ma rieng dang co phu thuoc trong dung Merchant (mot query/trang). */
+    public java.util.Set<String> lockedMerchantCodes(String merchantId,
+            Collection<String> codes) {
+        if (merchantId == null || codes == null || codes.isEmpty()) {
+            return java.util.Set.of();
+        }
+        List<String> distinct = codes.stream().filter(c -> c != null && !c.isBlank())
+                .map(c -> c.trim().toUpperCase()).distinct().toList();
+        if (distinct.isEmpty()) {
+            return java.util.Set.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(distinct.size(), "?"));
+        List<Object> params = new ArrayList<>();
+        params.add(merchantId);
+        params.addAll(distinct);
+        params.add(merchantId);
+        params.addAll(distinct);
+        params.add(merchantId);
+        params.addAll(distinct);
+        List<String> rows = jdbc.queryForList("""
+                SELECT DISTINCT upper(p.unit_code) FROM product_schema.products p
+                JOIN product_schema.merchant_product_assignment mpa
+                  ON mpa.product_id = p.product_id AND mpa.merchant_id = ?
+                WHERE upper(p.unit_code) IN (%s)
+                UNION
+                SELECT DISTINCT upper(selling_unit_code)
+                FROM product_schema.product_unit_conversions
+                WHERE merchant_id = ? AND upper(selling_unit_code) IN (%s)
+                UNION
+                SELECT DISTINCT upper(base_unit_code)
+                FROM product_schema.product_unit_conversions
+                WHERE merchant_id = ? AND upper(base_unit_code) IN (%s)
+                """.formatted(placeholders, placeholders, placeholders),
+                String.class, params.toArray());
+        return new java.util.HashSet<>(rows);
+    }
+
+    /** Ghi uom_change_audit cung transaction voi mutation. */
+    public void insertUomAudit(String actorMembershipId, String actorDomain,
+            String contextType, String contextId, String merchantId, String action,
+            String entityCode, String source, String reason,
+            String beforeState, String afterState, String correlationId) {
+        jdbc.update("""
+                INSERT INTO product_schema.uom_change_audit
+                    (audit_id, actor_membership_id, actor_domain, context_type, context_id,
+                     merchant_id, action, entity_code, source, reason,
+                     before_state, after_state, correlation_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, now())
+                """, UUID.randomUUID().toString(), actorMembershipId, actorDomain,
+                contextType, contextId, merchantId, action, entityCode, source, reason,
+                beforeState, afterState, correlationId);
     }
 
     // --- Product Unit Conversions ---

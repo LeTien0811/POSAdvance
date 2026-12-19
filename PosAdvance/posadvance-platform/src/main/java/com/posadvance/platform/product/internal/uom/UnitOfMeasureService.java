@@ -1,16 +1,16 @@
 package com.posadvance.platform.product.internal.uom;
 
-import com.posadvance.platform.admin.api.AdminPorts;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
+import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.exception.BusinessException;
-import com.posadvance.platform.common.security.SecurityUtils;
+import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
 import com.posadvance.platform.product.api.UnitOfMeasureApi;
 import com.posadvance.platform.product.internal.entity.Product;
 import com.posadvance.platform.product.internal.repository.MerchantProductAssignmentRepository;
 import com.posadvance.platform.product.internal.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.ObjectProvider;
+import org.slf4j.MDC;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -51,7 +52,12 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
     private final ProductRepository productRepository;
     private final MerchantProductAssignmentRepository assignmentRepository;
     private final CurrentActorContextProvider actorProvider;
-    private final ObjectProvider<AdminPorts.AuthorizationPort> systemAuthProvider;
+    private final OrganizationBranchApi branches;
+
+    /** Ma UOM tao moi toi da 24 ky tu toi khi Dot 3B noi products.unit_code. */
+    static final int NEW_CODE_MAX_LENGTH = 24;
+    /** Gioi han an toan danh sach chon duoc (selectable) cho 3B. */
+    static final int SELECTABLE_LIMIT = 500;
 
     public record PagedUnits(List<UnitDto> content, long totalElements, int page, int size) {
     }
@@ -64,18 +70,80 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
             Integer decimalPrecision,
             Boolean allowFractional,
             String standardBaseCode,
-            BigDecimal standardFactor) {
+            BigDecimal standardFactor,
+            String description,
+            String reason) {
+
+        /** Constructor tuong thich caller cu. */
+        public CreateSystemUnitCommand(String code, String displayName, String symbol,
+                String unitGroup, Integer decimalPrecision, Boolean allowFractional,
+                String standardBaseCode, BigDecimal standardFactor) {
+            this(code, displayName, symbol, unitGroup, decimalPrecision, allowFractional,
+                    standardBaseCode, standardFactor, null, null);
+        }
     }
 
     public record UpdateSystemUnitCommand(
-            long version,
+            Long version,
+            Long expectedVersion,
             String displayName,
             String symbol,
             String unitGroup,
             Integer decimalPrecision,
             Boolean allowFractional,
             String standardBaseCode,
-            BigDecimal standardFactor) {
+            BigDecimal standardFactor,
+            String description,
+            String reason) {
+
+        /** Constructor tuong thich caller cu (version = expectedVersion). */
+        public UpdateSystemUnitCommand(long version, String displayName, String symbol,
+                String unitGroup, Integer decimalPrecision, Boolean allowFractional,
+                String standardBaseCode, BigDecimal standardFactor) {
+            this(version, null, displayName, symbol, unitGroup, decimalPrecision,
+                    allowFractional, standardBaseCode, standardFactor, null, null);
+        }
+
+        long requireExpectedVersion() {
+            Long effective = expectedVersion != null ? expectedVersion : version;
+            if (effective == null) {
+                throw new BusinessException("EXPECTED_VERSION_REQUIRED",
+                        HttpStatus.BAD_REQUEST);
+            }
+            return effective;
+        }
+    }
+
+    public record CreateMerchantUnitCommand(
+            String code,
+            String displayName,
+            String symbol,
+            String unitGroup,
+            Integer decimalPrecision,
+            Boolean allowFractional,
+            String description,
+            String reason) {
+    }
+
+    public record UpdateMerchantUnitCommand(
+            Long version,
+            Long expectedVersion,
+            String displayName,
+            String symbol,
+            String unitGroup,
+            Integer decimalPrecision,
+            Boolean allowFractional,
+            String description,
+            String reason) {
+
+        long requireExpectedVersion() {
+            Long effective = expectedVersion != null ? expectedVersion : version;
+            if (effective == null) {
+                throw new BusinessException("EXPECTED_VERSION_REQUIRED",
+                        HttpStatus.BAD_REQUEST);
+            }
+            return effective;
+        }
     }
 
     public record UpsertProductConversionCommand(
@@ -86,49 +154,38 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
     }
 
     // --- System Portal Unit Catalogue Management (SYSTEM-owned only) ---
+    // Dot 3A Commit 2a: bo header X-Admin-Scope/X-System-Membership-Id
+    // tu khai; actor mien SYSTEM do provider xac minh, quyen
+    // SYSTEM_UOM_READ/MANAGE song song legacy SYSTEM_UNIT_MANAGEMENT
+    // chot o @RequirePermission tren controller, service chot lai
+    // actor SYSTEM fail-closed (khuon SystemCategoryApiImpl).
 
-    private String requireSystemPermission(String adminScope, UUID systemMembershipId, String action, String resourceId) {
-        if (!"SYSTEM".equalsIgnoreCase(adminScope) || systemMembershipId == null) {
+    private CurrentActorContext requireSystemActor() {
+        CurrentActorContext actor = actorProvider.current();
+        if (actor == null
+                || actor.membershipDomain() != MembershipDomain.SYSTEM
+                || !"SYSTEM".equals(actor.membershipScope())
+                || actor.membershipId() == null || actor.membershipId().isBlank()) {
             throw new BusinessException("SYSTEM_PERMISSION_DENIED", HttpStatus.FORBIDDEN);
         }
-        AdminPorts.AuthorizationPort port = systemAuthProvider.getIfUnique();
-        if (port == null) {
-            throw new BusinessException("SYSTEM_AUTHORIZATION_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
-        }
-        String subject = SecurityUtils.requireAuthenticatedJwt().getSubject();
-        port.requireSystemPermission(subject, systemMembershipId, action, "UNIT_OF_MEASURE", resourceId);
-        return subject;
-    }
-
-    private void requireSystemReader(String adminScope, UUID systemMembershipId) {
-        if (!"SYSTEM".equalsIgnoreCase(adminScope) || systemMembershipId == null) {
-            throw new BusinessException("SYSTEM_PERMISSION_DENIED", HttpStatus.FORBIDDEN);
-        }
-        AdminPorts.AuthorizationPort port = systemAuthProvider.getIfUnique();
-        if (port == null) {
-            throw new BusinessException("SYSTEM_AUTHORIZATION_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
-        }
-        String subject = SecurityUtils.requireAuthenticatedJwt().getSubject();
-        List<String> perms = port.effectiveSystemPermissions(subject, systemMembershipId);
-        if (perms == null || perms.isEmpty()) {
-            throw new BusinessException("SYSTEM_PERMISSION_DENIED", HttpStatus.FORBIDDEN);
-        }
+        return actor;
     }
 
     @Transactional(readOnly = true)
-    public PagedUnits listForSystem(String adminScope, UUID systemMembershipId,
-            String keyword, String unitGroup, String status, int page, int size) {
-        requireSystemReader(adminScope, systemMembershipId);
+    public PagedUnits listForSystem(String keyword, String unitGroup, String status,
+            int page, int size) {
+        requireSystemActor();
         int validPage = Math.max(0, page);
         int validSize = Math.min(Math.max(1, size), 100);
-        List<UnitDto> items = store.searchUnits(keyword, unitGroup, status, validSize, validPage * validSize);
+        List<UnitDto> items = enrichSystemLocked(
+                store.searchUnits(keyword, unitGroup, status, validSize, validPage * validSize));
         long total = store.countUnits(keyword, unitGroup, status);
         return new PagedUnits(items, total, validPage, validSize);
     }
 
     @Transactional(readOnly = true)
-    public UnitDependencySummary getUnitDependencies(String adminScope, UUID systemMembershipId, String code) {
-        requireSystemReader(adminScope, systemMembershipId);
+    public UnitDependencySummary getUnitDependencies(String code) {
+        requireSystemActor();
         String normalized = normalizeCode(code);
         store.findUnit(normalized)
                 .orElseThrow(() -> new BusinessException("UNIT_NOT_FOUND", HttpStatus.NOT_FOUND));
@@ -136,12 +193,17 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
     }
 
     @Transactional
-    public UnitDto createSystemUnit(String adminScope, UUID systemMembershipId, CreateSystemUnitCommand cmd) {
+    public UnitDto createSystemUnit(CreateSystemUnitCommand cmd) {
         if (cmd == null) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
-        String code = normalizeCode(cmd.code());
-        String actor = requireSystemPermission(adminScope, systemMembershipId, "SYSTEM_UNIT_MANAGEMENT", code);
+        CurrentActorContext actor = requireSystemActor();
+        String reason = requireSystemReason(cmd.reason());
+        String code = normalizeNewCode(cmd.code());
+        if (!code.startsWith("SYS_")) {
+            throw new BusinessException("UOM_CODE_SYS_PREFIX_REQUIRED",
+                    HttpStatus.BAD_REQUEST);
+        }
         String displayName = requireNonBlank(cmd.displayName(), 120);
         String symbol = requireNonBlank(cmd.symbol(), 24);
         String group = normalizeGroup(cmd.unitGroup());
@@ -150,25 +212,31 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
         validatePrecision(allowFractional, precision);
         String stdBase = normalizeOptionalCode(cmd.standardBaseCode());
         BigDecimal stdFactor = validateStandardConversion(code, group, stdBase, cmd.standardFactor());
+        String description = normalizeDescription(cmd.description());
 
         if (store.findUnit(code).isPresent()) {
-            throw new BusinessException("UNIT_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+            throw new BusinessException("UOM_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
         try {
-            store.insertUnit(code, displayName, symbol, group, precision, allowFractional, stdBase, stdFactor, actor);
+            store.insertUnit(code, displayName, symbol, group, precision, allowFractional,
+                    stdBase, stdFactor, description, actor.membershipId());
         } catch (DuplicateKeyException ex) {
-            throw new BusinessException("UNIT_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+            throw new BusinessException("UOM_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
-        return store.findUnit(code).orElseThrow();
+        UnitDto created = store.findUnit(code).orElseThrow();
+        audit(actor, "SYSTEM", "SYSTEM", null, null, "CREATE", created, null, created, reason);
+        return created;
     }
 
     @Transactional
-    public UnitDto updateSystemUnit(String adminScope, UUID systemMembershipId, String code, UpdateSystemUnitCommand cmd) {
+    public UnitDto updateSystemUnit(String code, UpdateSystemUnitCommand cmd) {
         if (cmd == null) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
+        CurrentActorContext actor = requireSystemActor();
+        String reason = requireSystemReason(cmd.reason());
+        long expectedVersion = cmd.requireExpectedVersion();
         String normalized = normalizeCode(code);
-        String actor = requireSystemPermission(adminScope, systemMembershipId, "SYSTEM_UNIT_MANAGEMENT", normalized);
         UnitDto existing = store.findUnit(normalized)
                 .orElseThrow(() -> new BusinessException("UNIT_NOT_FOUND", HttpStatus.NOT_FOUND));
         UnitDependencySummary deps = store.unitDependencies(normalized);
@@ -186,39 +254,391 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
         BigDecimal stdFactor = cmd.standardFactor() == null && cmd.standardBaseCode() == null
                 ? existing.standardFactor()
                 : validateStandardConversion(normalized, group, stdBase, cmd.standardFactor());
+        String description = cmd.description() == null ? existing.description()
+                : normalizeDescription(cmd.description());
 
-        // Chặn đổi dimension hoặc quy đổi chuẩn nếu đơn vị đã được tham chiếu trong dữ liệu lịch sử.
         if (deps.inUse()) {
             boolean groupChanged = !existing.unitGroup().equals(group);
+            boolean fractionalChanged = existing.allowFractional() != allowFractional;
             boolean baseChanged = !java.util.Objects.equals(existing.standardBaseCode(), stdBase);
             boolean factorChanged = (existing.standardFactor() == null) != (stdFactor == null)
-                    || (existing.standardFactor() != null && existing.standardFactor().compareTo(stdFactor) != 0);
-            if (groupChanged || baseChanged || factorChanged) {
+                    || (existing.standardFactor() != null && stdFactor != null
+                            && existing.standardFactor().compareTo(stdFactor) != 0);
+            if (groupChanged || fractionalChanged || baseChanged || factorChanged) {
                 throw new BusinessException("UNIT_DIMENSION_LOCKED_IN_USE", HttpStatus.CONFLICT);
             }
+            if (precision < existing.decimalPrecision()) {
+                throw new BusinessException("UNIT_PRECISION_LOCKED_IN_USE", HttpStatus.CONFLICT);
+            }
+            // Tang precision mot chieu toi da 4 khi allowFractional;
+            // scale cot so luong Inventory/OrderItem chua audit duoc
+            // phia Muse nen gioi han 4 ghi ro trong bao cao, Owner
+            // xac nhan scale that truoc khi dung precision cao.
         }
 
-        int updated = store.updateUnit(normalized, cmd.version(), displayName, symbol, group,
-                precision, allowFractional, stdBase, stdFactor, actor);
+        int updated = store.updateUnit(normalized, expectedVersion, displayName, symbol, group,
+                precision, allowFractional, stdBase, stdFactor, description, actor.membershipId());
         if (updated == 0) {
             throw new BusinessException("UNIT_VERSION_CONFLICT", HttpStatus.CONFLICT);
         }
-        return store.findUnit(normalized).orElseThrow();
+        UnitDto after = store.findUnit(normalized).orElseThrow();
+        audit(actor, "SYSTEM", "SYSTEM", null, null, "UPDATE", after, existing, after, reason);
+        return after.withFieldsLocked(deps.inUse());
     }
 
     @Transactional
-    public UnitDto changeSystemUnitStatus(String adminScope, UUID systemMembershipId,
-            String code, String targetStatus, long expectedVersion) {
+    public UnitDto changeSystemUnitStatus(String code, String targetStatus,
+            Long expectedVersion, String reason) {
+        CurrentActorContext actor = requireSystemActor();
+        String validReason = requireSystemReason(reason);
+        if (expectedVersion == null) {
+            throw new BusinessException("EXPECTED_VERSION_REQUIRED", HttpStatus.BAD_REQUEST);
+        }
         String normalized = normalizeCode(code);
-        String actor = requireSystemPermission(adminScope, systemMembershipId, "SYSTEM_UNIT_MANAGEMENT", normalized);
         String status = normalizeStatus(targetStatus);
-        store.findUnit(normalized)
+        UnitDto existing = store.findUnit(normalized)
                 .orElseThrow(() -> new BusinessException("UNIT_NOT_FOUND", HttpStatus.NOT_FOUND));
-        int updated = store.updateUnitStatus(normalized, expectedVersion, status, actor);
+        if ("INACTIVE".equals(status) && "ACTIVE".equals(existing.status())) {
+            UnitDependencySummary deps = store.unitDependencies(normalized);
+            if (deps.inUse()) {
+                throw dependencyConflict(deps);
+            }
+        }
+        int updated = store.updateUnitStatus(normalized, expectedVersion, status,
+                actor.membershipId());
         if (updated == 0) {
             throw new BusinessException("UNIT_VERSION_CONFLICT", HttpStatus.CONFLICT);
         }
-        return store.findUnit(normalized).orElseThrow();
+        UnitDto after = store.findUnit(normalized).orElseThrow();
+        audit(actor, "SYSTEM", "SYSTEM", null, null, "STATUS_CHANGE", after, existing, after,
+                validReason);
+        return after;
+    }
+
+    // --- Merchant Portal UOM hai lop (Dot 3A Commit 2a) ---
+
+    /**
+     * Danh sach quan tri GET /api/v1/units/manage: source SYSTEM/MERCHANT.
+     * GROUP tab doanh nghiep bat buoc chon Chuoi con (merchantId loc,
+     * validate thuoc Group), xem ACTIVE + INACTIVE; MERCHANT xem cua
+     * chinh minh ACTIVE + INACTIVE; STORE chi ACTIVE. Quyen doc chot o
+     * @RequirePermission khop 1-1 menu/route guard FE uom-list.
+     */
+    @Transactional(readOnly = true)
+    public PagedUnits listForManage(String contextType, String contextId, String source,
+            String status, String keyword, String unitGroup, String merchantId,
+            int page, int size) {
+        UomWorkingContext ctx = resolveContext(contextType, contextId);
+        String normalizedSource = source == null || source.isBlank()
+                ? "MERCHANT" : source.trim().toUpperCase(Locale.ROOT);
+        if (!"SYSTEM".equals(normalizedSource) && !"MERCHANT".equals(normalizedSource)) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        int validPage = Math.max(0, page);
+        int validSize = Math.min(Math.max(1, size), 100);
+        String statusFilter = ctx.isStore() ? "ACTIVE"
+                : (status == null || status.isBlank() ? null : normalizeStatus(status));
+        if ("SYSTEM".equals(normalizedSource)) {
+            List<UnitDto> items = enrichSystemLocked(store.searchUnits(
+                    keyword, unitGroup, statusFilter, validSize, validPage * validSize));
+            return new PagedUnits(items, store.countUnits(keyword, unitGroup, statusFilter),
+                    validPage, validSize);
+        }
+        String targetMerchantId = resolveTargetMerchant(ctx, merchantId);
+        List<UnitDto> items = enrichMerchantLocked(targetMerchantId, store.searchMerchantUnits(
+                targetMerchantId, keyword, unitGroup, statusFilter,
+                validSize, validPage * validSize));
+        return new PagedUnits(items, store.countMerchantUnits(
+                targetMerchantId, keyword, unitGroup, statusFilter), validPage, validSize);
+    }
+
+    @Transactional
+    public UnitDto createMerchantUnit(String contextType, String contextId,
+            CreateMerchantUnitCommand cmd) {
+        if (cmd == null) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        UomWorkingContext ctx = resolveContext(contextType, contextId);
+        ctx.requireWritable();
+        String reason = optionalReason(cmd.reason());
+        String code = normalizeNewCode(cmd.code());
+        if (code.startsWith("SYS_")) {
+            throw new BusinessException("UOM_CODE_SYS_PREFIX_FORBIDDEN",
+                    HttpStatus.BAD_REQUEST);
+        }
+        if (store.existsSystemCode(code)) {
+            throw new BusinessException("UOM_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+        }
+        String displayName = requireNonBlank(cmd.displayName(), 120);
+        String symbol = requireNonBlank(cmd.symbol(), 24);
+        String group = normalizeGroup(cmd.unitGroup());
+        boolean allowFractional = Boolean.TRUE.equals(cmd.allowFractional());
+        int precision = cmd.decimalPrecision() == null ? 0 : cmd.decimalPrecision();
+        validatePrecision(allowFractional, precision);
+        String description = normalizeDescription(cmd.description());
+        if (store.findMerchantUnit(ctx.merchantId(), code).isPresent()) {
+            throw new BusinessException("UOM_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+        }
+        try {
+            store.insertMerchantUnit(UUID.randomUUID().toString(), ctx.merchantId(), code,
+                    displayName, symbol, group, precision, allowFractional, description,
+                    ctx.membershipId());
+        } catch (DuplicateKeyException ex) {
+            throw new BusinessException("UOM_CODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+        }
+        UnitDto created = store.findMerchantUnit(ctx.merchantId(), code).orElseThrow();
+        auditMerchant(ctx, "CREATE", null, created, reason);
+        return created;
+    }
+
+    @Transactional
+    public UnitDto updateMerchantUnit(String contextType, String contextId, String code,
+            UpdateMerchantUnitCommand cmd) {
+        if (cmd == null) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        UomWorkingContext ctx = resolveContext(contextType, contextId);
+        ctx.requireWritable();
+        String reason = optionalReason(cmd.reason());
+        long expectedVersion = cmd.requireExpectedVersion();
+        String normalized = normalizeCode(code);
+        UnitDto existing = requireOwnMerchantUnit(ctx, normalized);
+        UnitDependencySummary deps = store.merchantUnitDependencies(ctx.merchantId(), normalized);
+        String displayName = requireNonBlank(cmd.displayName(), 120);
+        String symbol = requireNonBlank(cmd.symbol(), 24);
+        String group = cmd.unitGroup() == null || cmd.unitGroup().isBlank()
+                ? existing.unitGroup() : normalizeGroup(cmd.unitGroup());
+        boolean allowFractional = cmd.allowFractional() == null
+                ? existing.allowFractional() : cmd.allowFractional();
+        int precision = cmd.decimalPrecision() == null
+                ? existing.decimalPrecision() : cmd.decimalPrecision();
+        validatePrecision(allowFractional, precision);
+        String description = cmd.description() == null ? existing.description()
+                : normalizeDescription(cmd.description());
+        if (deps.inUse()) {
+            if (!existing.unitGroup().equals(group)
+                    || existing.allowFractional() != allowFractional) {
+                throw new BusinessException("UNIT_DIMENSION_LOCKED_IN_USE", HttpStatus.CONFLICT);
+            }
+            if (precision < existing.decimalPrecision()) {
+                throw new BusinessException("UNIT_PRECISION_LOCKED_IN_USE", HttpStatus.CONFLICT);
+            }
+        }
+        int updated = store.updateMerchantUnit(ctx.merchantId(), normalized, expectedVersion,
+                displayName, symbol, group, precision, allowFractional, description,
+                ctx.membershipId());
+        if (updated == 0) {
+            throw new BusinessException("UNIT_VERSION_CONFLICT", HttpStatus.CONFLICT);
+        }
+        UnitDto after = store.findMerchantUnit(ctx.merchantId(), normalized).orElseThrow();
+        auditMerchant(ctx, "UPDATE", existing, after, reason);
+        return after.withFieldsLocked(deps.inUse());
+    }
+
+    @Transactional
+    public UnitDto changeMerchantUnitStatus(String contextType, String contextId, String code,
+            String targetStatus, Long expectedVersion, String reason) {
+        UomWorkingContext ctx = resolveContext(contextType, contextId);
+        ctx.requireWritable();
+        String validReason = optionalReason(reason);
+        if (expectedVersion == null) {
+            throw new BusinessException("EXPECTED_VERSION_REQUIRED", HttpStatus.BAD_REQUEST);
+        }
+        String normalized = normalizeCode(code);
+        String status = normalizeStatus(targetStatus);
+        UnitDto existing = requireOwnMerchantUnit(ctx, normalized);
+        if ("INACTIVE".equals(status) && "ACTIVE".equals(existing.status())) {
+            UnitDependencySummary deps =
+                    store.merchantUnitDependencies(ctx.merchantId(), normalized);
+            if (deps.inUse()) {
+                throw dependencyConflict(deps);
+            }
+        }
+        int updated = store.updateMerchantUnitStatus(ctx.merchantId(), normalized,
+                expectedVersion, status, ctx.membershipId());
+        if (updated == 0) {
+            throw new BusinessException("UNIT_VERSION_CONFLICT", HttpStatus.CONFLICT);
+        }
+        UnitDto after = store.findMerchantUnit(ctx.merchantId(), normalized).orElseThrow();
+        auditMerchant(ctx, "STATUS_CHANGE", existing, after, validReason);
+        return after;
+    }
+
+    /** Don vi SYSTEM sua qua duong Customer: 403; anh em: 404 anti-enumeration. */
+    private UnitDto requireOwnMerchantUnit(UomWorkingContext ctx, String code) {
+        Optional<UnitDto> own = store.findMerchantUnit(ctx.merchantId(), code);
+        if (own.isPresent()) {
+            return own.get();
+        }
+        if (store.existsSystemCode(code)) {
+            throw new BusinessException("UOM_SYSTEM_READ_ONLY", HttpStatus.FORBIDDEN);
+        }
+        throw new BusinessException("UNIT_NOT_FOUND", HttpStatus.NOT_FOUND);
+    }
+
+    private UomWorkingContext resolveContext(String contextType, String contextId) {
+        return UomWorkingContext.resolve(actorProvider.current(), contextType, contextId,
+                branches);
+    }
+
+    private String resolveTargetMerchant(UomWorkingContext ctx, String merchantId) {
+        if (!ctx.isGroup()) {
+            return ctx.merchantId();
+        }
+        String target = merchantId == null ? "" : merchantId.trim();
+        if (target.isEmpty()) {
+            throw new BusinessException("UOM_MERCHANT_FILTER_REQUIRED",
+                    HttpStatus.BAD_REQUEST);
+        }
+        if (!branches.findActiveMerchantIdsInGroup(ctx.groupId()).contains(target)) {
+            throw new BusinessException("UNIT_NOT_FOUND", HttpStatus.NOT_FOUND);
+        }
+        return target;
+    }
+
+    private List<UnitDto> enrichSystemLocked(List<UnitDto> items) {
+        if (items.isEmpty()) {
+            return items;
+        }
+        var locked = store.lockedSystemCodes(items.stream().map(UnitDto::code).toList());
+        return items.stream().map(u -> u.withFieldsLocked(locked.contains(u.code()))).toList();
+    }
+
+    private List<UnitDto> enrichMerchantLocked(String merchantId, List<UnitDto> items) {
+        if (items.isEmpty()) {
+            return items;
+        }
+        var locked = store.lockedMerchantCodes(merchantId,
+                items.stream().map(UnitDto::code).toList());
+        return items.stream().map(u -> u.withFieldsLocked(locked.contains(u.code()))).toList();
+    }
+
+    private BusinessException dependencyConflict(UnitDependencySummary deps) {
+        return new BusinessException("UNIT_HAS_DEPENDENCIES", HttpStatus.CONFLICT,
+                "UNIT_HAS_DEPENDENCIES",
+                Map.of("code", deps.code(),
+                        "productBaseCount", deps.productBaseCount(),
+                        "conversionCount", deps.conversionCount(),
+                        "orderItemCount", deps.orderItemCount(),
+                        "totalCount", deps.productBaseCount() + deps.conversionCount()
+                                + deps.orderItemCount()));
+    }
+
+    private String requireSystemReason(String reason) {
+        String trimmed = reason == null ? "" : reason.trim();
+        if (trimmed.isEmpty() || trimmed.length() > 500) {
+            throw new BusinessException("REASON_REQUIRED", HttpStatus.BAD_REQUEST);
+        }
+        return trimmed;
+    }
+
+    private String optionalReason(String reason) {
+        if (reason == null || reason.isBlank()) {
+            return null;
+        }
+        String trimmed = reason.trim();
+        if (trimmed.length() > 500) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        return trimmed;
+    }
+
+    private String normalizeDescription(String description) {
+        if (description == null || description.isBlank()) {
+            return null;
+        }
+        String trimmed = description.trim();
+        if (trimmed.length() > 2000) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        return trimmed;
+    }
+
+    private String normalizeNewCode(String code) {
+        String normalized = normalizeCode(code);
+        if (normalized.length() > NEW_CODE_MAX_LENGTH) {
+            throw new BusinessException("UOM_CODE_TOO_LONG", HttpStatus.BAD_REQUEST);
+        }
+        return normalized;
+    }
+
+    private void auditMerchant(UomWorkingContext ctx, String action, UnitDto before,
+            UnitDto after, String reason) {
+        store.insertUomAudit(ctx.membershipId(), "CUSTOMER", ctx.type(), ctx.contextId(),
+                ctx.merchantId(), action, after.code(), "MERCHANT", reason,
+                snapshot(before), snapshot(after), correlationId());
+    }
+
+    private void audit(CurrentActorContext actor, String domain, String contextType,
+            String contextId, String merchantId, String action, UnitDto subject,
+            UnitDto before, UnitDto after, String reason) {
+        store.insertUomAudit(actor.membershipId(), domain, contextType, contextId, merchantId,
+                action, subject.code(), subject.source(), reason,
+                snapshot(before), snapshot(after), correlationId());
+    }
+
+    private String correlationId() {
+        String value = MDC.get("correlationId");
+        return value != null && !value.isBlank() ? value.trim() : null;
+    }
+
+    private String snapshot(UnitDto unit) {
+        if (unit == null) {
+            return "{}";
+        }
+        StringBuilder json = new StringBuilder("{");
+        appendText(json, "code", unit.code());
+        appendText(json, "source", unit.source());
+        appendText(json, "displayName", unit.displayName());
+        appendText(json, "symbol", unit.symbol());
+        appendText(json, "unitGroup", unit.unitGroup());
+        appendText(json, "status", unit.status());
+        appendText(json, "description", unit.description());
+        appendRaw(json, "decimalPrecision", unit.decimalPrecision());
+        appendRaw(json, "allowFractional", unit.allowFractional());
+        appendRaw(json, "version", unit.version());
+        return json.append('}').toString();
+    }
+
+    private void appendText(StringBuilder json, String field, String value) {
+        if (json.length() > 1) {
+            json.append(',');
+        }
+        json.append('"').append(field).append("\":");
+        if (value == null) {
+            json.append("null");
+        } else {
+            json.append('"').append(escapeJson(value)).append('"');
+        }
+    }
+
+    private void appendRaw(StringBuilder json, String field, Object value) {
+        if (json.length() > 1) {
+            json.append(',');
+        }
+        json.append('"').append(field).append("\":")
+                .append(value == null ? "null" : value.toString());
+    }
+
+    private String escapeJson(String value) {
+        StringBuilder escaped = new StringBuilder(value.length());
+        for (char ch : value.toCharArray()) {
+            switch (ch) {
+                case '"' -> escaped.append("\\\"");
+                case '\\' -> escaped.append("\\\\");
+                case '\n' -> escaped.append("\\n");
+                case '\r' -> escaped.append("\\r");
+                case '\t' -> escaped.append("\\t");
+                default -> {
+                    if (ch < 0x20) {
+                        escaped.append(String.format("\\u%04x", (int) ch));
+                    } else {
+                        escaped.append(ch);
+                    }
+                }
+            }
+        }
+        return escaped.toString();
     }
 
     // --- Merchant Read-Only Catalogue & Legacy Unmapped Units ---
@@ -334,6 +754,76 @@ public class UnitOfMeasureService implements UnitOfMeasureApi {
             return Optional.empty();
         }
         return store.findUnit(code.trim().toUpperCase(Locale.ROOT));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, UnitDto> findSummariesByCodes(String merchantId,
+            Collection<String> codes) {
+        if (codes == null || codes.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, UnitDto> result = new HashMap<>(store.findUnitsByCodes(codes));
+        result.putAll(store.findMerchantUnitsByCodes(merchantId, codes));
+        return Map.copyOf(result);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, UnitDto> findSystemSummariesByCodes(Collection<String> codes) {
+        if (codes == null || codes.isEmpty()) {
+            return Map.of();
+        }
+        return Map.copyOf(store.findUnitsByCodes(codes));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UnitDto> findActiveSelectableUomsForMerchant(String merchantId) {
+        List<UnitDto> result = new ArrayList<>(store.findActiveSystemUnits(SELECTABLE_LIMIT));
+        if (merchantId != null && !merchantId.isBlank()) {
+            result.addAll(store.findActiveMerchantUnits(merchantId, SELECTABLE_LIMIT));
+        }
+        return List.copyOf(result);
+    }
+
+    @Override
+    @Transactional
+    public UnitDto lockAndValidateSelectableUom(String merchantId, String code,
+            boolean requireSystemOnly) {
+        String normalized = normalizeCode(code);
+        Optional<UnitDto> system = store.lockSystemUnitForShare(normalized);
+        if (system.isPresent()) {
+            requireActive(system.get());
+            return system.get();
+        }
+        if (requireSystemOnly || merchantId == null || merchantId.isBlank()) {
+            throw new BusinessException("UNIT_NOT_FOUND", HttpStatus.BAD_REQUEST);
+        }
+        UnitDto merchantUnit = store.lockMerchantUnitForShare(merchantId, normalized)
+                .orElseThrow(() -> new BusinessException("UNIT_NOT_FOUND",
+                        HttpStatus.BAD_REQUEST));
+        requireActive(merchantUnit);
+        return merchantUnit;
+    }
+
+    private void requireActive(UnitDto unit) {
+        if (!"ACTIVE".equals(unit.status())) {
+            throw new BusinessException("UNIT_INACTIVE", HttpStatus.CONFLICT);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countActiveMerchantUomDependencies(String merchantId, String code) {
+        UnitDependencySummary deps = merchantUnitDependencies(merchantId, code);
+        return deps.productBaseCount() + deps.conversionCount() + deps.orderItemCount();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public UnitDependencySummary merchantUnitDependencies(String merchantId, String code) {
+        return store.merchantUnitDependencies(merchantId, normalizeCode(code));
     }
 
     @Override

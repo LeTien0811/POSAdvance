@@ -258,33 +258,41 @@ class ProductAndCanonicalUomIntegrationPgTest {
         assertNotNull(goodsTracked.productId());
         assertNotNull(goodsUntracked.productId());
 
-        // 3. System UOM ownership: Merchant gọi createSystemUnit bị 403; System Admin tạo & vô hiệu hóa đơn vị.
+        // 3. System UOM ownership (Dot 3A): actor Customer goi
+        // createSystemUnit bi 403 (khong con header X-Admin-Scope tu
+        // khai); don vi SYS_CRATE seed thang DB roi ngung de kiem
+        // chung chan dung don vi INACTIVE o duoi.
         assertThrows(BusinessException.class, () -> unitOfMeasureService.createSystemUnit(
-                "MERCHANT", UUID.randomUUID(),
-                new UnitOfMeasureService.CreateSystemUnitCommand("CRATE", "Két", "két", "PACKAGING", 0, false, null, null)));
-
-        UUID sysMemId = UUID.randomUUID();
-        doNothing().when(systemAuthorizationPort).requireSystemPermission(
-                eq(ownerASub), eq(sysMemId), eq("SYSTEM_UNIT_MANAGEMENT"), eq("UNIT_OF_MEASURE"), any());
-        var crate = unitOfMeasureService.createSystemUnit("SYSTEM", sysMemId,
-                new UnitOfMeasureService.CreateSystemUnitCommand("CRATE", "Két", "két", "PACKAGING", 0, false, null, null));
-        assertEquals("ACTIVE", crate.status());
-        var inactiveCrate = unitOfMeasureService.changeSystemUnitStatus("SYSTEM", sysMemId, "CRATE", "INACTIVE", crate.version());
-        assertEquals("INACTIVE", inactiveCrate.status());
+                new UnitOfMeasureService.CreateSystemUnitCommand(
+                        "SYS_CRATE", "Két", "két", "PACKAGING", 0, false, null, null,
+                        null, "PgTest tao don vi he thong")));
+        jdbc.update("""
+                INSERT INTO product_schema.units_of_measure
+                    (code, display_name, symbol, unit_group, status, decimal_precision,
+                     allow_fractional, version, created_by, updated_by, created_at, updated_at)
+                VALUES ('SYS_CRATE', 'Két', 'két', 'PACKAGING', 'INACTIVE', 0,
+                        false, 0, 'pgtest', 'pgtest', now(), now())
+                ON CONFLICT (code) DO UPDATE SET status = 'INACTIVE'
+                """);
+        assertEquals("INACTIVE", unitOfMeasureService.findUnit("SYS_CRATE")
+                .orElseThrow().status());
 
         // Chặn tạo Product hoặc Conversion với đơn vị INACTIVE.
         assertEquals("UNIT_INACTIVE", assertThrows(BusinessException.class, () ->
                 atomicProductCreateApi.create(new AtomicProductCreateApi.Command(
-                        "Bia Ket", null, "SKU-CRATE", null, "CRATE", catId, true,
+                        "Bia Ket", null, "SKU-CRATE", null, "SYS_CRATE", catId, true,
                         VatClassification.RATE_10, new BigDecimal("300000"), PriceTaxBasis.INCLUSIVE_TAX, "VND",
                         ProductKind.GOODS))).getMessage());
 
-        // Đơn vị BOTTLE đã tham chiếu trong Product -> khóa không cho đổi dimension sang MASS.
+        // Don vi BOTTLE da tham chieu: actor Customer sua qua duong
+        // System bi 403; khoa dimension khi da phu thuoc duoc kiem
+        // chung o UomTwoLayerServiceTest (mock) Dot 3A.
         var bottleUnit = unitOfMeasureService.findUnit("BOTTLE").orElseThrow();
-        assertEquals("UNIT_DIMENSION_LOCKED_IN_USE", assertThrows(BusinessException.class, () ->
-                unitOfMeasureService.updateSystemUnit("SYSTEM", sysMemId, "BOTTLE",
+        assertEquals("SYSTEM_PERMISSION_DENIED", assertThrows(BusinessException.class, () ->
+                unitOfMeasureService.updateSystemUnit("BOTTLE",
                         new UnitOfMeasureService.UpdateSystemUnitCommand(
-                                bottleUnit.version(), "Chai", "chai", "MASS", 0, false, null, null))).getMessage());
+                                bottleUnit.version(), null, "Chai", "chai", "MASS", 0, false,
+                                null, null, null, "PgTest sua don vi"))).getMessage());
 
         // 4. Product Unit Conversion: tạo PACK=6, CARTON=24; chặn trùng, factor<=0, sai chiều KG->LITER.
         var packConv = unitOfMeasureService.createProductConversion(goodsTracked.productId(),

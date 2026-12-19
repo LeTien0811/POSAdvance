@@ -1,19 +1,26 @@
 package com.posadvance.platform.product.internal.uom;
 
+import com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders;
 import com.posadvance.platform.common.dto.ApiResponse;
 import com.posadvance.platform.common.security.RequirePermission;
 import com.posadvance.platform.product.api.UnitOfMeasureApi.ProductUnitConversionDto;
 import com.posadvance.platform.product.api.UnitOfMeasureApi.UnitDto;
+import com.posadvance.platform.product.internal.uom.UnitOfMeasureService.CreateMerchantUnitCommand;
+import com.posadvance.platform.product.internal.uom.UnitOfMeasureService.PagedUnits;
+import com.posadvance.platform.product.internal.uom.UnitOfMeasureService.UpdateMerchantUnitCommand;
 import com.posadvance.platform.product.internal.uom.UnitOfMeasureService.UpsertProductConversionCommand;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -21,9 +28,16 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * API đọc danh mục đơn vị chuẩn và cấu hình quy đổi đơn vị bán theo sản phẩm cho Merchant Portal.
- * Mọi endpoint đều đi qua @RequirePermission (canonical Authorization + Shift Gate).
- * Merchant chỉ đọc danh mục chuẩn SYSTEM, không được tạo/sửa/xóa unit hệ thống.
+ * API don vi tinh cho Merchant Portal. GET /api/v1/units giu nguyen
+ * contract cu chi tra SYSTEM ACTIVE cho dropdown/quy doi (FK
+ * selling_unit_code toi Dot 3B moi go). Dot 3A Commit 2a them quan
+ * tri hai lop: GET /api/v1/units/manage + CRUD don vi rieng theo
+ * WorkingContext (header X-Context-Type/Id cua tab). Ma quyen doc
+ * cua /manage khop 1-1 menu/route guard FE uom-list:
+ * UOM_READ/UOM_MANAGE song song legacy doc unit hien huu
+ * PRODUCT_CATALOG/PRODUCT_MANAGEMENT/POS_OPERATION/PRICE_CATALOG.
+ * Ghi chi MERCHANT context + UOM_MANAGE song song PRODUCT_MANAGEMENT;
+ * GROUP/STORE ghi 403 o service.
  */
 @RestController
 @RequiredArgsConstructor
@@ -31,7 +45,19 @@ public class MerchantUnitController {
 
     private final UnitOfMeasureService service;
 
-    /** Đọc danh mục đơn vị tính chuẩn SYSTEM (ACTIVE cho tạo mới, includeInactive=true cho lịch sử). */
+    /** expectedVersion bat buoc (thieu 400, lech 409); version la alias cu. */
+    public record ChangeStatusRequest(
+            @NotBlank String status,
+            Long version,
+            Long expectedVersion,
+            String reason) {
+
+        Long requireExpectedVersion() {
+            return expectedVersion != null ? expectedVersion : version;
+        }
+    }
+
+    /** Doc danh muc don vi tinh chuan SYSTEM (ACTIVE cho tao moi, includeInactive=true cho lich su). */
     @GetMapping("/api/v1/units")
     @RequirePermission(action = "PRODUCT_CATALOG,PRODUCT_MANAGEMENT,POS_OPERATION,PRICE_CATALOG", resourceType = "PRODUCT")
     public ResponseEntity<ApiResponse<List<UnitDto>>> listCanonicalUnits(
@@ -41,14 +67,71 @@ public class MerchantUnitController {
         return ResponseEntity.ok(ApiResponse.ok(service.listForMerchant(keyword, unitGroup, includeInactive)));
     }
 
-    /** Danh sách sản phẩm của Merchant có đơn vị legacy chưa khớp danh mục chuẩn (phục vụ chuẩn hóa thủ công). */
+    /** Danh sach quan tri hai lop cho trang uom-list (phan trang Backend). */
+    @GetMapping("/api/v1/units/manage")
+    @RequirePermission(action = "UOM_READ,UOM_MANAGE,PRODUCT_CATALOG,PRODUCT_MANAGEMENT,POS_OPERATION,PRICE_CATALOG",
+            resourceType = "UOM")
+    public ResponseEntity<ApiResponse<PagedUnits>> listManage(
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId,
+            @RequestParam(required = false) String source,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String unitGroup,
+            @RequestParam(required = false) String merchantId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
+        return ResponseEntity.ok(ApiResponse.ok(service.listForManage(
+                contextType, contextId, source, status, keyword, unitGroup, merchantId,
+                page, size)));
+    }
+
+    /** Tao don vi rieng cua Chuoi Kinh Doanh (cam SYS_, cam trung ma SYSTEM). */
+    @PostMapping("/api/v1/units")
+    @RequirePermission(action = "UOM_MANAGE,PRODUCT_MANAGEMENT", resourceType = "UOM")
+    public ResponseEntity<ApiResponse<UnitDto>> createMerchantUnit(
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId,
+            @Valid @RequestBody CreateMerchantUnitCommand request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created(
+                service.createMerchantUnit(contextType, contextId, request), "Created"));
+    }
+
+    /** Sua don vi rieng; ma SYSTEM 403, ma Chuoi anh em 404. */
+    @PutMapping("/api/v1/units/{code}")
+    @RequirePermission(action = "UOM_MANAGE,PRODUCT_MANAGEMENT",
+            resourceType = "UOM", resourceIdParam = "code")
+    public ResponseEntity<ApiResponse<UnitDto>> updateMerchantUnit(
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId,
+            @PathVariable String code,
+            @Valid @RequestBody UpdateMerchantUnitCommand request) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                service.updateMerchantUnit(contextType, contextId, code, request)));
+    }
+
+    /** Ngung/kich hoat don vi rieng; con phu thuoc thi 409 kem so luong. */
+    @PatchMapping("/api/v1/units/{code}/status")
+    @RequirePermission(action = "UOM_MANAGE,PRODUCT_MANAGEMENT",
+            resourceType = "UOM", resourceIdParam = "code")
+    public ResponseEntity<ApiResponse<UnitDto>> changeMerchantUnitStatus(
+            @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false) String contextType,
+            @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false) String contextId,
+            @PathVariable String code,
+            @Valid @RequestBody ChangeStatusRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(service.changeMerchantUnitStatus(
+                contextType, contextId, code, request.status(),
+                request.requireExpectedVersion(), request.reason())));
+    }
+
+    /** Danh sach san pham cua Merchant co don vi legacy chua khop danh muc chuan. */
     @GetMapping("/api/v1/products/legacy-units")
     @RequirePermission(action = "PRODUCT_CATALOG,PRODUCT_MANAGEMENT", resourceType = "PRODUCT")
     public ResponseEntity<ApiResponse<List<UnitOfMeasureStore.LegacyUnmappedProductUnit>>> listLegacyUnits() {
         return ResponseEntity.ok(ApiResponse.ok(service.listLegacyUnmappedProducts()));
     }
 
-    /** Lấy danh sách quy đổi đơn vị bán của một sản phẩm thuộc Merchant. */
+    /** Lay danh sach quy doi don vi ban cua mot san pham thuoc Merchant. */
     @GetMapping("/api/v1/products/{productId}/units")
     @RequirePermission(action = "PRODUCT_CATALOG,PRODUCT_MANAGEMENT,POS_OPERATION,PRICE_CATALOG",
             resourceType = "PRODUCT", resourceIdParam = "productId")
@@ -58,7 +141,7 @@ public class MerchantUnitController {
         return ResponseEntity.ok(ApiResponse.ok(service.listProductConversions(productId, activeOnly)));
     }
 
-    /** Tạo quy đổi đơn vị bán mới cho sản phẩm thuộc Merchant. */
+    /** Tao quy doi don vi ban moi cho san pham thuoc Merchant. */
     @PostMapping("/api/v1/products/{productId}/units")
     @RequirePermission(action = "PRODUCT_MANAGEMENT", resourceType = "PRODUCT", resourceIdParam = "productId")
     public ResponseEntity<ApiResponse<ProductUnitConversionDto>> createProductConversion(
@@ -68,7 +151,7 @@ public class MerchantUnitController {
                 .body(ApiResponse.created(service.createProductConversion(productId, request), "Created"));
     }
 
-    /** Cập nhật tỷ lệ quy đổi hoặc trạng thái ACTIVE/INACTIVE của đơn vị bán. */
+    /** Cap nhat ty le quy doi hoac trang thai ACTIVE/INACTIVE cua don vi ban. */
     @PutMapping("/api/v1/products/{productId}/units/{conversionId}")
     @RequirePermission(action = "PRODUCT_MANAGEMENT", resourceType = "PRODUCT", resourceIdParam = "productId")
     public ResponseEntity<ApiResponse<ProductUnitConversionDto>> updateProductConversion(

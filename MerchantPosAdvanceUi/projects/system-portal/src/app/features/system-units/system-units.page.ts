@@ -35,6 +35,10 @@ export function validateSystemUnitForm(input: {
   readonly allowFractional: boolean;
   readonly decimalPrecision: number | null;
   readonly reason: string;
+  readonly unitGroup?: string;
+  readonly standardBaseCode?: string;
+  readonly standardFactor?: number | null;
+  readonly standardBaseGroup?: string | null;
 }): string {
   const code = input.code.trim();
   if (input.creating) {
@@ -60,6 +64,30 @@ export function validateSystemUnitForm(input: {
   }
   if (!input.allowFractional && precision !== 0) {
     return 'Đơn vị không cho phép số thập phân thì số chữ số thập phân phải bằng 0.';
+  }
+  const standardBaseCode = (input.standardBaseCode ?? '').trim().toUpperCase();
+  const standardFactor = input.standardFactor ?? null;
+  if (standardBaseCode && (standardFactor === null
+    || !Number.isFinite(standardFactor) || standardFactor <= 0)) {
+    return 'Đã nhập mã đơn vị chuẩn quy đổi thì cần nhập hệ số quy đổi lớn hơn 0.';
+  }
+  if (!standardBaseCode && standardFactor !== null) {
+    return 'Đã nhập hệ số quy đổi thì cần nhập mã đơn vị chuẩn quy đổi, '
+      + 'hoặc xóa hệ số nếu không dùng quy đổi chuẩn.';
+  }
+  if (standardBaseCode && standardBaseCode === code.toUpperCase()) {
+    return 'Đơn vị chuẩn quy đổi không được trùng chính đơn vị đang tạo/sửa.';
+  }
+  if (standardBaseCode && input.unitGroup && input.standardBaseGroup
+    && input.standardBaseGroup !== input.unitGroup) {
+    const groupLabel = UNIT_GROUP_LABELS[input.unitGroup] ?? input.unitGroup;
+    const baseGroupLabel = UNIT_GROUP_LABELS[input.standardBaseGroup]
+      ?? input.standardBaseGroup;
+    return 'Nhóm đo lường ' + groupLabel + ' không khớp đơn vị chuẩn '
+      + standardBaseCode + ' thuộc nhóm ' + baseGroupLabel
+      + '. Đơn vị chuẩn phải cùng nhóm đo lường; hãy giữ nguyên nhóm '
+      + baseGroupLabel + ', hoặc xóa quy đổi chuẩn rồi chọn đơn vị chuẩn '
+      + 'thuộc nhóm ' + groupLabel + '.';
   }
   return validateSystemUnitReason(input.reason);
 }
@@ -283,6 +311,24 @@ export class SystemUnitsPageComponent {
       .slice(0, SYSTEM_UNIT_CODE_MAX).replace(/_+$/g, '');
   }
 
+  /**
+   * Nhóm đo lường khóa theo đơn vị chuẩn quy đổi: còn mã chuẩn (ví dụ
+   * CM quy đổi về METER thuộc Chiều dài) thì không đổi nhóm sang
+   * Diện tích được, tránh gửi cặp lệch dimension lên Backend. Muốn
+   * đổi nhóm phải xóa mã/hệ số chuẩn trước; fieldsLocked của Backend
+   * (đã có dữ liệu tham chiếu) vẫn khóa toàn bộ như cũ.
+   */
+  groupLocked(): boolean {
+    return this.fieldsLocked() || this.formStandardBaseCode.trim().length > 0;
+  }
+
+  onStandardBaseCodeChange(value: string): void {
+    this.formStandardBaseCode = value;
+    // Xóa mã chuẩn thì xóa luôn hệ số để mở khóa nhóm đo lường,
+    // không để lại cặp quy đổi dở dang bị Backend chặn 400.
+    if (!value.trim()) this.formStandardFactor = null;
+  }
+
   onFractionalToggle(checked: boolean): void {
     this.formAllowFractional = checked;
     if (!checked) this.formPrecision = 0;
@@ -309,6 +355,12 @@ export class SystemUnitsPageComponent {
       allowFractional: this.formAllowFractional,
       decimalPrecision: this.formPrecision,
       reason: this.formReason,
+      unitGroup: this.formGroup,
+      standardBaseCode: this.formStandardBaseCode,
+      standardFactor: this.formStandardFactor,
+      standardBaseGroup: this.rows().find(item =>
+        item.code.toUpperCase()
+          === this.formStandardBaseCode.trim().toUpperCase())?.unitGroup ?? null,
     });
     if (invalid) {
       this.formError.set(invalid);

@@ -10,6 +10,7 @@ import {
   SystemUnitItem,
   SystemUnitPage,
   SystemUnitsApi,
+  describeSystemUnitError,
   systemUnitAccess,
   unitDependencyBreakdown,
 } from './system-units.api';
@@ -99,6 +100,42 @@ describe('systemUnitAccess and validation', () => {
     expect(validateSystemUnitReason('   ')).not.toBe('');
   });
 
+  it('chặn lệch dimension CM/AREA với đơn vị chuẩn METER ngay trên form', () => {
+    const base = {
+      creating: false, code: 'CM', displayName: 'Centimét', symbol: 'cm',
+      allowFractional: false, decimalPrecision: 0, reason: 'TESST',
+    };
+    const mismatch = validateSystemUnitForm({
+      ...base, unitGroup: 'AREA', standardBaseCode: 'METER',
+      standardFactor: 0.01, standardBaseGroup: 'LENGTH',
+    });
+    expect(mismatch).toContain('Diện tích');
+    expect(mismatch).toContain('METER');
+    expect(mismatch).toContain('Chiều dài');
+    expect(validateSystemUnitForm({
+      ...base, unitGroup: 'LENGTH', standardBaseCode: 'METER',
+      standardFactor: 0.01, standardBaseGroup: 'LENGTH',
+    })).toBe('');
+    expect(validateSystemUnitForm({
+      ...base, unitGroup: 'AREA', standardBaseCode: 'METER',
+      standardFactor: null, standardBaseGroup: 'LENGTH',
+    })).toContain('hệ số quy đổi');
+    expect(validateSystemUnitForm({
+      ...base, unitGroup: 'AREA', standardBaseCode: '',
+      standardFactor: 0.01, standardBaseGroup: null,
+    })).toContain('mã đơn vị chuẩn');
+  });
+
+  it('diễn giải INCOMPATIBLE_UNIT_DIMENSION ở message thành tiếng Việt rõ', () => {
+    const message = describeSystemUnitError(new HttpErrorResponse({
+      status: 400,
+      error: { message: 'INCOMPATIBLE_UNIT_DIMENSION', status: 'BAD_REQ_001' },
+    }));
+    expect(message).toContain('Chiều dài');
+    expect(message).toContain('METER');
+    expect(message).toContain('Diện tích');
+  });
+
   it('extracts dependency breakdown from 409 details', () => {
     const error = new HttpErrorResponse({
       status: 409,
@@ -175,6 +212,21 @@ describe('SystemUnitsPageComponent guards', () => {
     page.formDisplayName = 'Thùng giấy';
     page.onFormNameBlur();
     expect(page.formCode).toBe('SYS_MA_RIENG');
+  });
+
+  it('khóa nhóm đo lường khi còn đơn vị chuẩn, xóa chuẩn thì mở khóa', () => {
+    const page = createPage();
+    const cm: SystemUnitItem = {
+      ...ITEM, code: 'CM', displayName: 'Centimét', symbol: 'cm',
+      unitGroup: 'LENGTH', standardBaseCode: 'METER', standardFactor: 0.01,
+      fieldsLocked: false, version: 0,
+    };
+    api.listRequests[0].next({ rows: [cm], total: 1 });
+    page.openEdit(cm);
+    expect(page.groupLocked()).toBe(true);
+    page.onStandardBaseCodeChange('');
+    expect(page.formStandardFactor).toBeNull();
+    expect(page.groupLocked()).toBe(false);
   });
 
   it('onLazyLoad does not double-fire and keepNotice survives save reload', () => {

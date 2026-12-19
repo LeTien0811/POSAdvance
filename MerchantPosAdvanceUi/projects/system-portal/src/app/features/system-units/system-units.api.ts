@@ -141,11 +141,17 @@ export function unitDependencyBreakdown(error: unknown): UnitDependencyBreakdown
 function errorCode(error: unknown): string {
   const body = isRecord(error) ? error['error'] : null;
   if (!isRecord(body)) return '';
+  // Backend đặt mã nghiệp vụ ở message (ví dụ INCOMPATIBLE_UNIT_DIMENSION)
+  // còn status chỉ là mã HTTP rút gọn BAD_REQ_001: ưu tiên message dạng mã
+  // để diễn giải đúng, không rơi xuống thông báo HTTP 400 chung chung.
+  const message = body['message'];
+  if (typeof message === 'string' && /^[A-Z][A-Z0-9_]+$/.test(message)) {
+    return message;
+  }
   for (const key of ['code', 'errorCode', 'error', 'status']) {
     const value = body[key];
     if (typeof value === 'string' && value) return value;
   }
-  const message = body['message'];
   return typeof message === 'string' ? message : '';
 }
 
@@ -160,6 +166,21 @@ export function describeSystemUnitError(error: unknown): string {
       return 'Mã đơn vị tạo mới tối đa 24 ký tự (400).';
     case 'UOM_CODE_ALREADY_EXISTS':
       return 'Mã đơn vị đã tồn tại (409). Chọn mã SYS_ khác.';
+    case 'INCOMPATIBLE_UNIT_DIMENSION':
+      return 'Nhóm đo lường không khớp đơn vị chuẩn quy đổi (400). '
+        + 'Đơn vị chuẩn phải cùng nhóm đo lường; ví dụ Centimét thuộc nhóm '
+        + 'Chiều dài và quy đổi về METER nên không đổi sang nhóm Diện tích '
+        + 'khi vẫn giữ METER. Hãy giữ nguyên nhóm, hoặc xóa quy đổi chuẩn '
+        + 'rồi chọn đơn vị chuẩn thuộc nhóm mới.';
+    case 'INVALID_STANDARD_CONVERSION':
+      return 'Quy đổi chuẩn chưa hợp lệ (400). Cần nhập cả mã đơn vị chuẩn '
+        + 'khác chính đơn vị này và hệ số quy đổi lớn hơn 0.';
+    case 'STANDARD_BASE_UNIT_NOT_FOUND':
+      return 'Không tìm thấy mã đơn vị chuẩn quy đổi (400). '
+        + 'Hãy nhập mã đơn vị hệ thống đã tồn tại và cùng nhóm đo lường.';
+    case 'CIRCULAR_UNIT_CONVERSION':
+      return 'Quy đổi chuẩn bị vòng lặp (400): đơn vị chuẩn đang quy đổi '
+        + 'ngược về chính đơn vị này. Hãy chọn đơn vị chuẩn khác.';
     case 'UNIT_DIMENSION_LOCKED_IN_USE':
       return 'Đơn vị đã có dữ liệu tham chiếu nên không đổi được nhóm, tính thập phân hoặc quy đổi chuẩn (409).';
     case 'UNIT_PRECISION_LOCKED_IN_USE':

@@ -103,13 +103,15 @@
         placeholder="Ví dụ két">
     </label>
     <label>Nhóm đo lường
-      <select name="unitGroup" [(ngModel)]="formGroup" [disabled]="fieldsLocked()">
+      <select name="unitGroup" [(ngModel)]="formGroup" [disabled]="groupLocked()">
         @for (group of unitGroups; track group) {
           <option [value]="group">{{ groupLabels[group] }}</option>
         }
       </select>
       @if (fieldsLocked()) {
         <span class="hint">Đơn vị đã có dữ liệu tham chiếu nên nhóm, tính thập phân và quy đổi chuẩn bị khóa; chỉ tăng được số chữ số thập phân.</span>
+      } @else if (formStandardBaseCode.trim()) {
+        <span class="hint">Nhóm đo lường đang khóa theo đơn vị chuẩn quy đổi {{ formStandardBaseCode.trim().toUpperCase() }} (đơn vị chuẩn phải cùng nhóm). Muốn đổi nhóm, hãy xóa mã và hệ số quy đổi chuẩn bên dưới trước, rồi chọn nhóm mới và nhập đơn vị chuẩn thuộc nhóm đó.</span>
       }
     </label>
     <label>
@@ -122,12 +124,15 @@
         [(ngModel)]="formPrecision" [disabled]="!formAllowFractional">
     </label>
     <label>Mã đơn vị chuẩn quy đổi (tùy chọn)
-      <input name="standardBaseCode" [(ngModel)]="formStandardBaseCode" maxlength="32"
-        [disabled]="fieldsLocked()" placeholder="Ví dụ KG">
+      <input name="standardBaseCode" [ngModel]="formStandardBaseCode"
+        (ngModelChange)="onStandardBaseCodeChange($event)" maxlength="32"
+        [disabled]="fieldsLocked()" placeholder="Ví dụ METER">
+      <span class="hint">Đơn vị chuẩn phải cùng nhóm đo lường (ví dụ Centimét thuộc Chiều dài, quy đổi về METER). Xóa mã này sẽ xóa luôn hệ số và mở khóa nhóm đo lường.</span>
     </label>
     <label>Hệ số quy đổi chuẩn (tùy chọn)
       <input name="standardFactor" type="number" step="any" min="0"
-        [(ngModel)]="formStandardFactor" [disabled]="fieldsLocked()">
+        [(ngModel)]="formStandardFactor"
+        [disabled]="fieldsLocked() || !formStandardBaseCode.trim()">
     </label>
     <label>Mô tả
       <textarea name="description" [(ngModel)]="formDescription" rows="3"></textarea>

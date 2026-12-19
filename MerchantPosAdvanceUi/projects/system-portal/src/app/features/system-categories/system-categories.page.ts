@@ -324,8 +324,7 @@ export class SystemCategoriesPageComponent {
           switchMap((preview) => options.pipe(
             map((rows) => ({
               preview: preview as SystemCategoryReplacementPreview | null,
-              rows: rows.filter((item) => item.categoryId !== categoryId)
-                as readonly SystemCategoryItem[] | null,
+              rows: rows.filter((item) => item.categoryId !== categoryId) as readonly SystemCategoryItem[] | null,
               error: null as unknown,
             })),
           )),

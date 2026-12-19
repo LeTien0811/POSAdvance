@@ -510,6 +510,11 @@
     "status": "ACTIVE"
   },
   {
+    "code": "PRODUCT_MANAGE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
     "code": "PRODUCT_MANAGEMENT",
     "domain": "CUSTOMER",
     "status": "ACTIVE"
@@ -851,6 +856,16 @@
   },
   {
     "code": "SYSTEM_MERCHANT_MANAGEMENT",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_PRODUCT_MANAGE",
+    "domain": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "SYSTEM_PRODUCT_READ",
     "domain": "ADMIN",
     "status": "ACTIVE"
   },

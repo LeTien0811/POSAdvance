@@ -5,6 +5,10 @@
 
 server:
   port: ${SERVER_PORT:8080}
+  tomcat:
+    # Media Dot 2: nuot het body file 3-5MB de tra JSON 413 sach thay
+    # vi cat ket noi som; khong noi gioi han nghiep vu multipart duoi.
+    max-swallow-size: ${SERVER_TOMCAT_MAX_SWALLOW_SIZE:5MB}
   servlet:
     context-path: /
   shutdown: graceful
@@ -12,6 +16,13 @@ server:
 spring:
   application:
     name: ${SPRING_APPLICATION_NAME:posadvance-platform}
+
+  servlet:
+    multipart:
+      # Media Dot 2: anh san pham toi da 2MB, request 3MB (bien cho
+      # phan multipart con lai); vuot gioi han map 413 o Commit 1b.
+      max-file-size: ${SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE:2MB}
+      max-request-size: ${SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE:3MB}
 
   threads:
     virtual:
@@ -95,6 +106,23 @@ keycloak:
 app:
   authorization:
     group-owner-role-code: ${APP_AUTH_GROUP_OWNER_ROLE_CODE:GROUP_OWNER}
+  media:
+    # Media Dot 2: Owner tu dien credential qua env khi UAT, khong
+    # ghi secret that vao repo. provider=noop chi test/local, fail-fast
+    # o profile van hanh (MediaProperties).
+    provider: ${APP_MEDIA_PROVIDER:noop}
+    cloud-name: ${CLOUDINARY_CLOUD_NAME:}
+    api-key: ${CLOUDINARY_API_KEY:}
+    api-secret: ${CLOUDINARY_API_SECRET:}
+    max-file-bytes: ${APP_MEDIA_MAX_FILE_BYTES:2097152}
+    max-width: ${APP_MEDIA_MAX_WIDTH:4096}
+    max-height: ${APP_MEDIA_MAX_HEIGHT:4096}
+    max-pixels: ${APP_MEDIA_MAX_PIXELS:16777216}
+    rate-limit-per-minute: ${APP_MEDIA_RATE_LIMIT_PER_MINUTE:10}
+    unattached-quota-per-day: ${APP_MEDIA_UNATTACHED_QUOTA_PER_DAY:50}
+    upload-claim-stale-seconds: ${APP_MEDIA_UPLOAD_CLAIM_STALE_SECONDS:60}
+    connect-timeout: ${APP_MEDIA_CONNECT_TIMEOUT:5s}
+    read-timeout: ${APP_MEDIA_READ_TIMEOUT:15s}
 
 accounting:
   kafka:

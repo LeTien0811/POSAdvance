@@ -10,7 +10,8 @@ import java.util.Map;
  * (WC-03): MANAGE bao gồm READ theo chuẩn Owner 2026-12-18.
  *
  * Chỉ áp dụng cho cặp mã chuẩn mới đã có cả hai mã trong catalogue
- * (MEMBER, MEMBER_ROLE, SYSTEM_MEMBER, CATEGORY, SYSTEM_CATEGORY).
+ * (MEMBER, MEMBER_ROLE, SYSTEM_MEMBER, CATEGORY, SYSTEM_CATEGORY,
+ * PRODUCT, SYSTEM_PRODUCT).
  * Không cắt chuỗi mù quáng với mã legacy
  * (ví dụ STAFF_MANAGE/STAFF_READ chưa được Owner chốt ngữ nghĩa bao gồm),
  * tránh tự cấp quyền đọc ngoài quyết định.
@@ -23,7 +24,10 @@ public final class EffectivePermissions {
             "SYSTEM_MEMBER_MANAGE", "SYSTEM_MEMBER_READ",
             // Commit 1 Category đợt 1 (V5_137): cặp chuẩn Category hai miền.
             "CATEGORY_MANAGE", "CATEGORY_READ",
-            "SYSTEM_CATEGORY_MANAGE", "SYSTEM_CATEGORY_READ");
+            "SYSTEM_CATEGORY_MANAGE", "SYSTEM_CATEGORY_READ",
+            // Media Dot 2 Commit 1a (V5_140): cap chuan Product hai mien.
+            "PRODUCT_MANAGE", "PRODUCT_READ",
+            "SYSTEM_PRODUCT_MANAGE", "SYSTEM_PRODUCT_READ");
 
     private EffectivePermissions() {
     }

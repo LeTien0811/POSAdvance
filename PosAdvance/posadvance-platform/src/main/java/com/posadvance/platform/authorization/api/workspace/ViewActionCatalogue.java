@@ -40,6 +40,9 @@ public final class ViewActionCatalogue {
         // Commit 1 Category đợt 1: cặp chuẩn mới song song legacy qua UAT.
         SYSTEM_VIEWS.put("SYSTEM_CATEGORY_READ", new String[] { "SYSTEM_CATALOG", "READ" });
         SYSTEM_VIEWS.put("SYSTEM_CATEGORY_MANAGE", new String[] { "SYSTEM_CATALOG", "MANAGE" });
+        // Media Dot 2 Commit 1a (V5_140): cap chuan Product he thong.
+        SYSTEM_VIEWS.put("SYSTEM_PRODUCT_READ", new String[] { "SYSTEM_PRODUCTS", "READ" });
+        SYSTEM_VIEWS.put("SYSTEM_PRODUCT_MANAGE", new String[] { "SYSTEM_PRODUCTS", "MANAGE" });
         SYSTEM_VIEWS.put("SYSTEM_AUDIT_READ", new String[] { "SYSTEM_AUDIT", "READ" });
         SYSTEM_VIEWS.put("SYSTEM_GROUP_MANAGEMENT", new String[] { "SYSTEM_GROUPS", "MANAGE" });
         SYSTEM_VIEWS.put("SYSTEM_MERCHANT_MANAGEMENT", new String[] { "SYSTEM_MERCHANTS", "MANAGE" });
@@ -236,6 +239,9 @@ public final class ViewActionCatalogue {
         registerCanonicalView("PRICING_MERCHANT_UPDATE", "PRICING", "PRICE_MANAGEMENT");
         registerCanonicalView("PRICING_STORE_UPDATE", "PRICING", "PRICE_MANAGEMENT");
         registerCanonicalView("PRODUCT_READ", "PRODUCTS", "PRODUCT_CATALOG");
+        // Media Dot 2 Commit 1a (V5_140): PRODUCT_MANAGE sinh cung View legacy.
+        registerCanonicalView("PRODUCT_MANAGE", "PRODUCTS", "PRODUCT_MANAGEMENT");
+        registerCanonicalView("PRODUCT_MANAGE", "PRODUCTS", "PRODUCT_CATALOG");
         registerCanonicalView("STORE_PRODUCT_CREATE", "PRODUCTS", "PRODUCT_DISTRIBUTION");
         registerCanonicalView("STORE_PRODUCT_UPDATE", "PRODUCTS", "PRODUCT_DISTRIBUTION");
         registerCanonicalView("PRODUCT_CREATE", "PRODUCTS", "PRODUCT_MANAGEMENT");

@@ -26,7 +26,7 @@ describe('WS-PKG-02 — WorkspaceHomePage (/dashboard/workspace)', () => {
 
   const isMerchantScope = signal(false);
   const currentStoreName = signal('Chi Nhánh Test E2E 2');
-  const contextType = signal<'STORE' | 'MERCHANT' | 'BUSINESS' | 'UNRESOLVED'>('STORE');
+  const contextType = signal<'STORE' | 'MERCHANT' | 'GROUP' | 'UNRESOLVED'>('STORE');
 
   const authStub = {
     isBusiness: signal(false),
@@ -108,7 +108,7 @@ describe('WS-PKG-02 — WorkspaceHomePage (/dashboard/workspace)', () => {
   it('uses verified Group scope rather than the legacy business-owner role label', () => {
     authStub.groupInfo.set({ id: 'group-1', name: 'Hệ thống Test' });
     authStub.isBusiness.set(false);
-    contextType.set('BUSINESS');
+    contextType.set('GROUP');
     fixture.detectChanges();
     expect(component.currentWorkspaceTitle()).toBe('Hệ thống Test');
     expect(component.currentWorkspaceScopeBadge()).toBe('Phạm vi Hệ thống');

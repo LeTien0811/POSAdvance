@@ -48,7 +48,7 @@ describe('permissionGuard (WC-04)', () => {
       readyFacade(() => throwError(() => ({ status: 403, error: { status: 'WORKSPACE_CONTEXT_REVOKED' } }))),
       { denyReason: () => null },
     );
-    expect(await firstValueFrom(run('/dashboard/orders'))).toBeFalse();
+    expect(await firstValueFrom(run('/dashboard/orders'))).toBe(false);
   });
 
   it('ba lý do chặn truyền qua queryParams reason', async () => {
@@ -63,7 +63,7 @@ describe('permissionGuard (WC-04)', () => {
 
   it('đủ quyền cho qua', async () => {
     setup(readyFacade(() => of({})), { denyReason: () => null });
-    expect(await firstValueFrom(run('/dashboard/orders'))).toBeTrue();
+    expect(await firstValueFrom(run('/dashboard/orders'))).toBe(true);
   });
 
   it('GROUP context chưa chọn Merchant vẫn vào route quản trị, không kẹt workspace', async () => {
@@ -71,8 +71,8 @@ describe('permissionGuard (WC-04)', () => {
     authStub.groupInfo.set({ id: 'g1', name: 'Group' } as any);
     try {
       setup(readyFacade(() => of({})), { denyReason: () => null });
-      expect(await firstValueFrom(run('/dashboard/products/list'))).toBeTrue();
-      expect(await firstValueFrom(run('/dashboard/staff/roles'))).toBeTrue();
+      expect(await firstValueFrom(run('/dashboard/products/list'))).toBe(true);
+      expect(await firstValueFrom(run('/dashboard/staff/roles'))).toBe(true);
     } finally {
       authStub.activeMerchantId.set('m1');
       authStub.groupInfo.set(null);

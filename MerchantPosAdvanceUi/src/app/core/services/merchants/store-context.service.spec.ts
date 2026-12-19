@@ -9,7 +9,7 @@ describe('Authoritative Store context', () => {
   const snapshot = (owner = false): WorkspaceAuthorization => ({
     subjectId: 'user', merchantId: 'merchant', membershipId: 'member', membershipType: owner ? 'MERCHANT_OWNER' : 'MERCHANT_STAFF',
     membershipScope: 'MERCHANT', membershipDomain: 'MERCHANT', owner, merchantViewAllowed: owner,
-    businessViewAllowed: false, storeId: null, permissions: [], roles: [], availablePermissions: [],
+    groupViewAllowed: false, storeId: null, permissions: [], roles: [], availablePermissions: [],
     stores: [{ storeId: 'a', storeName: 'Store A' }, { storeId: 'b', storeName: 'Store B' }],
   });
   beforeEach(() => {

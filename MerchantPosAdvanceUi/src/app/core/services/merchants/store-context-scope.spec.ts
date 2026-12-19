@@ -8,7 +8,7 @@ describe('StoreContextService.getScope (DEC-QA-UI-09)', () => {
   let service: StoreContextService;
   const snapshot = (patch: Partial<WorkspaceAuthorization>): WorkspaceAuthorization => ({
     merchantId: '', membershipId: 'member', membershipType: 'GROUP_OWNER',
-    owner: true, merchantViewAllowed: false, businessViewAllowed: false,
+    owner: true, merchantViewAllowed: false, groupViewAllowed: false,
     membershipScope: 'GROUP', storeId: null, availablePermissions: [],
     stores: [], roles: [], permissions: [], ...patch,
   });
@@ -19,19 +19,19 @@ describe('StoreContextService.getScope (DEC-QA-UI-09)', () => {
     service = TestBed.inject(StoreContextService);
   });
   it('GROUP_OWNER MERCHANT presentation, both flags, no Store -> MERCHANT', () => {
-    service.applyAuthorization(snapshot({ merchantId: 'm1', membershipScope: 'MERCHANT', merchantViewAllowed: true, businessViewAllowed: true }));
+    service.applyAuthorization(snapshot({ merchantId: 'm1', membershipScope: 'MERCHANT', merchantViewAllowed: true, groupViewAllowed: true }));
     expect(service.scopeMode()).toBe('MERCHANT');
   });
-  it('pure Group, valid access, no Merchant -> BUSINESS', () => {
-    service.applyAuthorization(snapshot({ membershipScope: 'GROUP', businessViewAllowed: true }));
-    expect(service.scopeMode()).toBe('BUSINESS');
+  it('pure Group, valid access, no Merchant -> GROUP', () => {
+    service.applyAuthorization(snapshot({ membershipScope: 'GROUP', groupViewAllowed: true }));
+    expect(service.scopeMode()).toBe('GROUP');
   });
   it('valid Store selection -> STORE', () => {
     service.applyAuthorization(snapshot({ merchantId: 'm1', membershipScope: 'MERCHANT', merchantViewAllowed: true, storeId: 's1', stores: [{ storeId: 's1', storeName: 'S1' }] }));
     expect(service.scopeMode()).toBe('STORE');
   });
   it('invalid or unauthorized context -> UNRESOLVED', () => {
-    service.applyAuthorization(snapshot({ membershipScope: 'GROUP', businessViewAllowed: false }));
+    service.applyAuthorization(snapshot({ membershipScope: 'GROUP', groupViewAllowed: false }));
     expect(service.scopeMode()).toBe('UNRESOLVED');
     service.applyAuthorization(snapshot({ membershipScope: 'MERCHANT', merchantViewAllowed: true }));
     expect(service.scopeMode()).toBe('UNRESOLVED');

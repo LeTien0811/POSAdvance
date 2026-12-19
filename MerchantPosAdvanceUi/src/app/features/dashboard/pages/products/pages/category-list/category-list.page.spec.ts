@@ -275,13 +275,13 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
     expect((api.listCalls[0] as { source: string }).source).toBe('MERCHANT');
     api.listRequests[0].next({ rows: [OWN], total: 1 });
     expect(page.rows()).toEqual([OWN]);
-    expect(page.canCreate()).toBeTrue();
+    expect(page.canCreate()).toBe(true);
     page.openCreate();
     page.formCode = 'SYS_X';
     page.formName = 'X';
     page.save();
     expect(page.formError()).toContain('SYS_');
-    expect(page.editorOpen()).toBeTrue();
+    expect(page.editorOpen()).toBe(true);
   });
 
   it('suggests code on name blur, never overwrites manual code', () => {
@@ -302,9 +302,9 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
   it('GROUP merchant page without child does not call list', () => {
     const page = createPage('GROUP');
     expect(page.pageMode).toBe('MERCHANT');
-    expect(page.needsChildMerchant()).toBeTrue();
+    expect(page.needsChildMerchant()).toBe(true);
     expect(api.listCalls.length).toBe(0);
-    expect(page.canWriteContext()).toBeFalse();
+    expect(page.canWriteContext()).toBe(false);
     // Nguồn khóa theo route: không chuyển sang SYSTEM trong trang này.
     page.selectTab('SYSTEM');
     expect(page.sourceTab()).toBe('MERCHANT');
@@ -313,10 +313,10 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
 
   it('GROUP system template page loads SYSTEM, productCount unknown until child chosen', () => {
     const page = createPage('GROUP', 'SYSTEM');
-    expect(page.isSystemTemplatePage).toBeTrue();
+    expect(page.isSystemTemplatePage).toBe(true);
     expect(api.listCalls.length).toBe(1);
     expect((api.listCalls[0] as { source: string }).source).toBe('SYSTEM');
-    expect(page.productCountUnknown()).toBeTrue();
+    expect(page.productCountUnknown()).toBe(true);
     api.listRequests[0].next({ rows: [SYSTEM], total: 1 });
     expect(page.rows()[0].productCount).toBeNull();
     page.selectChildMerchant('m-2');
@@ -326,10 +326,10 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
   it('STORE is read-only: no create, row actions blocked by flags/context', () => {
     const page = createPage('STORE');
     api.listRequests[0].next({ rows: [OWN], total: 1 });
-    expect(page.canWriteContext()).toBeFalse();
-    expect(page.canCreate()).toBeFalse();
+    expect(page.canWriteContext()).toBe(false);
+    expect(page.canCreate()).toBe(false);
     page.openCreate();
-    expect(page.editorOpen()).toBeFalse();
+    expect(page.editorOpen()).toBe(false);
   });
 
   it('source is locked by route: selectTab to other source is a no-op', () => {
@@ -338,10 +338,10 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
     page.onLazyLoad({ first: 20, rows: 20 });
     expect(page.page()).toBe(1);
     page.openCreate();
-    expect(page.editorOpen()).toBeTrue();
+    expect(page.editorOpen()).toBe(true);
     page.selectTab('SYSTEM');
     expect(page.sourceTab()).toBe('MERCHANT');
-    expect(page.editorOpen()).toBeTrue();
+    expect(page.editorOpen()).toBe(true);
     expect(page.page()).toBe(1);
   });
 
@@ -364,15 +364,15 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
     api.listRequests[0].next({ rows: [SYSTEM], total: 1 });
     page.openCopy(SYSTEM);
     api.detailRequests[0].next(SYSTEM);
-    expect(page.copyOpen()).toBeTrue();
+    expect(page.copyOpen()).toBe(true);
     expect(page.copyCode).toBe('DO_UONG_HE_THONG');
     expect(page.copyProducts().length).toBe(2);
     page.copyCode = 'DO_UONG_RIENG';
     page.toggleProduct('p-1', true);
     page.confirmCopy();
-    expect(page.saving()).toBeTrue();
+    expect(page.saving()).toBe(true);
     api.copyRequests[0].next({ ...OWN, movedProductCount: 1 });
-    expect(page.copyOpen()).toBeFalse();
+    expect(page.copyOpen()).toBe(false);
     expect(page.notice()).toContain('chuyển 1 sản phẩm');
     api.listRequests[1].next({ rows: [SYSTEM], total: 1 });
     expect(page.notice()).toContain('chuyển 1 sản phẩm');
@@ -383,29 +383,29 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
     api.listRequests[0].next({ rows: [OWN], total: 1 });
     page.openReplace(OWN);
     api.detailRequests[0].next(OWN);
-    expect(page.replaceOpen()).toBeTrue();
-    expect(page.replacementRequired()).toBeTrue();
-    expect(page.canConfirmReplace()).toBeFalse();
+    expect(page.replaceOpen()).toBe(true);
+    expect(page.replacementRequired()).toBe(true);
+    expect(page.canConfirmReplace()).toBe(false);
     page.replacementId.set('sys-1');
-    expect(page.canConfirmReplace()).toBeTrue();
+    expect(page.canConfirmReplace()).toBe(true);
     page.confirmReplace();
     api.replaceRequests[0].next(2);
-    expect(page.replaceOpen()).toBeFalse();
+    expect(page.replaceOpen()).toBe(false);
     expect(page.notice()).toContain('chuyển 2 sản phẩm');
   });
 
   it('workspace switch closes modal, cancels stale list, no stuck saving', () => {
     const page = createPage('MERCHANT');
     page.openCreate();
-    expect(page.editorOpen()).toBeTrue();
+    expect(page.editorOpen()).toBe(true);
     contextType.set('STORE');
     workingContext.set({
       contextType: 'STORE', groupId: null, merchantId: null, storeId: 's-1',
     });
     TestBed.flushEffects();
-    expect(page.editorOpen()).toBeFalse();
-    expect(page.saving()).toBeFalse();
-    expect(page.canWriteContext()).toBeFalse();
+    expect(page.editorOpen()).toBe(false);
+    expect(page.saving()).toBe(false);
+    expect(page.canWriteContext()).toBe(false);
     expect(page.rows()).toEqual([]);
     // Response của request MERCHANT cũ về muộn không đổ dữ liệu cũ.
     api.listRequests[0].next({ rows: [OWN], total: 1 });
@@ -420,13 +420,13 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
     api.listRequests[0].next({ rows: [SYSTEM], total: 1 });
     page.openCopy(SYSTEM);
     api.detailRequests[0].next(SYSTEM);
-    expect(page.copyOpen()).toBeTrue();
+    expect(page.copyOpen()).toBe(true);
     expect(page.copyProductsError()).not.toBe('');
     page.copyCode = 'DO_UONG_RIENG';
     page.confirmCopy();
     // Nạp đa trang lỗi: khóa Lưu, không gửi copy với danh sách thiếu.
     expect(api.copyRequests.length).toBe(0);
-    expect(page.saving()).toBeFalse();
+    expect(page.saving()).toBe(false);
     api.productsError = false;
     api.products = [
       { productId: 'p-1', name: 'Trà', sku: 'SKU1', status: 'ACTIVE' },

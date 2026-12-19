@@ -7,7 +7,7 @@ describe('FS route policy uses the existing navigation SSOT with Permission Cata
     url: string,
     codes: string[],
     owner = false,
-    contextType?: 'BUSINESS' | 'MERCHANT' | 'STORE',
+    contextType?: 'GROUP' | 'MERCHANT' | 'STORE',
   ) => evaluatePolicy(policyForRoute(url, contextType), new Set(codes), owner, owner);
 
   it('keeps excel-templates unsupported while allowing store forms under reconciliation permission', () => {

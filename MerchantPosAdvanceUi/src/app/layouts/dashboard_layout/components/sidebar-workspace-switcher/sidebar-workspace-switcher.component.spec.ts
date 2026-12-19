@@ -26,7 +26,7 @@ describe('WS-PKG-01 — SidebarWorkspaceSwitcherComponent', () => {
   const currentStoreId = signal<string | null>(null);
   const currentStoreName = signal('Chi Nhánh Test E2E 2');
   const isMerchantScope = signal(true);
-  const contextType = signal<'STORE' | 'MERCHANT' | 'BUSINESS' | 'UNRESOLVED'>('MERCHANT');
+  const contextType = signal<'STORE' | 'MERCHANT' | 'GROUP' | 'UNRESOLVED'>('MERCHANT');
   const merchantViewAllowed = signal(true);
 
   const authStub = {
@@ -166,7 +166,7 @@ describe('WS-PKG-01 — SidebarWorkspaceSwitcherComponent', () => {
         membershipScope: 'STORE',
         owner: false,
         merchantViewAllowed: false,
-        businessViewAllowed: false,
+        groupViewAllowed: false,
         stores: [{ storeId: 'str-2', storeName: 'Chi Nhánh Test E2E 2' }],
         availablePermissions: [],
         roles: [],
@@ -225,7 +225,7 @@ describe('WS-PKG-01 — SidebarWorkspaceSwitcherComponent', () => {
       membershipScope: 'MERCHANT',
       owner: true,
       merchantViewAllowed: true,
-      businessViewAllowed: false,
+      groupViewAllowed: false,
       stores: [{ storeId: 'str-stale', storeName: 'Stale Store' }],
       availablePermissions: [],
       roles: [],
@@ -239,7 +239,7 @@ describe('WS-PKG-01 — SidebarWorkspaceSwitcherComponent', () => {
     activeWorkspace.set(null);
     isBusiness.set(false);
     isMerchantScope.set(false);
-    contextType.set('BUSINESS');
+    contextType.set('GROUP');
     stores.set([]);
     fixture.detectChanges();
     expect(component.currentLocationLabel()).toBe('Hệ Thống Test E2E');

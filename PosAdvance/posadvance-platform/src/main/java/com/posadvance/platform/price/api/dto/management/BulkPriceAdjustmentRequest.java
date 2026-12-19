@@ -1,6 +1,8 @@
 package com.posadvance.platform.price.api.dto.management;
 
 
+import jakarta.validation.constraints.Size;
+
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -17,7 +19,7 @@ public record BulkPriceAdjustmentRequest(
 
         List<String> productIds,
 
-        String reason,
+        @Size(max = 255, message = "Lý do tối đa 255 ký tự") String reason,
 
         /**
          * Bulk theo cặp sản phẩm/đơn vị (Đợt 4 Commit 2b, tối đa

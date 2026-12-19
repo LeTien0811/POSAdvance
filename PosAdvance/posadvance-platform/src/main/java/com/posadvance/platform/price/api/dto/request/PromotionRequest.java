@@ -3,6 +3,7 @@ package com.posadvance.platform.price.api.dto.request;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.*;
 
 import java.time.LocalDateTime;
@@ -64,6 +65,7 @@ public class PromotionRequest {
     private Long expectedVersion;
 
     /** Lý do thay đổi tùy chọn khi sửa nháp, tối đa 500 ký tự, ghi audit. */
+    @Size(max = 500, message = "Lý do tối đa 500 ký tự")
     private String reason;
 
     /**

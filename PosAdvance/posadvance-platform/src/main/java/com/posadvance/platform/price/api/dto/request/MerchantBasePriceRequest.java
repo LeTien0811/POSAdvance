@@ -2,6 +2,7 @@ package com.posadvance.platform.price.api.dto.request;
 
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 import lombok.*;
 
 import java.math.BigDecimal;
@@ -49,6 +50,7 @@ public class MerchantBasePriceRequest {
     /** Bắt buộc khi sửa bản ghi đã có: thiếu 400, lệch 409 (2b). */
     private Long expectedVersion;
 
+    @Size(max = 255, message = "Lý do tối đa 255 ký tự")
     private String reason;
 
     public String effectiveProductId() {

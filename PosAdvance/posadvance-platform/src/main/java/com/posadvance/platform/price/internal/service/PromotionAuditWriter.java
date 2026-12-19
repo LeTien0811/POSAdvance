@@ -2,8 +2,10 @@ package com.posadvance.platform.price.internal.service;
 
 import java.util.UUID;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
+import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.price.internal.entity.PromotionChangeAudit;
 import com.posadvance.platform.price.internal.repository.PromotionChangeAuditRepository;
 
@@ -27,6 +29,10 @@ public class PromotionAuditWriter {
             String actorMembershipId, PromotionWorkingContext context,
             String beforeSnapshot, String afterSnapshot, String reason,
             String correlationId) {
+        if (reason != null && reason.length() > 500) {
+            throw new BusinessException("Lý do tối đa 500 ký tự.",
+                    HttpStatus.BAD_REQUEST, "PROMOTION_REASON_INVALID");
+        }
         auditRepository.save(PromotionChangeAudit.builder()
                 .auditId(UUID.randomUUID().toString())
                 .merchantId(merchantId)

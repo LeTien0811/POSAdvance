@@ -7,8 +7,10 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.UUID;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
+import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.price.internal.entity.PricingChangeAudit;
 import com.posadvance.platform.price.internal.repository.PricingChangeAuditRepository;
 
@@ -45,6 +47,10 @@ public class PricingAuditWriter {
                        BigDecimal oldPrice, BigDecimal newPrice, String currencyCode,
                        LocalDateTime startsAt, LocalDateTime endsAt, String reason,
                        String contextType, String contextId, String correlationId) {
+        if (reason != null && reason.length() > 500) {
+            throw new BusinessException("Lý do tối đa 500 ký tự.",
+                    HttpStatus.BAD_REQUEST, "PRICING_REASON_INVALID");
+        }
         if (unitCode == null || unitCode.isBlank()) {
             // Dòng legacy chưa ánh xạ đơn vị (dirty-data gate V5_145):
             // không bịa unit_code cho audit, ghi log để Owner đối soát.

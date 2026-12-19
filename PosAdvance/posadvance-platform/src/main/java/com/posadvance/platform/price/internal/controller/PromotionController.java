@@ -98,7 +98,7 @@ public class PromotionController {
             resourceType = "PROMOTION", resourceIdParam = "id")
     public ResponseEntity<ApiResponse<PromotionResponse>> publishPromotion(
             @PathVariable String id,
-            @RequestBody(required = false) PromotionActionRequest action,
+            @Valid @RequestBody(required = false) PromotionActionRequest action,
             @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false)
                     String contextType,
             @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false)
@@ -115,7 +115,7 @@ public class PromotionController {
             resourceType = "PROMOTION", resourceIdParam = "id")
     public ResponseEntity<ApiResponse<PromotionResponse>> cancelPromotion(
             @PathVariable String id,
-            @RequestBody(required = false) PromotionActionRequest action,
+            @Valid @RequestBody(required = false) PromotionActionRequest action,
             @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false)
                     String contextType,
             @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false)
@@ -132,7 +132,7 @@ public class PromotionController {
             resourceType = "PROMOTION", resourceIdParam = "id")
     public ResponseEntity<ApiResponse<PromotionResponse>> clonePromotion(
             @PathVariable String id,
-            @RequestBody(required = false) PromotionActionRequest action,
+            @Valid @RequestBody(required = false) PromotionActionRequest action,
             @RequestHeader(value = WorkspaceContextHeaders.TYPE_HEADER, required = false)
                     String contextType,
             @RequestHeader(value = WorkspaceContextHeaders.ID_HEADER, required = false)

@@ -2,6 +2,7 @@ package com.posadvance.platform.price.api.dto.request;
 
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 import lombok.*;
 
 import java.math.BigDecimal;
@@ -48,6 +49,7 @@ public class ScheduledPricingRequest {
     private String productId;
     /** Bắt buộc khi sửa/kích hoạt/hủy lịch đã có: thiếu 400, lệch 409. */
     private Long expectedVersion;
+    @Size(max = 255, message = "Lý do tối đa 255 ký tự")
     private String reason;
 
     public String effectiveProductId() {

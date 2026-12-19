@@ -1,5 +1,6 @@
 package com.posadvance.platform.price.api.dto.request;
 
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -23,6 +24,7 @@ public class PromotionActionRequest {
 
     private Long expectedVersion;
 
+    @Size(max = 500, message = "Lý do tối đa 500 ký tự")
     private String reason;
 
     private String name;

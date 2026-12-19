@@ -47,6 +47,10 @@ public class PriceHistoryService {
             String reason,
             String changedByMembershipId,
             LocalDateTime effectiveAt) {
+        if (reason != null && reason.length() > 255) {
+            throw new BusinessException("Lý do tối đa 255 ký tự.",
+                    HttpStatus.BAD_REQUEST, "PRICING_REASON_INVALID");
+        }
 
         String oldSnapshot = toJson(oldConfig);
         String newSnapshot = toJson(newConfig);

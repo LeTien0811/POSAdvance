@@ -871,7 +871,9 @@ export class WorkingDirectoryPage {
     if (this.inviteBusyId() || invitation.status !== 'PENDING') return;
     this.inviteBusyId.set(invitation.invitationId);
     this.inviteListError.set(null);
-    const request = invitation.storeId
+    // Hợp nhất hai Observable khác kiểu về Observable<unknown> để
+    // pipe(takeUntilDestroyed) và subscribe không vỡ vì union type.
+    const request: Observable<unknown> = invitation.storeId
       ? this.invitations.changeStoreInvitation(
           { id: invitation.invitationId, storeId: invitation.storeId, version: invitation.version } as never, action)
       : action === 'reissue'

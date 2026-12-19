@@ -13,6 +13,9 @@
     <button class="btn-md btn-secondary" type="button" (click)="load()"
       [disabled]="loading()">Làm mới</button>
     @if (canBulk() && tab() === 'PRICES') {
+      @if (selectedCount() === 0) {
+        <span class="muted">Tích chọn ít nhất một dòng để điều chỉnh hàng loạt.</span>
+      }
       <button class="btn-md btn-primary" type="button" (click)="openBulk()"
         [disabled]="selectedCount() === 0 || bulkBusy()">
         Điều chỉnh hàng loạt ({{ selectedCount() }})
@@ -610,6 +613,9 @@
           <td>{{ formatMoney(item.diffAmount, 'VND') }}</td>
         </tr></ng-template>
       </p-table>
+    }
+    @if (bulkHint()) {
+      <p class="muted" role="status">{{ bulkHint() }}</p>
     }
     <div class="actions">
       <button class="btn-md btn-secondary" type="button"

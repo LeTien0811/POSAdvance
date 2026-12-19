@@ -642,6 +642,34 @@ describe('PricingHubPage WorkingContext matrix and guards', () => {
     expect(page.tab()).toBe('SCHEDULED');
   });
 
+  it('bulkHint names the missing field, preview step and invalid rows', () => {
+    const page = createPage('MERCHANT');
+    api.listRequests[0].next({ rows: [CONFIGURED], total: 1 });
+    page.toggleSelected(CONFIGURED, true);
+    page.openBulk();
+    // Thiếu giá trị điều chỉnh: nêu đúng trường, không disable im lặng.
+    page.bulkAdjustmentValue = null;
+    expect(page.bulkHint()).toContain('Cần nhập giá trị điều chỉnh');
+    // Điền đủ nhưng chưa xem trước: nhắc bước Xem trước mở nút áp dụng.
+    page.bulkAdjustmentValue = 10;
+    expect(page.bulkHint()).toContain('Bấm Xem trước');
+    // Xem trước còn dòng lỗi: nhắc sửa rồi xem trước lại.
+    page.previewBulk();
+    api.bulkPreviewRequests[0].next({
+      totalCount: 1, validCount: 0, invalidCount: 1, items: [],
+    });
+    expect(page.bulkHint()).toContain('1 dòng lỗi');
+    // Sửa đầu vào làm xem trước hết hiệu lực: quay lại nhắc Xem trước.
+    page.invalidateBulkPreview();
+    expect(page.bulkHint()).toContain('Bấm Xem trước');
+    // Xem trước hợp lệ: không còn hint chặn.
+    page.previewBulk();
+    api.bulkPreviewRequests[1].next({
+      totalCount: 1, validCount: 1, invalidCount: 0, items: [],
+    });
+    expect(page.bulkHint()).toBe('');
+  });
+
   it('scheduleEditable respects Backend editable=false', () => {
     const page = createPage('MERCHANT');
     api.listRequests[0].next({ rows: [CONFIGURED], total: 1 });

@@ -966,6 +966,37 @@ export class PricingHubPage {
     this.invalidateBulkPreview();
   }
 
+  /**
+   * Lý do nút Áp dụng toàn lô đang khóa / bước tiếp theo, hiện rõ
+   * dưới dialog (UAT 2026-12-20: điền đủ thông tin mà nút vẫn
+   * disable không rõ vì sao). Form thiếu/sai thì nêu đúng trường
+   * theo buildBulkItems; form đủ mà chưa xem trước (hoặc vừa sửa
+   * đầu vào làm xem trước cũ hết hiệu lực) thì nhắc bấm Xem trước;
+   * xem trước còn dòng lỗi thì nhắc sửa rồi xem trước lại. Rỗng
+   * khi xem trước hợp lệ và áp dụng được.
+   */
+  bulkHint(): string {
+    if (this.bulkBusy()) return 'Đang xử lý, vui lòng đợi…';
+    const preview = this.bulkPreview();
+    if (preview) {
+      return preview.invalidCount > 0
+        ? 'Còn ' + preview.invalidCount + ' dòng lỗi trong bảng xem trước. '
+          + 'Sửa thông tin hoặc bỏ chọn dòng lỗi rồi bấm Xem trước lại.'
+        : '';
+    }
+    const built = buildBulkItems({
+      rows: this.selectedRows(),
+      scope: this.bulkScope,
+      storeId: this.bulkStoreId,
+      adjustmentType: this.bulkAdjustmentType,
+      adjustmentValue: this.bulkAdjustmentValue,
+      roundingMode: this.bulkRoundingMode,
+    });
+    if (built.error) return built.error;
+    return 'Thông tin đã đủ. Bấm Xem trước để kiểm tra, '
+      + 'sau đó nút Áp dụng toàn lô sẽ mở.';
+  }
+
   /** Đổi đầu vào bulk (trừ lý do) thì xem trước cũ hết hiệu lực. */
   invalidateBulkPreview(): void {
     this.bulkPreview.set(null);

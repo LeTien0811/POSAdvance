@@ -95,7 +95,7 @@ class RbacGrantMatrixRegressionTest {
                         .contains(PermissionScope.SYSTEM), actor + "->" + target);
             }
         }
-        assertEquals(java.util.List.of(PermissionScope.STORE),
+        assertEquals(java.util.List.of(PermissionScope.STORE, PermissionScope.BUSINESS),
                 policy.eligiblePermissionScopes(MembershipScope.MERCHANT, RoleScope.STORE));
     }
 }

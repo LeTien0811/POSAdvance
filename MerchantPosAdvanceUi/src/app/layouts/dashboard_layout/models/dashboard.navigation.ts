@@ -721,7 +721,13 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         route: '/dashboard/staff/roles',
         access: {
           contexts: CONTEXTS.MANAGEMENT,
-          anyOf: [P.AUTHORIZATION.ROLE_DIRECTORY, P.AUTHORIZATION.ROLE_MANAGEMENT],
+          // Chuyển đổi Commit 1: mã chuẩn mới song song mã cũ; MANAGE bao gồm READ ở backend.
+          anyOf: [
+            P.AUTHORIZATION.MEMBER_ROLE_READ,
+            P.AUTHORIZATION.MEMBER_ROLE_MANAGE,
+            P.AUTHORIZATION.ROLE_DIRECTORY,
+            P.AUTHORIZATION.ROLE_MANAGEMENT,
+          ],
         },
         keywords: 'role permission vai tro phan quyen matrix lich su',
       },

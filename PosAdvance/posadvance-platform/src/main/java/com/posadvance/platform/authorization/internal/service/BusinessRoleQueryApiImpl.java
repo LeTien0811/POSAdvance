@@ -88,15 +88,15 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
 
     private List<PermissionScope> permissionScopes(CurrentActorContext actor) {
         if ("GROUP".equals(actor.membershipScope()))
-            return List.of(PermissionScope.GROUP, PermissionScope.MERCHANT, PermissionScope.STORE);
+            return List.of(PermissionScope.GROUP, PermissionScope.BUSINESS, PermissionScope.MERCHANT, PermissionScope.STORE);
         if ("BUSINESS".equals(actor.membershipScope())) {
             return List.of(PermissionScope.BUSINESS, PermissionScope.MERCHANT, PermissionScope.STORE);
         }
         if ("MERCHANT".equals(actor.membershipScope())) {
-            return List.of(PermissionScope.MERCHANT, PermissionScope.STORE);
+            return List.of(PermissionScope.BUSINESS, PermissionScope.MERCHANT, PermissionScope.STORE);
         }
         if ("STORE".equals(actor.membershipScope())) {
-            return List.of(PermissionScope.STORE);
+            return List.of(PermissionScope.BUSINESS, PermissionScope.STORE);
         }
         throw denied();
     }
@@ -551,17 +551,21 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
     }
 
     private boolean permissionMatchesRoleScope(String roleScope, PermissionScope permissionScope) {
+        // BUSINESS dùng chung mọi context nghiệp vụ (họ MEMBER_*/MEMBER_ROLE_*).
         if ("GROUP".equals(roleScope)) {
-            return permissionScope == PermissionScope.GROUP || permissionScope == PermissionScope.MERCHANT
+            return permissionScope == PermissionScope.GROUP || permissionScope == PermissionScope.BUSINESS
+                    || permissionScope == PermissionScope.MERCHANT
                     || permissionScope == PermissionScope.STORE;
         }
         if ("BUSINESS".equals(roleScope)) {
             return permissionScope != null;
         }
         if ("MERCHANT".equals(roleScope)) {
-            return permissionScope == PermissionScope.MERCHANT || permissionScope == PermissionScope.STORE;
+            return permissionScope == PermissionScope.BUSINESS
+                    || permissionScope == PermissionScope.MERCHANT || permissionScope == PermissionScope.STORE;
         }
-        return "STORE".equals(roleScope) && permissionScope == PermissionScope.STORE;
+        return "STORE".equals(roleScope) && (permissionScope == PermissionScope.BUSINESS
+                || permissionScope == PermissionScope.STORE);
     }
 
     @Override
@@ -571,7 +575,11 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         if (!java.util.Objects.equals(actor.merchantId(), merchantId)
                 || templateRoleId == null || newRoleId == null || templateRoleId.equals(newRoleId))
             throw denied();
-        var decision = authorization.lockAndAuthorize("ROLE_MANAGEMENT", actor.storeId(), actor.subject());
+        // Chuyển đổi Commit 1: mã chuẩn mới hoặc mã cũ đều qua, cùng kiểm tra khóa/nhánh.
+        var decision = authorization.lockAndAuthorize("MEMBER_ROLE_MANAGE", actor.storeId(), actor.subject());
+        if (decision == null || !decision.isAllowed()) {
+            decision = authorization.lockAndAuthorize("ROLE_MANAGEMENT", actor.storeId(), actor.subject());
+        }
         if (decision == null || !decision.isAllowed()
                 || !actor.membershipId().equals(decision.membershipId())
                 || !merchantId.equals(decision.merchantId()))
@@ -698,7 +706,7 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
     }
 
     @Override
-    @RequirePermission(action = "ROLE_DIRECTORY", resourceType = "ROLE")
+    @RequirePermission(action = "MEMBER_ROLE_READ,ROLE_DIRECTORY", resourceType = "ROLE")
     public Page<BusinessRolesResponse> search(Pageable page, String merchantId, String keyword) {
         CurrentActorContext actor = currentActor();
         if (!java.util.Objects.equals(actor.merchantId(), merchantId)) {
@@ -770,7 +778,7 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
     }
 
     @Override
-    @RequirePermission(action = "ROLE_DIRECTORY", resourceType = "ROLE", resourceIdParam = "roleId")
+    @RequirePermission(action = "MEMBER_ROLE_READ,ROLE_DIRECTORY", resourceType = "ROLE", resourceIdParam = "roleId")
     public BusinessRolesResponse detail(String roleId) {
         CurrentActorContext actor = currentActor();
         BusinessRoles role = findVisibleRole(actor, roleId);

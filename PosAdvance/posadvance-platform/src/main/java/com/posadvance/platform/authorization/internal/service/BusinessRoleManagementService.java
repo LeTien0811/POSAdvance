@@ -87,7 +87,12 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
                 || (actor.merchantId() == null && actor.groupId() == null)) {
             throw new BusinessException("ROLE_MANAGEMENT_DENIED", HttpStatus.FORBIDDEN);
         }
-        var decision = authorization.lockAndAuthorize("ROLE_MANAGEMENT", actor.storeId(), actor.subject());
+        // Chuyển đổi Commit 1: MEMBER_ROLE_MANAGE hoặc ROLE_MANAGEMENT cũ,
+        // cùng khóa và kiểm tra lại nhánh/membership trong transaction.
+        var decision = authorization.lockAndAuthorize("MEMBER_ROLE_MANAGE", actor.storeId(), actor.subject());
+        if (decision == null || !decision.isAllowed()) {
+            decision = authorization.lockAndAuthorize("ROLE_MANAGEMENT", actor.storeId(), actor.subject());
+        }
         if (decision == null || !decision.isAllowed()
                 || !actor.membershipId().equals(decision.membershipId())
                 || !Objects.equals(actor.merchantId(), decision.merchantId())) {
@@ -604,7 +609,10 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         var subjects = new TreeSet<String>();
         subjects.add(observedActor.subject());
         uses.forEach(use -> subjects.add(use.subject()));
-        var preflight = authorization.author("ROLE_MANAGEMENT", "ROLE", id, observedActor.storeId(), observedActor.subject());
+        var preflight = authorization.author("MEMBER_ROLE_MANAGE", "ROLE", id, observedActor.storeId(), observedActor.subject());
+        if (preflight == null || !preflight.isAllowed()) {
+            preflight = authorization.author("ROLE_MANAGEMENT", "ROLE", id, observedActor.storeId(), observedActor.subject());
+        }
         if (preflight == null || !preflight.isAllowed() || !Objects.equals(observedActor.membershipId(), preflight.membershipId())) {
             throw new BusinessException("ROLE_MANAGEMENT_DENIED", HttpStatus.FORBIDDEN);
         }

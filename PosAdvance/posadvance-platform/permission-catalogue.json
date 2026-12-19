@@ -285,6 +285,16 @@
     "status": "ACTIVE"
   },
   {
+    "code": "MEMBER_ROLE_MANAGE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "MEMBER_ROLE_READ",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
     "code": "MEMBER_SUSPEND",
     "domain": "CUSTOMER",
     "status": "ACTIVE"

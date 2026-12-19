@@ -104,9 +104,9 @@ class RbacScopeDelegationTest {
 
     @Test
     void eligibleScopesAreLimitedToActorAndTargetRole() {
-        // Actor Merchant tạo Role Store: chỉ chọn được quyền STORE.
+        // Actor Merchant tạo Role Store: quyền STORE và BUSINESS dùng chung.
         org.junit.jupiter.api.Assertions.assertEquals(
-                java.util.List.of(PermissionScope.STORE),
+                java.util.List.of(PermissionScope.STORE, PermissionScope.BUSINESS),
                 policy.eligiblePermissionScopes(MembershipScope.MERCHANT, RoleScope.STORE));
         // Actor Store không tạo được Role Merchant nên không có quyền nào eligible.
         assertTrue(policy.eligiblePermissionScopes(MembershipScope.STORE, RoleScope.MERCHANT)
@@ -117,10 +117,16 @@ class RbacScopeDelegationTest {
     }
 
     @Test
-    void groupRoleMayIncludeStorePermissionWithoutMappingBusinessScope() {
+    void groupRoleMayIncludeStoreAndBusinessPermission() {
         assertTrue(policy.canIncludePermissionInRole(true, MembershipScope.GROUP, RoleScope.GROUP,
                 PermissionScope.STORE));
-        assertFalse(policy.canIncludePermissionInRole(true, MembershipScope.GROUP, RoleScope.GROUP,
+        // BUSINESS (họ MEMBER_*/MEMBER_ROLE_*) dùng chung mọi context nghiệp vụ;
+        // SYSTEM vẫn bị chặn ở test trên.
+        assertTrue(policy.canIncludePermissionInRole(true, MembershipScope.GROUP, RoleScope.GROUP,
+                PermissionScope.BUSINESS));
+        assertTrue(policy.canIncludePermissionInRole(true, MembershipScope.MERCHANT, RoleScope.MERCHANT,
+                PermissionScope.BUSINESS));
+        assertTrue(policy.canIncludePermissionInRole(true, MembershipScope.STORE, RoleScope.STORE,
                 PermissionScope.BUSINESS));
     }
 

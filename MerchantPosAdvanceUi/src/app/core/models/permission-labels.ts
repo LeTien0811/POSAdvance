@@ -3,7 +3,7 @@ import type { SystemPermission } from './staff-access.model';
 /** WP-02: nhãn tiếng Việt cho permission; code kỹ thuật chỉ hiển thị phụ. */
 export const PERMISSION_RESOURCE_LABELS: Record<string, string> = {
   WORKSPACE: 'Không gian làm việc & Tổng quan', MERCHANT: 'Doanh nghiệp', STORE: 'Cửa hàng',
-  MEMBERSHIP: 'Thành viên & Nhân sự', AUTHORIZATION: 'Phân quyền & Vai trò', GROUP: 'Tập đoàn / Nhóm doanh nghiệp',
+  MEMBERSHIP: 'Thành viên & Nhân sự', MEMBER: 'Thành viên', MEMBER_ROLE: 'Vai trò thành viên', AUTHORIZATION: 'Phân quyền & Vai trò', GROUP: 'Tập đoàn / Nhóm doanh nghiệp',
   CATEGORY: 'Danh mục ngành hàng', PRODUCT: 'Sản phẩm & Hàng hóa', PRICING: 'Giá bán & Khuyến mãi',
   INVENTORY: 'Kho hàng & Tồn kho', STOCK: 'Nhập xuất & Điều chuyển kho', ORDER: 'Bán hàng & Đơn hàng',
   FINANCE: 'Tài chính & Thanh toán', ACCOUNTING: 'Kế toán & Hồ sơ thuế', TAX: 'Thuế & Kê khai',
@@ -28,7 +28,9 @@ export const PERMISSION_CODE_LABELS: Record<string, string> = {
   LOYALTY_DIRECTORY: 'Xem chương trình tích điểm', LOYALTY_OPERATION: 'Thao tác tích điểm',
   SYSTEM_AUDIT_READ: 'Xem nhật ký hệ thống',
   MEMBERSHIP_INVITATION: 'Mời thành viên', ROLE_ASSIGNMENT: 'Gán vai trò cho thành viên',
-  ROLE_DIRECTORY: 'Xem danh sách vai trò', ORDER_CREATE: 'Tạo đơn hàng', ORDER_READ: 'Xem đơn hàng',
+  ROLE_DIRECTORY: 'Xem danh sách vai trò',
+  MEMBER_ROLE_READ: 'Xem vai trò & phân quyền', MEMBER_ROLE_MANAGE: 'Quản lý vai trò & phân quyền',
+  MEMBER_READ: 'Xem danh sách thành viên', MEMBER_MANAGE: 'Quản lý thành viên', ORDER_CREATE: 'Tạo đơn hàng', ORDER_READ: 'Xem đơn hàng',
   ORDER_READ_OWN: 'Xem đơn hàng của mình', ORDER_READ_STORE: 'Xem toàn bộ đơn hàng tại cửa hàng',
   ORDER_UPDATE: 'Cập nhật đơn hàng', ORDER_CANCEL: 'Hủy đơn hàng',
   ORDER_PAYMENT_CONFIRM_OWN: 'Xác nhận thanh toán đơn của mình',

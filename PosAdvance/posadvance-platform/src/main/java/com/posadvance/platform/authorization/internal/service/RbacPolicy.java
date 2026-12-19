@@ -70,7 +70,8 @@ public class RbacPolicy {
         }
 
         if (roleScope == RoleScope.GROUP) {
-            return permissionScope == PermissionScope.GROUP || permissionScope == PermissionScope.MERCHANT
+            return permissionScope == PermissionScope.GROUP || permissionScope == PermissionScope.BUSINESS
+                    || permissionScope == PermissionScope.MERCHANT
                     || permissionScope == PermissionScope.STORE;
         }
         if (roleScope == RoleScope.BUSINESS) {
@@ -80,11 +81,16 @@ public class RbacPolicy {
                     || permissionScope == PermissionScope.MERCHANT
                     || permissionScope == PermissionScope.STORE;
         }
+        // BUSINESS là phạm vi chức năng nghiệp vụ dùng chung mọi context
+        // (họ MEMBER_*/MEMBER_ROLE_*): gắn được vào role GROUP/MERCHANT/STORE,
+        // trần cấp vẫn theo grant_classification (PROTECTED chỉ Owner).
         if (roleScope == RoleScope.MERCHANT) {
-            return permissionScope == PermissionScope.MERCHANT || permissionScope == PermissionScope.STORE;
+            return permissionScope == PermissionScope.BUSINESS
+                    || permissionScope == PermissionScope.MERCHANT || permissionScope == PermissionScope.STORE;
         }
         if (roleScope == RoleScope.STORE) {
-            return permissionScope == PermissionScope.STORE;
+            return permissionScope == PermissionScope.BUSINESS
+                    || permissionScope == PermissionScope.STORE;
         }
         return false;
     }

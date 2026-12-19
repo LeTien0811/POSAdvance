@@ -20,7 +20,7 @@ public class PermissionController {
     private final CurrentActorContextProvider actors;
 
     @GetMapping
-    @RequirePermission(action = "ROLE_MANAGEMENT,SYSTEM_ROLE_MANAGEMENT", resourceType = "PERMISSION")
+    @RequirePermission(action = "MEMBER_ROLE_MANAGE,ROLE_MANAGEMENT,SYSTEM_ROLE_MANAGEMENT", resourceType = "PERMISSION")
     public Page<PermissionsResponse> search(@RequestParam(required = false) String keyword,
             @RequestParam(required = false) String roleScope,
             @RequestParam(required = false) String level,

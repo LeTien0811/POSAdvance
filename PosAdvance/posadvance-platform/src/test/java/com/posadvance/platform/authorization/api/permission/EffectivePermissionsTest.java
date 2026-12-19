@@ -14,6 +14,8 @@ class EffectivePermissionsTest {
         assertTrue(EffectivePermissions.satisfies(List.of("MEMBER_MANAGE"), "MEMBER_READ"));
         assertTrue(EffectivePermissions.satisfies(List.of("SYSTEM_MEMBER_MANAGE"), "SYSTEM_MEMBER_READ"));
         assertFalse(EffectivePermissions.satisfies(List.of("MEMBER_READ"), "MEMBER_MANAGE"));
+        assertTrue(EffectivePermissions.satisfies(List.of("MEMBER_ROLE_MANAGE"), "MEMBER_ROLE_READ"));
+        assertFalse(EffectivePermissions.satisfies(List.of("MEMBER_ROLE_READ"), "MEMBER_ROLE_MANAGE"));
     }
 
     @Test

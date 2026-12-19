@@ -35,26 +35,26 @@ public class BusinessRoleController {
     private final CurrentActorContextProvider actors;
 
     @PostMapping
-    @RequirePermission(action = "ROLE_MANAGEMENT", resourceType = "ROLE")
+    @RequirePermission(action = "MEMBER_ROLE_MANAGE,ROLE_MANAGEMENT", resourceType = "ROLE")
     public BusinessRolesResponse create(@Valid @RequestBody CreateBusinessRoleRequest request) {
         return writes.createBusinessRole(request, actors.current().merchantId());
     }
 
     @PutMapping("/{roleId}")
-    @RequirePermission(action = "ROLE_MANAGEMENT", resourceType = "ROLE", resourceIdParam = "roleId")
+    @RequirePermission(action = "MEMBER_ROLE_MANAGE,ROLE_MANAGEMENT", resourceType = "ROLE", resourceIdParam = "roleId")
     public BusinessRolesResponse update(@PathVariable String roleId, @Valid @RequestBody UpdateBusinessRoleRequest request) {
         return writes.updateBusinessRole(actors.current().merchantId(), roleId, request);
     }
 
     @PatchMapping("/{roleId}/status")
-    @RequirePermission(action = "ROLE_MANAGEMENT", resourceType = "ROLE", resourceIdParam = "roleId")
+    @RequirePermission(action = "MEMBER_ROLE_MANAGE,ROLE_MANAGEMENT", resourceType = "ROLE", resourceIdParam = "roleId")
     public BusinessRolesResponse changeStatus(@PathVariable String roleId, @RequestParam Long version,
             @RequestParam RoleStatus status, @RequestParam(required = false) String replacementRoleId) {
         return writes.changeStatus(roleId, version, status, replacementRoleId);
     }
 
     @GetMapping
-    @RequirePermission(action = "ROLE_DIRECTORY", resourceType = "ROLE")
+    @RequirePermission(action = "MEMBER_ROLE_READ,ROLE_DIRECTORY", resourceType = "ROLE")
     public Page<BusinessRolesResponse> search(@RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 100)));
@@ -72,7 +72,7 @@ public class BusinessRoleController {
     }
 
     @GetMapping("/{roleId}")
-    @RequirePermission(action = "ROLE_DIRECTORY", resourceType = "ROLE", resourceIdParam = "roleId")
+    @RequirePermission(action = "MEMBER_ROLE_READ,ROLE_DIRECTORY", resourceType = "ROLE", resourceIdParam = "roleId")
     public BusinessRolesResponse detail(@PathVariable String roleId) {
         return roles.detail(roleId);
     }

@@ -39,14 +39,17 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
             // không đổ toàn bộ permission nghiệp vụ cho System Portal.
             return List.of(PermissionScope.SYSTEM);
         }
+        // BUSINESS (họ MEMBER_*/MEMBER_ROLE_*) dùng chung mọi context nghiệp vụ,
+        // khớp RbacPolicy.isPermissionScopeAllowed; trần cấp theo classification.
         if ("GROUP".equals(memberScope)) {
-            return List.of(PermissionScope.GROUP, PermissionScope.MERCHANT, PermissionScope.STORE);
+            return List.of(PermissionScope.GROUP, PermissionScope.BUSINESS,
+                    PermissionScope.MERCHANT, PermissionScope.STORE);
         }
         if ("STORE".equals(memberScope)) {
-            return List.of(PermissionScope.STORE);
+            return List.of(PermissionScope.BUSINESS, PermissionScope.STORE);
         }
         if ("MERCHANT".equals(memberScope)) {
-            return List.of(PermissionScope.MERCHANT, PermissionScope.STORE);
+            return List.of(PermissionScope.BUSINESS, PermissionScope.MERCHANT, PermissionScope.STORE);
         }
         if ("BUSINESS".equals(memberScope)) {
             return List.of(PermissionScope.BUSINESS, PermissionScope.MERCHANT, PermissionScope.STORE);

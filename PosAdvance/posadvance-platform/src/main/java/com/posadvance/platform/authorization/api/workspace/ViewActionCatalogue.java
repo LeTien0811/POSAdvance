@@ -149,6 +149,9 @@ public final class ViewActionCatalogue {
         registerBusinessView("MEMBERSHIP_REQUEST_APPROVAL", "STAFF");
         registerBusinessView("ROLE_DIRECTORY", "ROLES");
         registerBusinessView("ROLE_MANAGEMENT", "ROLES");
+        // Commit 1 customer role: mã chuẩn mới song song mã cũ trong chuyển đổi.
+        registerBusinessView("MEMBER_ROLE_READ", "ROLES");
+        registerBusinessView("MEMBER_ROLE_MANAGE", "ROLES");
         registerBusinessView("ROLE_ASSIGNMENT", "ROLES");
         registerBusinessView("ROLE_AUDIT_READ", "ROLES");
 

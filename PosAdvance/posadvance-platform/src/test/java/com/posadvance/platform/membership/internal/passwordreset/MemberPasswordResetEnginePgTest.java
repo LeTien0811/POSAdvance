@@ -424,7 +424,8 @@ class MemberPasswordResetEnginePgTest {
                     Thread.currentThread().interrupt();
                     throw new IllegalStateException(e);
                 }
-                return new Result("me•••@example.test", false, true);
+                return new KeycloakPasswordResetPort.Result(
+                        "me•••@example.test", false, true);
             };
             var engine = engine(jdbc, txManager, port);
             try (var executor = Executors.newFixedThreadPool(2)) {

@@ -29,7 +29,7 @@ public interface CategoryRepository extends JpaRepository<Category, String>,
      // includeSystem/includeOwn do service suy từ ma trận + tab nguồn;
      // ownerMerchantId null khi GROUP chưa chọn Merchant con thì nhánh
      // riêng không khớp dòng nào.
-     @Query("""
+     @Query(value = """
                select c from Category c
                where (cast(:keyword as string) is null
                       or locate(cast(:keyword as string), lower(c.name)) > 0
@@ -75,7 +75,7 @@ public interface CategoryRepository extends JpaRepository<Category, String>,
      // từ khóa không thành wildcard; keyword đã trim + lower ở service.
      // Lọc status trước phân trang; chỉ Category SYSTEM, không bao giờ
      // trả Category riêng của Merchant.
-     @Query("""
+     @Query(value = """
                select c from Category c
                where c.initialCategory = true
                  and (cast(:status as string) is null or c.status = cast(:status as string))

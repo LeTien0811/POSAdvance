@@ -216,13 +216,24 @@ public class VatClassificationStore {
      * products.vat_classification (Dot 3A chua sua products).
      */
     public long countActiveDependencies(String code, String legacyEnumCode) {
-        Long count = jdbc.queryForObject("""
-                SELECT count(*) FROM product_schema.products
-                WHERE status = 'ACTIVE'
-                  AND (upper(vat_classification) = upper(?)
-                       OR (? IS NOT NULL
-                           AND upper(vat_classification) = upper(?)))
-                """, Long.class, code, legacyEnumCode, legacyEnumCode);
+        // Ma VAT moi (legacy_enum_code NULL, vd TESST) khong duoc truyen
+        // tham so null vao "? IS NOT NULL": PostgreSQL khong suy ra duoc
+        // kieu du lieu cua tham so va tra DB_500 khi doi trang thai.
+        // Dung SQL rieng theo co/khong co legacy, khong truyen null.
+        boolean hasLegacy = legacyEnumCode != null && !legacyEnumCode.isBlank()
+                && !legacyEnumCode.equalsIgnoreCase(code);
+        Long count = hasLegacy
+                ? jdbc.queryForObject("""
+                        SELECT count(*) FROM product_schema.products
+                        WHERE status = 'ACTIVE'
+                          AND (upper(vat_classification) = upper(?)
+                               OR upper(vat_classification) = upper(?))
+                        """, Long.class, code, legacyEnumCode)
+                : jdbc.queryForObject("""
+                        SELECT count(*) FROM product_schema.products
+                        WHERE status = 'ACTIVE'
+                          AND upper(vat_classification) = upper(?)
+                        """, Long.class, code);
         return count == null ? 0L : count;
     }
 

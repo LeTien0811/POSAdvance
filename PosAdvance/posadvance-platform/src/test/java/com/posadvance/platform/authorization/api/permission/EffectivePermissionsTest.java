@@ -29,6 +29,10 @@ class EffectivePermissionsTest {
         assertTrue(EffectivePermissions.satisfies(List.of("PRICING_MANAGE"), "PRICING_READ"));
         assertFalse(EffectivePermissions.satisfies(List.of("PRICING_READ"), "PRICING_MANAGE"));
         assertFalse(EffectivePermissions.satisfies(List.of("PRICE_MANAGEMENT"), "PRICING_READ"));
+        // Đợt 5 Commit 1 (V5_147): PROMOTION_MANAGE bao gồm PROMOTION_READ.
+        assertTrue(EffectivePermissions.satisfies(List.of("PROMOTION_MANAGE"), "PROMOTION_READ"));
+        assertFalse(EffectivePermissions.satisfies(List.of("PROMOTION_READ"), "PROMOTION_MANAGE"));
+        assertFalse(EffectivePermissions.satisfies(List.of("PROMOTION_MANAGEMENT"), "PROMOTION_READ"));
     }
 
     @Test

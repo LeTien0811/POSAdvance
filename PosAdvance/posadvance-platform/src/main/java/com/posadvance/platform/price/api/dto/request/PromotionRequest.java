@@ -45,4 +45,14 @@ public class PromotionRequest {
     private Integer priority = 0;
 
     private String stackingGroup;
+
+    /**
+     * Chương trình khuyến mãi tập trung (ngoại lệ trần giảm 50%):
+     * true bắt buộc kèm legalReference không rỗng (Đợt 5 Commit 1).
+     */
+    @Builder.Default
+    private Boolean concentratedProgram = false;
+
+    /** Căn cứ pháp lý của chương trình tập trung, tối đa 500 ký tự. */
+    private String legalReference;
 }

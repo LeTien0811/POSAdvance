@@ -15,6 +15,7 @@ public class PromotionItemResponse {
     private String id;
     private String promotionId;
     private String merchantProductId;
+    private String unitCode;
     private PromotionPricingMethod pricingMethod;
     private BigDecimal value;
     private BigDecimal minQuantity;

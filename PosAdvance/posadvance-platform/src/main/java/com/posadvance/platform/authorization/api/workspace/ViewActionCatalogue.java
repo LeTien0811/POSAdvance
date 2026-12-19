@@ -266,6 +266,9 @@ public final class ViewActionCatalogue {
         registerCanonicalView("PRODUCT_TEMPLATE_UPDATE", "PRODUCTS", "PRODUCT_TEMPLATE_MANAGEMENT");
         registerCanonicalView("PRODUCT_TEMPLATE_DELETE", "PRODUCTS", "PRODUCT_TEMPLATE_MANAGEMENT");
         registerCanonicalView("PROMOTION_READ", "PRICING", "PROMOTION_CATALOG");
+        // Dot 5 Commit 1 (V5_147): PROMOTION_MANAGE sinh cung View legacy.
+        registerCanonicalView("PROMOTION_MANAGE", "PRICING", "PROMOTION_MANAGEMENT");
+        registerCanonicalView("PROMOTION_MANAGE", "PRICING", "PROMOTION_CATALOG");
         registerCanonicalView("PROMOTION_CREATE", "PRICING", "PROMOTION_MANAGEMENT");
         registerCanonicalView("PROMOTION_UPDATE", "PRICING", "PROMOTION_MANAGEMENT");
         registerCanonicalView("PROMOTION_DELETE", "PRICING", "PROMOTION_MANAGEMENT");

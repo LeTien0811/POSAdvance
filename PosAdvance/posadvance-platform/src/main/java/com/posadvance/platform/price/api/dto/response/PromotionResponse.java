@@ -39,4 +39,6 @@ public class PromotionResponse {
     private Integer priority = 0;
 
     private String stackingGroup;
+    private boolean concentratedProgram;
+    private String legalReference;
 }

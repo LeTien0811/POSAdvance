@@ -13,7 +13,6 @@ import com.posadvance.platform.price.internal.enums.PromotionStatus;
 import com.posadvance.platform.price.internal.repository.PromotionClaimRepository;
 import com.posadvance.platform.price.internal.repository.PromotionRepository;
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 
@@ -25,8 +24,8 @@ class PromotionClaimApiTest {
 
     private PromotionClaimService svc() {
         promotion.setStatus(PromotionStatus.PUBLISHED);
-        promotion.setStartsAt(LocalDateTime.now().minusDays(1));
-        promotion.setEndsAt(LocalDateTime.now().plusDays(1));
+        promotion.setStartsAt(java.time.Instant.now().minus(1, java.time.temporal.ChronoUnit.DAYS));
+        promotion.setEndsAt(java.time.Instant.now().plus(1, java.time.temporal.ChronoUnit.DAYS));
         promotion.setBudgetAmount(new BigDecimal("100000"));
         promotion.setBudgetClaimedAmount(BigDecimal.ZERO);
         var promotions = mock(PromotionRepository.class);

@@ -11,7 +11,7 @@ import com.posadvance.platform.price.internal.entity.Promotion;
 import com.posadvance.platform.price.internal.enums.PromotionScopeType;
 import com.posadvance.platform.price.internal.enums.PromotionStatus;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -29,7 +29,7 @@ public interface PromotionRepository extends JpaRepository<Promotion, String> {
             + "AND p.startsAt <= :now AND :now < p.endsAt")
     List<Promotion> findActivePromotions(
             @Param("merchantId") String merchantId,
-            @Param("now") LocalDateTime now);
+            @Param("now") Instant now);
 
     @Query("SELECT p FROM Promotion p WHERE p.merchantId = :merchantId "
             + "AND p.status = com.posadvance.platform.price.internal.enums.PromotionStatus.PUBLISHED "
@@ -37,8 +37,8 @@ public interface PromotionRepository extends JpaRepository<Promotion, String> {
             + "AND (p.startsAt < :endsAt AND :startsAt < p.endsAt)")
     List<Promotion> findOverlappingPublished(
             @Param("merchantId") String merchantId,
-            @Param("startsAt") LocalDateTime startsAt,
-            @Param("endsAt") LocalDateTime endsAt,
+            @Param("startsAt") Instant startsAt,
+            @Param("endsAt") Instant endsAt,
             @Param("excludeId") String excludeId);
 
     @Query("SELECT p FROM Promotion p WHERE p.merchantId = :merchantId "

@@ -16,7 +16,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.LocalDateTime;
 import java.util.Comparator;
 
 /**
@@ -103,7 +102,7 @@ public class PromotionClaimService implements PromotionClaimApi {
             return view(existing.get());
         }
         Promotion promotion = lockPromotion(merchantId, promotionId);
-        LocalDateTime now = LocalDateTime.now();
+        java.time.Instant now = java.time.Instant.now();
         if (promotion.getStatus() != PromotionStatus.PUBLISHED
                 || now.isBefore(promotion.getStartsAt()) || !now.isBefore(promotion.getEndsAt())) {
             throw new BusinessException("PROMOTION_NOT_ACTIVE", HttpStatus.CONFLICT);

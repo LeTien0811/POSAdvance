@@ -28,6 +28,14 @@ public class OrderItem implements Persistable<UUID> {
     @Column(name="base_unit_price",precision=19,scale=4,updatable=false) private java.math.BigDecimal baseUnitPrice;
     @Column(name="line_discount_total",precision=19,scale=4,updatable=false) private java.math.BigDecimal lineDiscountTotal;
     @Column(name="promotion_snapshot",columnDefinition="TEXT",updatable=false) private String promotionSnapshot;
+    // Snapshot khuyến mãi Đợt 5 Commit 1 (V5_147, Mục 10.4): đơn vị áp
+    // dụng, giảm danh nghĩa/thực áp, cờ chạm trần pháp lý 50% và cờ
+    // chương trình tập trung. Nullable: đơn cũ giữ NULL, không suy diễn.
+    @Column(name="promotion_unit_code",length=32,updatable=false) private String promotionUnitCode;
+    @Column(name="promotion_nominal_discount",precision=19,scale=4,updatable=false) private java.math.BigDecimal promotionNominalDiscount;
+    @Column(name="promotion_applied_discount",precision=19,scale=4,updatable=false) private java.math.BigDecimal promotionAppliedDiscount;
+    @Column(name="promotion_capped_by_legal_limit",updatable=false) private Boolean promotionCappedByLegalLimit;
+    @Column(name="promotion_concentrated_program",updatable=false) private Boolean promotionConcentratedProgram;
     @Id
     private UUID id;
 

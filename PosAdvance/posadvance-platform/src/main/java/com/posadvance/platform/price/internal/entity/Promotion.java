@@ -9,20 +9,27 @@ import com.posadvance.platform.price.internal.enums.PromotionConflictPolicy;
 import com.posadvance.platform.price.internal.enums.PromotionScopeType;
 import com.posadvance.platform.price.internal.enums.PromotionStatus;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 @Entity
 @Table(name = "promotions", schema = "catalog_schema", indexes = {
         @Index(name = "idx_promotions_merchant_status", columnList = "merchant_id, status"),
-        @Index(name = "idx_promotions_time", columnList = "starts_at, ends_at")
+        @Index(name = "idx_promotions_merchant_status_time",
+                columnList = "merchant_id, status, starts_at_tz, ends_at_tz")
 })
 @Getter
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-// Chương trình khuyến mãi (Promotion) - Step 2 V2
+// Chương trình khuyến mãi (Promotion) - Step 2 V2,
+// chuẩn hóa Đợt 5 Commit 1 (V5_147): Instant/TIMESTAMPTZ canonical.
 public class Promotion {
+
+    /** Múi giờ dữ liệu khuyến mãi cũ (quyết định Owner Đợt 5). */
+    public static final ZoneId PROMOTION_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -43,11 +50,32 @@ public class Promotion {
     @Column(name = "scope_type", nullable = false, length = 32)
     private PromotionScopeType scopeType = PromotionScopeType.MERCHANT;
 
-    @Column(name = "starts_at", nullable = false)
-    private LocalDateTime startsAt;
+    /**
+     * Mốc bắt đầu canonical (Đợt 5 Commit 1): Instant trên cột
+     * TIMESTAMPTZ {@code starts_at_tz} (V5_147 backfill từ giờ tường
+     * Asia/Ho_Chi_Minh, gate NOT NULL khi dữ liệu sạch). Cột cũ
+     * {@code starts_at} giữ ở DB tới commit dọn nhưng entity không
+     * dual-write cột cũ. Khoảng hiệu lực nửa mở {@code [startsAt, endsAt)}.
+     */
+    @Column(name = "starts_at_tz")
+    private Instant startsAt;
 
-    @Column(name = "ends_at", nullable = false)
-    private LocalDateTime endsAt;
+    /** Mốc kết thúc canonical, xem {@link #startsAt}. */
+    @Column(name = "ends_at_tz")
+    private Instant endsAt;
+
+    /**
+     * Chương trình khuyến mãi tập trung (ngoại lệ trần giảm 50%,
+     * Nghị định 81): true bắt buộc kèm {@link #legalReference},
+     * DB CHECK ck_promotions_concentrated_legal (V5_147).
+     */
+    @Builder.Default
+    @Column(name = "concentrated_program", nullable = false)
+    private boolean concentratedProgram = false;
+
+    /** Căn cứ pháp lý của chương trình tập trung, tối đa 500 ký tự. */
+    @Column(name = "legal_reference", length = 500)
+    private String legalReference;
 
     @Builder.Default
     @Enumerated(EnumType.STRING)
@@ -91,4 +119,24 @@ public class Promotion {
 
     @Column(name = "stacking_group", length = 64)
     private String stackingGroup;
+
+    // --- Chuyển đổi biên DTO legacy (giờ tường Asia/Ho_Chi_Minh) ---
+
+    /** Giờ tường Asia/Ho_Chi_Minh của mốc bắt đầu (DTO hiện hữu). */
+    public LocalDateTime startsAtLocal() {
+        return toLocal(startsAt);
+    }
+
+    /** Giờ tường Asia/Ho_Chi_Minh của mốc kết thúc (DTO hiện hữu). */
+    public LocalDateTime endsAtLocal() {
+        return toLocal(endsAt);
+    }
+
+    public static Instant toInstant(LocalDateTime local) {
+        return local == null ? null : local.atZone(PROMOTION_ZONE).toInstant();
+    }
+
+    public static LocalDateTime toLocal(Instant instant) {
+        return instant == null ? null : LocalDateTime.ofInstant(instant, PROMOTION_ZONE);
+    }
 }

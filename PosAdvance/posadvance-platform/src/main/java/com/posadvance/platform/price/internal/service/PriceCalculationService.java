@@ -491,7 +491,8 @@ public class PriceCalculationService {
             Collection<String> productIds, LocalDateTime now) {
         if (productIds == null || productIds.isEmpty()) return Collections.emptyMap();
         Map<String, Promotion> promos = new HashMap<>();
-        for (Promotion p : promotionRepository.findActivePromotions(merchantId, now)) {
+        for (Promotion p : promotionRepository.findActivePromotions(
+                merchantId, Promotion.toInstant(now))) {
             if (p.getScopeType() == PromotionScopeType.MERCHANT
                     || (storeId != null && promotionStoreRepository.existsByPromotionIdAndStoreId(p.getId(), storeId))) {
                 promos.put(p.getId(), p);

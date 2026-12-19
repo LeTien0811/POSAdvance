@@ -18,6 +18,13 @@ public class PromotionItemRequest {
     @NotBlank(message = "Mã sản phẩm Merchant (merchantProductId) không được để trống")
     private String merchantProductId;
 
+    /**
+     * Đơn vị bán áp dụng (Đợt 5): null/rỗng = đơn vị cơ sở của sản
+     * phẩm, service phân giải qua ProductCatalogQueryApi; truyền
+     * tường minh phải là đơn vị đang gắn trên sản phẩm.
+     */
+    private String unitCode;
+
     @NotNull(message = "Phương thức tính giá khuyến mãi (pricingMethod) không được để trống")
     private PromotionPricingMethod pricingMethod;
 

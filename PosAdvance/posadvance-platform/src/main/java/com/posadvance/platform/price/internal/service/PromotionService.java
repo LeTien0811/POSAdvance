@@ -59,6 +59,7 @@ public class PromotionService {
     }
 
     private final PricingTargetAccess pricingAccess;
+    private final PricingUnitResolver pricingUnitResolver;
     @org.springframework.beans.factory.annotation.Value("${posadvance.pricing.stacking-enabled:false}")
     private boolean stackingEnabled;
 
@@ -97,8 +98,10 @@ public class PromotionService {
                 .conflictPolicy(requestPolicy(request))
                 .priority(Objects.requireNonNullElse(request.getPriority(), 0))
                 .stackingGroup(normalizeGroup(request.getStackingGroup()))
-                .startsAt(request.getStartsAt())
-                .endsAt(request.getEndsAt())
+                .startsAt(Promotion.toInstant(request.getStartsAt()))
+                .endsAt(Promotion.toInstant(request.getEndsAt()))
+                .concentratedProgram(Boolean.TRUE.equals(request.getConcentratedProgram()))
+                .legalReference(normalizeLegalReference(request))
                 .status(PromotionStatus.DRAFT)
                 .createdByMembershipId(membershipId)
                 .updatedByMembershipId(membershipId)
@@ -126,6 +129,9 @@ public class PromotionService {
                 PromotionItem pi = PromotionItem.builder()
                         .promotionId(saved.getId())
                         .merchantProductId(itemReq.getMerchantProductId())
+                        .unitCode(pricingUnitResolver.resolveUnitCode(
+                                merchantId, itemReq.getMerchantProductId(),
+                                itemReq.getUnitCode(), null))
                         .pricingMethod(itemReq.getPricingMethod())
                         .value(itemReq.getValue())
                         .minQuantity(itemReq.getMinQuantity() != null ? itemReq.getMinQuantity() : java.math.BigDecimal.ONE)
@@ -152,8 +158,8 @@ public class PromotionService {
         }
         validateRequest(request, merchantId);
 
-        LocalDateTime startsAt = request.getStartsAt() != null ? request.getStartsAt() : promo.getStartsAt();
-        LocalDateTime endsAt = request.getEndsAt() != null ? request.getEndsAt() : promo.getEndsAt();
+        LocalDateTime startsAt = request.getStartsAt() != null ? request.getStartsAt() : promo.startsAtLocal();
+        LocalDateTime endsAt = request.getEndsAt() != null ? request.getEndsAt() : promo.endsAtLocal();
 
         if (!startsAt.isBefore(endsAt)) {
             throw new BusinessException("Thời điểm bắt đầu (startsAt) phải trước thời điểm kết thúc (endsAt)", HttpStatus.BAD_REQUEST);
@@ -165,8 +171,10 @@ public class PromotionService {
         promo.setConflictPolicy(requestPolicy(request));
         promo.setPriority(Objects.requireNonNullElse(request.getPriority(), 0));
         promo.setStackingGroup(normalizeGroup(request.getStackingGroup()));
-        promo.setStartsAt(startsAt);
-        promo.setEndsAt(endsAt);
+        promo.setStartsAt(Promotion.toInstant(startsAt));
+        promo.setEndsAt(Promotion.toInstant(endsAt));
+        promo.setConcentratedProgram(Boolean.TRUE.equals(request.getConcentratedProgram()));
+        promo.setLegalReference(normalizeLegalReference(request));
         promo.setUpdatedByMembershipId(membershipId);
 
         Promotion saved = promotionRepository.save(promo);
@@ -191,6 +199,9 @@ public class PromotionService {
                 promotionItemRepository.save(PromotionItem.builder()
                         .promotionId(saved.getId())
                         .merchantProductId(itemReq.getMerchantProductId())
+                        .unitCode(pricingUnitResolver.resolveUnitCode(
+                                merchantId, itemReq.getMerchantProductId(),
+                                itemReq.getUnitCode(), null))
                         .pricingMethod(itemReq.getPricingMethod())
                         .value(itemReq.getValue())
                         .minQuantity(itemReq.getMinQuantity() != null ? itemReq.getMinQuantity() : java.math.BigDecimal.ONE)
@@ -326,6 +337,27 @@ public class PromotionService {
         }
     }
 
+    /**
+     * Chuẩn hóa căn cứ pháp lý chương trình tập trung (Đợt 5
+     * Commit 1): concentratedProgram=true bắt buộc legalReference
+     * 1..500 sau trim, khớp DB CHECK ck_promotions_concentrated_legal;
+     * không tập trung thì legalReference rỗng thành null.
+     */
+    private static String normalizeLegalReference(PromotionRequest request) {
+        String legal = request.getLegalReference() == null
+                ? null : request.getLegalReference().trim();
+        if (legal != null && legal.isEmpty()) {
+            legal = null;
+        }
+        if (legal != null && legal.length() > 500) {
+            throw new BusinessException("PROMOTION_LEGAL_REFERENCE_INVALID", HttpStatus.BAD_REQUEST);
+        }
+        if (Boolean.TRUE.equals(request.getConcentratedProgram()) && legal == null) {
+            throw new BusinessException("PROMOTION_LEGAL_REFERENCE_REQUIRED", HttpStatus.BAD_REQUEST);
+        }
+        return legal;
+    }
+
     private void validateRequest(PromotionRequest request, String merchantId) {
         if (request == null || request.getName() == null || request.getName().isBlank()
                 || request.getName().trim().length() > 160 || request.getScopeType() == null
@@ -350,9 +382,12 @@ public class PromotionService {
                 || (policy == PromotionConflictPolicy.STACKING && (group == null || group.length() > 64))
                 || (policy != PromotionConflictPolicy.STACKING && group != null))
             throw new BusinessException("PROMOTION_INVALID_POLICY", HttpStatus.BAD_REQUEST);
+        normalizeLegalReference(request);
         Set<String> ids = new HashSet<>();
         for (PromotionItemRequest item : request.getItems()) {
-            if (item == null || item.getMerchantProductId() == null || !ids.add(item.getMerchantProductId())
+            if (item == null || item.getMerchantProductId() == null
+                    || !ids.add(item.getMerchantProductId() + "|"
+                            + PricingUnitResolver.normalize(item.getUnitCode()))
                     || !productApi().existsProduct(merchantId, item.getMerchantProductId())) {
                 throw new BusinessException("PROMOTION_INVALID_PRODUCT", HttpStatus.BAD_REQUEST);
             }
@@ -404,7 +439,7 @@ public class PromotionService {
                 if (productOverlap && PromotionSelection.policy(promo) != PromotionSelection.policy(other)) {
                     throw new BusinessException(
                             String.format("PROMOTION_TIME_CONFLICT: Khuyến mãi trùng sản phẩm và thời gian với chương trình đã xuất bản: '%s' (ID: %s) [%s - %s)",
-                                    other.getName(), other.getId(), other.getStartsAt(), other.getEndsAt()),
+                                    other.getName(), other.getId(), other.startsAtLocal(), other.endsAtLocal()),
                             HttpStatus.CONFLICT);
                 }
             }
@@ -425,8 +460,10 @@ public class PromotionService {
                 .conflictPolicy(PromotionSelection.policy(p))
                 .priority(Objects.requireNonNullElse(p.getPriority(), 0))
                 .stackingGroup(p.getStackingGroup())
-                .startsAt(p.getStartsAt())
-                .endsAt(p.getEndsAt())
+                .startsAt(p.startsAtLocal())
+                .endsAt(p.endsAtLocal())
+                .concentratedProgram(p.isConcentratedProgram())
+                .legalReference(p.getLegalReference())
                 .status(p.getStatus())
                 .storeIds(storeIds)
                 .items(itemResponses)
@@ -443,6 +480,7 @@ public class PromotionService {
                 .id(item.getId())
                 .promotionId(item.getPromotionId())
                 .merchantProductId(item.getMerchantProductId())
+                .unitCode(item.getUnitCode())
                 .pricingMethod(item.getPricingMethod())
                 .value(item.getValue())
                 .minQuantity(item.getMinQuantity())

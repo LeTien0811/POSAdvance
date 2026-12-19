@@ -10,7 +10,11 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "promotion_items", schema = "catalog_schema", uniqueConstraints = {
-        @UniqueConstraint(columnNames = { "promotion_id", "merchant_product_id" })
+        @UniqueConstraint(name = "uk_promotion_item_product_unit",
+                columnNames = { "promotion_id", "merchant_product_id", "unit_code" })
+}, indexes = {
+        @Index(name = "idx_promotion_items_product_unit",
+                columnList = "merchant_product_id, unit_code")
 })
 @Getter
 @Setter
@@ -28,8 +32,22 @@ public class PromotionItem {
     @Column(name = "promotion_id", nullable = false)
     private String promotionId;
 
+    /**
+     * Khóa sản phẩm: caller hiện hữu truyền products.product_id
+     * (ProductApi.existsProduct(merchantId, productId)), giữ tên cột
+     * legacy tới commit dọn. Kiểu varchar(255).
+     */
     @Column(name = "merchant_product_id", nullable = false)
     private String merchantProductId;
+
+    /**
+     * Đơn vị bán áp dụng khuyến mãi (Đợt 5 Commit 1, V5_147):
+     * bắt buộc theo quyết định Owner, cấm wildcard NULL; dòng cũ
+     * backfill đơn vị cơ sở, NOT NULL gate dữ liệu bẩn ở DB nên
+     * entity không ép nullable=false.
+     */
+    @Column(name = "unit_code", length = 32)
+    private String unitCode;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "pricing_method", nullable = false, length = 32)

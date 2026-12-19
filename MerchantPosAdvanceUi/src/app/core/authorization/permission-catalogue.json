@@ -570,6 +570,11 @@
     "status": "ACTIVE"
   },
   {
+    "code": "PROMOTION_MANAGE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
     "code": "PROMOTION_MANAGEMENT",
     "domain": "CUSTOMER",
     "status": "ACTIVE"

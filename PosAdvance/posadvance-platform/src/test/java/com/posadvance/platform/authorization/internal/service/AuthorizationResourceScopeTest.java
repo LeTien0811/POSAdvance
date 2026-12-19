@@ -72,6 +72,8 @@ class AuthorizationResourceScopeTest {
                 PermissionsResponse.builder().code("SUPPLIER_DIRECTORY")
                         .permissionScope(PermissionScope.MERCHANT).status("ACTIVE").build(),
                 PermissionsResponse.builder().code("CUSTOMER_DIRECTORY")
+                        .permissionScope(PermissionScope.MERCHANT).status("ACTIVE").build(),
+                PermissionsResponse.builder().code("UOM_READ")
                         .permissionScope(PermissionScope.MERCHANT).status("ACTIVE").build()));
     }
 
@@ -127,6 +129,19 @@ class AuthorizationResourceScopeTest {
         var decision = authorization.author(
                 "GROUP_MANAGEMENT", "ROLE", null, null, "subject-1");
         assertTrue(decision.isAllowed());
+    }
+
+    @Test
+    void uomResourceTypeIsAuthorizedByPermissionNotResourceScope() {
+        // Hoi quy Dot 3A: MerchantUnitController dung resourceType UOM;
+        // thieu trong KNOWN_NON_ORGANIZATION_RESOURCE_TYPES thi moi request
+        // /units/manage bi RESOURCE_SCOPE_DENIED du GROUP_OWNER da co grant.
+        assertTrue(authorization.author(
+                "UOM_READ", "UOM", null, null, "subject-1").isAllowed());
+        var denied = authorization.author(
+                "UOM_MANAGE", "UOM", null, null, "subject-1");
+        assertFalse(denied.isAllowed());
+        assertEquals("PERMISSION_DENIED", denied.reason());
     }
 
     @Test

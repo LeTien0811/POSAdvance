@@ -42,7 +42,7 @@ public class AuthorizationApiImpl implements AuthorizationApi {
      * Type ngoài danh sách bị từ chối fail-closed thay vì mặc định cho qua.
      */
     private static final Set<String> KNOWN_NON_ORGANIZATION_RESOURCE_TYPES = Set.of(
-            "CATEGORY", "PRODUCT", "STORE_PRODUCT", "PRICE", "PROMOTION", "INVENTORY",
+            "CATEGORY", "PRODUCT", "STORE_PRODUCT", "PRICE", "PROMOTION", "INVENTORY", "UOM",
             "LOT", "ORDER", "SALES_RETURN", "SALES_REFUND", "FINANCE", "POLICY",
             "ROLE", "PERMISSION", "MEMBERSHIP", "CUSTOMER", "SUPPLIER",
             "MAIL_TEMPLATE", "MAIL_DELIVERY", "SYSTEM", "MACHINE");

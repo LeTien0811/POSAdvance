@@ -398,6 +398,9 @@ public class CustomerProductService {
         String name = requireName(request.name());
         String categoryId = requireCategoryId(request.categoryId());
         String sku = trimToNull(request.sku());
+        if (sku == null) {
+            sku = generateSku(ctx.merchantId());
+        }
         String barcode = trimToNull(request.barcode());
         validateSkuBarcode(sku, barcode);
         ProductKind kind = resolveKind(ctx.merchantId(), request.productKind(),
@@ -459,6 +462,9 @@ public class CustomerProductService {
         }
         categoryId = requireCategoryId(categoryId);
         String sku = trimToNull(request.sku());
+        if (sku == null) {
+            sku = generateSku(ctx.merchantId());
+        }
         String barcode = trimToNull(request.barcode());
         validateSkuBarcode(sku, barcode);
         // Pre-fill UOM/VAT/kind tu mau neu da khai; thieu bat Merchant khai du.
@@ -1513,14 +1519,25 @@ public class CustomerProductService {
             Boolean trackInventory) {
         var capability = capabilityService.resolveForMerchant(merchantId);
         if (!capability.configured()) {
-            throw err("BUSINESS_CAPABILITY_UNCONFIGURED", HttpStatus.CONFLICT);
+            throw new BusinessException("BUSINESS_CAPABILITY_UNCONFIGURED",
+                    HttpStatus.CONFLICT,
+                    "Chuỗi Kinh Doanh chưa cấu hình hoạt động kinh doanh "
+                            + "bán Hàng hóa hoặc cung cấp Dịch vụ. Bổ sung "
+                            + "hoạt động kinh doanh rồi thử lại.");
         }
         ProductKind kind = requested != null ? requested : capability.defaultKind();
         if (kind == null) {
             throw err("PRODUCT_KIND_REQUIRED", HttpStatus.BAD_REQUEST);
         }
         if (!capability.supports(kind)) {
-            throw err("PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY", HttpStatus.BAD_REQUEST);
+            throw new BusinessException(
+                    "PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY",
+                    HttpStatus.BAD_REQUEST,
+                    "Chuỗi Kinh Doanh đang cấu hình hoạt động "
+                            + capability.activityGroupCodes()
+                            + " nên chưa được tạo loại sản phẩm " + kind
+                            + ". Bổ sung hoạt động kinh doanh tương ứng "
+                            + "(bán Hàng hóa hoặc cung cấp Dịch vụ) rồi thử lại.");
         }
         if (kind == ProductKind.SERVICE && Boolean.TRUE.equals(trackInventory)) {
             throw err("SERVICE_INVENTORY_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
@@ -1542,6 +1559,19 @@ public class CustomerProductService {
         if ("SERVICE".equals(product.getProductKind())) {
             throw err("PRODUCT_SERVICE_MULTI_UNIT_NOT_ALLOWED", HttpStatus.CONFLICT);
         }
+    }
+
+    /** SKU de trong thi he thong tu sinh duy nhat trong Chuoi. */
+    private String generateSku(String merchantId) {
+        for (int attempt = 0; attempt < 20; attempt++) {
+            String candidate = "SP-" + UUID.randomUUID().toString()
+                    .replace("-", "").substring(0, 10)
+                    .toUpperCase(Locale.ROOT);
+            if (!assignments.existsSkuIgnoreCase(merchantId, candidate, null)) {
+                return candidate;
+            }
+        }
+        throw err("PRODUCT_SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
     }
 
     private void requireSkuBarcodeFree(String merchantId, String sku, String barcode,

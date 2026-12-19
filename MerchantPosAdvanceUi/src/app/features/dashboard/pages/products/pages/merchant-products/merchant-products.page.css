@@ -39,3 +39,8 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .unit-head { font-size:.78rem; font-weight:600; color:var(--text-muted,var(--color-text-secondary)); }
 .unit-row { border-top:1px solid var(--border-subtle,var(--color-border-subtle)); padding-top:.5rem; }
 a.btn-md { text-decoration:none; display:inline-flex; align-items:center; }
+
+.context-banner { background:color-mix(in srgb, var(--color-brand-primary) 10%, transparent); border:1px solid var(--color-brand-primary); border-left:4px solid var(--color-brand-primary); border-radius:.5rem; font-weight:600; }
+.field-with-action { display:flex; gap:.5rem; align-items:center; }
+.field-with-action input { flex:1; min-width:0; }
+.field-with-action button { flex:none; white-space:nowrap; }

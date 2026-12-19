@@ -76,7 +76,13 @@ public interface BusinessRoleQueryApi {
      */
     List<HistoricalRoleSummary> ownHistoricalRoles(String domain, String assignmentId);
 
-    Page<BusinessRolesResponse> search(Pageable page, String merchantId, String keyword);
+    /**
+     * Danh sách role Customer theo WorkingContext của actor; lọc
+     * source (ALL|SYSTEM_TEMPLATE|ORGANIZATION), roleScope, status và
+     * keyword nguyên văn trước phân trang.
+     */
+    Page<BusinessRolesResponse> search(Pageable page, String keyword, String source,
+            String roleScope, String status);
 
     /** Catalogue role cấp hệ thống (System Portal), lọc theo cấp ADMIN/CUSTOMER. */
     Page<BusinessRolesResponse> searchSystemCatalogue(Pageable page, String level, String keyword);

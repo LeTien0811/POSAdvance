@@ -166,6 +166,15 @@ public class GroupCapabilityLifecycle implements GroupCapabilityApi {
         return selected && enabled && readiness && groupActive;
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Set<Capability> selectedCapabilities(String groupId) {
+        if (groupId == null || groupId.isBlank()) {
+            return java.util.Set.of();
+        }
+        return java.util.Set.copyOf(persistence.selected(groupId));
+    }
+
     boolean selected(String groupId, Capability capability) {
         return persistence.selected(groupId, capability);
     }

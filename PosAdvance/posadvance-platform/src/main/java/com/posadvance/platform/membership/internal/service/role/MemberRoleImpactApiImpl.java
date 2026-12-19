@@ -1,7 +1,11 @@
 package com.posadvance.platform.membership.internal.service.role;
 
 import com.posadvance.platform.membership.api.memberRole.MemberRoleImpactApi;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,6 +56,56 @@ class MemberRoleImpactApiImpl implements MemberRoleImpactApi {
                 """, (row, index) -> new WorkingRoleUse(row.getString(1), row.getString(2)), roleId);
     }
 
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, Long> countHoldersInSpaces(Collection<String> roleIds, Collection<String> groupIds,
+            Collection<String> merchantIds, Collection<String> storeIds) {
+        List<String> roles = distinct(roleIds);
+        List<String> groups = distinct(groupIds);
+        List<String> merchants = distinct(merchantIds);
+        List<String> stores = distinct(storeIds);
+        if (roles.isEmpty() || (groups.isEmpty() && merchants.isEmpty() && stores.isEmpty())) {
+            return Map.of();
+        }
+        List<Object> args = new ArrayList<>(roles);
+        List<String> spaces = new ArrayList<>();
+        if (!groups.isEmpty()) {
+            spaces.add("(working_scope = 'GROUP' AND working_space_id IN (" + placeholders(groups) + "))");
+            args.addAll(groups);
+        }
+        if (!merchants.isEmpty()) {
+            spaces.add("(working_scope = 'MERCHANT' AND working_space_id IN (" + placeholders(merchants) + "))");
+            args.addAll(merchants);
+        }
+        if (!stores.isEmpty()) {
+            spaces.add("(working_scope = 'STORE' AND working_space_id IN (" + placeholders(stores) + "))");
+            args.addAll(stores);
+        }
+        Map<String, Long> result = new HashMap<>();
+        jdbc.query("""
+                SELECT role_id, count(*) AS holders
+                FROM membership_schema.member_working_context
+                WHERE role_id IN (%s) AND working_status IN ('PENDING', 'WORKING')
+                  AND (%s)
+                GROUP BY role_id
+                """.formatted(placeholders(roles), String.join(" OR ", spaces)),
+                row -> {
+                    result.put(row.getString("role_id"), row.getLong("holders"));
+                }, args.toArray());
+        return Map.copyOf(result);
+    }
+
+    private List<String> distinct(Collection<String> values) {
+        if (values == null) {
+            return List.of();
+        }
+        return values.stream().filter(value -> value != null && !value.isBlank()).distinct().toList();
+    }
+
+    private String placeholders(Collection<String> values) {
+        return String.join(",", java.util.Collections.nCopies(values.size(), "?"));
+    }
 
     @Override
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)

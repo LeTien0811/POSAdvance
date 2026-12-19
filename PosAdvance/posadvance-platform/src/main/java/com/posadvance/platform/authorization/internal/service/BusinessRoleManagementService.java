@@ -73,6 +73,7 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
     private final GroupWriteApi groupWriter;
     private final OrganizationBranchApi branches;
     private final GroupCapabilityApi capabilities;
+    private final CustomerRoleVisibility visibility;
 
     @Value("${app.authorization.group-owner-role-code:}")
     private String groupOwnerRoleCode;
@@ -324,6 +325,9 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         BusinessRoles role = roles.lockById(id)
                 .orElseThrow(() -> new BusinessException("ROLE_NOT_FOUND", HttpStatus.NOT_FOUND));
         entityManager.refresh(role, LockModeType.PESSIMISTIC_WRITE);
+        // Anti-enumeration dùng chung với luồng đọc: ngoài nhánh là 404,
+        // nhìn thấy được nhưng bị cấm mới 403/409 ở các kiểm tra dưới.
+        visibility.requireVisible(visibility.resolve(actor), role);
         if (role.isInitialRole()) {
             throw new BusinessException("SYSTEM_ROLE_COPY_REQUIRED", HttpStatus.CONFLICT);
         }
@@ -399,6 +403,9 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         }
         BusinessRoles observed = roles.findById(required(roleId, "ROLE_ID_REQUIRED"))
                 .orElseThrow(() -> new BusinessException("ROLE_NOT_FOUND", HttpStatus.NOT_FOUND));
+        // Role nguồn/đích ngoài nhánh WorkingContext: 404 như luồng đọc,
+        // không lộ tồn tại qua khác biệt 403/409 của nhánh sao chép.
+        visibility.requireVisible(visibility.resolve(actor), observed);
         if (observed.isInitialRole() || permissionSetChanged(observed.getRoleId(), request)) {
             return copyRole(observed.getRoleId(), request, actor);
         }
@@ -460,6 +467,7 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
             BusinessRoles template = roles.lockById(roleId)
                     .orElseThrow(() -> new BusinessException("ROLE_NOT_FOUND", HttpStatus.NOT_FOUND));
             entityManager.refresh(template, LockModeType.PESSIMISTIC_WRITE);
+            visibility.requireVisible(visibility.resolve(actor), template);
             if (!"ACTIVE".equals(template.getStatus())
                     || !Objects.equals(template.getVersion(), request.getVersion())) {
                 throw new BusinessException("ROLE_VERSION_CONFLICT", HttpStatus.CONFLICT);
@@ -615,6 +623,27 @@ public class BusinessRoleManagementService implements BusinessRoleWriteApi {
         }
         if (preflight == null || !preflight.isAllowed() || !Objects.equals(observedActor.membershipId(), preflight.membershipId())) {
             throw new BusinessException("ROLE_MANAGEMENT_DENIED", HttpStatus.FORBIDDEN);
+        }
+        // Anti-enumeration cho role đích và role thay thế, cùng quy tắc
+        // luồng đọc: ngoài nhánh 404, nhìn thấy được nhưng không dùng làm
+        // thay thế được 403. Kiểm tra ghi còn lại giữ nguyên trong fence.
+        var context = visibility.resolve(observedActor);
+        BusinessRoles target = visibility.requireVisible(context,
+                roles.findById(id).orElseThrow(visibility::notFound));
+        if (replacementRoleId != null) {
+            BusinessRoles replacement = visibility.requireVisible(context,
+                    roles.findById(replacementRoleId.trim()).orElseThrow(visibility::notFound));
+            boolean protectedReplacement;
+            try {
+                roleCode(replacement.getCode());
+                protectedReplacement = false;
+            } catch (BusinessException ex) {
+                protectedReplacement = true;
+            }
+            if (!"ACTIVE".equals(replacement.getStatus()) || protectedReplacement
+                    || !Objects.equals(replacement.getRoleScope(), target.getRoleScope())) {
+                throw new BusinessException("ROLE_REPLACEMENT_INVALID", HttpStatus.FORBIDDEN);
+            }
         }
         return identityFence.withinUsers(List.copyOf(subjects), () -> {
             // All target branches must be locked before any membership or Role authorization lock.

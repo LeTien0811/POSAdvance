@@ -1,6 +1,8 @@
 package com.posadvance.platform.membership.api.memberRole;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Nội bộ: caller phải xác minh quyền quản lý Role và giữ identity fence
@@ -19,6 +21,15 @@ public interface MemberRoleImpactApi {
     record WorkingRoleUse(String workingId, String subject) {}
 
     List<WorkingRoleUse> currentWorkingRoleUses(String roleId);
+
+    /**
+     * Đếm người đang giữ từng role (working PENDING/WORKING), chỉ trong các
+     * không gian caller đã xác minh thuộc nhánh WorkingContext của actor:
+     * không lộ holder ở Merchant/Store khác dùng chung role pool. Tập rỗng
+     * ở mọi chiều trả map rỗng, không sinh IN () rỗng.
+     */
+    Map<String, Long> countHoldersInSpaces(Collection<String> roleIds, Collection<String> groupIds,
+            Collection<String> merchantIds, Collection<String> storeIds);
 
     /**
      * Chuyển working assignment + liên kết role nghiệp vụ (domain khác

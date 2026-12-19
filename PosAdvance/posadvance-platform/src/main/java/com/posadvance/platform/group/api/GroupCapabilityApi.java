@@ -63,4 +63,14 @@ public interface GroupCapabilityApi {
      * provider là lỗi rõ ràng.
      */
     CapabilityState state(String groupId, String merchantId, String storeId, Capability capability);
+
+    /**
+     * Đọc thuần tập capability đã chọn của Group, không khóa scope: dùng để
+     * tính cờ grantable/disabledReason ở API đọc role/permission. Không
+     * phải bằng chứng Effective và không thay thế {@link #state} ở luồng
+     * ghi. groupId null/rỗng trả tập rỗng (fail-closed).
+     */
+    default java.util.Set<Capability> selectedCapabilities(String groupId) {
+        return java.util.Set.of();
+    }
 }

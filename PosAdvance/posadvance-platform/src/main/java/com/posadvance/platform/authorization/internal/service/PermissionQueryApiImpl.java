@@ -9,6 +9,7 @@ import com.posadvance.platform.authorization.internal.repository.permission.Perm
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.group.api.GroupCapabilityApi;
 import com.posadvance.platform.membership.api.MemberContextApi;
 import com.posadvance.platform.membership.api.memberRole.SystemRoleAssignmentApi;
 import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
@@ -32,6 +33,8 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
     private final OrganizationBranchApi branches;
     private final SystemRoleAssignmentApi systemAssignments;
     private final RbacPolicy policy;
+    private final CustomerRoleVisibility visibility;
+    private final GroupCapabilityApi capabilities;
 
     private List<PermissionScope> allowedScopes(String memberScope) {
         if ("SYSTEM".equals(memberScope)) {
@@ -86,6 +89,24 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
         response.setGrantable(permission.getStatus() == RoleStatus.ACTIVE
                 && policy.isGrantableForActor(permission.getGrantClassification(),
                         permission.getDelegable(), permission.getPermissionScope(), verifiedOwner));
+        return response;
+    }
+
+    /**
+     * Response cho luồng Customer: grantable xét cả capability đã chọn của
+     * tổ chức sở hữu role trong WorkingContext hiện tại, kèm
+     * disabledReason ổn định. Luồng System (searchByLevel) không qua đây.
+     */
+    private PermissionsResponse toCustomerResponse(Permissions permission, boolean verifiedOwner,
+            java.util.Set<String> selectedCapabilities) {
+        PermissionsResponse response = toResponse(permission);
+        String capability = requiredCapability(permission);
+        String reason = policy.grantDisabledReason(permission.getGrantClassification(),
+                permission.getPermissionScope(), permission.getStatus() == RoleStatus.ACTIVE,
+                verifiedOwner, capability,
+                capability == null || selectedCapabilities.contains(capability));
+        response.setGrantable(reason == null);
+        response.setDisabledReason(reason);
         return response;
     }
 
@@ -168,9 +189,10 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
     public Page<PermissionsResponse> search(String keyword, String roleScope, Pageable pageable) {
         CurrentActorContext actor = actors.current();
         // System Portal dùng cùng endpoint làm directory hệ thống: actor SYSTEM giữ
-        // contract cũ
-        // (chỉ scope SYSTEM), không áp bộ lọc delegable của nghiệp vụ.
+        // contract cũ (chỉ scope SYSTEM), không áp bộ lọc delegable/capability
+        // của nghiệp vụ và không phân giải WorkingContext Customer.
         boolean systemDirectory = "SYSTEM".equals(actor.membershipScope());
+        CustomerRoleVisibility.Context context = systemDirectory ? null : visibility.resolve(actor);
         // Scope eligible của actor; tính redelegable lọc ở query bằng
         // grant_classification (xem redelegableOnly bên dưới).
         List<PermissionScope> scopes = new ArrayList<>(allowedScopes(actor.membershipScope()));
@@ -184,6 +206,11 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
                         actor.membershipScope());
             } catch (IllegalArgumentException | NullPointerException ex) {
                 throw new BusinessException("ROLE_SCOPE_INVALID", HttpStatus.BAD_REQUEST);
+            }
+            if (!systemDirectory && !context.visibleRoleScopes().contains(target.name())) {
+                // Role đích ngoài WorkingContext: thấy nhưng bị cấm, không trả
+                // danh sách permission của scope cấp trên cho cấp dưới.
+                throw new BusinessException("ROLE_SCOPE_NOT_ALLOWED_IN_CONTEXT", HttpStatus.FORBIDDEN);
             }
             // Lọc tiếp theo Role đích: quyền không gắn được vào Role đó không hiển thị.
             scopes.retainAll(policy.eligiblePermissionScopes(member, target));
@@ -204,9 +231,19 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
         boolean verifiedOwner = "MERCHANT_OWNER".equals(actor.membershipType())
                 || "GROUP_OWNER".equals(actor.membershipType())
                 || "BUSINESS_OWNER".equals(actor.membershipType());
-        return permissions.searchActiveByScopes(pattern, scopes, RoleStatus.ACTIVE,
-                !systemDirectory && !verifiedOwner, pageable)
-                .map(permission -> toResponse(permission, verifiedOwner));
+        var found = permissions.searchActiveByScopes(pattern, scopes, RoleStatus.ACTIVE,
+                !systemDirectory && !verifiedOwner, pageable);
+        if (systemDirectory) {
+            return found.map(permission -> toResponse(permission, verifiedOwner));
+        }
+        // Capability đối chiếu theo không gian sở hữu role trong context
+        // (Group của nhánh; Merchant độc lập không có Group nên capability
+        // chưa chọn, fail-closed khớp cổng sao chép hiện hành).
+        java.util.Set<String> selectedCapabilities = capabilities
+                .selectedCapabilities(context.groupId()).stream()
+                .map(GroupCapabilityApi.Capability::name)
+                .collect(java.util.stream.Collectors.toSet());
+        return found.map(permission -> toCustomerResponse(permission, verifiedOwner, selectedCapabilities));
     }
 
     @Override

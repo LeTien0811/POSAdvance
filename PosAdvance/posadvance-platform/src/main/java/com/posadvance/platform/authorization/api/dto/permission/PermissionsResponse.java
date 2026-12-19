@@ -34,4 +34,9 @@ public class PermissionsResponse {
     private String grantClassification;
     // Phiên bản lạc quan chống hai admin sửa/đổi trạng thái ghi đè nhau.
     private Long version;
+    // Lý do grantable=false (mã ổn định: PERMISSION_INACTIVE,
+    // PERMISSION_PROTECTED_OWNER_ONLY, PERMISSION_NOT_CLASSIFIED,
+    // PERMISSION_SYSTEM_ONLY, PERMISSION_SERVICE_ONLY,
+    // CAPABILITY_NOT_SELECTED:<capability>); null khi grantable.
+    private String disabledReason;
 }

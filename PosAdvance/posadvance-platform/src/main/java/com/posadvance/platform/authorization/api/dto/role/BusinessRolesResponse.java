@@ -25,6 +25,23 @@ public class BusinessRolesResponse {
     private boolean editable;
     private boolean statusEditable;
     private boolean assignable;
+    // Commit 2 (đọc theo WorkingContext): Backend tính, FE không tự suy.
+    // sourceKind: SYSTEM_TEMPLATE (initialRole + owner SYSTEM/null đúng
+    // predicate) hoặc ORGANIZATION (role pool của tổ chức).
+    private String sourceKind;
+    private String ownerScope;
+    private String ownerId;
+    private String ownerName;
+    private String createdScope;
+    private String createdSpaceId;
+    private String createdSpaceName;
+    private String sourceRoleId;
+    // Số người đang giữ role, chỉ đếm trong nhánh WorkingContext của actor.
+    private long holderCount;
+    private boolean copyable;
+    // Lý do không sửa/đổi trạng thái được (mã ổn định cho FE dịch);
+    // null khi editable. Role mẫu vẫn copyable dù có disabledReason.
+    private String disabledReason;
     private String roleId;
     private String code;
     private String name;

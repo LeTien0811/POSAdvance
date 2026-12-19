@@ -141,6 +141,34 @@ public class RbacPolicy {
                 || (PROTECTED.equals(grantClassification) && verifiedOwner);
     }
 
+    /**
+     * Lý do permission không cấp mới được cho actor trong context hiện tại;
+     * null khi cấp được. Cùng thứ tự ưu tiên với cổng ghi: trạng thái,
+     * phân loại cấp quyền, rồi capability đã chọn của tổ chức sở hữu role.
+     * Mã ổn định để FE dịch, không phải thông điệp hiển thị trực tiếp.
+     */
+    public String grantDisabledReason(String grantClassification, PermissionScope permissionScope,
+            boolean active, boolean verifiedOwner, String requiredCapability,
+            boolean capabilitySelected) {
+        if (!active) return "PERMISSION_INACTIVE";
+        if (!isClassifiedBusinessScope(permissionScope)) return "PERMISSION_SYSTEM_ONLY";
+        if (grantClassification == null || grantClassification.isBlank()) {
+            return "PERMISSION_NOT_CLASSIFIED";
+        }
+        if (SYSTEM_ONLY.equals(grantClassification)) return "PERMISSION_SYSTEM_ONLY";
+        if (SERVICE_ONLY.equals(grantClassification)) return "PERMISSION_SERVICE_ONLY";
+        if (PROTECTED.equals(grantClassification) && !verifiedOwner) {
+            return "PERMISSION_PROTECTED_OWNER_ONLY";
+        }
+        if (!REDELEGABLE.equals(grantClassification) && !PROTECTED.equals(grantClassification)) {
+            return "PERMISSION_NOT_CLASSIFIED";
+        }
+        if (requiredCapability != null && !capabilitySelected) {
+            return "CAPABILITY_NOT_SELECTED:" + requiredCapability;
+        }
+        return null;
+    }
+
     /** Danh sách scope eligible cho Role đích trong phạm vi của actor. */
     public java.util.List<PermissionScope> eligiblePermissionScopes(
             MembershipScope memberScope, RoleScope roleScope) {

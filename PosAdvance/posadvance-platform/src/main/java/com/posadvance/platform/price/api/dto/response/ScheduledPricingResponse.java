@@ -20,6 +20,8 @@ public class ScheduledPricingResponse {
     private String merchantId;
     private String storeId;
     private String merchantProductId;
+    private String productId;
+    private String unitCode;
     private PricingMode pricingMode;
     private BigDecimal baseSalePrice;
     private CostPricingMethod costPricingMethod;

@@ -244,6 +244,9 @@ public final class ViewActionCatalogue {
         registerCanonicalView("ORDER_PAYMENT_CONFIRM", "POS", "POS_OPERATION");
         registerCanonicalView("ORDER_PAYMENT_CONFIRM_OWN", "POS", "POS_OPERATION");
         registerCanonicalView("PRICING_READ", "PRICING", "PRICE_CATALOG");
+        // Dot 4 Commit 1 (V5_145): PRICING_MANAGE sinh cung View legacy.
+        registerCanonicalView("PRICING_MANAGE", "PRICING", "PRICE_MANAGEMENT");
+        registerCanonicalView("PRICING_MANAGE", "PRICING", "PRICE_CATALOG");
         registerCanonicalView("PRICING_CREATE", "PRICING", "PRICE_MANAGEMENT");
         registerCanonicalView("PRICING_UPDATE", "PRICING", "PRICE_MANAGEMENT");
         registerCanonicalView("PRICING_MERCHANT_UPDATE", "PRICING", "PRICE_MANAGEMENT");

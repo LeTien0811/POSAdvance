@@ -20,16 +20,18 @@ import java.util.Optional;
 public interface ScheduledProductPricingRepository extends JpaRepository<ScheduledProductPricing, String> {
 
     @Query("SELECT s FROM ScheduledProductPricing s WHERE s.merchantId = :merchantId AND s.storeId = :storeId "
-            + "AND s.merchantProductId = :merchantProductId AND s.status = com.posadvance.platform.price.internal.enums.PricingStatus.PUBLISHED "
+            + "AND s.merchantProductId = :merchantProductId AND s.unitCode = :unitCode "
+            + "AND s.status = com.posadvance.platform.price.internal.enums.PricingStatus.ACTIVE "
             + "AND s.startsAt <= :now AND :now < s.endsAt")
     Optional<ScheduledProductPricing> findActiveForStore(
             @Param("merchantId") String merchantId,
             @Param("storeId") String storeId,
             @Param("merchantProductId") String merchantProductId,
+            @Param("unitCode") String unitCode,
             @Param("now") LocalDateTime now);
 
     @Query("SELECT s FROM ScheduledProductPricing s WHERE s.merchantId = :merchantId AND s.storeId = :storeId "
-            + "AND s.merchantProductId IN :merchantProductIds AND s.status = com.posadvance.platform.price.internal.enums.PricingStatus.PUBLISHED "
+            + "AND s.merchantProductId IN :merchantProductIds AND s.status = com.posadvance.platform.price.internal.enums.PricingStatus.ACTIVE "
             + "AND s.startsAt <= :now AND :now < s.endsAt")
     List<ScheduledProductPricing> findActiveForStoreBatch(
             @Param("merchantId") String merchantId,
@@ -38,7 +40,7 @@ public interface ScheduledProductPricingRepository extends JpaRepository<Schedul
             @Param("now") LocalDateTime now);
 
     @Query("SELECT s FROM ScheduledProductPricing s WHERE s.merchantId = :merchantId AND s.storeId IN :storeIds "
-            + "AND s.merchantProductId IN :merchantProductIds AND s.status = com.posadvance.platform.price.internal.enums.PricingStatus.PUBLISHED "
+            + "AND s.merchantProductId IN :merchantProductIds AND s.status = com.posadvance.platform.price.internal.enums.PricingStatus.ACTIVE "
             + "AND s.startsAt <= :now AND :now < s.endsAt")
     List<ScheduledProductPricing> findActiveForStoresBatch(
             @Param("merchantId") String merchantId,
@@ -47,15 +49,17 @@ public interface ScheduledProductPricingRepository extends JpaRepository<Schedul
             @Param("now") LocalDateTime now);
 
     @Query("SELECT s FROM ScheduledProductPricing s WHERE s.merchantId = :merchantId AND s.storeId IS NULL "
-            + "AND s.merchantProductId = :merchantProductId AND s.status = com.posadvance.platform.price.internal.enums.PricingStatus.PUBLISHED "
+            + "AND s.merchantProductId = :merchantProductId AND s.unitCode = :unitCode "
+            + "AND s.status = com.posadvance.platform.price.internal.enums.PricingStatus.ACTIVE "
             + "AND s.startsAt <= :now AND :now < s.endsAt")
     Optional<ScheduledProductPricing> findActiveForMerchant(
             @Param("merchantId") String merchantId,
             @Param("merchantProductId") String merchantProductId,
+            @Param("unitCode") String unitCode,
             @Param("now") LocalDateTime now);
 
     @Query("SELECT s FROM ScheduledProductPricing s WHERE s.merchantId = :merchantId AND s.storeId IS NULL "
-            + "AND s.merchantProductId IN :merchantProductIds AND s.status = com.posadvance.platform.price.internal.enums.PricingStatus.PUBLISHED "
+            + "AND s.merchantProductId IN :merchantProductIds AND s.status = com.posadvance.platform.price.internal.enums.PricingStatus.ACTIVE "
             + "AND s.startsAt <= :now AND :now < s.endsAt")
     List<ScheduledProductPricing> findActiveForMerchantBatch(
             @Param("merchantId") String merchantId,
@@ -64,14 +68,15 @@ public interface ScheduledProductPricingRepository extends JpaRepository<Schedul
 
     @Query("SELECT s FROM ScheduledProductPricing s WHERE s.merchantId = :merchantId "
             + "AND ((:storeId IS NULL AND s.storeId IS NULL) OR (:storeId IS NOT NULL AND s.storeId = :storeId)) "
-            + "AND s.merchantProductId = :merchantProductId "
-            + "AND s.status = com.posadvance.platform.price.internal.enums.PricingStatus.PUBLISHED "
+            + "AND s.merchantProductId = :merchantProductId AND s.unitCode = :unitCode "
+            + "AND s.status = com.posadvance.platform.price.internal.enums.PricingStatus.ACTIVE "
             + "AND (:excludeId IS NULL OR s.id != :excludeId) "
             + "AND (s.startsAt < :endsAt AND :startsAt < s.endsAt)")
-    List<ScheduledProductPricing> findOverlappingPublished(
+    List<ScheduledProductPricing> findOverlappingActive(
             @Param("merchantId") String merchantId,
             @Param("storeId") String storeId,
             @Param("merchantProductId") String merchantProductId,
+            @Param("unitCode") String unitCode,
             @Param("startsAt") LocalDateTime startsAt,
             @Param("endsAt") LocalDateTime endsAt,
             @Param("excludeId") String excludeId);
@@ -90,12 +95,12 @@ public interface ScheduledProductPricingRepository extends JpaRepository<Schedul
             Pageable pageable);
 
     @Query("SELECT DISTINCT s.merchantProductId FROM ScheduledProductPricing s WHERE s.merchantId = :merchantId "
-            + "AND s.status = com.posadvance.platform.price.internal.enums.PricingStatus.PUBLISHED "
+            + "AND s.status = com.posadvance.platform.price.internal.enums.PricingStatus.ACTIVE "
             + "AND s.startsAt <= :now AND :now < s.endsAt")
     List<String> findActiveProductIdsForMerchant(@Param("merchantId") String merchantId, @Param("now") LocalDateTime now);
 
     @Query("SELECT DISTINCT s.merchantProductId FROM ScheduledProductPricing s WHERE s.merchantId = :merchantId AND s.storeId = :storeId "
-            + "AND s.status = com.posadvance.platform.price.internal.enums.PricingStatus.PUBLISHED "
+            + "AND s.status = com.posadvance.platform.price.internal.enums.PricingStatus.ACTIVE "
             + "AND s.startsAt <= :now AND :now < s.endsAt")
     List<String> findActiveProductIdsForStore(@Param("merchantId") String merchantId, @Param("storeId") String storeId, @Param("now") LocalDateTime now);
 }

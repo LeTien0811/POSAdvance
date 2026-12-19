@@ -61,6 +61,25 @@ public class ProductPricingInitializationServiceImpl implements ProductPricingIn
 
     private final MerchantQueryApi merchants;
 
+    // Đợt 4 Commit 1: phân giải đơn vị cơ sở + audit, field-inject để
+    // không đổi constructor hiện hữu.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PricingUnitResolver pricingUnitResolver;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PricingAuditWriter pricingAuditWriter;
+
+    private String baseUnitCode(String merchantId, String productId, String fallback) {
+        if (pricingUnitResolver != null) {
+            return pricingUnitResolver.resolveUnitCode(merchantId, productId, null, fallback);
+        }
+        String base = PricingUnitResolver.normalize(fallback);
+        if (base == null) {
+            throw invalid("PRICE_INIT_BASE_UNIT_UNRESOLVED");
+        }
+        return base;
+    }
+
     public ProductPricingInitializationServiceImpl(SystemProductBasePriceRepository systemProductBasePriceRepository,
             MerchantProductBasePriceRepository merchantProductBasePriceRepository,
             StoreProductBasePriceRepository storeProductBasePriceRepository,
@@ -120,27 +139,44 @@ public class ProductPricingInitializationServiceImpl implements ProductPricingIn
         if (commands == null)
             throw invalid("PRICE_INIT_INVALID_BATCH");
         var seen = new HashSet<String>();
+        Map<String, String> unitByProduct = new java.util.HashMap<>();
         for (var cmd : commands) {
             if (cmd == null)
                 throw invalid("PRICE_INIT_INVALID_ITEM");
             requireId(cmd.merchantProductId());
             if (!seen.add(cmd.merchantProductId()))
                 throw conflict();
-            validateTarget(merchantId, null, cmd.merchantProductId());
+            var product = validateTarget(merchantId, null, cmd.merchantProductId());
+            unitByProduct.put(cmd.merchantProductId(),
+                    baseUnitCode(merchantId, cmd.merchantProductId(), product.unitCode()));
             amount(cmd.baseSalePrice());
             currency(cmd.currencyCode());
-            if (merchantProductBasePriceRepository.existsByMerchantIdAndMerchantProductId(merchantId,
-                    cmd.merchantProductId()))
+            if (merchantProductBasePriceRepository
+                    .findByMerchantIdAndProductIdAndUnitCode(merchantId, cmd.merchantProductId(),
+                            unitByProduct.get(cmd.merchantProductId()))
+                    .isPresent())
                 throw conflict();
         }
         var rows = commands.stream().sorted(Comparator.comparing(InitMerchantPriceCommand::merchantProductId))
                 .map(cmd -> MerchantProductBasePrice.builder().merchantId(merchantId)
-                        .merchantProductId(cmd.merchantProductId()).baseSalePrice(amount(cmd.baseSalePrice()))
+                        .merchantProductId(cmd.merchantProductId())
+                        .productId(cmd.merchantProductId())
+                        .unitCode(unitByProduct.get(cmd.merchantProductId()))
+                        .baseSalePrice(amount(cmd.baseSalePrice()))
                         .currencyCode(currency(cmd.currencyCode())).pricingMode(PricingMode.MANUAL)
                         .updatedByMembershipId(cmd.updatedByMembershipId()).status("ACTIVE").build())
                 .toList();
-        if (!rows.isEmpty())
+        if (!rows.isEmpty()) {
             merchantProductBasePriceRepository.saveAllAndFlush(rows);
+            if (pricingAuditWriter != null) {
+                for (var row : rows) {
+                    pricingAuditWriter.record(merchantId, null, row.getProductId(),
+                            row.getUnitCode(), "MERCHANT_BASE", "CREATE",
+                            row.getUpdatedByMembershipId(), null, row.getBaseSalePrice(),
+                            row.getCurrencyCode(), null, null, "PRICE_INIT");
+                }
+            }
+        }
     }
 
     @Override
@@ -164,29 +200,48 @@ public class ProductPricingInitializationServiceImpl implements ProductPricingIn
         // invalid("PRICE_INIT_INVALID_MODE"); }
         // }
 
-        validateTarget(merchantId, storeId, command.merchantProductId());
+        var product = validateTarget(merchantId, storeId, command.merchantProductId());
+        String unitCode = baseUnitCode(merchantId, command.merchantProductId(), product.unitCode());
         if (storeId != null) {
             if (mode != PricingMode.MANUAL)
                 throw invalid("STORE_PRICE_INIT_MANUAL_ONLY");
-            if (storeProductBasePriceRepository.existsByMerchantIdAndStoreIdAndMerchantProductId(merchantId, storeId,
-                    command.merchantProductId()))
+            if (storeProductBasePriceRepository
+                    .findByMerchantIdAndStoreIdAndProductIdAndUnitCode(merchantId, storeId,
+                            command.merchantProductId(), unitCode)
+                    .isPresent())
                 throw conflict();
             storeProductBasePriceRepository.saveAndFlush(StoreProductBasePrice.builder()
                     .merchantId(merchantId).storeId(storeId).merchantProductId(command.merchantProductId())
+                    .productId(command.merchantProductId()).unitCode(unitCode)
                     .baseSalePrice(price).currencyCode(code).status("ACTIVE")
                     .updatedByMembershipId(command.updatedByMembershipId()).build());
+            if (pricingAuditWriter != null) {
+                pricingAuditWriter.record(merchantId, storeId, command.merchantProductId(),
+                        unitCode, "STORE_BASE", "CREATE", command.updatedByMembershipId(),
+                        null, price, code, null, null, "PRICE_INIT");
+            }
         } else {
-            if (merchantProductBasePriceRepository.existsByMerchantIdAndMerchantProductId(merchantId,
-                    command.merchantProductId()))
+            if (merchantProductBasePriceRepository
+                    .findByMerchantIdAndProductIdAndUnitCode(merchantId,
+                            command.merchantProductId(), unitCode)
+                    .isPresent())
                 throw conflict();
             merchantProductBasePriceRepository.saveAndFlush(MerchantProductBasePrice.builder()
-                    .merchantId(merchantId).merchantProductId(command.merchantProductId()).baseSalePrice(price)
+                    .merchantId(merchantId).merchantProductId(command.merchantProductId())
+                    .productId(command.merchantProductId()).unitCode(unitCode)
+                    .baseSalePrice(price)
                     .currencyCode(code).pricingMode(mode).status("ACTIVE")
                     .updatedByMembershipId(command.updatedByMembershipId()).build());
+            if (pricingAuditWriter != null) {
+                pricingAuditWriter.record(merchantId, null, command.merchantProductId(),
+                        unitCode, "MERCHANT_BASE", "CREATE", command.updatedByMembershipId(),
+                        null, price, code, null, null, "PRICE_INIT");
+            }
         }
     }
 
-    private void validateTarget(String merchantId, String storeId, String productId) {
+    private com.posadvance.platform.catalog.api.dto.ProductSummaryDto validateTarget(
+            String merchantId, String storeId, String productId) {
         if (storeId != null && !merchants.isStoreActive(merchantId, storeId))
             throw invalid("PRICE_INIT_INVALID_STORE");
         var product = productApi().getProductSummary(merchantId, productId)
@@ -194,10 +249,12 @@ public class ProductPricingInitializationServiceImpl implements ProductPricingIn
         if (!merchantId.equals(product.merchantId()) || !productId.equals(product.productId()) ||
                 (product.storeId() != null && !product.storeId().equals(storeId)))
             throw invalid("PRICE_INIT_INVALID_SCOPE");
+        return product;
     }
 
     private static BigDecimal amount(BigDecimal value) {
-        if (value == null || value.signum() <= 0)
+        // Đợt 4: giá khởi tạo 0 hợp lệ (hàng tặng), âm bị chặn.
+        if (value == null || value.signum() < 0)
             throw invalid("PRICE_INIT_INVALID_AMOUNT");
         try {
             var scaled = value.setScale(4, RoundingMode.UNNECESSARY);

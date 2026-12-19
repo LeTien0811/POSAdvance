@@ -39,6 +39,13 @@ public class ScheduledProductPricing {
     @Column(name = "merchant_product_id", nullable = false)
     private String merchantProductId;
 
+    /** Khóa canonical Đợt 4 (V5_145), xem MerchantProductBasePrice. */
+    @Column(name = "product_id")
+    private String productId;
+
+    @Column(name = "unit_code", length = 32)
+    private String unitCode;
+
     @Builder.Default
     @Enumerated(EnumType.STRING)
     @Column(name = "pricing_mode", nullable = false, length = 32)
@@ -62,6 +69,17 @@ public class ScheduledProductPricing {
 
     @Column(name = "ends_at", nullable = false)
     private LocalDateTime endsAt;
+
+    /**
+     * Cột TIMESTAMPTZ song song (V5_145, dữ liệu cũ Asia/Ho_Chi_Minh).
+     * Đường ghi hiện hữu ghi cả hai; entity chuyển hẳn sang cột tz ở
+     * Commit 2a, cột LocalDateTime gỡ ở commit dọn.
+     */
+    @Column(name = "starts_at_tz")
+    private java.time.OffsetDateTime startsAtTz;
+
+    @Column(name = "ends_at_tz")
+    private java.time.OffsetDateTime endsAtTz;
 
     @Builder.Default
     @Enumerated(EnumType.STRING)

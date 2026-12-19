@@ -62,6 +62,47 @@ public class PricingManagementService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.posadvance.platform.product.api.UnitOfMeasureApi unitOfMeasureApi;
 
+    // Đợt 4 Commit 1: audit bulk + phân giải đơn vị cơ sở khi ghi.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PricingUnitResolver pricingUnitResolver;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PricingAuditWriter pricingAuditWriter;
+
+    /**
+     * Chọn dòng đơn vị cơ sở khi một sản phẩm có nhiều dòng giá đa đơn
+     * vị (sau hấp thụ V5_145): màn hình/bulk hiện hữu làm việc với giá
+     * cơ sở, không lấy bừa dòng đơn vị phụ. Không biết đơn vị cơ sở
+     * thì ưu tiên dòng legacy unit_code NULL, sau đó dòng đầu tiên.
+     */
+    private static <T> T preferBaseUnit(T current, T candidate, String baseUnit,
+                                        java.util.function.Function<T, String> unitOf) {
+        if (baseUnit != null) {
+            if (baseUnit.equals(unitOf.apply(candidate))) {
+                return candidate;
+            }
+            if (baseUnit.equals(unitOf.apply(current))) {
+                return current;
+            }
+        }
+        if (unitOf.apply(current) == null) {
+            return current;
+        }
+        return unitOf.apply(candidate) == null ? candidate : current;
+    }
+
+    private static Map<String, String> baseUnitsOf(
+            java.util.Collection<ProductSummaryDto> products) {
+        Map<String, String> result = new HashMap<>();
+        for (ProductSummaryDto product : products) {
+            String base = PricingUnitResolver.normalize(product.unitCode());
+            if (base != null) {
+                result.put(product.productId(), base);
+            }
+        }
+        return result;
+    }
+
     /**
      * Lấy tên Category qua public API của Category module, chỉ cho các Category
      * thuộc phạm vi Merchant hiện tại hoặc Category hệ thống dùng chung.
@@ -138,15 +179,20 @@ public class PricingManagementService {
                 .collect(Collectors.toSet());
         Map<String, String> categoryNames = scopedCategoryNames(merchantId, categoryIds);
 
-        // 2. Batch Merchant Base Prices
+        // 2. Batch Merchant Base Prices (dòng đơn vị cơ sở)
+        Map<String, String> baseUnits = baseUnitsOf(pagedProducts.getContent());
         Map<String, MerchantProductBasePrice> merchantPriceMap = merchantProductBasePriceRepository
                 .findByMerchantIdAndMerchantProductIdIn(merchantId, productIds).stream()
-                .collect(Collectors.toMap(MerchantProductBasePrice::getMerchantProductId, Function.identity(), (a, b) -> a));
+                .collect(Collectors.toMap(MerchantProductBasePrice::getMerchantProductId, Function.identity(),
+                        (a, b) -> preferBaseUnit(a, b, baseUnits.get(a.getMerchantProductId()),
+                                MerchantProductBasePrice::getUnitCode)));
 
         // 3. Batch Store Override Prices
         Map<String, StoreProductBasePrice> storePriceMap = (view == PricingView.STORE)
                 ? storeProductBasePriceRepository.findByMerchantIdAndStoreIdAndMerchantProductIdInAndStatus(merchantId, storeId, productIds, "ACTIVE").stream()
-                        .collect(Collectors.toMap(StoreProductBasePrice::getMerchantProductId, Function.identity(), (a, b) -> a))
+                        .collect(Collectors.toMap(StoreProductBasePrice::getMerchantProductId, Function.identity(),
+                                (a, b) -> preferBaseUnit(a, b, baseUnits.get(a.getMerchantProductId()),
+                                        StoreProductBasePrice::getUnitCode)))
                 : Collections.emptyMap();
 
         // Nạp batch danh sách đơn vị bán + giá tường minh theo từng quy cách (CP-02).
@@ -299,17 +345,22 @@ public class PricingManagementService {
                 .collect(Collectors.toSet());
         Map<String, String> categoryNames = scopedCategoryNames(merchantId, categoryIds);
 
-        // 2. Batch Merchant Prices
+        // 2. Batch Merchant Prices (dòng đơn vị cơ sở)
+        Map<String, String> baseUnits = baseUnitsOf(pagedProducts.getContent());
         Map<String, MerchantProductBasePrice> merchantPriceMap = merchantProductBasePriceRepository
                 .findByMerchantIdAndMerchantProductIdIn(merchantId, productIds).stream()
-                .collect(Collectors.toMap(MerchantProductBasePrice::getMerchantProductId, Function.identity(), (a, b) -> a));
+                .collect(Collectors.toMap(MerchantProductBasePrice::getMerchantProductId, Function.identity(),
+                        (a, b) -> preferBaseUnit(a, b, baseUnits.get(a.getMerchantProductId()),
+                                MerchantProductBasePrice::getUnitCode)));
 
         // 3. Batch Store Override Prices across all requested stores
         List<StoreProductBasePrice> storePrices = storeProductBasePriceRepository
                 .findByMerchantIdAndStoreIdInAndMerchantProductIdInAndStatus(merchantId, storeIds, productIds, "ACTIVE");
 
         Map<String, StoreProductBasePrice> storePriceKeyMap = storePrices.stream()
-                .collect(Collectors.toMap(sp -> sp.getMerchantProductId() + "_" + sp.getStoreId(), Function.identity(), (a, b) -> a));
+                .collect(Collectors.toMap(sp -> sp.getMerchantProductId() + "_" + sp.getStoreId(), Function.identity(),
+                        (a, b) -> preferBaseUnit(a, b, baseUnits.get(a.getMerchantProductId()),
+                                StoreProductBasePrice::getUnitCode)));
 
         return pagedProducts.map(p -> {
             String catName = p.categoryId() != null ? categoryNames.getOrDefault(p.categoryId(), "") : "";
@@ -363,15 +414,20 @@ public class PricingManagementService {
         boolean isStoreScope = "STORE".equalsIgnoreCase(request.scope());
         Map<String, ProductSummaryDto> productMap = merchantProductQueryApi.getProductSummariesByIds(request.productIds());
 
-        // Batch fetch existing prices
+        // Batch fetch existing prices (bulk hiện hữu chỉnh giá đơn vị cơ sở)
+        Map<String, String> baseUnits = baseUnitsOf(productMap.values());
         Map<String, MerchantProductBasePrice> merchantPrices = merchantProductBasePriceRepository
                 .findByMerchantIdAndMerchantProductIdIn(merchantId, request.productIds()).stream()
-                .collect(Collectors.toMap(MerchantProductBasePrice::getMerchantProductId, Function.identity(), (a, b) -> a));
+                .collect(Collectors.toMap(MerchantProductBasePrice::getMerchantProductId, Function.identity(),
+                        (a, b) -> preferBaseUnit(a, b, baseUnits.get(a.getMerchantProductId()),
+                                MerchantProductBasePrice::getUnitCode)));
 
         Map<String, StoreProductBasePrice> storePrices = isStoreScope
                 ? storeProductBasePriceRepository.findByMerchantIdAndStoreIdAndMerchantProductIdInAndStatus(
                         merchantId, request.storeId(), request.productIds(), "ACTIVE").stream()
-                        .collect(Collectors.toMap(StoreProductBasePrice::getMerchantProductId, Function.identity(), (a, b) -> a))
+                        .collect(Collectors.toMap(StoreProductBasePrice::getMerchantProductId, Function.identity(),
+                                (a, b) -> preferBaseUnit(a, b, baseUnits.get(a.getMerchantProductId()),
+                                        StoreProductBasePrice::getUnitCode)))
                 : Collections.emptyMap();
 
         List<BulkPriceItemPreviewDto> items = new ArrayList<>();
@@ -455,15 +511,30 @@ public class PricingManagementService {
         }
 
         boolean isStoreScope = "STORE".equalsIgnoreCase(request.scope());
+        Map<String, ProductSummaryDto> productMap =
+                merchantProductQueryApi.getProductSummariesByIds(request.productIds());
 
         for (BulkPriceItemPreviewDto item : preview.items().stream()
                 .sorted(java.util.Comparator.comparing(BulkPriceItemPreviewDto::productId)).toList()) {
+            ProductSummaryDto summary = productMap.get(item.productId());
+            String unitCode = pricingUnitResolver != null
+                    ? pricingUnitResolver.resolveUnitCode(merchantId, item.productId(), null,
+                            summary != null ? summary.unitCode() : null)
+                    : PricingUnitResolver.normalize(summary != null ? summary.unitCode() : null);
+            if (unitCode == null) {
+                throw new BusinessException(
+                        "PRICE_BASE_UNIT_UNRESOLVED: Không xác định được đơn vị cơ sở của sản phẩm "
+                                + item.productId(), HttpStatus.BAD_REQUEST);
+            }
             if (isStoreScope) {
                 Optional<StoreProductBasePrice> existing = storeProductBasePriceRepository
-                        .findByMerchantIdAndStoreIdAndMerchantProductId(merchantId, request.storeId(), item.productId());
+                        .findByMerchantIdAndStoreIdAndProductIdAndUnitCode(
+                                merchantId, request.storeId(), item.productId(), unitCode);
                 StoreProductBasePrice priceEntity;
                 if (existing.isPresent()) {
                     priceEntity = existing.get();
+                    priceEntity.setProductId(item.productId());
+                    priceEntity.setUnitCode(unitCode);
                     priceEntity.setBaseSalePrice(item.newPrice());
                     priceEntity.setStatus("ACTIVE");
                     priceEntity.setUpdatedByMembershipId(membershipId);
@@ -472,6 +543,8 @@ public class PricingManagementService {
                             .merchantId(merchantId)
                             .storeId(request.storeId())
                             .merchantProductId(item.productId())
+                            .productId(item.productId())
+                            .unitCode(unitCode)
                             .baseSalePrice(item.newPrice())
                             .currencyCode("VND")
                             .status("ACTIVE")
@@ -479,6 +552,11 @@ public class PricingManagementService {
                             .build();
                 }
                 storeProductBasePriceRepository.save(priceEntity);
+                if (pricingAuditWriter != null) {
+                    pricingAuditWriter.record(merchantId, request.storeId(), item.productId(),
+                            unitCode, "STORE_BASE", "BULK", membershipId, item.currentPrice(),
+                            item.newPrice(), "VND", null, null, request.reason());
+                }
 
                 // Audit Trail
                 priceHistoryService.recordHistory(
@@ -501,10 +579,12 @@ public class PricingManagementService {
                 );
             } else {
                 Optional<MerchantProductBasePrice> existing = merchantProductBasePriceRepository
-                        .findByMerchantIdAndMerchantProductId(merchantId, item.productId());
+                        .findByMerchantIdAndProductIdAndUnitCode(merchantId, item.productId(), unitCode);
                 MerchantProductBasePrice priceEntity;
                 if (existing.isPresent()) {
                     priceEntity = existing.get();
+                    priceEntity.setProductId(item.productId());
+                    priceEntity.setUnitCode(unitCode);
                     priceEntity.setBaseSalePrice(item.newPrice());
                     priceEntity.setStatus("ACTIVE");
                     priceEntity.setUpdatedByMembershipId(membershipId);
@@ -512,6 +592,8 @@ public class PricingManagementService {
                     priceEntity = MerchantProductBasePrice.builder()
                             .merchantId(merchantId)
                             .merchantProductId(item.productId())
+                            .productId(item.productId())
+                            .unitCode(unitCode)
                             .baseSalePrice(item.newPrice())
                             .currencyCode("VND")
                             .pricingMode(PricingMode.MANUAL)
@@ -520,6 +602,11 @@ public class PricingManagementService {
                             .build();
                 }
                 merchantProductBasePriceRepository.save(priceEntity);
+                if (pricingAuditWriter != null) {
+                    pricingAuditWriter.record(merchantId, null, item.productId(),
+                            unitCode, "MERCHANT_BASE", "BULK", membershipId, item.currentPrice(),
+                            item.newPrice(), "VND", null, null, request.reason());
+                }
 
                 // Audit Trail
                 priceHistoryService.recordHistory(

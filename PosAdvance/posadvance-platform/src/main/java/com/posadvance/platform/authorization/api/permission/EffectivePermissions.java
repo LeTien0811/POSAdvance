@@ -11,7 +11,7 @@ import java.util.Map;
  *
  * Chỉ áp dụng cho cặp mã chuẩn mới đã có cả hai mã trong catalogue
  * (MEMBER, MEMBER_ROLE, SYSTEM_MEMBER, CATEGORY, SYSTEM_CATEGORY,
- * PRODUCT, SYSTEM_PRODUCT, UOM, SYSTEM_UOM, SYSTEM_VAT).
+ * PRODUCT, SYSTEM_PRODUCT, UOM, SYSTEM_UOM, SYSTEM_VAT, PRICING).
  * Không cắt chuỗi mù quáng với mã legacy
  * (ví dụ STAFF_MANAGE/STAFF_READ chưa được Owner chốt ngữ nghĩa bao gồm),
  * tránh tự cấp quyền đọc ngoài quyết định.
@@ -33,7 +33,9 @@ public final class EffectivePermissions {
             Map.entry("SYSTEM_UOM_MANAGE", "SYSTEM_UOM_READ"),
             Map.entry("SYSTEM_VAT_MANAGE", "SYSTEM_VAT_READ"),
             // Dot 3B Commit 1 (V5_143): dieu chinh cai dat Diem bao gom doc.
-            Map.entry("STORE_PRODUCT_OVERRIDE", "STORE_PRODUCT_READ"));
+            Map.entry("STORE_PRODUCT_OVERRIDE", "STORE_PRODUCT_READ"),
+            // Dot 4 Commit 1 (V5_145): quan ly gia bao gom doc gia.
+            Map.entry("PRICING_MANAGE", "PRICING_READ"));
 
     private EffectivePermissions() {
     }

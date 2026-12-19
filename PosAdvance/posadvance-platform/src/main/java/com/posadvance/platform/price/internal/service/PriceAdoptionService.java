@@ -180,10 +180,13 @@ public class PriceAdoptionService {
     private StoreProductBasePrice writeLocal(Target t,StoreProductBasePrice source) {
         // Reuse existing writer and history; no direct write to another module.
         basePrices.setStoreBasePrice(StoreBasePriceRequest.builder().storeId(t.store())
-            .merchantProductId(source.getMerchantProductId()).baseSalePrice(source.getBaseSalePrice())
+            .merchantProductId(source.getMerchantProductId()).unitCode(source.getUnitCode())
+            .baseSalePrice(source.getBaseSalePrice())
             .currencyCode(source.getCurrencyCode()).status("ACTIVE").build());
         em.flush();
-        return prices.findByMerchantIdAndStoreIdAndMerchantProductId(t.merchant(),t.store(),source.getMerchantProductId())
+        return source.getUnitCode() != null
+            ? prices.findByMerchantIdAndStoreIdAndProductIdAndUnitCode(t.merchant(),t.store(),source.getMerchantProductId(),source.getUnitCode())
+            : prices.findByMerchantIdAndStoreIdAndMerchantProductId(t.merchant(),t.store(),source.getMerchantProductId())
             .orElseThrow(()->conflict("PRICE_TARGET_WRITE_MISSING"));
     }
     private void requireLocal(PriceAdoption a,StoreProductBasePrice local) {

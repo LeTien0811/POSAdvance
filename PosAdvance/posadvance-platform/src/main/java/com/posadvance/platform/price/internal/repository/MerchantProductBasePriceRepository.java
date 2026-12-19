@@ -34,4 +34,24 @@ public interface MerchantProductBasePriceRepository extends JpaRepository<Mercha
 
     @Query("SELECT p.merchantProductId FROM MerchantProductBasePrice p WHERE p.merchantId = :merchantId AND p.status = 'ACTIVE'")
     List<String> findConfiguredProductIdsByMerchantId(@Param("merchantId") String merchantId);
+
+    // Đợt 4 (V5_145): khóa canonical (merchantId, productId, unitCode).
+    // Dòng legacy chưa ánh xạ product_id vẫn tra được qua merchantProductId
+    // khi unitCode khớp; Commit 2a chuyển hẳn caller đọc sang khóa mới.
+    @Query("SELECT p FROM MerchantProductBasePrice p WHERE p.merchantId = :merchantId "
+            + "AND (p.productId = :productId OR (p.productId IS NULL AND p.merchantProductId = :productId)) "
+            + "AND p.unitCode = :unitCode")
+    Optional<MerchantProductBasePrice> findByMerchantIdAndProductIdAndUnitCode(
+            @Param("merchantId") String merchantId,
+            @Param("productId") String productId,
+            @Param("unitCode") String unitCode);
+
+    @Query("SELECT p FROM MerchantProductBasePrice p WHERE p.merchantId = :merchantId "
+            + "AND (p.productId = :productId OR (p.productId IS NULL AND p.merchantProductId = :productId)) "
+            + "AND p.unitCode = :unitCode AND p.status = :status")
+    Optional<MerchantProductBasePrice> findByMerchantIdAndProductIdAndUnitCodeAndStatus(
+            @Param("merchantId") String merchantId,
+            @Param("productId") String productId,
+            @Param("unitCode") String unitCode,
+            @Param("status") String status);
 }

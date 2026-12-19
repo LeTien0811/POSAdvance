@@ -134,13 +134,17 @@ export interface ScheduledPricingItem {
   baseSalePrice: number;
   startsAt: string;
   endsAt: string;
-  status: 'DRAFT' | 'PUBLISHED' | 'CANCELLED';
+  // Đợt 4 (V5_145): PUBLISHED cũ chuẩn hóa thành ACTIVE.
+  status: 'DRAFT' | 'ACTIVE' | 'CANCELLED' | 'SUPERSEDED';
+  productId?: string;
+  unitCode?: string;
   createdByMembershipId?: string;
   createdAt: string;
 }
 
 export interface MerchantBasePriceRequest {
   merchantProductId: string;
+  unitCode?: string;
   baseSalePrice: number;
   currencyCode?: string;
   pricingMode?: string;
@@ -152,6 +156,7 @@ export interface MerchantBasePriceRequest {
 export interface StoreBasePriceRequest {
   storeId: string;
   merchantProductId: string;
+  unitCode?: string;
   baseSalePrice: number;
   currencyCode?: string;
 }

@@ -20,6 +20,8 @@ public final class CatalogPermissions {
     public static final String PRICE_CATALOG = "PRICE_CATALOG";
     public static final String PRICE_MANAGEMENT = "PRICE_MANAGEMENT";
     public static final String PRICE_SCHEDULING = "PRICE_SCHEDULING";
+    public static final String PRICING_MANAGE = "PRICING_MANAGE";
+    public static final String PRICING_READ = "PRICING_READ";
     public static final String PRICING_SYSTEM_UPDATE = "PRICING_SYSTEM_UPDATE";
     public static final String PROMOTION_CATALOG = "PROMOTION_CATALOG";
     public static final String PROMOTION_MANAGEMENT = "PROMOTION_MANAGEMENT";

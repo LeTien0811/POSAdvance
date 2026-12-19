@@ -470,6 +470,11 @@
     "status": "ACTIVE"
   },
   {
+    "code": "PRICING_MANAGE",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
     "code": "PRICING_MERCHANT_UPDATE",
     "domain": "CUSTOMER",
     "status": "ACTIVE"

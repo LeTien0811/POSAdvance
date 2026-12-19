@@ -62,6 +62,47 @@ public class PriceCalculationService {
     }
 
 
+    // Đợt 4 Commit 1: đường đọc cũ là giá đơn vị cơ sở; dòng giá đơn vị
+    // phụ (hấp thụ từ product_selling_unit_prices) không được rò vào
+    // quote/batch cũ hay gây AMBIGUOUS_PRICE. Commit 2a thay bằng
+    // PricingQueryApi theo (productId, unitCode).
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PricingUnitResolver pricingUnitResolver;
+
+    private Map<String, String> baseUnits(String merchantId, Collection<String> productIds) {
+        return pricingUnitResolver == null ? Map.of()
+                : pricingUnitResolver.baseUnitsOf(merchantId, productIds);
+    }
+
+    /**
+     * Giữ dòng đơn vị cơ sở cho mỗi sản phẩm. Không biết đơn vị cơ sở
+     * thì chỉ giữ dòng unit_code NULL (legacy chưa ánh xạ) hoặc dòng
+     * duy nhất của sản phẩm; nhiều dòng khác đơn vị mà không phân giải
+     * được thì fail-closed bỏ qua thay vì chọn bừa một giá.
+     */
+    static <T> List<T> baseUnitRows(List<T> rows, Map<String, String> baseUnitByProduct,
+                                    java.util.function.Function<T, String> productOf,
+                                    java.util.function.Function<T, String> unitOf) {
+        Map<String, List<T>> byProduct = new HashMap<>();
+        for (T row : rows) {
+            byProduct.computeIfAbsent(productOf.apply(row), k -> new ArrayList<>()).add(row);
+        }
+        List<T> result = new ArrayList<>();
+        byProduct.forEach((productId, productRows) -> {
+            String base = baseUnitByProduct.get(productId);
+            if (base != null) {
+                productRows.stream().filter(r -> base.equals(unitOf.apply(r)))
+                        .forEach(result::add);
+            } else if (productRows.size() == 1) {
+                result.add(productRows.get(0));
+            } else {
+                productRows.stream().filter(r -> unitOf.apply(r) == null)
+                        .forEach(result::add);
+            }
+        });
+        return result;
+    }
+
     @Transactional(readOnly = true)
     public PriceQuoteResponse calculatePrice(PriceQuoteRequest request) {
         return calculateAt(request, LocalDateTime.now());
@@ -90,7 +131,8 @@ public class PriceCalculationService {
             throw new BusinessException("PRICE_MERCHANT_SCOPE_DENIED", HttpStatus.FORBIDDEN);
         }
 
-        // 2. Độ phân giải giá theo 5 cấp (Resolution Fallback)
+        // 2. Độ phân giải giá 4 tầng tenant theo đơn vị cơ sở (ADR-PRICING-004)
+        String baseUnitCode = PricingUnitResolver.normalize(product.unitCode());
         BigDecimal baseUnitPrice = null;
         PriceSource priceSource = null;
         Long priceVersion = null;
@@ -98,8 +140,11 @@ public class PriceCalculationService {
 
         // Cấp 1: STORE_SCHEDULED
         if (request.getStoreId() != null && !request.getStoreId().isBlank()) {
-            Optional<ScheduledProductPricing> storeSchedule = scheduledPricingRepository.findActiveForStore(
-                    merchantId, request.getStoreId(), request.getMerchantProductId(), now);
+            Optional<ScheduledProductPricing> storeSchedule = baseUnitCode == null
+                    ? Optional.empty()
+                    : scheduledPricingRepository.findActiveForStore(
+                            merchantId, request.getStoreId(), request.getMerchantProductId(),
+                            baseUnitCode, now);
             if (storeSchedule.isPresent()) {
                 baseUnitPrice = storeSchedule.get().getBaseSalePrice();
                 priceSource = PriceSource.STORE_SCHEDULED;
@@ -110,8 +155,12 @@ public class PriceCalculationService {
 
         // Cấp 2: STORE_BASE
         if (baseUnitPrice == null && request.getStoreId() != null && !request.getStoreId().isBlank()) {
-            Optional<StoreProductBasePrice> storeBase = storeBasePriceRepository.findByMerchantIdAndStoreIdAndMerchantProductIdAndStatus(
-                    merchantId, request.getStoreId(), request.getMerchantProductId(), "ACTIVE");
+            Optional<StoreProductBasePrice> storeBase = baseUnitCode == null
+                    ? storeBasePriceRepository.findByMerchantIdAndStoreIdAndMerchantProductIdAndStatus(
+                            merchantId, request.getStoreId(), request.getMerchantProductId(), "ACTIVE")
+                    : storeBasePriceRepository.findByMerchantIdAndStoreIdAndProductIdAndUnitCodeAndStatus(
+                            merchantId, request.getStoreId(), request.getMerchantProductId(),
+                            baseUnitCode, "ACTIVE");
             if (storeBase.isPresent()) {
                 baseUnitPrice = storeBase.get().getBaseSalePrice();
                 priceSource = PriceSource.STORE_BASE;
@@ -122,8 +171,10 @@ public class PriceCalculationService {
 
         // Cấp 3: MERCHANT_SCHEDULED
         if (baseUnitPrice == null) {
-            Optional<ScheduledProductPricing> merchantSchedule = scheduledPricingRepository.findActiveForMerchant(
-                    merchantId, request.getMerchantProductId(), now);
+            Optional<ScheduledProductPricing> merchantSchedule = baseUnitCode == null
+                    ? Optional.empty()
+                    : scheduledPricingRepository.findActiveForMerchant(
+                            merchantId, request.getMerchantProductId(), baseUnitCode, now);
             if (merchantSchedule.isPresent()) {
                 baseUnitPrice = merchantSchedule.get().getBaseSalePrice();
                 priceSource = PriceSource.MERCHANT_SCHEDULED;
@@ -134,8 +185,11 @@ public class PriceCalculationService {
 
         // Cấp 4: MERCHANT_BASE
         if (baseUnitPrice == null) {
-            Optional<MerchantProductBasePrice> merchantBase = merchantBasePriceRepository.findByMerchantIdAndMerchantProductIdAndStatus(
-                    merchantId, request.getMerchantProductId(), "ACTIVE");
+            Optional<MerchantProductBasePrice> merchantBase = baseUnitCode == null
+                    ? merchantBasePriceRepository.findByMerchantIdAndMerchantProductIdAndStatus(
+                            merchantId, request.getMerchantProductId(), "ACTIVE")
+                    : merchantBasePriceRepository.findByMerchantIdAndProductIdAndUnitCodeAndStatus(
+                            merchantId, request.getMerchantProductId(), baseUnitCode, "ACTIVE");
             if (merchantBase.isPresent()) {
                 baseUnitPrice = merchantBase.get().getBaseSalePrice();
                 priceSource = PriceSource.MERCHANT_BASE;
@@ -271,7 +325,9 @@ public class PriceCalculationService {
         if (storeId != null && !storeId.isBlank()) {
             List<ScheduledProductPricing> storeSchedules = scheduledPricingRepository
                     .findActiveForStoreBatch(merchantId, storeId, merchantProductIds, now);
-            storeScheduleMap = storeSchedules.stream()
+            storeScheduleMap = baseUnitRows(storeSchedules, baseUnits(merchantId, merchantProductIds),
+                            ScheduledProductPricing::getMerchantProductId,
+                            ScheduledProductPricing::getUnitCode).stream()
                     .collect(Collectors.toMap(ScheduledProductPricing::getMerchantProductId, s -> s, PriceCalculationService::ambiguousPrice));
         }
 
@@ -280,20 +336,28 @@ public class PriceCalculationService {
         if (storeId != null && !storeId.isBlank()) {
             List<StoreProductBasePrice> storeBases = storeBasePriceRepository
                     .findByMerchantIdAndStoreIdAndMerchantProductIdInAndStatus(merchantId, storeId, merchantProductIds, "ACTIVE");
-            storeBaseMap = storeBases.stream()
+            storeBaseMap = baseUnitRows(storeBases, baseUnits(merchantId, merchantProductIds),
+                            StoreProductBasePrice::getMerchantProductId,
+                            StoreProductBasePrice::getUnitCode).stream()
                     .collect(Collectors.toMap(StoreProductBasePrice::getMerchantProductId, s -> s, PriceCalculationService::ambiguousPrice));
         }
 
         // 3. Merchant Scheduled
         List<ScheduledProductPricing> merchantSchedules = scheduledPricingRepository
                 .findActiveForMerchantBatch(merchantId, merchantProductIds, now);
-        Map<String, ScheduledProductPricing> merchantScheduleMap = merchantSchedules.stream()
+        Map<String, ScheduledProductPricing> merchantScheduleMap = baseUnitRows(merchantSchedules,
+                        baseUnits(merchantId, merchantProductIds),
+                        ScheduledProductPricing::getMerchantProductId,
+                        ScheduledProductPricing::getUnitCode).stream()
                 .collect(Collectors.toMap(ScheduledProductPricing::getMerchantProductId, s -> s, PriceCalculationService::ambiguousPrice));
 
         // 4. Merchant Base
         List<MerchantProductBasePrice> merchantBases = merchantBasePriceRepository
                 .findByMerchantIdAndMerchantProductIdInAndStatus(merchantId, merchantProductIds, "ACTIVE");
-        Map<String, MerchantProductBasePrice> merchantBaseMap = merchantBases.stream()
+        Map<String, MerchantProductBasePrice> merchantBaseMap = baseUnitRows(merchantBases,
+                        baseUnits(merchantId, merchantProductIds),
+                        MerchantProductBasePrice::getMerchantProductId,
+                        MerchantProductBasePrice::getUnitCode).stream()
                 .collect(Collectors.toMap(MerchantProductBasePrice::getMerchantProductId, s -> s, PriceCalculationService::ambiguousPrice));
 
         // Khuyến mãi hiệu lực cho Batch Store
@@ -409,13 +473,19 @@ public class PriceCalculationService {
         // 1. Merchant Scheduled
         List<ScheduledProductPricing> merchantSchedules = scheduledPricingRepository
                 .findActiveForMerchantBatch(merchantId, merchantProductIds, now);
-        Map<String, ScheduledProductPricing> merchantScheduleMap = merchantSchedules.stream()
+        Map<String, ScheduledProductPricing> merchantScheduleMap = baseUnitRows(merchantSchedules,
+                        baseUnits(merchantId, merchantProductIds),
+                        ScheduledProductPricing::getMerchantProductId,
+                        ScheduledProductPricing::getUnitCode).stream()
                 .collect(Collectors.toMap(ScheduledProductPricing::getMerchantProductId, s -> s, PriceCalculationService::ambiguousPrice));
 
         // 2. Merchant Base
         List<MerchantProductBasePrice> merchantBases = merchantBasePriceRepository
                 .findByMerchantIdAndMerchantProductIdInAndStatus(merchantId, merchantProductIds, "ACTIVE");
-        Map<String, MerchantProductBasePrice> merchantBaseMap = merchantBases.stream()
+        Map<String, MerchantProductBasePrice> merchantBaseMap = baseUnitRows(merchantBases,
+                        baseUnits(merchantId, merchantProductIds),
+                        MerchantProductBasePrice::getMerchantProductId,
+                        MerchantProductBasePrice::getUnitCode).stream()
                 .collect(Collectors.toMap(MerchantProductBasePrice::getMerchantProductId, s -> s, PriceCalculationService::ambiguousPrice));
 
         Map<String, EffectiveProductPriceDto> result = new HashMap<>();
@@ -492,7 +562,10 @@ public class PriceCalculationService {
         List<ScheduledProductPricing> storeSchedules = scheduledPricingRepository
                 .findActiveForStoresBatch(merchantId, storeIds, merchantProductIds, now);
         Map<String, Map<String, ScheduledProductPricing>> storeScheduleByStore = new HashMap<>();
-        for (ScheduledProductPricing s : storeSchedules) {
+        for (ScheduledProductPricing s : baseUnitRows(storeSchedules,
+                baseUnits(merchantId, merchantProductIds),
+                ScheduledProductPricing::getMerchantProductId,
+                ScheduledProductPricing::getUnitCode)) {
             if (storeScheduleByStore.computeIfAbsent(s.getStoreId(), k -> new HashMap<>())
                     .putIfAbsent(s.getMerchantProductId(), s) != null) {
                 throw new BusinessException("AMBIGUOUS_PRICE", HttpStatus.CONFLICT);
@@ -502,7 +575,10 @@ public class PriceCalculationService {
         List<StoreProductBasePrice> storeBases = storeBasePriceRepository
                 .findByMerchantIdAndStoreIdInAndMerchantProductIdInAndStatus(merchantId, storeIds, merchantProductIds, "ACTIVE");
         Map<String, Map<String, StoreProductBasePrice>> storeBaseByStore = new HashMap<>();
-        for (StoreProductBasePrice b : storeBases) {
+        for (StoreProductBasePrice b : baseUnitRows(storeBases,
+                baseUnits(merchantId, merchantProductIds),
+                StoreProductBasePrice::getMerchantProductId,
+                StoreProductBasePrice::getUnitCode)) {
             if (storeBaseByStore.computeIfAbsent(b.getStoreId(), k -> new HashMap<>())
                     .putIfAbsent(b.getMerchantProductId(), b) != null) {
                 throw new BusinessException("AMBIGUOUS_PRICE", HttpStatus.CONFLICT);
@@ -511,12 +587,18 @@ public class PriceCalculationService {
 
         List<ScheduledProductPricing> merchantSchedules = scheduledPricingRepository
                 .findActiveForMerchantBatch(merchantId, merchantProductIds, now);
-        Map<String, ScheduledProductPricing> merchantScheduleMap = merchantSchedules.stream()
+        Map<String, ScheduledProductPricing> merchantScheduleMap = baseUnitRows(merchantSchedules,
+                        baseUnits(merchantId, merchantProductIds),
+                        ScheduledProductPricing::getMerchantProductId,
+                        ScheduledProductPricing::getUnitCode).stream()
                 .collect(Collectors.toMap(ScheduledProductPricing::getMerchantProductId, s -> s, PriceCalculationService::ambiguousPrice));
 
         List<MerchantProductBasePrice> merchantBases = merchantBasePriceRepository
                 .findByMerchantIdAndMerchantProductIdInAndStatus(merchantId, merchantProductIds, "ACTIVE");
-        Map<String, MerchantProductBasePrice> merchantBaseMap = merchantBases.stream()
+        Map<String, MerchantProductBasePrice> merchantBaseMap = baseUnitRows(merchantBases,
+                        baseUnits(merchantId, merchantProductIds),
+                        MerchantProductBasePrice::getMerchantProductId,
+                        MerchantProductBasePrice::getUnitCode).stream()
                 .collect(Collectors.toMap(MerchantProductBasePrice::getMerchantProductId, s -> s, PriceCalculationService::ambiguousPrice));
 
         Map<String, Map<String, EffectiveProductPriceDto>> matrixResult = new HashMap<>();

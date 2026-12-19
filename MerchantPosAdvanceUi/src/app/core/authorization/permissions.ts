@@ -92,6 +92,9 @@ export const PERMISSIONS = {
     MANAGE: 'UOM_MANAGE',
   },
   PRICING: {
+    // Đợt 4 Commit 1 (V5_145): cặp chuẩn song song legacy PRICE_*.
+    READ: 'PRICING_READ',
+    MANAGE: 'PRICING_MANAGE',
     CATALOG: 'PRICE_CATALOG',
     MANAGEMENT: 'PRICE_MANAGEMENT',
     SCHEDULING: 'PRICE_SCHEDULING',

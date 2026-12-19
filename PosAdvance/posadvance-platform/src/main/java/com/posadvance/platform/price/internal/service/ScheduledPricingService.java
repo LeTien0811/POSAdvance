@@ -58,6 +58,51 @@ public class ScheduledPricingService {
     private final PriceHistoryService priceHistoryService;
     private final PricingTargetAccess pricingAccess;
 
+    // Đợt 4 Commit 1: field-inject, không đổi constructor hiện hữu.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PricingUnitResolver pricingUnitResolver;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PricingAuditWriter pricingAuditWriter;
+
+    private String resolveUnitCode(String merchantId, String productId,
+                                   String requestedUnitCode, String fallbackBaseUnit) {
+        if (pricingUnitResolver != null) {
+            return pricingUnitResolver.resolveUnitCode(
+                    merchantId, productId, requestedUnitCode, fallbackBaseUnit);
+        }
+        String requested = PricingUnitResolver.normalize(requestedUnitCode);
+        if (requested != null) {
+            return requested;
+        }
+        String base = PricingUnitResolver.normalize(fallbackBaseUnit);
+        if (base == null) {
+            throw new BusinessException(
+                    "PRICE_BASE_UNIT_UNRESOLVED: Không xác định được đơn vị cơ sở của sản phẩm "
+                            + productId, HttpStatus.BAD_REQUEST);
+        }
+        return base;
+    }
+
+    private void audit(ScheduledProductPricing entity, String action, String actor,
+                       BigDecimal oldPrice, BigDecimal newPrice) {
+        if (pricingAuditWriter != null) {
+            pricingAuditWriter.record(entity.getMerchantId(), entity.getStoreId(),
+                    entity.getProductId() != null ? entity.getProductId()
+                            : entity.getMerchantProductId(),
+                    entity.getUnitCode(),
+                    entity.getStoreId() != null ? "STORE_SCHEDULED" : "MERCHANT_SCHEDULED",
+                    action, actor, oldPrice, newPrice, "VND",
+                    entity.getStartsAt(), entity.getEndsAt(), null);
+        }
+    }
+
+    /** Ghi cột TIMESTAMPTZ song song từ giờ Asia/Ho_Chi_Minh (V5_145). */
+    private static void syncTz(ScheduledProductPricing entity) {
+        entity.setStartsAtTz(PricingAuditWriter.toOffset(entity.getStartsAt()));
+        entity.setEndsAtTz(PricingAuditWriter.toOffset(entity.getEndsAt()));
+    }
+
     @Transactional
     public ScheduledPricingResponse createScheduledPricing(ScheduledPricingRequest request) {
         String merchantId = SecurityUtils.getCurrentMerchantId();
@@ -73,13 +118,15 @@ public class ScheduledPricingService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm thuộc Merchant: " + request.getMerchantProductId()));
 
         requireTarget(merchantId, request.getStoreId(), request.getMerchantProductId(), null, "PRICE_SCHEDULING");
+        String unitCode = resolveUnitCode(merchantId, request.getMerchantProductId(),
+                request.getUnitCode(), product.unitCode());
         PricingStatus targetStatus = request.getStatus() != null ? request.getStatus() : PricingStatus.DRAFT;
-        if (targetStatus == PricingStatus.PUBLISHED) requirePublishablePrice(request.getBaseSalePrice());
+        if (targetStatus == PricingStatus.ACTIVE) requirePublishablePrice(request.getBaseSalePrice());
         else if (request.getBaseSalePrice() != null) requirePublishablePrice(request.getBaseSalePrice());
 
-        // 3. Nếu muốn xuất bản ngay, kiểm tra chồng lấn thời gian
-        if (targetStatus == PricingStatus.PUBLISHED) {
-            checkOverlap(merchantId, request.getStoreId(), request.getMerchantProductId(),
+        // 3. Nếu muốn kích hoạt ngay, kiểm tra chồng lấn thời gian cùng đơn vị
+        if (targetStatus == PricingStatus.ACTIVE) {
+            checkOverlap(merchantId, request.getStoreId(), request.getMerchantProductId(), unitCode,
                     request.getStartsAt(), request.getEndsAt(), null);
         }
 
@@ -87,6 +134,8 @@ public class ScheduledPricingService {
                 .merchantId(merchantId)
                 .storeId(request.getStoreId())
                 .merchantProductId(request.getMerchantProductId())
+                .productId(request.getMerchantProductId())
+                .unitCode(unitCode)
                 .pricingMode(request.getPricingMode() != null ? request.getPricingMode() : PricingMode.MANUAL)
                 .baseSalePrice(request.getBaseSalePrice())
                 .costPricingMethod(request.getCostPricingMethod())
@@ -98,8 +147,11 @@ public class ScheduledPricingService {
                 .createdByMembershipId(membershipId)
                 .updatedByMembershipId(membershipId)
                 .build();
+        syncTz(entity);
 
         ScheduledProductPricing saved = scheduledPricingRepository.save(entity);
+        audit(saved, targetStatus == PricingStatus.ACTIVE ? "ACTIVATE" : "CREATE",
+                membershipId, null, saved.getBaseSalePrice());
 
         // Ghi nhận lịch sử
         priceHistoryService.recordHistory(
@@ -153,11 +205,19 @@ public class ScheduledPricingService {
 
         PricingStatus targetStatus = request.getStatus() != null ? request.getStatus() : entity.getStatus();
 
-        // Nếu lịch giá đang hoặc sẽ PUBLISHED, kiểm tra overlap
-        if (targetStatus == PricingStatus.PUBLISHED) {
+        String effectiveProductId = request.getMerchantProductId() != null
+                ? request.getMerchantProductId() : entity.getMerchantProductId();
+        String unitCode = request.getUnitCode() != null
+                ? resolveUnitCode(merchantId, effectiveProductId, request.getUnitCode(), null)
+                : entity.getUnitCode();
+        if (unitCode == null) {
+            unitCode = resolveUnitCode(merchantId, effectiveProductId, null, null);
+        }
+
+        // Nếu lịch giá đang hoặc sẽ ACTIVE, kiểm tra overlap cùng đơn vị
+        if (targetStatus == PricingStatus.ACTIVE) {
             String storeId = request.getStoreId() != null ? request.getStoreId() : entity.getStoreId();
-            String merchantProductId = request.getMerchantProductId() != null ? request.getMerchantProductId() : entity.getMerchantProductId();
-            checkOverlap(merchantId, storeId, merchantProductId, startsAt, endsAt, entity.getId());
+            checkOverlap(merchantId, storeId, effectiveProductId, unitCode, startsAt, endsAt, entity.getId());
         }
 
         requireTarget(merchantId, request.getStoreId() != null ? request.getStoreId() : entity.getStoreId(),
@@ -167,6 +227,8 @@ public class ScheduledPricingService {
 
         if (request.getStoreId() != null) entity.setStoreId(request.getStoreId());
         if (request.getMerchantProductId() != null) entity.setMerchantProductId(request.getMerchantProductId());
+        entity.setProductId(effectiveProductId);
+        entity.setUnitCode(unitCode);
         if (request.getPricingMode() != null) entity.setPricingMode(request.getPricingMode());
         if (request.getBaseSalePrice() != null) entity.setBaseSalePrice(request.getBaseSalePrice());
         if (request.getCostPricingMethod() != null) entity.setCostPricingMethod(request.getCostPricingMethod());
@@ -174,10 +236,12 @@ public class ScheduledPricingService {
         if (request.getRoundingIncrement() != null) entity.setRoundingIncrement(request.getRoundingIncrement());
         entity.setStartsAt(startsAt);
         entity.setEndsAt(endsAt);
+        syncTz(entity);
         entity.setStatus(targetStatus);
         entity.setUpdatedByMembershipId(membershipId);
 
         ScheduledProductPricing saved = scheduledPricingRepository.save(entity);
+        audit(saved, "UPDATE", membershipId, oldPrice, saved.getBaseSalePrice());
 
         priceHistoryService.recordHistory(
                 PriceScope.SCHEDULED_PRICING,
@@ -212,24 +276,32 @@ public class ScheduledPricingService {
         pricingAccess.require("PRICE_SCHEDULING", "PRICE", null, merchantId, entity.getStoreId());
 
         if (!merchantId.equals(entity.getMerchantId())) {
-            throw new BusinessException("Không có quyền xuất bản lịch giá của Merchant khác", HttpStatus.FORBIDDEN);
+            throw new BusinessException("Không có quyền kích hoạt lịch giá của Merchant khác", HttpStatus.FORBIDDEN);
         }
 
         if (entity.getStatus() == PricingStatus.CANCELLED) {
-            throw new BusinessException("Không thể xuất bản lịch giá đã bị hủy", HttpStatus.BAD_REQUEST);
+            throw new BusinessException("Không thể kích hoạt lịch giá đã bị hủy", HttpStatus.BAD_REQUEST);
         }
 
         requireTarget(merchantId, entity.getStoreId(), entity.getMerchantProductId(), entity.getId(), "PRICE_SCHEDULING");
         requirePublishablePrice(entity.getBaseSalePrice());
-        // Kiểm tra overlap
-        checkOverlap(merchantId, entity.getStoreId(), entity.getMerchantProductId(),
+        if (entity.getUnitCode() == null) {
+            entity.setUnitCode(resolveUnitCode(merchantId, entity.getMerchantProductId(), null, null));
+        }
+        if (entity.getProductId() == null) {
+            entity.setProductId(entity.getMerchantProductId());
+        }
+        // Kiểm tra overlap cùng đơn vị
+        checkOverlap(merchantId, entity.getStoreId(), entity.getMerchantProductId(), entity.getUnitCode(),
                 entity.getStartsAt(), entity.getEndsAt(), entity.getId());
 
         ScheduledPricingResponse oldSnapshot = mapToResponse(entity);
 
-        entity.setStatus(PricingStatus.PUBLISHED);
+        entity.setStatus(PricingStatus.ACTIVE);
+        syncTz(entity);
         entity.setUpdatedByMembershipId(membershipId);
         ScheduledProductPricing saved = scheduledPricingRepository.save(entity);
+        audit(saved, "ACTIVATE", membershipId, saved.getBaseSalePrice(), saved.getBaseSalePrice());
 
         priceHistoryService.recordHistory(
                 PriceScope.SCHEDULED_PRICING,
@@ -245,12 +317,12 @@ public class ScheduledPricingService {
                 mapToResponse(saved),
                 null,
                 null,
-                "Xuất bản (PUBLISHED) lịch giá " + saved.getId(),
+                Kích hoạt (ACTIVE) lịch giá " + saved.getId(),
                 membershipId,
                 LocalDateTime.now()
         );
 
-        log.info("Merchant {} đã xuất bản lịch giá {}", merchantId, saved.getId());
+        log.info("Merchant {} đã kích hoạt lịch giá {}", merchantId, saved.getId());
         return mapToResponse(saved);
     }
 
@@ -272,6 +344,7 @@ public class ScheduledPricingService {
         entity.setStatus(PricingStatus.CANCELLED);
         entity.setUpdatedByMembershipId(membershipId);
         ScheduledProductPricing saved = scheduledPricingRepository.save(entity);
+        audit(saved, "CANCEL", membershipId, saved.getBaseSalePrice(), null);
 
         priceHistoryService.recordHistory(
                 PriceScope.SCHEDULED_PRICING,
@@ -388,14 +461,15 @@ public class ScheduledPricingService {
     }
 
     private void checkOverlap(String merchantId, String storeId, String merchantProductId,
+                              String unitCode,
                               LocalDateTime startsAt, LocalDateTime endsAt, String excludeId) {
-        List<ScheduledProductPricing> overlaps = scheduledPricingRepository.findOverlappingPublished(
-                merchantId, storeId, merchantProductId, startsAt, endsAt, excludeId);
+        List<ScheduledProductPricing> overlaps = scheduledPricingRepository.findOverlappingActive(
+                merchantId, storeId, merchantProductId, unitCode, startsAt, endsAt, excludeId);
 
         if (!overlaps.isEmpty()) {
             ScheduledProductPricing first = overlaps.get(0);
             throw new BusinessException(
-                    String.format("SCHEDULED_PRICE_CONFLICT: Trùng khoảng thời gian [%s - %s) với lịch giá đã xuất bản ID=%s [%s - %s)",
+                    String.format("PRICE_SCHEDULE_OVERLAP: Trùng khoảng thời gian [%s - %s) với lịch giá đang hiệu lực ID=%s [%s - %s)",
                             startsAt, endsAt, first.getId(), first.getStartsAt(), first.getEndsAt()),
                     HttpStatus.CONFLICT);
         }
@@ -407,6 +481,8 @@ public class ScheduledPricingService {
                 .merchantId(entity.getMerchantId())
                 .storeId(entity.getStoreId())
                 .merchantProductId(entity.getMerchantProductId())
+                .productId(entity.getProductId())
+                .unitCode(entity.getUnitCode())
                 .pricingMode(entity.getPricingMode())
                 .baseSalePrice(entity.getBaseSalePrice())
                 .costPricingMethod(entity.getCostPricingMethod())
@@ -423,10 +499,10 @@ public class ScheduledPricingService {
                 .build();
     }
 
-    /** PRI-BR-01/02: a scheduled selling price must be > 0 before it can take effect. */
+    /** Đợt 4 quyết định Owner 6: giá lịch 0 hợp lệ, âm/thiếu bị chặn. */
     private static void requirePublishablePrice(BigDecimal price) {
-        if (price == null || price.signum() <= 0) {
-            throw new BusinessException("PRICE_INVALID: Giá lịch phải lớn hơn 0", HttpStatus.BAD_REQUEST);
+        if (price == null || price.signum() < 0) {
+            throw new BusinessException("PRICE_INVALID: Giá lịch không được âm (giá 0 hợp lệ)", HttpStatus.BAD_REQUEST);
         }
     }
 }

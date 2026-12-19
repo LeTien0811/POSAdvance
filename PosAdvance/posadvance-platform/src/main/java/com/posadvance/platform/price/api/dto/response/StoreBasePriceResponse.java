@@ -15,6 +15,8 @@ public class StoreBasePriceResponse {
     private String merchantId;
     private String storeId;
     private String merchantProductId;
+    private String productId;
+    private String unitCode;
     private BigDecimal baseSalePrice;
     private String currencyCode;
     private String status;

@@ -1,0 +1,99 @@
+package com.posadvance.platform.price.internal.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+
+import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.product.api.ProductCatalogQueryApi;
+
+/**
+ * Đợt 4 Commit 1: phân giải đơn vị ghi giá — caller cũ không truyền
+ * unitCode nhận đơn vị cơ sở, unitCode tường minh phải thuộc sản phẩm,
+ * đường đọc cũ chỉ giữ dòng đơn vị cơ sở. Chưa chạy phía Muse
+ * (tests NOT_RUN), Owner chạy mvn -Dtest=PricingUnitResolverTest test.
+ */
+class PricingUnitResolverTest {
+
+    private ProductCatalogQueryApi catalog() {
+        return mock(ProductCatalogQueryApi.class);
+    }
+
+    private ProductCatalogQueryApi.ProductSummaryView summary(String baseUom) {
+        return new ProductCatalogQueryApi.ProductSummaryView(
+                "prod-1", "merchant-1", "Sản phẩm", null, null, "SKU1", null,
+                baseUom, null, "GOODS", "ACTIVE", true, null, null, null,
+                null, null, 0L);
+    }
+
+    @Test
+    void absentUnitCodeResolvesBaseUnit() {
+        ProductCatalogQueryApi catalog = catalog();
+        when(catalog.findSummariesByIds("merchant-1", List.of("prod-1")))
+                .thenReturn(Map.of("prod-1", summary("CAN")));
+        PricingUnitResolver resolver = new PricingUnitResolver(catalog);
+
+        assertEquals("CAN", resolver.resolveUnitCode("merchant-1", "prod-1", null, null));
+        assertEquals("CAN", resolver.resolveUnitCode("merchant-1", "prod-1", "  ", "BOX"));
+    }
+
+    @Test
+    void explicitUnitCodeMustBelongToProduct() {
+        ProductCatalogQueryApi catalog = catalog();
+        var key = new ProductCatalogQueryApi.ProductUomKey("prod-1", "CARTON");
+        when(catalog.validateProductUomForTransaction("merchant-1", List.of(key)))
+                .thenReturn(Map.of(key, new ProductCatalogQueryApi.ProductUomView(
+                        "prod-1", "merchant-1", "CARTON", "CAN",
+                        java.math.BigDecimal.valueOf(24), false, null,
+                        "ACTIVE", "GOODS", null, 0L, 0L)));
+        PricingUnitResolver resolver = new PricingUnitResolver(catalog);
+
+        assertEquals("CARTON",
+                resolver.resolveUnitCode("merchant-1", "prod-1", " carton ", null));
+
+        when(catalog.validateProductUomForTransaction("merchant-1",
+                List.of(new ProductCatalogQueryApi.ProductUomKey("prod-1", "KG"))))
+                .thenReturn(Map.of());
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> resolver.resolveUnitCode("merchant-1", "prod-1", "KG", null));
+        assertTrue(ex.getMessage().contains("PRICE_UNIT_NOT_ON_PRODUCT"));
+    }
+
+    @Test
+    void unresolvableBaseUnitFailsClosed() {
+        ProductCatalogQueryApi catalog = catalog();
+        when(catalog.findSummariesByIds("merchant-1", List.of("prod-1")))
+                .thenReturn(Map.of());
+        PricingUnitResolver resolver = new PricingUnitResolver(catalog);
+
+        assertThrows(BusinessException.class,
+                () -> resolver.resolveUnitCode("merchant-1", "prod-1", null, null));
+        assertEquals("CAN", resolver.resolveUnitCode("merchant-1", "prod-1", null, "can"));
+    }
+
+    private record Row(String productId, String unitCode) {
+    }
+
+    @Test
+    void baseUnitRowsKeepsOnlyBaseUnitPerProduct() {
+        List<Row> rows = List.of(
+                new Row("prod-1", "CARTON"),
+                new Row("prod-1", "CAN"),
+                new Row("prod-2", null),
+                new Row("prod-3", "BOX"),
+                new Row("prod-3", "PACK"));
+        List<Row> kept = PriceCalculationService.baseUnitRows(
+                rows, Map.of("prod-1", "CAN"), Row::productId, Row::unitCode);
+
+        // prod-1 giữ CAN; prod-2 dòng duy nhất; prod-3 không biết base
+        // và nhiều dòng khác đơn vị thì fail-closed bỏ cả hai.
+        assertEquals(List.of(new Row("prod-1", "CAN"), new Row("prod-2", null)), kept);
+    }
+}

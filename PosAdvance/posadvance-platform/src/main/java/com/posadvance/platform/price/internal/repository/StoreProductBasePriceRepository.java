@@ -26,6 +26,9 @@ public interface StoreProductBasePriceRepository extends JpaRepository<StoreProd
 
     Page<StoreProductBasePrice> findByMerchantIdAndStoreIdAndStatus(String merchantId, String storeId, String status, Pageable pageable);
 
+    List<StoreProductBasePrice> findByMerchantIdAndStoreIdAndMerchantProductIdIn(
+            String merchantId, String storeId, Collection<String> merchantProductIds);
+
     List<StoreProductBasePrice> findByMerchantIdAndStoreIdAndMerchantProductIdInAndStatus(
             String merchantId, String storeId, Collection<String> merchantProductIds, String status);
 
@@ -34,4 +37,24 @@ public interface StoreProductBasePriceRepository extends JpaRepository<StoreProd
 
     @Query("SELECT p.merchantProductId FROM StoreProductBasePrice p WHERE p.merchantId = :merchantId AND p.storeId = :storeId AND p.status = 'ACTIVE'")
     List<String> findConfiguredProductIdsByStoreId(@Param("merchantId") String merchantId, @Param("storeId") String storeId);
+
+    // Đợt 4 (V5_145): khóa canonical (merchantId, storeId, productId, unitCode).
+    @Query("SELECT p FROM StoreProductBasePrice p WHERE p.merchantId = :merchantId AND p.storeId = :storeId "
+            + "AND (p.productId = :productId OR (p.productId IS NULL AND p.merchantProductId = :productId)) "
+            + "AND p.unitCode = :unitCode")
+    Optional<StoreProductBasePrice> findByMerchantIdAndStoreIdAndProductIdAndUnitCode(
+            @Param("merchantId") String merchantId,
+            @Param("storeId") String storeId,
+            @Param("productId") String productId,
+            @Param("unitCode") String unitCode);
+
+    @Query("SELECT p FROM StoreProductBasePrice p WHERE p.merchantId = :merchantId AND p.storeId = :storeId "
+            + "AND (p.productId = :productId OR (p.productId IS NULL AND p.merchantProductId = :productId)) "
+            + "AND p.unitCode = :unitCode AND p.status = :status")
+    Optional<StoreProductBasePrice> findByMerchantIdAndStoreIdAndProductIdAndUnitCodeAndStatus(
+            @Param("merchantId") String merchantId,
+            @Param("storeId") String storeId,
+            @Param("productId") String productId,
+            @Param("unitCode") String unitCode,
+            @Param("status") String status);
 }

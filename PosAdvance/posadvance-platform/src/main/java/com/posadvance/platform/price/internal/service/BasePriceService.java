@@ -45,6 +45,43 @@ public class BasePriceService {
     private final PricingTargetAccess pricingAccess;
     private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.product.api.ProductApi> productApiProvider;
 
+    // Đợt 4 Commit 1: field-inject để không đổi constructor hiện hữu
+    // (test khởi tạo thủ công). Spring nạp bean thật; thiếu bean ở
+    // slice test thì fallback đơn vị cơ sở từ summary và bỏ qua audit.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PricingUnitResolver pricingUnitResolver;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PricingAuditWriter pricingAuditWriter;
+
+    private String resolveUnitCode(String merchantId, String productId,
+                                   String requestedUnitCode, String fallbackBaseUnit) {
+        if (pricingUnitResolver != null) {
+            return pricingUnitResolver.resolveUnitCode(
+                    merchantId, productId, requestedUnitCode, fallbackBaseUnit);
+        }
+        String requested = PricingUnitResolver.normalize(requestedUnitCode);
+        if (requested != null) {
+            return requested;
+        }
+        String base = PricingUnitResolver.normalize(fallbackBaseUnit);
+        if (base == null) {
+            throw new BusinessException(
+                    "PRICE_BASE_UNIT_UNRESOLVED: Không xác định được đơn vị cơ sở của sản phẩm "
+                            + productId, HttpStatus.BAD_REQUEST);
+        }
+        return base;
+    }
+
+    private void audit(String merchantId, String storeId, String productId, String unitCode,
+                       String tier, String action, String actor,
+                       BigDecimal oldPrice, BigDecimal newPrice, String currencyCode) {
+        if (pricingAuditWriter != null) {
+            pricingAuditWriter.record(merchantId, storeId, productId, unitCode, tier, action,
+                    actor, oldPrice, newPrice, currencyCode, null, null, null);
+        }
+    }
+
     /**
      * Lấy bean ProductApi thật do module sở hữu cung cấp.
      *
@@ -159,7 +196,7 @@ public class BasePriceService {
 
     @Transactional
     public MerchantBasePriceResponse setMerchantBasePrice(MerchantBasePriceRequest request) {
-        requirePositivePrice(request == null ? null : request.getBaseSalePrice());
+        requireNonNegativePrice(request == null ? null : request.getBaseSalePrice());
         String merchantId = SecurityUtils.getCurrentMerchantId();
         pricingAccess.require("PRICE_MANAGEMENT", "PRICE", null, merchantId, null);
         String membershipId = SecurityUtils.getCurrentMembershipId();
@@ -174,8 +211,11 @@ public class BasePriceService {
                     + "', vui lòng thiết lập giá tại Store thay vì giá gốc toàn chuỗi", HttpStatus.BAD_REQUEST);
         }
 
+        String unitCode = resolveUnitCode(merchantId, request.getMerchantProductId(),
+                request.getUnitCode(), product.unitCode());
         MerchantProductBasePrice entity = merchantBasePriceRepository
-                .findByMerchantIdAndMerchantProductId(merchantId, request.getMerchantProductId())
+                .findByMerchantIdAndProductIdAndUnitCode(
+                        merchantId, request.getMerchantProductId(), unitCode)
                 .orElse(null);
 
         PriceChangeType changeType;
@@ -189,6 +229,8 @@ public class BasePriceService {
             entity = MerchantProductBasePrice.builder()
                     .merchantId(merchantId)
                     .merchantProductId(request.getMerchantProductId())
+                    .productId(request.getMerchantProductId())
+                    .unitCode(unitCode)
                     .baseSalePrice(request.getBaseSalePrice())
                     .currencyCode(request.getCurrencyCode() != null ? request.getCurrencyCode() : "VND")
                     .pricingMode(mode)
@@ -203,6 +245,8 @@ public class BasePriceService {
             oldPrice = entity.getBaseSalePrice();
             oldConfig = mapMerchantToResponse(entity);
 
+            entity.setProductId(request.getMerchantProductId());
+            entity.setUnitCode(unitCode);
             entity.setBaseSalePrice(request.getBaseSalePrice());
             if (request.getCurrencyCode() != null) {
                 entity.setCurrencyCode(request.getCurrencyCode());
@@ -218,6 +262,9 @@ public class BasePriceService {
         }
 
         MerchantProductBasePrice saved = merchantBasePriceRepository.save(entity);
+        audit(merchantId, null, saved.getProductId(), saved.getUnitCode(), "MERCHANT_BASE",
+                changeType == PriceChangeType.CREATED ? "CREATE" : "UPDATE", membershipId,
+                oldPrice, saved.getBaseSalePrice(), saved.getCurrencyCode());
 
         // Ghi nhận lịch sử giá Merchant
         priceHistoryService.recordHistory(
@@ -249,9 +296,15 @@ public class BasePriceService {
     public MerchantBasePriceResponse getMerchantBasePrice(String merchantProductId) {
         String merchantId = SecurityUtils.getCurrentMerchantId();
         pricingAccess.require("PRICE_CATALOG", "PRICE", null, merchantId, null);
-        MerchantProductBasePrice entity = merchantBasePriceRepository
-                .findByMerchantIdAndMerchantProductId(merchantId, merchantProductId)
-                .orElseThrow(() -> new ResourceNotFoundException("Chưa cấu hình giá gốc Merchant cho sản phẩm: " + merchantProductId));
+        // Caller cũ đọc giá đơn vị cơ sở; sản phẩm nhiều đơn vị có nhiều
+        // dòng nên không dùng Optional finder theo merchantProductId nữa.
+        var rows = merchantBasePriceRepository.findByMerchantIdAndMerchantProductIdIn(
+                merchantId, java.util.List.of(merchantProductId));
+        MerchantProductBasePrice entity = pickBaseUnitRow(merchantId, merchantProductId, rows,
+                MerchantProductBasePrice::getUnitCode);
+        if (entity == null) {
+            throw new ResourceNotFoundException("Chưa cấu hình giá gốc Merchant cho sản phẩm: " + merchantProductId);
+        }
         return mapMerchantToResponse(entity);
     }
 
@@ -271,7 +324,7 @@ public class BasePriceService {
 
     @Transactional
     public StoreBasePriceResponse setStoreBasePrice(StoreBasePriceRequest request) {
-        requirePositivePrice(request == null ? null : request.getBaseSalePrice());
+        requireNonNegativePrice(request == null ? null : request.getBaseSalePrice());
         String merchantId = SecurityUtils.getCurrentMerchantId();
         pricingAccess.require("PRICE_MANAGEMENT", "PRICE", null, merchantId, request.getStoreId());
         String membershipId = SecurityUtils.getCurrentMembershipId();
@@ -287,8 +340,11 @@ public class BasePriceService {
                     + "' không thể thiết lập giá cho Store khác ('" + request.getStoreId() + "')", HttpStatus.BAD_REQUEST);
         }
 
+        String unitCode = resolveUnitCode(merchantId, request.getMerchantProductId(),
+                request.getUnitCode(), product.unitCode());
         StoreProductBasePrice entity = storeBasePriceRepository
-                .findByMerchantIdAndStoreIdAndMerchantProductId(merchantId, request.getStoreId(), request.getMerchantProductId())
+                .findByMerchantIdAndStoreIdAndProductIdAndUnitCode(
+                        merchantId, request.getStoreId(), request.getMerchantProductId(), unitCode)
                 .orElse(null);
 
         PriceChangeType changeType;
@@ -301,6 +357,8 @@ public class BasePriceService {
                     .merchantId(merchantId)
                     .storeId(request.getStoreId())
                     .merchantProductId(request.getMerchantProductId())
+                    .productId(request.getMerchantProductId())
+                    .unitCode(unitCode)
                     .baseSalePrice(request.getBaseSalePrice())
                     .currencyCode(request.getCurrencyCode() != null ? request.getCurrencyCode() : "VND")
                     .status(request.getStatus() != null ? request.getStatus() : "ACTIVE")
@@ -311,6 +369,8 @@ public class BasePriceService {
             oldPrice = entity.getBaseSalePrice();
             oldConfig = mapStoreToResponse(entity);
 
+            entity.setProductId(request.getMerchantProductId());
+            entity.setUnitCode(unitCode);
             entity.setBaseSalePrice(request.getBaseSalePrice());
             if (request.getCurrencyCode() != null) {
                 entity.setCurrencyCode(request.getCurrencyCode());
@@ -322,6 +382,9 @@ public class BasePriceService {
         }
 
         StoreProductBasePrice saved = storeBasePriceRepository.save(entity);
+        audit(merchantId, saved.getStoreId(), saved.getProductId(), saved.getUnitCode(),
+                "STORE_BASE", changeType == PriceChangeType.CREATED ? "CREATE" : "UPDATE",
+                membershipId, oldPrice, saved.getBaseSalePrice(), saved.getCurrencyCode());
 
         // Ghi nhận lịch sử giá Store override
         priceHistoryService.recordHistory(
@@ -354,9 +417,13 @@ public class BasePriceService {
         String merchantId = SecurityUtils.getCurrentMerchantId();
         pricingAccess.require("PRICE_CATALOG", "PRICE", null, merchantId, storeId);
         validateStoreAccess(merchantId, SecurityUtils.getCurrentMembershipId(), storeId);
-        StoreProductBasePrice entity = storeBasePriceRepository
-                .findByMerchantIdAndStoreIdAndMerchantProductId(merchantId, storeId, merchantProductId)
-                .orElseThrow(() -> new ResourceNotFoundException("Chưa cấu hình giá ghi đè tại Store " + storeId + " cho sản phẩm: " + merchantProductId));
+        var rows = storeBasePriceRepository.findByMerchantIdAndStoreIdAndMerchantProductIdIn(
+                merchantId, storeId, java.util.List.of(merchantProductId));
+        StoreProductBasePrice entity = pickBaseUnitRow(merchantId, merchantProductId, rows,
+                StoreProductBasePrice::getUnitCode);
+        if (entity == null) {
+            throw new ResourceNotFoundException("Chưa cấu hình giá ghi đè tại Store " + storeId + " cho sản phẩm: " + merchantProductId);
+        }
         return mapStoreToResponse(entity);
     }
 
@@ -379,11 +446,17 @@ public class BasePriceService {
 
         validateStoreAccess(merchantId, membershipId, storeId);
 
-        StoreProductBasePrice entity = storeBasePriceRepository
-                .findByMerchantIdAndStoreIdAndMerchantProductId(merchantId, storeId, merchantProductId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy giá ghi đè Store để xóa"));
+        var rows = storeBasePriceRepository.findByMerchantIdAndStoreIdAndMerchantProductIdIn(
+                merchantId, storeId, java.util.List.of(merchantProductId));
+        StoreProductBasePrice entity = pickBaseUnitRow(merchantId, merchantProductId, rows,
+                StoreProductBasePrice::getUnitCode);
+        if (entity == null) {
+            throw new ResourceNotFoundException("Không tìm thấy giá ghi đè Store để xóa");
+        }
 
         storeBasePriceRepository.delete(entity);
+        audit(merchantId, storeId, merchantProductId, entity.getUnitCode(), "STORE_BASE",
+                "DELETE", membershipId, entity.getBaseSalePrice(), null, entity.getCurrencyCode());
 
         priceHistoryService.recordHistory(
                 PriceScope.STORE_PRODUCT,
@@ -430,6 +503,8 @@ public class BasePriceService {
                 .id(entity.getId())
                 .merchantId(entity.getMerchantId())
                 .merchantProductId(entity.getMerchantProductId())
+                .productId(entity.getProductId())
+                .unitCode(entity.getUnitCode())
                 .baseSalePrice(entity.getBaseSalePrice())
                 .currencyCode(entity.getCurrencyCode())
                 .pricingMode(entity.getPricingMode())
@@ -449,6 +524,8 @@ public class BasePriceService {
                 .merchantId(entity.getMerchantId())
                 .storeId(entity.getStoreId())
                 .merchantProductId(entity.getMerchantProductId())
+                .productId(entity.getProductId())
+                .unitCode(entity.getUnitCode())
                 .baseSalePrice(entity.getBaseSalePrice())
                 .currencyCode(entity.getCurrencyCode())
                 .status(entity.getStatus())
@@ -456,6 +533,34 @@ public class BasePriceService {
                 .updatedAt(entity.getUpdatedAt())
                 .version(entity.getVersion())
                 .build();
+    }
+
+    /** Dòng đơn vị cơ sở trong các dòng đa đơn vị của một sản phẩm. */
+    private <T> T pickBaseUnitRow(String merchantId, String productId,
+                                  java.util.List<T> rows,
+                                  java.util.function.Function<T, String> unitOf) {
+        if (rows == null || rows.isEmpty()) {
+            return null;
+        }
+        if (rows.size() == 1) {
+            return rows.get(0);
+        }
+        String base = pricingUnitResolver == null ? null
+                : pricingUnitResolver.baseUnitsOf(merchantId, java.util.List.of(productId))
+                        .get(productId);
+        if (base != null) {
+            for (T row : rows) {
+                if (base.equals(unitOf.apply(row))) {
+                    return row;
+                }
+            }
+        }
+        for (T row : rows) {
+            if (unitOf.apply(row) == null) {
+                return row;
+            }
+        }
+        return null;
     }
 
     private void validateStoreAccess(String merchantId, String membershipId, String storeId) {
@@ -472,10 +577,17 @@ public class BasePriceService {
         }
     }
 
-    /** PRI-BR-01: default/base price is pre-VAT and must be > 0; zero is only valid via promotion. */
+    /** Giá mẫu hệ thống giữ > 0 (ngoài phạm vi Đợt 4 tenant). */
     private static void requirePositivePrice(BigDecimal price) {
         if (price == null || price.signum() <= 0) {
             throw new BusinessException("PRICE_INVALID: Giá bán mặc định phải lớn hơn 0", HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    /** Đợt 4 quyết định Owner 6: giá tenant 0 hợp lệ, âm bị chặn 400. */
+    private static void requireNonNegativePrice(BigDecimal price) {
+        if (price == null || price.signum() < 0) {
+            throw new BusinessException("PRICE_INVALID: Giá bán không được âm (giá 0 hợp lệ)", HttpStatus.BAD_REQUEST);
         }
     }
 }

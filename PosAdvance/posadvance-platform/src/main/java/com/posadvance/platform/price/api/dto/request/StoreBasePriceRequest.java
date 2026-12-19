@@ -2,7 +2,7 @@ package com.posadvance.platform.price.api.dto.request;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import lombok.*;
 
 import java.math.BigDecimal;
@@ -21,11 +21,14 @@ public class StoreBasePriceRequest {
     private String merchantProductId;
 
     @NotNull(message = "Giá gốc Store không được để trống")
-    @Positive(message = "Giá bán mặc định phải lớn hơn 0")
+    @PositiveOrZero(message = "Giá bán mặc định không được âm (giá 0 hợp lệ)")
     private BigDecimal baseSalePrice;
 
     @Builder.Default
     private String currencyCode = "VND";
 
     private String status;
+
+    /** Đơn vị bán của giá (Đợt 4); bỏ trống = đơn vị cơ sở. */
+    private String unitCode;
 }

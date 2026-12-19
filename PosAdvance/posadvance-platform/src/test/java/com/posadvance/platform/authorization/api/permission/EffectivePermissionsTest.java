@@ -25,6 +25,10 @@ class EffectivePermissionsTest {
                 List.of("SYSTEM_CATEGORY_READ"), "SYSTEM_CATEGORY_MANAGE"));
         // Legacy MANAGEMENT không tự suy ra READ chuẩn.
         assertFalse(EffectivePermissions.satisfies(List.of("CATEGORY_MANAGEMENT"), "CATEGORY_READ"));
+        // Đợt 4 Commit 1 (V5_145): PRICING_MANAGE bao gồm PRICING_READ.
+        assertTrue(EffectivePermissions.satisfies(List.of("PRICING_MANAGE"), "PRICING_READ"));
+        assertFalse(EffectivePermissions.satisfies(List.of("PRICING_READ"), "PRICING_MANAGE"));
+        assertFalse(EffectivePermissions.satisfies(List.of("PRICE_MANAGEMENT"), "PRICING_READ"));
     }
 
     @Test

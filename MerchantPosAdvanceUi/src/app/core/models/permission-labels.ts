@@ -43,7 +43,7 @@ export const PERMISSION_CODE_LABELS: Record<string, string> = {
   ORDER_READ_OWN: 'Xem đơn hàng của mình', ORDER_READ_STORE: 'Xem toàn bộ đơn hàng tại cửa hàng',
   ORDER_UPDATE: 'Cập nhật đơn hàng', ORDER_CANCEL: 'Hủy đơn hàng',
   ORDER_PAYMENT_CONFIRM_OWN: 'Xác nhận thanh toán đơn của mình',
-  PRODUCT_READ: 'Xem sản phẩm', PRICING_READ: 'Xem giá bán', INVENTORY_READ: 'Xem tồn kho',
+  PRODUCT_READ: 'Xem sản phẩm', PRICING_READ: 'Xem giá bán', PRICING_MANAGE: 'Quản lý giá bán', INVENTORY_READ: 'Xem tồn kho',
   ACCOUNTING_REPORT: 'Xem báo cáo kế toán', PAYMENT_DIRECTORY: 'Xem danh sách thanh toán',
   PAYMENT_OPERATION: 'Thao tác thanh toán', PAYMENT_CONFIGURATION: 'Cấu hình thanh toán',
 };

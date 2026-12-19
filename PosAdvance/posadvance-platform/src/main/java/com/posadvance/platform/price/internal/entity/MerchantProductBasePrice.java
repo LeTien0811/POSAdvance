@@ -12,7 +12,8 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "merchant_product_base_prices", schema = "catalog_schema", uniqueConstraints = {
-        @UniqueConstraint(columnNames = { "merchant_id", "merchant_product_id" })
+        @UniqueConstraint(name = "uq_merchant_base_price_unit",
+                columnNames = { "merchant_id", "product_id", "unit_code" })
 })
 @Getter
 @Setter
@@ -32,6 +33,19 @@ public class MerchantProductBasePrice {
 
     @Column(name = "merchant_product_id", nullable = false)
     private String merchantProductId;
+
+    /**
+     * Khóa canonical Đợt 4 (V5_145): product_id + unit_code. Cột
+     * merchant_product_id giữ song song giai đoạn chuyển đổi (cùng giá
+     * trị product_id khi ghi mới), Commit 2a chuyển caller đọc, commit
+     * dọn gỡ cột cũ. NOT NULL ở DB chỉ đặt khi dữ liệu sạch (gate
+     * V5_145) nên entity không khai nullable=false.
+     */
+    @Column(name = "product_id")
+    private String productId;
+
+    @Column(name = "unit_code", length = 32)
+    private String unitCode;
 
     @Column(name = "base_sale_price", nullable = false, precision = 19, scale = 4)
     private BigDecimal baseSalePrice;

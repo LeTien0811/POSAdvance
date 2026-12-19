@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import {
   EMPTY,
   Observable,
@@ -98,7 +99,9 @@ interface DetailRequest {
 
 /**
  * Logic view trang Category Merchant Portal (Commit 6/7, mục 5.2):
- * hai tab Danh mục của doanh nghiệp / Danh mục hệ thống, p-table lazy
+ * hai trang sidebar riêng dùng chung component theo route data
+ * categorySourceMode (MERCHANT = danh mục doanh nghiệp,
+ * SYSTEM = danh mục mẫu hệ thống), p-table lazy
  * phân trang phía Backend, nút thao tác theo cờ Backend
  * editable/copyable/statusEditable/disabledReason. GROUP lọc Merchant
  * con và chỉ đọc kèm banner; STORE chỉ đọc ẩn nút ghi; MERCHANT tạo
@@ -107,7 +110,7 @@ interface DetailRequest {
  * ACTIVE khi totalCount > 0. HTML ở category-list.page.html, CSS ở
  * category-list.page.css, gọi API ở category-list.api.ts, route ở
  * category-list.routes.ts. Guard FE mục 5.3: Subject + switchMap hủy
- * request cũ khi đổi WorkingContext/tab/lọc, đóng modal, hủy nạp đa
+ * request cũ khi đổi WorkingContext/lọc, đóng modal, hủy nạp đa
  * trang, reset filter/page/error, không kẹt saving; keepNotice sau
  * lưu/copy/thay thế; p-table không bắn đúp, [first] đồng bộ.
  */
@@ -119,6 +122,17 @@ interface DetailRequest {
   styleUrls: ['./category-list.page.css'],
 })
 export class CategoryListPage {
+  private readonly route = inject(ActivatedRoute, { optional: true });
+  /**
+   * Nguồn danh mục khóa theo route: trang danh mục doanh nghiệp
+   * (MERCHANT) và trang danh mục mẫu hệ thống (SYSTEM) là hai view
+   * sidebar riêng, không còn tab chuyển nguồn trong cùng trang.
+   */
+  readonly pageMode: CategorySource =
+    this.route?.snapshot.data['categorySourceMode'] === 'SYSTEM'
+      ? 'SYSTEM'
+      : 'MERCHANT';
+  readonly isSystemTemplatePage = this.pageMode === 'SYSTEM';
   private readonly api = inject(CategoryListApi);
   private readonly authorization = inject(AuthorizationFacade);
   private readonly storeContext = inject(StoreContextService);
@@ -132,8 +146,8 @@ export class CategoryListPage {
   readonly loaded = signal(false);
   readonly error = signal('');
   readonly notice = signal('');
-  /** Tab nguồn: MERCHANT = của doanh nghiệp, SYSTEM = hệ thống. */
-  readonly sourceTab = signal<CategorySource>('MERCHANT');
+  /** Nguồn danh mục của trang, khóa theo route data (không đổi tab). */
+  readonly sourceTab = signal<CategorySource>(this.pageMode);
   /** Lọc trạng thái: '' = tất cả, hoặc ACTIVE/INACTIVE. */
   readonly statusFilter = signal<'' | CategoryStatusValue>('');
   searchText = '';
@@ -216,12 +230,12 @@ export class CategoryListPage {
       'CATEGORY_MANAGE', 'CATEGORY_CREATE', 'CATEGORY_MANAGEMENT',
     ]));
   /**
-   * GROUP tab doanh nghiệp chưa chọn Merchant con: không gọi list
+   * GROUP trang doanh nghiệp chưa chọn Merchant con: không gọi list
    * (Backend trả 400), hiện gợi ý chọn Merchant con thay vì bảng rỗng.
    */
   readonly needsChildMerchant = computed(() =>
     this.isGroup() && this.sourceTab() === 'MERCHANT' && !this.childMerchantId());
-  /** GROUP tab hệ thống chưa chọn con: productCount null, hiện "—". */
+  /** GROUP trang hệ thống chưa chọn con: productCount null, hiện "—". */
   readonly productCountUnknown = computed(() =>
     this.isGroup() && this.sourceTab() === 'SYSTEM' && !this.childMerchantId());
   readonly nextStatus = computed<CategoryStatusValue>(() =>
@@ -249,7 +263,7 @@ export class CategoryListPage {
     workspace: CategoryWorkspaceRef;
     categoryId: string;
   } | null>();
-  /** Hủy mutation đang chờ khi đổi context/tab/lọc: không kẹt saving. */
+  /** Hủy mutation đang chờ khi đổi context/lọc: không kẹt saving. */
   private readonly cancelMutations = new Subject<void>();
   private lastWorkspaceKey = '';
 
@@ -282,9 +296,12 @@ export class CategoryListPage {
     this.loadRequests.next({ keepNotice });
   }
 
-  /** Đổi tab nguồn: đóng modal, hủy nạp đa trang, reset lọc/trang. */
+  /**
+   * Nguồn đã khóa theo route của từng trang sidebar riêng; giữ method
+   * để caller cũ không vỡ nhưng không cho chuyển nguồn trong trang.
+   */
   selectTab(source: CategorySource): void {
-    if (this.sourceTab() === source) return;
+    if (source !== this.pageMode || this.sourceTab() === source) return;
     this.sourceTab.set(source);
     this.applyFilters();
   }
@@ -370,7 +387,7 @@ export class CategoryListPage {
    * muộn không đổ dữ liệu của tab/lọc/context cũ; catchError trong
    * switchMap để một lỗi không giết luồng. Chụp tab/lọc/workspace tại
    * thời điểm phát request; keepNotice không bị tap() xóa banner.
-   * GROUP tab doanh nghiệp chưa chọn Merchant con thì không gọi list.
+   * GROUP trang doanh nghiệp chưa chọn Merchant con thì không gọi list.
    */
   private watchLoadRequests(): void {
     this.loadRequests.pipe(

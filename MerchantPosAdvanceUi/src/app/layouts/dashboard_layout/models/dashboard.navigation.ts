@@ -283,6 +283,17 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         keywords: 'danh muc phan loai nganh hang category tree',
       },
       {
+        id: 'category-templates',
+        label: 'Danh mục mẫu',
+        icon: 'heroTagMini',
+        route: '/dashboard/products/category-templates',
+        access: {
+          contexts: CONTEXTS.ALL,
+          anyOf: [P.CATEGORY.CATALOG, P.CATEGORY.MANAGEMENT, P.CATEGORY.ADOPTION],
+        },
+        keywords: 'danh muc mau he thong category template system tuy chinh ban sao copy customize',
+      },
+      {
         id: 'product-list',
         label: 'Danh sách sản phẩm',
         icon: 'heroSquaresPlusMini',

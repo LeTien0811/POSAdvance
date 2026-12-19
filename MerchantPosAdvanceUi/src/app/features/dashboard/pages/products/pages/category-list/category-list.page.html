@@ -1,11 +1,16 @@
 <header class="heading">
   <div>
     <p class="eyebrow">SẢN PHẨM / DANH MỤC</p>
-    <h1>Quản lý danh mục</h1>
+    <h1>{{ isSystemTemplatePage ? 'Danh mục mẫu hệ thống' : 'Quản lý danh mục' }}</h1>
     <p class="muted">
-      Danh mục phẳng của doanh nghiệp và danh mục hệ thống dùng trực tiếp.
-      Muốn đổi tên/mã riêng từ danh mục hệ thống thì tùy chỉnh bản sao;
-      ngưng dùng thay cho xóa.
+      @if (isSystemTemplatePage) {
+        Danh mục mẫu do hệ thống cung cấp, dùng trực tiếp cho sản phẩm.
+        Muốn đổi tên/mã riêng thì tùy chỉnh bản sao thành danh mục của
+        doanh nghiệp.
+      } @else {
+        Danh mục phẳng của riêng doanh nghiệp. Danh mục mẫu hệ thống nằm
+        ở trang riêng trên thanh điều hướng; ngưng dùng thay cho xóa.
+      }
     </p>
   </div>
   <div class="actions">
@@ -18,17 +23,6 @@
 </header>
 
 <section class="surface">
-  <div class="tabs" role="tablist" aria-label="Nguồn danh mục">
-    <button type="button" role="tab" [class.active]="sourceTab() === 'MERCHANT'"
-      [attr.aria-selected]="sourceTab() === 'MERCHANT'" (click)="selectTab('MERCHANT')">
-      Danh mục của doanh nghiệp
-    </button>
-    <button type="button" role="tab" [class.active]="sourceTab() === 'SYSTEM'"
-      [attr.aria-selected]="sourceTab() === 'SYSTEM'" (click)="selectTab('SYSTEM')">
-      Danh mục hệ thống
-    </button>
-  </div>
-
   @if (isGroup()) {
     <div class="notice" role="status">
       Bạn đang ở cấp nhóm (GROUP) nên chỉ xem được danh mục. Muốn tạo, sửa,

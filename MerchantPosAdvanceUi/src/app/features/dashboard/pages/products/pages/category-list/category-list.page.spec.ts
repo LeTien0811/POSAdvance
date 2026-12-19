@@ -1,6 +1,7 @@
 import { HttpContext } from '@angular/common/http';
 import { WritableSignal, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute } from '@angular/router';
 import { Observable, Subject, of, throwError } from 'rxjs';
 import { WORKSPACE_CONTEXT_TARGET } from '../../../../../../core/auth-http-context';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
@@ -228,7 +229,10 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
   let contextType: WritableSignal<string>;
   let workingContext: WritableSignal<unknown>;
 
-  function createPage(type: 'GROUP' | 'MERCHANT' | 'STORE'): CategoryListPage {
+  function createPage(
+    type: 'GROUP' | 'MERCHANT' | 'STORE',
+    mode: 'MERCHANT' | 'SYSTEM' = 'MERCHANT',
+  ): CategoryListPage {
     api = new FakeCategoryListApi();
     contextType = signal<string>(type);
     workingContext = signal<unknown>({
@@ -240,6 +244,10 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: CategoryListApi, useValue: api },
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { data: { categorySourceMode: mode } } },
+        },
         {
           provide: AuthorizationFacade,
           useValue: { ready: signal(true), canAny: () => true },
@@ -276,13 +284,23 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
     expect(page.editorOpen()).toBeTrue();
   });
 
-  it('GROUP merchant tab without child does not call list; system tab loads', () => {
+  it('GROUP merchant page without child does not call list', () => {
     const page = createPage('GROUP');
+    expect(page.pageMode).toBe('MERCHANT');
     expect(page.needsChildMerchant()).toBeTrue();
     expect(api.listCalls.length).toBe(0);
     expect(page.canWriteContext()).toBeFalse();
+    // Nguồn khóa theo route: không chuyển sang SYSTEM trong trang này.
     page.selectTab('SYSTEM');
+    expect(page.sourceTab()).toBe('MERCHANT');
+    expect(api.listCalls.length).toBe(0);
+  });
+
+  it('GROUP system template page loads SYSTEM, productCount unknown until child chosen', () => {
+    const page = createPage('GROUP', 'SYSTEM');
+    expect(page.isSystemTemplatePage).toBeTrue();
     expect(api.listCalls.length).toBe(1);
+    expect((api.listCalls[0] as { source: string }).source).toBe('SYSTEM');
     expect(page.productCountUnknown()).toBeTrue();
     api.listRequests[0].next({ rows: [SYSTEM], total: 1 });
     expect(page.rows()[0].productCount).toBeNull();
@@ -299,7 +317,7 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
     expect(page.editorOpen()).toBeFalse();
   });
 
-  it('tab change closes modal, cancels stale list, resets page, no stuck saving', () => {
+  it('source is locked by route: selectTab to other source is a no-op', () => {
     const page = createPage('MERCHANT');
     api.listRequests[0].next({ rows: [OWN], total: 40 });
     page.onLazyLoad({ first: 20, rows: 20 });
@@ -307,13 +325,9 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
     page.openCreate();
     expect(page.editorOpen()).toBeTrue();
     page.selectTab('SYSTEM');
-    expect(page.editorOpen()).toBeFalse();
-    expect(page.page()).toBe(0);
-    expect(page.saving()).toBeFalse();
-    api.listRequests[1].next({ rows: [], total: 0 });
-    expect(page.rows()).toEqual([OWN]);
-    api.listRequests[2].next({ rows: [SYSTEM], total: 1 });
-    expect(page.rows()).toEqual([SYSTEM]);
+    expect(page.sourceTab()).toBe('MERCHANT');
+    expect(page.editorOpen()).toBeTrue();
+    expect(page.page()).toBe(1);
   });
 
   it('onLazyLoad ignores duplicate first event and size <= 0', () => {
@@ -327,14 +341,12 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
   });
 
   it('copy modal loads products, keeps notice after copy reload', () => {
-    const page = createPage('MERCHANT');
+    const page = createPage('MERCHANT', 'SYSTEM');
     api.products = [
       { productId: 'p-1', name: 'Trà', sku: 'SKU1', status: 'ACTIVE' },
       { productId: 'p-2', name: 'Cà phê', sku: null, status: 'INACTIVE' },
     ];
     api.listRequests[0].next({ rows: [SYSTEM], total: 1 });
-    page.selectTab('SYSTEM');
-    api.listRequests[1].next({ rows: [SYSTEM], total: 1 });
     page.openCopy(SYSTEM);
     api.detailRequests[0].next(SYSTEM);
     expect(page.copyOpen()).toBeTrue();
@@ -346,7 +358,7 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
     api.copyRequests[0].next({ ...OWN, movedProductCount: 1 });
     expect(page.copyOpen()).toBeFalse();
     expect(page.notice()).toContain('chuyển 1 sản phẩm');
-    api.listRequests[2].next({ rows: [SYSTEM], total: 1 });
+    api.listRequests[1].next({ rows: [SYSTEM], total: 1 });
     expect(page.notice()).toContain('chuyển 1 sản phẩm');
   });
 
@@ -387,11 +399,9 @@ describe('CategoryListPage WorkingContext matrix and guards (5.3)', () => {
   });
 
   it('copy products load error locks save until retry succeeds', () => {
-    const page = createPage('MERCHANT');
+    const page = createPage('MERCHANT', 'SYSTEM');
     api.productsError = true;
     api.listRequests[0].next({ rows: [SYSTEM], total: 1 });
-    page.selectTab('SYSTEM');
-    api.listRequests[1].next({ rows: [SYSTEM], total: 1 });
     page.openCopy(SYSTEM);
     api.detailRequests[0].next(SYSTEM);
     expect(page.copyOpen()).toBeTrue();

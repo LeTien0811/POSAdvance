@@ -163,6 +163,16 @@ export const routes: Routes = [
               ),
           },
           {
+            // Danh mục mẫu hệ thống là trang sidebar riêng, tách khỏi
+            // danh mục của doanh nghiệp; cùng component khóa nguồn
+            // SYSTEM bằng route data, giữ tùy chỉnh bản sao tại chỗ.
+            path: 'category-templates',
+            loadChildren: () =>
+              import('./features/dashboard/pages/products/pages/category-list/category-list.routes').then(
+                (m) => m.systemCategoryTemplateRoutes,
+              ),
+          },
+          {
             path: 'templates',
             loadComponent: () =>
               import('./features/dashboard/pages/products/pages/product-templates/product-templates.page').then(

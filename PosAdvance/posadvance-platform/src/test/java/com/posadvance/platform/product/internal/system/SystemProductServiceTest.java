@@ -241,7 +241,9 @@ class SystemProductServiceTest {
 
         when(products.existsSystemTemplateCodeIgnoreCase("SYS_TEA")).thenReturn(false);
         when(products.saveAndFlush(any()))
-                .thenThrow(new DataIntegrityViolationException("unique"));
+                .thenThrow(new DataIntegrityViolationException(
+                        "duplicate key value violates unique constraint "
+                                + "\"uk_products_template_code\""));
         BusinessException flush = assertThrows(BusinessException.class,
                 () -> service.create(createRequest(
                         "SYS_TEA", "cat-sys-1", null, null, null, null, null, "Tao mau")));

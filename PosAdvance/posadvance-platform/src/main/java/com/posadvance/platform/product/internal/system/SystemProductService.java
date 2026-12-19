@@ -220,9 +220,10 @@ public class SystemProductService {
             // Chi gan nhan trung ma khi dung partial unique
             // uk_products_template_code; loi CHECK/cot khac khong duoc
             // ngu trang thanh 409 trung ma (UAT 3B SYS_01TEST).
+            // Khong query lai trong transaction da abort sau unique
+            // violation: query do tu nem loi va che mat ma 409.
             String cause = String.valueOf(ex.getMostSpecificCause().getMessage());
-            if (cause.contains("uk_products_template_code")
-                    || products.existsSystemTemplateCodeIgnoreCase(templateCode)) {
+            if (cause.contains("uk_products_template_code")) {
                 throw err("PRODUCT_TEMPLATE_CODE_ALREADY_EXISTS",
                         HttpStatus.CONFLICT);
             }

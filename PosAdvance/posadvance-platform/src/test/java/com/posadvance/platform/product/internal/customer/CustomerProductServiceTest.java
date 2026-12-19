@@ -192,6 +192,13 @@ class CustomerProductServiceTest {
         // Race: pre-check qua, flush trung uk_mpa_merchant_sku.
         // Catch khong duoc query lai trong transaction da abort;
         // ma 409 chon theo ten constraint.
+        when(unitOfMeasureApi.lockAndValidateSelectableUom("merchant-1", "PCS", false))
+                .thenReturn(new UnitOfMeasureApi.UnitDto("PCS", "Cai", "cai",
+                        "COUNT", "ACTIVE", 0, false, null, null, 0L, null));
+        when(vatClassificationApi.lockAndValidateActiveVat(any()))
+                .thenReturn(new VatClassificationApi.VatSummaryView("VAT_8", "RATE_8",
+                        "Thue 8%", null, "TAXABLE", null, null, null, null, null,
+                        "ACTIVE", 0L, false, true));
         when(products.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
         when(assignments.saveAndFlush(any())).thenThrow(
                 new DataIntegrityViolationException(

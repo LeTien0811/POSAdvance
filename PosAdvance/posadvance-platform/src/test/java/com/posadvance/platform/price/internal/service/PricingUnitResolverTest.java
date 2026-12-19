@@ -2,7 +2,8 @@ package com.posadvance.platform.price.internal.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -33,11 +34,21 @@ class PricingUnitResolverTest {
                 null, null, 0L);
     }
 
+    private void stubValidatedUnit(ProductCatalogQueryApi catalog, String unitCode) {
+        var key = new ProductCatalogQueryApi.ProductUomKey("prod-1", unitCode);
+        when(catalog.validateProductUomForTransaction("merchant-1", List.of(key)))
+                .thenReturn(Map.of(key, new ProductCatalogQueryApi.ProductUomView(
+                        "prod-1", "merchant-1", unitCode, "CAN",
+                        java.math.BigDecimal.ONE, true, null,
+                        "ACTIVE", "GOODS", null, 0L, 0L)));
+    }
+
     @Test
     void absentUnitCodeResolvesBaseUnit() {
         ProductCatalogQueryApi catalog = catalog();
-        when(catalog.findSummariesByIds("merchant-1", List.of("prod-1")))
+        when(catalog.findSummariesByIds(eq("merchant-1"), anyCollection()))
                 .thenReturn(Map.of("prod-1", summary("CAN")));
+        stubValidatedUnit(catalog, "CAN");
         PricingUnitResolver resolver = new PricingUnitResolver(catalog);
 
         assertEquals("CAN", resolver.resolveUnitCode("merchant-1", "prod-1", null, null));
@@ -47,6 +58,8 @@ class PricingUnitResolverTest {
     @Test
     void explicitUnitCodeMustBelongToProduct() {
         ProductCatalogQueryApi catalog = catalog();
+        when(catalog.findSummariesByIds(eq("merchant-1"), anyCollection()))
+                .thenReturn(Map.of("prod-1", summary("CAN")));
         var key = new ProductCatalogQueryApi.ProductUomKey("prod-1", "CARTON");
         when(catalog.validateProductUomForTransaction("merchant-1", List.of(key)))
                 .thenReturn(Map.of(key, new ProductCatalogQueryApi.ProductUomView(
@@ -63,14 +76,18 @@ class PricingUnitResolverTest {
                 .thenReturn(Map.of());
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> resolver.resolveUnitCode("merchant-1", "prod-1", "KG", null));
-        assertTrue(ex.getMessage().contains("PRICE_UNIT_NOT_ON_PRODUCT"));
+        assertEquals("PRICE_UNIT_NOT_ON_PRODUCT", ex.getErrorCode());
     }
 
     @Test
     void unresolvableBaseUnitFailsClosed() {
         ProductCatalogQueryApi catalog = catalog();
-        when(catalog.findSummariesByIds("merchant-1", List.of("prod-1")))
-                .thenReturn(Map.of());
+        // Lan 1: catalog khong tra san pham -> fail-closed. Lan 2:
+        // fallback base unit + summary ACTIVE + validate FOR SHARE.
+        when(catalog.findSummariesByIds(eq("merchant-1"), anyCollection()))
+                .thenReturn(Map.of(), Map.of("prod-1", summary("CAN")),
+                        Map.of("prod-1", summary("CAN")));
+        stubValidatedUnit(catalog, "CAN");
         PricingUnitResolver resolver = new PricingUnitResolver(catalog);
 
         assertThrows(BusinessException.class,

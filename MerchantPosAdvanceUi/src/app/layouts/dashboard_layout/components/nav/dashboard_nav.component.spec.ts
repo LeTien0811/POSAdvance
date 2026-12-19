@@ -31,6 +31,8 @@ describe('DashboardNavComponent - Global System Search & Command Palette', () =>
       { storeId: 'store-2', storeName: 'Chi nhánh Thủ Đức', status: 'ACTIVE' },
     ]),
     currentStoreId: signal('store-1'),
+    contextType: signal('STORE'),
+    workingContext: signal(null),
     isMerchantScope: signal(false),
     isStoreSelected: signal(true),
     scopeNotice: signal('Đang truy vấn theo cửa hàng: Chi nhánh Quận 1'),

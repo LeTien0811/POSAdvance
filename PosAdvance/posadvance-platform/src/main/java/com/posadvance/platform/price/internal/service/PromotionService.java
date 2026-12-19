@@ -850,18 +850,12 @@ public class PromotionService {
         if (promotion.isConcentratedProgram()) {
             return;
         }
-        for (ItemData item : items) {
-            if (item.pricingMethod() == PromotionPricingMethod.PERCENT_OFF
-                    && item.value() != null
-                    && item.value().compareTo(BigDecimal.valueOf(50)) > 0) {
-                throw exceedsLegalCap(item.productId(), item.unitCode());
-            }
-        }
         List<ItemData> pricedItems = items.stream()
                 .filter(item -> item.pricingMethod() == PromotionPricingMethod.AMOUNT_OFF
                         || item.pricingMethod() == PromotionPricingMethod.FIXED_PRICE)
                 .toList();
         if (pricedItems.isEmpty()) {
+            requirePercentWithinCap(items);
             return;
         }
         if (pricingQueryApi == null) {
@@ -901,7 +895,43 @@ public class PromotionService {
                         promotion.getMerchantId(), activeStoreIds, keys, atTime);
             }
         }
+        // Thieu gia hieu luc o bat ky pham vi nao phai bao truoc
+        // PROMOTION_EFFECTIVE_PRICE_REQUIRED, khong de loi vuot tran
+        // 50% o pham vi khac che mat.
+        requireConfiguredPrices(pricedItems, priceScopes, prices);
+        requirePercentWithinCap(items);
         checkLegalCapAgainstPrices(pricedItems, priceScopes, prices);
+    }
+
+    private static void requirePercentWithinCap(List<ItemData> items) {
+        for (ItemData item : items) {
+            if (item.pricingMethod() == PromotionPricingMethod.PERCENT_OFF
+                    && item.value() != null
+                    && item.value().compareTo(BigDecimal.valueOf(50)) > 0) {
+                throw exceedsLegalCap(item.productId(), item.unitCode());
+            }
+        }
+    }
+
+    private static void requireConfiguredPrices(List<ItemData> pricedItems,
+            List<String> priceScopes,
+            Map<PricingQueryApi.StoreProductUnitKey, PricingQueryApi.EffectivePriceView> prices) {
+        for (ItemData item : pricedItems) {
+            for (String storeId : priceScopes) {
+                var key = new PricingQueryApi.StoreProductUnitKey(
+                        storeId, item.productId(), item.unitCode());
+                var view = prices == null ? null : prices.get(key);
+                if (view == null || !view.configured() || view.price() == null) {
+                    throw new BusinessException(
+                            "Sản phẩm " + item.productId() + " đơn vị " + item.unitCode()
+                                    + (storeId == null
+                                            ? " chưa cấu hình giá ở cấp Chuỗi Kinh Doanh"
+                                            : " chưa cấu hình giá tại Điểm Kinh Doanh " + storeId)
+                                    + "; cấu hình giá hiệu lực trước khi xuất bản chương trình.",
+                            HttpStatus.BAD_REQUEST, "PROMOTION_EFFECTIVE_PRICE_REQUIRED");
+                }
+            }
+        }
     }
 
     private List<String> activeStoreIds(String merchantId) {

@@ -61,7 +61,9 @@ class CatalogContractTest {
                 .build();
 
         assertFalse(unconfigured.priceConfigured());
-        assertThrows(IllegalArgumentException.class, () -> EffectiveProductPriceDto.builder()
+        // Gia 0 da cau hinh la hop le (hang mien phi/tang, ADR Dot 4),
+        // phan biet voi chua cau hinh gia.
+        EffectiveProductPriceDto configuredZero = EffectiveProductPriceDto.builder()
                 .merchantProductId("product-1")
                 .baseSalePrice(BigDecimal.ZERO)
                 .effectivePrice(BigDecimal.ZERO)
@@ -70,6 +72,16 @@ class CatalogContractTest {
                 .priceSource(PriceSource.MERCHANT_BASE)
                 .priceVersion(0L)
                 .sourcePriceId("price-1")
+                .build();
+        assertTrue(configuredZero.priceConfigured());
+        assertEquals(0, configuredZero.effectivePrice().signum());
+        // Chua cau hinh thi khong duoc mang gia nao, ke ca 0.
+        assertThrows(IllegalArgumentException.class, () -> EffectiveProductPriceDto.builder()
+                .merchantProductId("product-1")
+                .baseSalePrice(BigDecimal.ZERO)
+                .effectivePrice(BigDecimal.ZERO)
+                .currencyCode("VND")
+                .priceConfigured(false)
                 .build());
     }
 

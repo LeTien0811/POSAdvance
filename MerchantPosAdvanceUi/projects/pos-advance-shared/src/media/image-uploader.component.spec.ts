@@ -113,6 +113,25 @@ describe('app-image-uploader (Media Đợt 2)', () => {
     expect(values).toEqual([null]);
   });
 
+  it('đổi contextKey rồi upload không tự hủy chính upload (NG0101)', () => {
+    // Regression Đợt 3B: effect context từng đọc uploading/objectUrl
+    // khi hủy nên sau lần đổi context đầu tiên, mỗi lần upload bắt
+    // đầu effect lại chạy và tự hủy upload, emit uploadingChange
+    // ngược lên form cha trong lúc render.
+    fixture.componentRef.setInput('contextKey', 'undefined:undefined');
+    setHandler(() => of(uploaded));
+    fixture.componentRef.setInput('contextKey', 'MERCHANT:m1');
+    fixture.detectChanges();
+    const values: (ImageUploaderValue | null)[] = [];
+    const uploading: boolean[] = [];
+    component.valueChange.subscribe((v) => values.push(v));
+    component.uploadingChange.subscribe((v) => uploading.push(v));
+    component.selectFile(jpegFile());
+    fixture.detectChanges();
+    expect(values).toEqual([uploaded]);
+    expect(uploading).toEqual([true, false]);
+  });
+
   it('đổi contextKey hủy upload, response muộn không ghi đè', () => {
     const pending = new Subject<ImageUploaderValue>();
     fixture.componentRef.setInput('contextKey', 'merchant-1');

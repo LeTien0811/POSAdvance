@@ -476,7 +476,13 @@ describe('MerchantProductsPage three contexts and guards', () => {
     expect(page.selectedStoreId()).toBe('s-1');
     expect(page.storeOptions()).toEqual([{ id: 's-1', name: 'Điểm một' }]);
     api.listRequests[0].next({ rows: [ITEM], total: 1 });
+    // Draft được tạo sẵn khi nạp dữ liệu, template [(ngModel)] chỉ
+    // đọc cùng một object, không tạo/ghi Map trong lúc render.
     const draft = page.settingDraft(ITEM);
+    expect(draft).toMatchObject({
+      sellingEnabled: true, posVisible: true, version: 0,
+    });
+    expect(page.settingDraft(ITEM)).toBe(draft);
     draft.sellingEnabled = false;
     page.submitStoreSetting(ITEM);
     expect(api.settingCalls[0]).toMatchObject({

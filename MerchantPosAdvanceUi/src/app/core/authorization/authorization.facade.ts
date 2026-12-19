@@ -447,6 +447,11 @@ export class AuthorizationFacade {
     const identity = this.contextIdentity();
     this.activatingIdentity = identity;
     const request = source.pipe(
+      // Lưới an toàn: activation không bao giờ được kẹt vô hạn (switcher
+      // khóa switching=true tới khi stream kết thúc). Quá hạn thì kết
+      // thúc như thất bại để UI tương tác lại được và người dùng thử lại.
+      timeout({ first: 30000 }),
+      catchError(() => of(null)),
       tap(snapshot => this.finishActivation(sequence, snapshot)),
       // A superseded or invalidated source may complete without emitting.
       finalize(() => this.finishActivation(sequence, null)),
@@ -514,7 +519,13 @@ export class AuthorizationFacade {
     this.activatingIdentity = this.contextIdentity();
     this.restoredIdentity = this.contextIdentity();
     this.context.persistSelectedStore(storeId ?? null);
-    return this.ensureLoaded(storeId);
+    // Đích Merchant truyền null tường minh: ensureLoaded(undefined) là
+    // tín hiệu "join activation đang chạy" của guard/effect, nên gọi
+    // undefined tại đây (sau verify bất đồng bộ, activatingRequest đã
+    // được gán) sẽ trả về chính activation đang chờ kết quả này —
+    // vòng tự tham chiếu khiến switcher kẹt switching=true, UI đơ ở
+    // trạng thái đang xác minh và nút WorkingContext không phản hồi.
+    return this.ensureLoaded(storeId ?? null);
   }
 
   /** Group là context hạng nhất: load authoritative Group snapshot rồi mới navigate. */

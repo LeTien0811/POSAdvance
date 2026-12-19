@@ -208,6 +208,35 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
     expect(facade.activationState()).toBe('idle');
   });
 
+  it('chuyển Group xuống Store cùng nhánh: verify xong vẫn emit và kết thúc activation', () => {
+    const { facade, responses } = setup();
+    const seen: unknown[] = [];
+    let completed = false;
+    facade.activateWorkspace('merchant-1', 'store-1').subscribe({
+      next: s => seen.push(s),
+      complete: () => { completed = true; },
+    });
+    // Request 1: verifyContextTarget STORE; request 2: ensureLoaded.
+    const verify = responses[responses.length - 1];
+    verify.next({
+      ...groupViews, merchantId: 'merchant-1', storeId: 'store-1',
+      workingContext: { contextType: 'STORE', groupId: 'group-1', merchantId: 'merchant-1', storeId: 'store-1' },
+    });
+    verify.complete();
+    const last = responses[responses.length - 1];
+    last.next({
+      ...groupViews, merchantId: 'merchant-1', storeId: 'store-1', membershipScope: 'MERCHANT',
+      merchantViewAllowed: true,
+      stores: [{ storeId: 'store-1', storeName: 'Store 1' }],
+      views: [{ id: 'MERCHANT_OVERVIEW', actions: [] }],
+    });
+    last.complete();
+    expect(seen.length).toBe(1);
+    expect(completed).toBe(true);
+    expect(facade.ready()).toBe(true);
+    expect(facade.activationState()).toBe('idle');
+  });
+
   it('supports a Merchant with no Store without guessing a Store ID', () => {
     const { facade, responses } = setup();
     const seen: unknown[] = [];

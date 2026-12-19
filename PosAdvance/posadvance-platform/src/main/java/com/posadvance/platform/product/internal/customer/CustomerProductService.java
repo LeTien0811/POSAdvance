@@ -302,12 +302,12 @@ public class CustomerProductService {
         if (kw != null) {
             // Tim literal locate(): %/_ trong tu khoa khong thanh wildcard.
             where.append("""
-                     AND (locate(?, lower(p.name)) > 0
-                       OR locate(?, lower(coalesce(mpa.sku, ''))) > 0
+                     AND (position(cast(? as varchar) in lower(p.name)) > 0
+                       OR position(cast(? as varchar) in lower(coalesce(mpa.sku, ''))) > 0
                        OR EXISTS (SELECT 1 FROM product_schema.product_unit_conversions bc
                                   WHERE bc.product_id = p.product_id
                                     AND bc.merchant_id = mpa.merchant_id
-                                    AND locate(?, lower(coalesce(bc.barcode, ''))) > 0))
+                                    AND position(cast(? as varchar) in lower(coalesce(bc.barcode, ''))) > 0))
                     """);
             params.add(kw);
             params.add(kw);
@@ -368,8 +368,8 @@ public class CustomerProductService {
             params.add(businessActivityCode.trim());
         }
         if (kw != null) {
-            sql.append(" AND (locate(?, lower(p.name)) > 0"
-                    + " OR locate(?, lower(coalesce(p.template_code, ''))) > 0)");
+            sql.append(" AND (position(cast(? as varchar) in lower(p.name)) > 0"
+                    + " OR position(cast(? as varchar) in lower(coalesce(p.template_code, ''))) > 0)");
             params.add(kw);
             params.add(kw);
         }

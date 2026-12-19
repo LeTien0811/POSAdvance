@@ -10,12 +10,14 @@ import { systemAuthGuard } from './system-auth.guard';
  */
 describe('systemAuthGuard', () => {
   let evidence: Observable<unknown>;
+  let getCalls: number;
 
   beforeEach(() => {
+    getCalls = 0;
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
-        { provide: HttpClient, useValue: { get: () => evidence } },
+        { provide: HttpClient, useValue: { get: () => { getCalls++; return evidence; } } },
       ],
     });
   });
@@ -37,6 +39,13 @@ describe('systemAuthGuard', () => {
   it('cho qua actor có scope SYSTEM do Backend xác minh', () => {
     evidence = of({ membershipScope: 'SYSTEM', membershipType: 'SYSTEM_MANAGER' });
     expect(resolve()).toBe(true);
+  });
+
+  it('guard chạy lại dùng cache, không bắn lại /authorization/views', () => {
+    evidence = of({ membershipScope: 'SYSTEM', membershipType: 'SYSTEM_MANAGER' });
+    expect(resolve()).toBe(true);
+    expect(resolve()).toBe(true);
+    expect(getCalls).toBe(1);
   });
 
   it('chặn Merchant Member thuần khỏi layout quản trị', () => {

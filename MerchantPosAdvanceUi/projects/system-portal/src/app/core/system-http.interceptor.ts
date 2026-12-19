@@ -26,7 +26,7 @@ export const systemHttpInterceptor: HttpInterceptorFn = (req, next) => {
       // Phiên hết hạn: điều hướng top-level qua Gateway để đăng nhập.
       // Không phụ thuộc header X-Auth-Login-Url còn nguyên qua proxy và
       // tuyệt đối không gọi Keycloak bằng XHR (sẽ bị CORS chặn).
-      if (shouldRedirectToGatewayLogin(error)) {
+      if (shouldRedirectToGatewayLogin(error, req.url)) {
         redirectToGatewayLogin();
       }
       return throwError(() => error);

@@ -123,10 +123,10 @@ public class UnitOfMeasureStore {
         if (keyword != null && !keyword.isBlank()) {
             // Tim kiem literal: locate tranh ky tu dai dien %/_ cua LIKE.
             String needle = keyword.trim().toLowerCase();
-            sql.append(" AND (locate(lower(?), lower(code)) > 0"
-                    + " OR locate(lower(?), lower(display_name)) > 0"
-                    + " OR locate(lower(?), lower(symbol)) > 0"
-                    + " OR locate(lower(?), lower(coalesce(description, ''))) > 0)");
+            sql.append(" AND (position(lower(cast(? as varchar)) in lower(code)) > 0"
+                    + " OR position(lower(cast(? as varchar)) in lower(display_name)) > 0"
+                    + " OR position(lower(cast(? as varchar)) in lower(symbol)) > 0"
+                    + " OR position(lower(cast(? as varchar)) in lower(coalesce(description, ''))) > 0)");
             params.add(needle);
             params.add(needle);
             params.add(needle);
@@ -152,10 +152,10 @@ public class UnitOfMeasureStore {
         if (keyword != null && !keyword.isBlank()) {
             // Tim kiem literal: locate tranh ky tu dai dien %/_ cua LIKE.
             String needle = keyword.trim().toLowerCase();
-            sql.append(" AND (locate(lower(?), lower(code)) > 0"
-                    + " OR locate(lower(?), lower(display_name)) > 0"
-                    + " OR locate(lower(?), lower(symbol)) > 0"
-                    + " OR locate(lower(?), lower(coalesce(description, ''))) > 0)");
+            sql.append(" AND (position(lower(cast(? as varchar)) in lower(code)) > 0"
+                    + " OR position(lower(cast(? as varchar)) in lower(display_name)) > 0"
+                    + " OR position(lower(cast(? as varchar)) in lower(symbol)) > 0"
+                    + " OR position(lower(cast(? as varchar)) in lower(coalesce(description, ''))) > 0)");
             params.add(needle);
             params.add(needle);
             params.add(needle);
@@ -308,10 +308,10 @@ public class UnitOfMeasureStore {
             String keyword, String unitGroup, String status) {
         if (keyword != null && !keyword.isBlank()) {
             String needle = keyword.trim().toLowerCase();
-            sql.append(" AND (locate(lower(?), lower(code)) > 0"
-                    + " OR locate(lower(?), lower(display_name)) > 0"
-                    + " OR locate(lower(?), lower(symbol)) > 0"
-                    + " OR locate(lower(?), lower(coalesce(description, ''))) > 0)");
+            sql.append(" AND (position(lower(cast(? as varchar)) in lower(code)) > 0"
+                    + " OR position(lower(cast(? as varchar)) in lower(display_name)) > 0"
+                    + " OR position(lower(cast(? as varchar)) in lower(symbol)) > 0"
+                    + " OR position(lower(cast(? as varchar)) in lower(coalesce(description, ''))) > 0)");
             params.add(needle);
             params.add(needle);
             params.add(needle);

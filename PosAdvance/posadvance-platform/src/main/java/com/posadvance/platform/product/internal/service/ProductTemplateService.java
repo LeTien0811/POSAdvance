@@ -72,8 +72,8 @@ public class ProductTemplateService {
             params.add(activity);
         }
         if (kw != null) {
-            sql.append(" AND (locate(?, lower(p.name)) > 0"
-                    + " OR locate(?, lower(coalesce(p.template_code, ''))) > 0)");
+            sql.append(" AND (position(cast(? as varchar) in lower(p.name)) > 0"
+                    + " OR position(cast(? as varchar) in lower(coalesce(p.template_code, ''))) > 0)");
             params.add(kw);
             params.add(kw);
         }

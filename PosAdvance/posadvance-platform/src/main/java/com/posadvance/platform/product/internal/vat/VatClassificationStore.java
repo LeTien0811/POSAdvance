@@ -109,10 +109,10 @@ public class VatClassificationStore {
             String status, String taxTreatment) {
         if (keyword != null && !keyword.isBlank()) {
             String needle = keyword.trim().toLowerCase();
-            sql.append(" AND (locate(lower(?), lower(code)) > 0"
-                    + " OR locate(lower(?), lower(name)) > 0"
-                    + " OR locate(lower(?), lower(coalesce(description, ''))) > 0"
-                    + " OR locate(lower(?), lower(coalesce(einvoice_tax_code, ''))) > 0)");
+            sql.append(" AND (position(lower(cast(? as varchar)) in lower(code)) > 0"
+                    + " OR position(lower(cast(? as varchar)) in lower(name)) > 0"
+                    + " OR position(lower(cast(? as varchar)) in lower(coalesce(description, ''))) > 0"
+                    + " OR position(lower(cast(? as varchar)) in lower(coalesce(einvoice_tax_code, ''))) > 0)");
             params.add(needle);
             params.add(needle);
             params.add(needle);

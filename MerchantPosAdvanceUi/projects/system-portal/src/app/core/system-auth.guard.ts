@@ -1,8 +1,6 @@
-import { HttpClient } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { CanActivateFn, Router, UrlTree } from '@angular/router';
 import { catchError, map, Observable, of } from 'rxjs';
-import { environment } from './environment';
 import { SystemSessionService } from './system-session.service';
 
 /**
@@ -114,22 +112,19 @@ function decideError(error: GuardHttpError, router: Router): UrlTree {
  * Guard không thay thế Backend Authorization từng API.
  */
 export const systemAuthGuard: CanActivateFn = (): Observable<boolean | UrlTree> => {
-  const http = inject(HttpClient);
   const router = inject(Router);
   const session = inject(SystemSessionService);
-  return http
-    .get<WorkspaceViewsEvidence>(`${environment.backendUrl}/api/v1/authorization/views`, {
-      withCredentials: true,
-    })
-    .pipe(
-      map((evidence) => {
-        const decision = decideAccess(evidence, router);
-        if (decision === true) session.setViews(evidence); else session.clear();
-        return decision;
-      }),
-      catchError((error: GuardHttpError) => {
-        session.clear();
-        return of(decideError(error, router));
-      }),
-    );
+  // loadViews cache bằng chứng thành công + dedup request đang bay:
+  // guard chạy lại khi điều hướng không bắn lại /authorization/views.
+  return session.loadViews().pipe(
+    map((evidence) => {
+      const decision = decideAccess(evidence as WorkspaceViewsEvidence, router);
+      if (decision !== true) session.clear();
+      return decision;
+    }),
+    catchError((error: GuardHttpError) => {
+      session.clear();
+      return of(decideError(error, router));
+    }),
+  );
 };

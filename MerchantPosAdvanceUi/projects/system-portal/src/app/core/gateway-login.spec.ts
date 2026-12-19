@@ -13,6 +13,13 @@ describe('gateway-login', () => {
     expect(shouldRedirectToGatewayLogin({ status: 0 })).toBe(false);
   });
 
+  it('probe /authorization/views 401 không redirect (guard xử lý, tránh vòng lặp reload)', () => {
+    expect(shouldRedirectToGatewayLogin(
+      { status: 401 }, '/api/v1/authorization/views')).toBe(false);
+    expect(shouldRedirectToGatewayLogin(
+      { status: 401 }, '/api/v1/system/members')).toBe(true);
+  });
+
   it('điều hướng top-level tới /oauth2/authorization/keycloak của Gateway', () => {
     const assigned: string[] = [];
     redirectToGatewayLogin({ assign: (url: string) => assigned.push(url) });

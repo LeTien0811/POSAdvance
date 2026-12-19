@@ -270,7 +270,7 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
                 ? null : query.categoryId().trim();
 
         // Loc Merchant/ACTIVE/store setting/keyword/category TRUOC
-        // phan trang trong SQL; keyword literal locate() khong LIKE.
+        // phan trang trong SQL; keyword literal position() khong LIKE.
         String fromWhere = """
                 FROM product_schema.products p
                 JOIN product_schema.merchant_product_assignment mpa
@@ -285,14 +285,14 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
                   AND coalesce(s.selling_enabled, true)
                   AND coalesce(s.pos_visible, true)
                   AND (cast(? as varchar) is null
-                       OR locate(cast(? as varchar), lower(p.name)) > 0
-                       OR locate(cast(? as varchar), lower(coalesce(mpa.sku, ''))) > 0
+                       OR position(cast(? as varchar) in lower(p.name)) > 0
+                       OR position(cast(? as varchar) in lower(coalesce(mpa.sku, ''))) > 0
                        OR EXISTS (SELECT 1
                                   FROM product_schema.product_unit_conversions c
                                   WHERE c.merchant_id = mpa.merchant_id
                                     AND c.product_id = p.product_id
                                     AND c.status = 'ACTIVE'
-                                    AND locate(cast(? as varchar),
+                                    AND position(cast(? as varchar) in
                                                lower(coalesce(c.barcode, ''))) > 0))
                   AND (cast(? as varchar) is null OR EXISTS (
                         SELECT 1 FROM category_schema.merchant_categories_assignment a
@@ -430,7 +430,7 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
         }
 
         // Nen bang gia Dot 4 Commit 2b: Product ACTIVE cua dung Chuoi
-        // + dong quy doi ACTIVE, keyword literal locate() tren
+        // + dong quy doi ACTIVE, keyword literal position() tren
         // ten/SKU/ma don vi, loc truoc phan trang, COUNT cung dieu
         // kien. Gia (catalog_schema) khong JOIN o day: module Price
         // loc trang thai gia tren khoa tung chunk.
@@ -448,9 +448,9 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
                       AND mu.code = upper(c.selling_unit_code)
                 WHERE p.initial_product = false AND p.status = 'ACTIVE'
                   AND (cast(? as varchar) = ''
-                       OR locate(cast(? as varchar), lower(p.name)) > 0
-                       OR locate(cast(? as varchar), lower(coalesce(mpa.sku, ''))) > 0
-                       OR locate(cast(? as varchar),
+                       OR position(cast(? as varchar) in lower(p.name)) > 0
+                       OR position(cast(? as varchar) in lower(coalesce(mpa.sku, ''))) > 0
+                       OR position(cast(? as varchar) in
                                  lower(c.selling_unit_code)) > 0)
                 """);
         List<Object> filterParams = new ArrayList<>(

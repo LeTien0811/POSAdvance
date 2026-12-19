@@ -11,6 +11,7 @@ import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.inventory.api.InventoryTransactionQueryApi;
 import com.posadvance.platform.order.api.OrderTransactionQueryApi;
 import com.posadvance.platform.product.api.ProductCatalogQueryApi.ProductUomKey;
+import com.posadvance.platform.product.api.ProductCatalogQueryApi.ProductUnitCandidateQuery;
 import com.posadvance.platform.product.api.ProductCatalogQueryApi.StoreCatalogQuery;
 import com.posadvance.platform.product.api.UnitOfMeasureApi;
 import com.posadvance.platform.product.api.UnitOfMeasureApi.UnitDto;
@@ -29,6 +30,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -252,6 +254,29 @@ class ProductCatalogQueryApiImplTest {
         // count + trang + 1 quy doi: co dinh, khong tang theo so san pham.
         verify(jdbc, times(1)).queryForObject(anyString(), eq(Long.class), any(Object[].class));
         verify(jdbc, times(2)).queryForList(anyString(), any(Object[].class));
+    }
+
+    @Test
+    void pageProductUnitCandidatesUsesPostgresPositionNotLocate() {
+        List<String> sqls = new ArrayList<>();
+        when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class)))
+                .thenAnswer(invocation -> {
+                    sqls.add(invocation.getArgument(0));
+                    return 0L;
+                });
+        stubQueryForList(sql -> {
+            sqls.add(sql);
+            return List.of();
+        });
+
+        var page = service.pageProductUnitCandidates(
+                new ProductUnitCandidateQuery("m1", "bia", null, 0, 20));
+
+        assertEquals(0L, page.totalElements());
+        assertEquals(2, sqls.size());
+        assertTrue(sqls.stream().allMatch(sql ->
+                sql.contains("position(cast(? as varchar) in lower(p.name)) > 0")
+                        && !sql.contains("locate(")));
     }
 
     @Test

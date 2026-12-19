@@ -10,6 +10,9 @@ public interface MemberWorkingHistoryRepository extends Repository<MemberWorking
     <S extends MemberWorkingHistory> S save(S history);
     Page<MemberWorkingHistory> findByMemberIdOrderByChangedAtDesc(String memberId, Pageable page);
 
+    /** Lịch sử của đúng một kỳ cho màn chi tiết danh bạ. */
+    Page<MemberWorkingHistory> findByWorkingIdOrderByChangedAtDesc(String workingId, Pageable page);
+
     Page<MemberWorkingHistory> findByWorkingScopeAndWorkingSpaceIdOrderByChangedAtDesc(
             String workingScope, String workingSpaceId, Pageable page);
 

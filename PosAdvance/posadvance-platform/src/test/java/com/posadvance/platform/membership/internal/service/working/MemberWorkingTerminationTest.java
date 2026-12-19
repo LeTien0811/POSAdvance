@@ -10,6 +10,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.posadvance.platform.authorization.api.AuthorizationApi;
 import com.posadvance.platform.authorization.api.dto.authorization.AuthorizationDecisionDto;
 import com.posadvance.platform.authorization.api.role.BusinessRoleQueryApi;
+import com.posadvance.platform.authorization.api.role.RoleAuditWriteApi;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.context.MembershipDomain;
@@ -26,6 +27,7 @@ import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
 import com.posadvance.platform.store.api.StoreQueryApi;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +51,8 @@ class MemberWorkingTerminationTest {
     @Mock OrganizationBranchApi branches;
     @Mock GroupQueryApi groups;
     @Mock EntityManager entityManager;
+    @Mock RoleAuditWriteApi roleAudit;
+    @Mock org.springframework.jdbc.core.JdbcTemplate jdbc;
     MemberWorkingWriteApiImpl service;
     Membership member;
     MemberWorkingContext work;
@@ -57,7 +61,7 @@ class MemberWorkingTerminationTest {
     void setUp() {
         service = new MemberWorkingWriteApiImpl(workings, histories, members, actors, fence, authorization, roles,
                 merchants, bindings, stores, branches, groups, entityManager,
-                new ObjectMapper().registerModule(new JavaTimeModule()), null, null);
+                new ObjectMapper().registerModule(new JavaTimeModule()), null, null, roleAudit, jdbc);
         CurrentActorContext actor = new CurrentActorContext("MERCHANT", "manager-subject", "manager", "merchant",
                 "MERCHANT_OWNER", MembershipDomain.MERCHANT, null, null, null, 1L, "assignment", 1L,
                 "realm", "ACTIVE", null, null);
@@ -77,8 +81,11 @@ class MemberWorkingTerminationTest {
         when(workings.lockById("work")).thenReturn(Optional.of(work));
         when(branches.findActiveMerchantBranch("merchant"))
                 .thenReturn(Optional.of(new OrganizationBranchApi.Branch(null, "merchant", null)));
-        when(authorization.lockAndAuthorize("MEMBERSHIP_TERMINATION", null, "manager-subject"))
+        // Quyền quản lý kỳ thật đã seed; MEMBERSHIP_TERMINATION cũ không có seed.
+        when(authorization.lockAndAuthorize("STAFF_MANAGE", null, "manager-subject"))
                 .thenReturn(AuthorizationDecisionDto.permit("merchant", "manager", "MERCHANT_OWNER"));
+        when(roles.findSummariesByIds(anyList())).thenReturn(Map.of("role",
+                new BusinessRoleQueryApi.RoleDirectorySummary("role", "Nhân viên", "PRESET_STAFF", "MERCHANT")));
         when(workings.save(any(MemberWorkingContext.class))).thenAnswer(call -> call.getArgument(0));
         when(fence.withinUsers(anyList(), any())).thenAnswer(call -> ((Supplier<?>) call.getArgument(1)).get());
     }

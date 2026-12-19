@@ -30,6 +30,21 @@ public interface MemberWorkingRenewalRepository extends JpaRepository<MemberWork
 
     boolean existsByWorkingIdAndStatusIn(String workingId, List<WorkingRenewalStatus> statuses);
 
+    /** Đơn gia hạn đang sống của một kỳ cho chi tiết danh bạ. */
+    Optional<MemberWorkingRenewal> findFirstByWorkingIdAndStatusInOrderByCreatedAtDesc(
+            String workingId, List<WorkingRenewalStatus> statuses);
+
+    /**
+     * Batch kiểm tra kỳ nào đã có đơn gia hạn đang sống để tính cờ
+     * canRenew cho cả trang danh bạ; caller guard danh sách rỗng trước IN ().
+     */
+    @Query("""
+            select distinct renewal.workingId from MemberWorkingRenewal renewal
+            where renewal.workingId in :workingIds and renewal.status in :statuses
+            """)
+    List<String> findWorkingIdsWithLiveRenewal(@Param("workingIds") java.util.Collection<String> workingIds,
+            @Param("statuses") List<WorkingRenewalStatus> statuses);
+
     @Query("""
             select distinct renewal.timeZoneId from MemberWorkingRenewal renewal where renewal.status = :status
             """)

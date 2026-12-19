@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.posadvance.platform.authorization.api.AuthorizationApi;
 import com.posadvance.platform.authorization.api.role.BusinessRoleQueryApi;
+import com.posadvance.platform.authorization.api.role.RoleAuditWriteApi;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
@@ -55,6 +56,13 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
     private final ObjectMapper mapper;
     private final InvitationApprovalVerifier invitations;
     private final NativeStoreIdentityApi nativeIdentity;
+    private final RoleAuditWriteApi roleAudit;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    /** Quyền quản lý kỳ thật đã seed; MEMBERSHIP_MANAGEMENT/TERMINATION cũ không có seed. */
+    static final List<String> MANAGE_PERMISSIONS = List.of("STAFF_MANAGE", "MEMBER_MANAGE");
+    /** Quyền gán role thật đã seed; ROLE_ASSIGNMENT cũ không có seed. */
+    static final List<String> ASSIGN_PERMISSIONS = List.of("ROLE_ASSIGN");
 
     private BusinessException denied() {
         return new BusinessException("WORKING_ACCESS_DENIED", HttpStatus.FORBIDDEN);
@@ -83,11 +91,25 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
     }
 
     String snapshot(MemberWorkingContext work, Membership member) {
+        return snapshot(work, member, actors.current());
+    }
+
+    String snapshot(MemberWorkingContext work, Membership member, CurrentActorContext actor) {
         try {
             var snapshot = new java.util.LinkedHashMap<String, Object>();
             snapshot.put("working", view(work));
             snapshot.put("memberStatus", member.status());
             snapshot.put("memberStatusReason", member.statusReason());
+            snapshot.put("memberStatusOrigin", member.statusOrigin());
+            // Audit kèm WorkingContext của actor để truy vết ai thao tác từ
+            // phạm vi nào, không chỉ changedBy trên dòng lịch sử.
+            if (actor != null) {
+                snapshot.put("actorMembershipId", actor.membershipId());
+                snapshot.put("actorScope", actor.membershipScope());
+                snapshot.put("actorGroupId", actor.groupId());
+                snapshot.put("actorMerchantId", actor.merchantId());
+                snapshot.put("actorStoreId", actor.storeId());
+            }
             return mapper.writeValueAsString(snapshot);
         } catch (JsonProcessingException ex) {
             throw new IllegalStateException("WORKING_HISTORY_SERIALIZATION_FAILED", ex);
@@ -346,28 +368,86 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
         return saveChange(work, member, issuer, "JOIN", null, request.invitationId());
     }
 
-    private WorkingContextView modify(String workingId, String action, String reason,
-            java.util.function.BiConsumer<MemberWorkingContext, Membership> change) {
-        return modify(workingId, action, List.of(action), reason, change);
-    }
-
     private WorkingContextView modify(String workingId, String action, List<String> authorizeActions,
             String reason, java.util.function.BiConsumer<MemberWorkingContext, Membership> change) {
+        return modify(workingId, action, authorizeActions, reason, null, false, change);
+    }
+
+    /**
+     * Đường mutation kỳ dùng chung (commit 2): khóa dòng kỳ, kiểm tra
+     * expectedVersion khi caller truyền, rào Owner/cấp trên/SYSTEM_ADMIN,
+     * ghi MemberWorkingHistory + audit before/after cùng transaction, và
+     * enqueue REFRESH phiên khi quyền hiệu lực của member thay đổi.
+     * Tự thao tác trên chính mình đã bị withTarget chặn 403.
+     */
+    private WorkingContextView modify(String workingId, String action, List<String> authorizeActions,
+            String reason, Long expectedVersion, boolean refreshSession,
+            java.util.function.BiConsumer<MemberWorkingContext, Membership> change) {
         MemberWorkingContext observed = workings.findByWorkingId(required(workingId, "WORKING_REQUIRED"))
                 .orElseThrow(this::denied);
         return withTarget(observed.getMemberId(), observed.getWorkingScope(), observed.getWorkingSpaceId(),
                 authorizeActions,
                 (actor, member) -> {
                     MemberWorkingContext work = lockWorking(workingId, member.membershipId());
-                    if (!"STAFF".equals(work.getMemberType())) throw denied();
-                    String before = snapshot(work, member);
+                    requireMutableTarget(actor, work);
+                    if (expectedVersion != null && !expectedVersion.equals(work.getVersion())) {
+                        throw new BusinessException(
+                                "Kỳ làm việc đã thay đổi, hãy tải lại danh bạ rồi thao tác lại.",
+                                HttpStatus.CONFLICT, "WORKING_VERSION_CONFLICT");
+                    }
+                    String before = snapshot(work, member, actor);
                     change.accept(work, member);
-                    if (before.equals(snapshot(work, member))) return view(work);
+                    if (before.equals(snapshot(work, member, actor))) return view(work);
                     work.changeStatus(work.getWorkingStatus(), actor.membershipId());
                     var updated = saveChange(work, member, actor, action, before, reason);
                     reconcileNativeStore(work, member);
+                    if (refreshSession) enqueueSessionRefresh(member, action, work.getWorkingId());
                     return updated;
                 });
+    }
+
+    /**
+     * Rào cấp trên/Owner: không sửa kỳ, đình chỉ, chấm dứt hay đổi role của
+     * Owner, SYSTEM_ADMIN hoặc kỳ thuộc cấp tổ chức cao hơn actor (vd Store
+     * Manager chạm MERCHANT_OWNER/GROUP_OWNER). Kỳ Owner đi đường bootstrap/
+     * hệ thống riêng, không qua danh bạ Customer.
+     */
+    private void requireMutableTarget(CurrentActorContext actor, MemberWorkingContext work) {
+        if (WorkingTermPolicy.scopeRank(work.getWorkingScope())
+                > WorkingTermPolicy.scopeRank(actor.membershipScope())) {
+            throw new BusinessException("Không thao tác trên kỳ thuộc cấp tổ chức cao hơn phạm vi của bạn.",
+                    HttpStatus.FORBIDDEN, "WORKING_SUPERIOR_PROTECTED");
+        }
+        if (!"STAFF".equals(work.getMemberType())) {
+            throw new BusinessException("Không thao tác trên kỳ của Owner hoặc quản trị hệ thống.",
+                    HttpStatus.FORBIDDEN, "WORKING_OWNER_PROTECTED");
+        }
+        var role = roles.findSummariesByIds(List.of(work.getRoleId())).get(work.getRoleId());
+        if (role != null && WorkingTermPolicy.isProtectedRoleCode(role.code())) {
+            throw new BusinessException("Không thao tác trên kỳ của Owner hoặc quản trị hệ thống.",
+                    HttpStatus.FORBIDDEN, "WORKING_OWNER_PROTECTED");
+        }
+    }
+
+    /**
+     * Làm mới phiên member qua outbox MB-05 cùng transaction. Dùng REFRESH
+     * chứ không REVOKE cho kỳ Customer: Gateway /internal/session-revoke
+     * xóa mọi phiên theo subject, không tách domain, nên REVOKE sẽ đá oan
+     * System Portal của cùng người; worker cũng chỉ giao REVOKE khi khóa/
+     * đình chỉ toàn tài khoản. REFRESH cấp JWT mới và quyền được phân giải
+     * lại ở request tiếp theo, đủ để mất quyền kỳ đã chấm dứt/đình chỉ/đổi
+     * role mà không chạm phiên System.
+     */
+    private void enqueueSessionRefresh(Membership member, String action, String workingId) {
+        if (member.subject() == null || member.subject().isBlank()) return;
+        String correlationId = "working-" + action.toLowerCase(java.util.Locale.ROOT) + "-"
+                + workingId + "-" + java.util.UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO membership_schema.member_session_refresh_outbox (
+                    refresh_id, subject, correlation_id, event_type)
+                VALUES (gen_random_uuid(), ?, ?, 'REFRESH')
+                ON CONFLICT (correlation_id) DO NOTHING
+                """, member.subject(), correlationId);
     }
 
     @Override
@@ -391,20 +471,43 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
     @Override
     @Transactional
     public WorkingContextView updateRole(String workingId, String roleId, String reason) {
+        return updateRole(workingId, roleId, reason, null);
+    }
+
+    @Override
+    @Transactional
+    public WorkingContextView updateRole(String workingId, String roleId, String reason, Long expectedVersion) {
         String requested = required(roleId, "ROLE_REQUIRED");
-        return modify(workingId, "ROLE_ASSIGNMENT", reason, (work, member) -> {
-            if (!"INACTIVE".equals(member.status()) || "INACTIVE".equals(work.getWorkingStatus())) {
-                throw new BusinessException("MEMBER_MUST_BE_INACTIVE", HttpStatus.CONFLICT);
-            }
-            if (requested.equals(work.getRoleId())) return;
-            roles.lockAssignableRole(requested, member.membershipId(), work.getWorkingScope(), work.getWorkingSpaceId());
-            work.changeRole(requested, actors.current().membershipId());
-        });
+        String requiredReason = required(reason, "ROLE_CHANGE_REASON_REQUIRED");
+        return modify(workingId, "ROLE_ASSIGNMENT", ASSIGN_PERMISSIONS, requiredReason, expectedVersion, true,
+                (work, member) -> {
+                    // Đính chính báo cáo cơ sở: đổi role đòi Membership
+                    // ACTIVE và kỳ chưa INACTIVE (bản cũ đòi INACTIVE nên
+                    // member đang làm việc không đổi role được).
+                    LocalDate today = WorkingTermPolicy.todayIn(work.getTimeZoneId());
+                    if (!"ACTIVE".equals(member.status())
+                            || "INACTIVE".equals(WorkingTermPolicy.effectiveStatus(work.getWorkingStatus(),
+                                    work.getWorkingStart(), work.getWorkingEnd(), today))) {
+                        throw new BusinessException(
+                                "Chỉ đổi vai trò cho thành viên đang hoạt động và kỳ chưa kết thúc.",
+                                HttpStatus.CONFLICT, "MEMBER_ROLE_CHANGE_STATE_INVALID");
+                    }
+                    if (requested.equals(work.getRoleId())) return;
+                    String beforeRoleId = work.getRoleId();
+                    // Phương án A + capability đích + trần grant, PROTECTED
+                    // chỉ Owner đúng tổ chức đích; actor phải có ROLE_ASSIGN.
+                    roles.lockRoleForWorkingChange(requested, member.membershipId(), work.getWorkingScope(),
+                            work.getWorkingSpaceId());
+                    work.changeRole(requested, actors.current().membershipId());
+                    roleAudit.recordMemberRoleChange(member.membershipId(), requested, "ROLE_ASSIGNMENT",
+                            beforeRoleId, requested);
+                });
     }
 
     @Override
     @Transactional
     public List<WorkingContextView> bulkUpdateRole(List<String> workingIds, String roleId, String reason) {
+        required(reason, "ROLE_CHANGE_REASON_REQUIRED");
         return mutateBatch(workingIds, id -> updateRole(id, roleId, reason), 100);
     }
 
@@ -452,25 +555,42 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
     @Override
     @Transactional
     public WorkingContextView activateWorking(String workingId, String reason) {
-        return modify(workingId, "MEMBERSHIP_MANAGEMENT", reason, (work, member) -> {
-            if (!"PENDING".equals(work.getWorkingStatus())) throw new BusinessException("WORKING_STATE_INVALID", HttpStatus.CONFLICT);
-            LocalDate today = LocalDate.now(validateDates(work.getWorkingStart(), work.getWorkingEnd(), work.getTimeZoneId()));
-            if (today.isBefore(work.getWorkingStart()) || (work.getWorkingEnd() != null && !today.isBefore(work.getWorkingEnd()))) {
-                throw new BusinessException("WORKING_OUTSIDE_VALIDITY", HttpStatus.CONFLICT);
-            }
-            roles.lockAssignableRole(work.getRoleId(), member.membershipId(), work.getWorkingScope(), work.getWorkingSpaceId());
-            work.changeStatus("WORKING", actors.current().membershipId());
-        });
+        return activateWorking(workingId, reason, null);
+    }
+
+    @Override
+    @Transactional
+    public WorkingContextView activateWorking(String workingId, String reason, Long expectedVersion) {
+        String requiredReason = required(reason, "WORKING_ACTIVATION_REASON_REQUIRED");
+        return modify(workingId, "MEMBERSHIP_MANAGEMENT", MANAGE_PERMISSIONS, requiredReason, expectedVersion,
+                true, (work, member) -> {
+                    if (!"PENDING".equals(work.getWorkingStatus())) throw new BusinessException("WORKING_STATE_INVALID", HttpStatus.CONFLICT);
+                    LocalDate today = LocalDate.now(validateDates(work.getWorkingStart(), work.getWorkingEnd(), work.getTimeZoneId()));
+                    if (today.isBefore(work.getWorkingStart()) || (work.getWorkingEnd() != null && !today.isBefore(work.getWorkingEnd()))) {
+                        throw new BusinessException("WORKING_OUTSIDE_VALIDITY", HttpStatus.CONFLICT);
+                    }
+                    roles.lockAssignableRole(work.getRoleId(), member.membershipId(), work.getWorkingScope(), work.getWorkingSpaceId());
+                    work.changeStatus("WORKING", actors.current().membershipId());
+                });
     }
 
     @Override
     @Transactional
     public WorkingContextView terminateWorking(String workingId, String reason) {
-        return modify(workingId, "MEMBERSHIP_TERMINATION", reason, (work, member) -> {
-            if ("INACTIVE".equals(work.getWorkingStatus())) throw new BusinessException("WORKING_STATE_INVALID", HttpStatus.CONFLICT);
-            work.changeStatus("INACTIVE", actors.current().membershipId());
-            markMemberWithoutWork(member);
-        });
+        return terminateWorking(workingId, reason, null);
+    }
+
+    @Override
+    @Transactional
+    public WorkingContextView terminateWorking(String workingId, String reason, Long expectedVersion) {
+        String requiredReason = required(reason, "WORKING_TERMINATION_REASON_REQUIRED");
+        return modify(workingId, "MEMBERSHIP_TERMINATION", MANAGE_PERMISSIONS, requiredReason, expectedVersion,
+                true, (work, member) -> {
+                    if ("INACTIVE".equals(work.getWorkingStatus())) throw new BusinessException("WORKING_STATE_INVALID", HttpStatus.CONFLICT);
+                    work.changeStatus("INACTIVE", actors.current().membershipId());
+                    markMemberWithoutWork(member);
+                    roleAudit.recordWorkTermination(member.membershipId(), work.getWorkingId());
+                });
     }
 
     private void markMemberWithoutWork(Membership member) {
@@ -486,59 +606,93 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
     @Override
     @Transactional
     public WorkingContextView expireWorking(String workingId, String reason) {
-        return modify(workingId, "MEMBERSHIP_TERMINATION", reason, (work, member) -> {
-            LocalDate today = LocalDate.now(validateDates(work.getWorkingStart(), work.getWorkingEnd(), work.getTimeZoneId()));
-            if (work.getWorkingEnd() == null || today.isBefore(work.getWorkingEnd()) || "INACTIVE".equals(work.getWorkingStatus())) {
-                throw new BusinessException("WORKING_NOT_EXPIRED", HttpStatus.CONFLICT);
-            }
-            work.changeStatus("INACTIVE", actors.current().membershipId());
-            markMemberWithoutWork(member);
-        });
+        return modify(workingId, "MEMBERSHIP_TERMINATION", MANAGE_PERMISSIONS, reason, null, true,
+                (work, member) -> {
+                    LocalDate today = LocalDate.now(validateDates(work.getWorkingStart(), work.getWorkingEnd(), work.getTimeZoneId()));
+                    if (work.getWorkingEnd() == null || today.isBefore(work.getWorkingEnd()) || "INACTIVE".equals(work.getWorkingStatus())) {
+                        throw new BusinessException("WORKING_NOT_EXPIRED", HttpStatus.CONFLICT);
+                    }
+                    work.changeStatus("INACTIVE", actors.current().membershipId());
+                    markMemberWithoutWork(member);
+                });
     }
 
     @Override
     @Transactional
     public WorkingContextView suspendMember(String workingId, String reason) {
-        required(reason, "MEMBER_SUSPENSION_REASON_REQUIRED");
-        return modify(workingId, "MEMBERSHIP_MANAGEMENT", reason, (work, member) -> {
-            if (!"ACTIVE".equals(member.status()) || "INACTIVE".equals(work.getWorkingStatus())) {
-                throw new BusinessException("MEMBER_STATE_INVALID", HttpStatus.CONFLICT);
-            }
-            member.status("INACTIVE");
-            member.statusReason("MANAGER_SUSPENSION");
-            member.statusOrigin("LIFECYCLE");
-        });
+        return suspendMember(workingId, reason, null);
+    }
+
+    @Override
+    @Transactional
+    public WorkingContextView suspendMember(String workingId, String reason, Long expectedVersion) {
+        String requiredReason = required(reason, "MEMBER_SUSPENSION_REASON_REQUIRED");
+        return modify(workingId, "MEMBERSHIP_MANAGEMENT", MANAGE_PERMISSIONS, requiredReason, expectedVersion,
+                true, (work, member) -> {
+                    LocalDate today = WorkingTermPolicy.todayIn(work.getTimeZoneId());
+                    if (!"ACTIVE".equals(member.status())
+                            || "INACTIVE".equals(WorkingTermPolicy.effectiveStatus(work.getWorkingStatus(),
+                                    work.getWorkingStart(), work.getWorkingEnd(), today))) {
+                        throw new BusinessException("MEMBER_STATE_INVALID", HttpStatus.CONFLICT);
+                    }
+                    // Đình chỉ theo kỳ đổi Membership, không đổi
+                    // workingStatus; badge hai lớp hiển thị tách ở danh bạ.
+                    member.status("INACTIVE");
+                    member.statusReason("MANAGER_SUSPENSION");
+                    member.statusOrigin("LIFECYCLE");
+                });
     }
 
     @Override
     @Transactional
     public WorkingContextView activateMember(String workingId, String reason) {
-        return modify(workingId, "MEMBERSHIP_MANAGEMENT", reason, (work, member) -> {
-            if (!"INACTIVE".equals(member.status()) || !"MANAGER_SUSPENSION".equals(member.statusReason())
-                    || "ADMIN_LOCK".equals(member.statusOrigin())
-                    || !"WORKING".equals(work.getWorkingStatus())) {
-                throw new BusinessException("MEMBER_ACTIVATION_NOT_ALLOWED", HttpStatus.CONFLICT);
-            }
-            LocalDate today = LocalDate.now(validateDates(work.getWorkingStart(), work.getWorkingEnd(), work.getTimeZoneId()));
-            if (today.isBefore(work.getWorkingStart()) || (work.getWorkingEnd() != null && !today.isBefore(work.getWorkingEnd()))) {
-                throw new BusinessException("WORKING_OUTSIDE_VALIDITY", HttpStatus.CONFLICT);
-            }
-            roles.lockAssignableRole(work.getRoleId(), member.membershipId(), work.getWorkingScope(), work.getWorkingSpaceId());
-            member.status("ACTIVE");
-            member.statusReason(null);
-            member.statusOrigin(null);
-        });
+        return activateMember(workingId, reason, null);
+    }
+
+    @Override
+    @Transactional
+    public WorkingContextView activateMember(String workingId, String reason, Long expectedVersion) {
+        String requiredReason = required(reason, "MEMBER_ACTIVATION_REASON_REQUIRED");
+        return modify(workingId, "MEMBERSHIP_MANAGEMENT", MANAGE_PERMISSIONS, requiredReason, expectedVersion,
+                true, (work, member) -> {
+                    if (!"INACTIVE".equals(member.status()) || !"MANAGER_SUSPENSION".equals(member.statusReason())
+                            || "ADMIN_LOCK".equals(member.statusOrigin())
+                            || !"WORKING".equals(work.getWorkingStatus())) {
+                        throw new BusinessException("MEMBER_ACTIVATION_NOT_ALLOWED", HttpStatus.CONFLICT);
+                    }
+                    LocalDate today = LocalDate.now(validateDates(work.getWorkingStart(), work.getWorkingEnd(), work.getTimeZoneId()));
+                    if (today.isBefore(work.getWorkingStart()) || (work.getWorkingEnd() != null && !today.isBefore(work.getWorkingEnd()))) {
+                        throw new BusinessException("WORKING_OUTSIDE_VALIDITY", HttpStatus.CONFLICT);
+                    }
+                    roles.lockAssignableRole(work.getRoleId(), member.membershipId(), work.getWorkingScope(), work.getWorkingSpaceId());
+                    member.status("ACTIVE");
+                    member.statusReason(null);
+                    member.statusOrigin(null);
+                });
     }
 
     @Override
     @Transactional
     public WorkingContextView updateTimeWorking(String workingId, LocalDate start, LocalDate end, String zone, String reason) {
+        return updateTimeWorking(workingId, start, end, zone, reason, null);
+    }
+
+    @Override
+    @Transactional
+    public WorkingContextView updateTimeWorking(String workingId, LocalDate start, LocalDate end, String zone,
+            String reason, Long expectedVersion) {
         ZoneId validZone = validateDates(start, end, zone);
-        return modify(workingId, "MEMBERSHIP_MANAGEMENT", reason, (work, member) -> {
-            requireOrganizationTimeZone(actors.current(), work.getWorkingScope(), work.getWorkingSpaceId(), validZone);
-            if (!"PENDING".equals(work.getWorkingStatus())) throw new BusinessException("WORKING_STATE_INVALID", HttpStatus.CONFLICT);
-            if (!LocalDate.now(validZone).isBefore(start)) throw new BusinessException("WORKING_DATES_INVALID", HttpStatus.CONFLICT);
-            work.changeDates(start, end, validZone.getId(), actors.current().membershipId());
-        });
+        String requiredReason = required(reason, "WORKING_TERM_CHANGE_REASON_REQUIRED");
+        return modify(workingId, "MEMBERSHIP_MANAGEMENT", MANAGE_PERMISSIONS, requiredReason, expectedVersion,
+                false, (work, member) -> {
+                    // timeZoneId sửa được nhưng phải khớp cấu hình tổ chức
+                    // đích, tránh lệch ngày [workingStart, workingEnd).
+                    requireOrganizationTimeZone(actors.current(), work.getWorkingScope(), work.getWorkingSpaceId(), validZone);
+                    LocalDate today = LocalDate.now(validZone);
+                    String newStatus = WorkingTermPolicy.validateDirectTermEdit(work.getWorkingStatus(),
+                            work.getWorkingStart(), work.getWorkingEnd(), start, end, today);
+                    work.changeDates(start, end, validZone.getId(), actors.current().membershipId());
+                    work.changeStatus(newStatus, actors.current().membershipId());
+                });
     }
 }

@@ -140,6 +140,28 @@ public interface BusinessRoleQueryApi {
     /** Batch tên role theo ID cho thư mục hệ thống; caller đã xác minh actor. */
     java.util.Map<String, String> findNamesByIds(java.util.Collection<String> roleIds);
 
+    /** Tóm tắt role cho cột vai trò của danh bạ kỳ làm việc. */
+    record RoleDirectorySummary(String roleId, String name, String code, String roleScope) {
+    }
+
+    /**
+     * Batch tóm tắt role theo ID (tên chính, mã phụ, scope) chống N+1 cho
+     * danh bạ; tập rỗng trả map rỗng, không sinh IN (). Caller đã xác minh
+     * actor và phạm vi tổ chức của các kỳ làm việc.
+     */
+    java.util.Map<String, RoleDirectorySummary> findSummariesByIds(java.util.Collection<String> roleIds);
+
+    /**
+     * Đổi role cho kỳ làm việc đang tồn tại (commit 2 danh bạ): actor phải
+     * có quyền gán role thật ROLE_ASSIGN, role đích qua Phương án A (PRESET
+     * hợp lệ, role dùng chung pool, role riêng chính không gian đích),
+     * capability tổ chức đích và trần grant classification (PROTECTED chỉ
+     * Owner đúng tổ chức đích). Chỉ gọi trong transaction ghi sau khi đã
+     * khóa actor, member và dòng kỳ làm việc.
+     */
+    RoleSummaryDto lockRoleForWorkingChange(String roleId, String targetMembershipId, String targetScope,
+            String targetSpaceId);
+
     BusinessRolesResponse detail(String roleId);
 
     Page<RoleAuditResponse> history(String roleId, Pageable page);

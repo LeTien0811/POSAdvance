@@ -539,14 +539,30 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
     @Transactional(propagation = Propagation.MANDATORY)
     public RoleSummaryDto lockAssignableRole(String roleId, String targetMembershipId, String targetScope,
             String targetSpaceId) {
-        return lockRoleGrant(roleId, targetMembershipId, targetScope, targetSpaceId, "ROLE_ASSIGNMENT", false);
+        // Mã ROLE_ASSIGNMENT cũ không có seed nên cổng cũ fail-closed chết;
+        // caller (kích hoạt kỳ/member, gia hạn đổi role) tự phân quyền bằng
+        // mã thật của thao tác đó, hàm này chỉ khóa role và xét trần grant.
+        // Đổi role trực tiếp từ danh bạ đi lockRoleForWorkingChange.
+        return lockRoleGrant(roleId, targetMembershipId, targetScope, targetSpaceId, null,
+                CapabilityGate.NONE, false);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public RoleSummaryDto lockRoleForWorkingChange(String roleId, String targetMembershipId, String targetScope,
+            String targetSpaceId) {
+        // Quyền gán role thật đã seed là ROLE_ASSIGN; kèm Phương án A và
+        // capability tổ chức đích như đường mời (commit 1).
+        return lockRoleGrant(roleId, targetMembershipId, targetScope, targetSpaceId, "ROLE_ASSIGN",
+                CapabilityGate.GROUP_ONLY, true);
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public RoleSummaryDto lockReplacementRole(String roleId, String targetMembershipId, String targetScope,
             String targetSpaceId) {
-        return lockRoleGrant(roleId, targetMembershipId, targetScope, targetSpaceId, "MEMBER_ROLE_MANAGE", true);
+        return lockRoleGrant(roleId, targetMembershipId, targetScope, targetSpaceId, "MEMBER_ROLE_MANAGE",
+                CapabilityGate.STRICT, false);
     }
 
     @Override
@@ -555,7 +571,18 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
             String targetSpaceId) {
         // Caller (WorkingRenewalService) đã xác minh quản lý trực tiếp +
         // MEMBERSHIP_MANAGEMENT dưới fence/branch/member lock.
-        return lockRoleGrant(roleId, targetMembershipId, targetScope, targetSpaceId, null, false);
+        return lockRoleGrant(roleId, targetMembershipId, targetScope, targetSpaceId, null,
+                CapabilityGate.NONE, false);
+    }
+
+    /** Cách xét capability tổ chức đích của từng đường grant. */
+    private enum CapabilityGate {
+        /** Không xét (kích hoạt lại/gia hạn giữ role đã qua cổng khi gán). */
+        NONE,
+        /** Chỉ xét khi đích thuộc Group, khớp inspectInvitationRole. */
+        GROUP_ONLY,
+        /** Merchant độc lập cũng fail-closed, khớp tạo/sao chép role. */
+        STRICT
     }
 
     /**
@@ -566,10 +593,10 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
      * phân loại fail-closed). Đường thay thế xét thêm capability đã chọn.
      */
     private RoleSummaryDto lockRoleGrant(String roleId, String targetMembershipId, String targetScope,
-            String targetSpaceId, String authority, boolean capabilityGate) {
+            String targetSpaceId, String authority, CapabilityGate capabilityGate, boolean optionA) {
         CurrentActorContext actor = currentActor();
         if (roleId == null || roleId.isBlank()) throw denied();
-        if ("ROLE_ASSIGNMENT".equals(authority)) {
+        if ("ROLE_ASSIGN".equals(authority)) {
             var decision = authorization.author(authority, "ROLE", roleId, actor.storeId(), actor.subject());
             if (decision == null || !decision.isAllowed()
                     || !actor.membershipId().equals(decision.membershipId())
@@ -624,6 +651,10 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         if (!inBranch || !policy.validRoleOwner(role.isInitialRole(), role.getOwnerScope(), role.getOwnerId(),
                 target.merchantId(), target.groupId()))
             throw denied();
+        // Đổi role từ danh bạ: cùng Phương án A với lời mời, role riêng của
+        // Store/Merchant anh em không gán được cho đích dù actor cấp cha
+        // nhìn thấy cả hai.
+        if (optionA) requireOptionA(role, targetScope, target);
 
         boolean verifiedOwner = visibility.isVerifiedOwner(actor, target.groupId(), target.merchantId());
         boolean hasUsablePermission = false;
@@ -655,10 +686,13 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         if (!hasUsablePermission) {
             throw new BusinessException("ROLE_HAS_NO_ACTIVE_PERMISSION", HttpStatus.CONFLICT);
         }
-        if (capabilityGate) {
+        if (capabilityGate != CapabilityGate.NONE
+                && (capabilityGate == CapabilityGate.STRICT || target.groupId() != null)) {
             for (String capability : requiredCapabilities) {
-                // Merchant độc lập không có Group/capability đã chọn:
-                // fail-closed khớp tạo/sao chép/kích hoạt lại.
+                // STRICT: Merchant độc lập không có Group/capability đã
+                // chọn nên fail-closed khớp tạo/sao chép/kích hoạt lại.
+                // GROUP_ONLY: đích thuộc Group mới xét, khớp đường mời;
+                // Merchant độc lập chưa có mô hình chọn capability.
                 if (target.groupId() == null) throw denied();
                 var state = capabilities.state(target.groupId(), target.merchantId(), target.storeId(),
                         GroupCapabilityApi.Capability.valueOf(capability));
@@ -1192,6 +1226,17 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         if (roleIds == null || roleIds.isEmpty()) return Map.of();
         Map<String, String> result = new HashMap<>();
         roles.findAllById(roleIds).forEach(role -> result.put(role.getRoleId(), role.getName()));
+        return result;
+    }
+
+    @Override
+    public Map<String, RoleDirectorySummary> findSummariesByIds(java.util.Collection<String> roleIds) {
+        // Guard rỗng trước IN (): danh bạ trang trống không truy vấn role.
+        if (roleIds == null || roleIds.isEmpty()) return Map.of();
+        Map<String, RoleDirectorySummary> result = new HashMap<>();
+        roles.findAllById(roleIds).forEach(role -> result.put(role.getRoleId(),
+                new RoleDirectorySummary(role.getRoleId(), role.getName(), role.getCode(),
+                        role.getRoleScope())));
         return result;
     }
 }

@@ -67,6 +67,49 @@ public interface MemberWorkingContextRepository extends Repository<MemberWorking
     Page<MemberWorkingContext> searchCurrentDirectory(@Param("scope") String scope, @Param("space") String spaceId,
             @Param("member") String memberId, @Param("keyword") String keyword, Pageable page);
 
+    /**
+     * Danh bạ kỳ làm việc theo WorkingContext (commit 2): caller đã tính
+     * cây tổ chức con của context thành scopedSpaceIds và giao thêm lọc
+     * cấp/tổ chức con/trạng thái/từ khóa, tất cả trước phân trang. Tìm
+     * kiếm literal locate() trên tên/email/SĐT/ID đã trim + lower ở
+     * service, không dùng LIKE nên %/_ trong từ khóa không thành wildcard.
+     * Trả cặp (kỳ, member) để service không N+1 khi dựng dòng danh bạ.
+     */
+    @Query(value = """
+            select work, member from MemberWorkingContext work, Membership member
+            where member.membershipId = work.memberId
+              and work.workingScope in ('GROUP', 'MERCHANT', 'STORE')
+              and work.workingSpaceId in :scopedSpaceIds
+              and (cast(:level as string) is null or work.workingScope = cast(:level as string))
+              and (cast(:childSpaceId as string) is null
+                   or work.workingSpaceId = cast(:childSpaceId as string))
+              and (cast(:status as string) is null or work.workingStatus = cast(:status as string))
+              and (cast(:keyword as string) is null
+                   or locate(cast(:keyword as string), lower(coalesce(member.fullName, ''))) > 0
+                   or locate(cast(:keyword as string), lower(coalesce(member.email, ''))) > 0
+                   or locate(cast(:keyword as string), lower(coalesce(member.phone, ''))) > 0
+                   or locate(cast(:keyword as string), lower(member.membershipId)) > 0)
+            order by work.workingScope asc, work.workingSpaceId asc,
+                     lower(coalesce(member.fullName, '')) asc, work.memberId asc
+            """, countQuery = """
+            select count(work) from MemberWorkingContext work, Membership member
+            where member.membershipId = work.memberId
+              and work.workingScope in ('GROUP', 'MERCHANT', 'STORE')
+              and work.workingSpaceId in :scopedSpaceIds
+              and (cast(:level as string) is null or work.workingScope = cast(:level as string))
+              and (cast(:childSpaceId as string) is null
+                   or work.workingSpaceId = cast(:childSpaceId as string))
+              and (cast(:status as string) is null or work.workingStatus = cast(:status as string))
+              and (cast(:keyword as string) is null
+                   or locate(cast(:keyword as string), lower(coalesce(member.fullName, ''))) > 0
+                   or locate(cast(:keyword as string), lower(coalesce(member.email, ''))) > 0
+                   or locate(cast(:keyword as string), lower(coalesce(member.phone, ''))) > 0
+                   or locate(cast(:keyword as string), lower(member.membershipId)) > 0)
+            """)
+    Page<Object[]> searchContextDirectory(@Param("scopedSpaceIds") java.util.Collection<String> scopedSpaceIds,
+            @Param("level") String level, @Param("childSpaceId") String childSpaceId,
+            @Param("keyword") String keyword, @Param("status") String status, Pageable page);
+
     /** Thư mục phẳng tăng dần: join Membership cùng schema, tìm literal locate. */
     @Query(value = """
             select work, member from MemberWorkingContext work, Membership member

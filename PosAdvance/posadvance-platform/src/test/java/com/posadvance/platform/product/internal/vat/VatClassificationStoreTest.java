@@ -22,24 +22,30 @@ class VatClassificationStoreTest {
     @Test
     void countDependenciesWithoutLegacyDoesNotBindNullParameter() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        when(jdbc.queryForObject(anyString(), eq(Long.class), eq("TESST")))
-                .thenReturn(0L);
+        // Đợt 3B: đếm cả cột mới vat_classification_code lẫn cột
+        // legacy vat_classification nên cùng một mã truyền hai lần.
+        when(jdbc.queryForObject(anyString(), eq(Long.class), eq("TESST"),
+                eq("TESST"))).thenReturn(0L);
         VatClassificationStore store = new VatClassificationStore(jdbc);
 
         assertEquals(0L, store.countActiveDependencies("TESST", null));
 
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
-        verify(jdbc).queryForObject(sql.capture(), eq(Long.class), eq("TESST"));
+        verify(jdbc).queryForObject(sql.capture(), eq(Long.class), eq("TESST"),
+                eq("TESST"));
         assertFalse(sql.getValue().contains("IS NOT NULL"));
     }
 
     @Test
     void countDependenciesWithLegacyCountsBothCodes() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        // Cả hai cột đều nhận cả mã mới lẫn mã legacy (IN hai giá
+        // trị), một Product khớp nhiều nhánh vẫn chỉ đếm một lần.
         when(jdbc.queryForObject(anyString(), eq(Long.class), eq("VAT_8"),
-                eq("RATE_8"))).thenReturn(3L);
+                eq("RATE_8"), eq("VAT_8"), eq("RATE_8"))).thenReturn(3L);
         VatClassificationStore store = new VatClassificationStore(jdbc);
 
         assertEquals(3L, store.countActiveDependencies("VAT_8", "RATE_8"));
     }
 }
+

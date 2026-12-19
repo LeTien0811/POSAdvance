@@ -22,25 +22,3 @@ export interface ProductAdoptionPreviewDto {
   taxProfileCode?: string;
   isLotTrackedByDefault?: boolean;
 }
-
-export interface PriceSyncDiffDto {
-  productId: string;
-  productName: string;
-  sku: string;
-  storeId: string;
-  storeName: string;
-  currentStorePrice: number;
-  sourceMerchantPrice: number;
-  priceDifference: number;
-  percentageDiff: number;
-  lastSyncedAt?: string;
-  hasPendingUpdate: boolean;
-}
-
-export interface PriceApprovalRequest {
-  productId: string;
-  storeId: string;
-  action: 'APPROVE' | 'REJECT';
-  overridePrice?: number;
-  notes?: string;
-}

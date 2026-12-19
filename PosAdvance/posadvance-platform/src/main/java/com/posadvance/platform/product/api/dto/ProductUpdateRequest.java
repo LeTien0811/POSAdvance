@@ -34,6 +34,11 @@ public record ProductUpdateRequest(
         Long expectedVersion,
         @Size(max = 500) String reason) {
 
+    /** expectedVersion bat buoc o service (thieu 400, lech 409). */
+    public Long requireExpectedVersion() {
+        return expectedVersion;
+    }
+
     /** Constructor tuong thich caller/FE cu. */
     public ProductUpdateRequest(String name, String description, String sku, String barcode,
             String unitCode, String status, ProductKind productKind,

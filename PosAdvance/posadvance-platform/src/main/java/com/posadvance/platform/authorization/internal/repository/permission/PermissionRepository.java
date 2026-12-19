@@ -97,6 +97,26 @@ public interface PermissionRepository extends JpaRepository<Permissions, String>
     List<RolePermissionsAssignment> findActiveLinksForRoles(@Param("roleIds") Collection<String> roleIds,
             @Param("status") RoleStatus status, @Param("scopes") Collection<PermissionScope> scopes);
 
+    /**
+     * Quyền hiệu lực của System Role: permission scope SYSTEM cộng toàn bộ
+     * machine.* đã được gán tường minh cho role (V5_148 cấp full AI cho
+     * SYSTEM_ADMIN, gồm mã scope MERCHANT và SERVICE_ONLY). Permission
+     * nghiệp vụ ngoài machine.* vẫn bị lọc theo scope như cũ.
+     */
+    @Query("""
+            select link from RolePermissionsAssignment link
+            join fetch link.permission permission
+            where link.roleId in :roleIds and link.active = true
+              and permission.status = :status
+              and (permission.permissionScope = :systemScope
+                   or permission.code like 'machine.%')
+            order by permission.code
+            """)
+    List<RolePermissionsAssignment> findActiveSystemLinksForRoles(
+            @Param("roleIds") Collection<String> roleIds,
+            @Param("status") RoleStatus status,
+            @Param("systemScope") PermissionScope systemScope);
+
     Optional<Permissions> findByCode(String code);
 
     List<Permissions> findByPermissionIdIn(Collection<String> permissionIds);
@@ -151,6 +171,24 @@ public interface PermissionRepository extends JpaRepository<Permissions, String>
             """)
     Page<Permissions> searchCatalogueByScopes(@Param("keyword") String keyword,
             @Param("scopes") Collection<PermissionScope> scopes, Pageable pageable);
+
+    /**
+     * Catalogue ADMIN của System Portal: permission scope SYSTEM cộng toàn bộ
+     * machine.* để picker role hệ thống thấy đủ quyền AI đã gán cho
+     * SYSTEM_ADMIN, không đổ permission nghiệp vụ ngoài machine.*.
+     */
+    @Query("""
+            select permission from Permissions permission
+            where (permission.permissionScope = :systemScope
+                   or permission.code like 'machine.%')
+              and (cast(:keyword as string) is null or locate(cast(:keyword as string), lower(permission.code)) > 0
+                   or locate(cast(:keyword as string), lower(permission.resource)) > 0
+                   or locate(cast(:keyword as string), lower(permission.action)) > 0
+                   or locate(cast(:keyword as string), lower(coalesce(permission.description, ''))) > 0)
+            order by permission.permissionScope asc, permission.code asc
+            """)
+    Page<Permissions> searchAdminCatalogue(@Param("keyword") String keyword,
+            @Param("systemScope") PermissionScope systemScope, Pageable pageable);
 
 
 

@@ -27,7 +27,8 @@ import org.springframework.transaction.annotation.Transactional;
  * permission được cấp qua System Role (roleScope SYSTEM, ownerScope SYSTEM,
  * ACTIVE) liên kết với chính SystemMembership đó. Membership đã thu hồi làm
  * token cũ bị từ chối ngay vì truy vấn chỉ trả bản ghi ACTIVE. Không hợp nhất
- * quyền nghiệp vụ Merchant/Group/Store của cùng danh tính.
+ * quyền nghiệp vụ Merchant/Group/Store của cùng danh tính, trừ machine.* đã
+ * gán tường minh cho System Role theo quyết định full AI cho SYSTEM_ADMIN.
  */
 @Service
 @RequiredArgsConstructor
@@ -77,8 +78,8 @@ public class SystemAuthorizationAdapter implements AdminPorts.AuthorizationPort 
         if (systemRoleIds.isEmpty()) {
             return List.of();
         }
-        return permissions.findActiveLinksForRoles(
-                systemRoleIds, RoleStatus.ACTIVE, List.of(PermissionScope.SYSTEM)).stream()
+        return permissions.findActiveSystemLinksForRoles(
+                systemRoleIds, RoleStatus.ACTIVE, PermissionScope.SYSTEM).stream()
                 .map(link -> link.getPermission().getCode())
                 .distinct()
                 .sorted()

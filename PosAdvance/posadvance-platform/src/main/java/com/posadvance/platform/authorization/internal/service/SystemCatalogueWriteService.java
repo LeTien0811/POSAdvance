@@ -444,9 +444,15 @@ public class SystemCatalogueWriteService {
                 throw invalid("PERMISSION_INACTIVE:" + code);
             }
             boolean systemRole = "SYSTEM".equals(roleScope);
+            // V5_148: role hệ thống được giữ full machine.* kể cả mã scope
+            // MERCHANT/SERVICE_ONLY; ngoài AI vẫn giữ nguyên trần scope cũ.
+            // Trần grant theo actor (requireGrantCeiling) không đổi.
+            boolean machinePermission = permission.getCode() != null
+                    && permission.getCode().startsWith("machine.");
             boolean fits = systemRole
-                    ? permission.getPermissionScope() == PermissionScope.SYSTEM
-                            && "SYSTEM_ONLY".equals(permission.getGrantClassification())
+                    ? machinePermission
+                            || (permission.getPermissionScope() == PermissionScope.SYSTEM
+                                    && "SYSTEM_ONLY".equals(permission.getGrantClassification()))
                     : CUSTOMER_SCOPES.contains(permission.getPermissionScope())
                             && !"SYSTEM_ONLY".equals(permission.getGrantClassification());
             if (!fits) {

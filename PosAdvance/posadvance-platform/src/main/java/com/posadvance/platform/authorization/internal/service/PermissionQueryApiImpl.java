@@ -159,7 +159,12 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
         }
         return systemAssignments.activeRoleIds(actor.membershipId()).stream()
                 .flatMap(roleId -> permissions.findActiveForRole(roleId, RoleStatus.ACTIVE).stream())
-                .filter(permission -> permission.getPermissionScope() == PermissionScope.SYSTEM)
+                // V5_148: SYSTEM_ADMIN giữ full machine.* kể cả mã scope
+                // MERCHANT/SERVICE_ONLY; permission nghiệp vụ khác vẫn chỉ
+                // scope SYSTEM mới có hiệu lực cho actor hệ thống.
+                .filter(permission -> permission.getPermissionScope() == PermissionScope.SYSTEM
+                        || (permission.getCode() != null
+                                && permission.getCode().startsWith("machine.")))
                 .collect(java.util.stream.Collectors.toMap(
                         Permissions::getCode, this::toResponse, (first, duplicate) -> first,
                         java.util.TreeMap::new))
@@ -259,16 +264,22 @@ public class PermissionQueryApiImpl implements PermissionQueryApi {
         if (!"SYSTEM".equals(actor.membershipScope())) {
             throw new BusinessException("SYSTEM_PERMISSION_DENIED", HttpStatus.FORBIDDEN);
         }
-        List<PermissionScope> scopes = switch (level == null ? "" : level.trim().toUpperCase(Locale.ROOT)) {
-            case "ADMIN" -> List.of(PermissionScope.SYSTEM);
-            case "CUSTOMER" -> List.of(PermissionScope.GROUP, PermissionScope.MERCHANT,
-                    PermissionScope.STORE, PermissionScope.BUSINESS);
-            default -> throw new BusinessException("PERMISSION_LEVEL_INVALID", HttpStatus.BAD_REQUEST);
-        };
+        String normalizedLevel = level == null ? "" : level.trim().toUpperCase(Locale.ROOT);
         String pattern = null;
         if (keyword != null && !keyword.isBlank()) {
             pattern = keyword.trim().toLowerCase(Locale.ROOT);
         }
+        if ("ADMIN".equals(normalizedLevel)) {
+            // Picker role hệ thống thấy scope SYSTEM + toàn bộ machine.*
+            // (full AI của SYSTEM_ADMIN), không thấy nghiệp vụ ngoài AI.
+            return permissions.searchAdminCatalogue(pattern, PermissionScope.SYSTEM, pageable)
+                    .map(permission -> toResponse(permission, false));
+        }
+        if (!"CUSTOMER".equals(normalizedLevel)) {
+            throw new BusinessException("PERMISSION_LEVEL_INVALID", HttpStatus.BAD_REQUEST);
+        }
+        List<PermissionScope> scopes = List.of(PermissionScope.GROUP, PermissionScope.MERCHANT,
+                PermissionScope.STORE, PermissionScope.BUSINESS);
         return permissions.searchCatalogueByScopes(pattern, scopes, pageable)
                 .map(permission -> toResponse(permission, false));
     }

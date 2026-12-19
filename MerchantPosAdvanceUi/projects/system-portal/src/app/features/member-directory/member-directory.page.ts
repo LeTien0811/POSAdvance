@@ -13,7 +13,16 @@ import {
 import {
   AccountStatusDialogComponent, AccountStatusDialogRequest,
 } from './account-status-dialog/account-status-dialog';
-import { MemberDirectoryApi, MemberDirectoryItem } from './member-directory.api';
+import {
+  MemberDirectoryApi, MemberDirectoryItem, PasswordResetResult,
+} from './member-directory.api';
+import {
+  PasswordResetDialogComponent, PasswordResetDialogRequest,
+} from './password-reset-dialog/password-reset-dialog';
+import {
+  PASSWORD_RESET_ACTIVE_ONLY_TOOLTIP, PASSWORD_RESET_LABEL,
+  passwordResetMenuDisabled,
+} from './password-reset.util';
 import { BasicInfoDialogComponent } from './basic-info-dialog/basic-info-dialog';
 
 /**
@@ -25,7 +34,7 @@ import { BasicInfoDialogComponent } from './basic-info-dialog/basic-info-dialog'
   selector: 'app-member-directory-page',
   standalone: true,
   imports: [FormsModule, TableModule, MenuModule, BasicInfoDialogComponent,
-    AccountStatusDialogComponent],
+    AccountStatusDialogComponent, PasswordResetDialogComponent],
   templateUrl: './member-directory.page.html',
   styleUrls: ['./member-directory.page.css'],
 })
@@ -49,6 +58,9 @@ export class MemberDirectoryPageComponent {
   readonly editingMemberId = signal<string | null>(null);
   readonly accountStatusRequest = signal<AccountStatusDialogRequest | null>(null);
   readonly accountStatusMenuItems = signal<MenuItem[]>([]);
+  readonly passwordResetRequest = signal<PasswordResetDialogRequest | null>(null);
+  /** Banner thành công sau khi gửi mail đặt lại mật khẩu. */
+  readonly passwordResetMessage = signal('');
   /**
    * Trạng thái tài khoản đã biết theo membershipId. Danh bạ hiện chỉ trả
    * WorkingStatus, chưa trả status/statusOrigin/suspendedUntil của tài
@@ -142,11 +154,34 @@ export class MemberDirectoryPageComponent {
     const actions: readonly AccountStatusAction[] = snapshot === null
       ? ['LOCK', 'UNLOCK', 'SUSPEND', 'UNSUSPEND']
       : validAccountStatusActions(snapshot);
-    this.accountStatusMenuItems.set(actions.map(action => ({
-      label: ACCOUNT_STATUS_ACTION_LABEL[action],
-      command: () => this.accountStatusRequest.set(
-        { membershipId: row.memberId, action }),
-    })));
+    const resetDisabled = passwordResetMenuDisabled(snapshot);
+    this.accountStatusMenuItems.set([
+      ...actions.map(action => ({
+        label: ACCOUNT_STATUS_ACTION_LABEL[action],
+        command: () => this.accountStatusRequest.set(
+          { membershipId: row.memberId, action }),
+      })),
+      { separator: true },
+      {
+        label: PASSWORD_RESET_LABEL,
+        disabled: resetDisabled,
+        tooltip: resetDisabled ? PASSWORD_RESET_ACTIVE_ONLY_TOOLTIP : undefined,
+        title: resetDisabled ? PASSWORD_RESET_ACTIVE_ONLY_TOOLTIP : undefined,
+        command: () => {
+          this.passwordResetMessage.set('');
+          this.passwordResetRequest.set({
+            membershipId: row.memberId,
+            displayName: row.displayName || row.memberId,
+            email: row.email,
+          });
+        },
+      },
+    ]);
+  }
+
+  onPasswordResetSent(result: PasswordResetResult): void {
+    this.passwordResetMessage.set(
+      'Đã gửi mail đặt lại mật khẩu tới ' + result.maskedEmail + '.');
   }
 
   onAccountStatusKnown(event: {

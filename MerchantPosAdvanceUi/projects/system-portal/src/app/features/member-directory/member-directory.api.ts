@@ -75,6 +75,13 @@ export interface AccountStatusResult {
   readonly version: number;
 }
 
+export interface PasswordResetResult {
+  /** RESET_EMAIL_SENT khi Backend đã gửi mail đặt lại mật khẩu. */
+  readonly status: string;
+  readonly maskedEmail: string;
+  readonly requestedAt: string;
+}
+
 export interface RetryNameSyncResult {
   readonly membershipId: string;
   readonly nameSyncStatus: 'PENDING';
@@ -133,6 +140,20 @@ export class MemberDirectoryApi {
       environment.backendUrl + '/api/v1/system/members/'
         + encodeURIComponent(membershipId) + '/' + segment,
       body);
+  }
+
+  /**
+   * Đặt lại mật khẩu (commit 2/3 Backend): chỉ gửi lý do, không có mật
+   * khẩu trong request; Backend gửi mail qua Keycloak execute-actions
+   * và thu hồi mọi phiên của member. Quyền SYSTEM_MEMBER_PASSWORD_RESET
+   * do Backend ép; 429 kèm header Retry-After và details.retryAt.
+   */
+  resetPassword(membershipId: string, reason: string)
+      : Observable<PasswordResetResult> {
+    return this.http.post<PasswordResetResult>(
+      environment.backendUrl + '/api/v1/system/members/'
+        + encodeURIComponent(membershipId) + '/password-reset',
+      { reason });
   }
 
   retryNameSync(membershipId: string, expectedNameChangeSeq: number, reason: string)

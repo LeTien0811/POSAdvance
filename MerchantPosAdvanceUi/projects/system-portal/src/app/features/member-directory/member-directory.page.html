@@ -45,6 +45,9 @@
   @if (error()) {
     <p class="error">{{ error() }}</p>
   }
+  @if (passwordResetMessage()) {
+    <p class="banner-ok" role="status">{{ passwordResetMessage() }}</p>
+  }
 
   @if (loaded()) {
     <p-table [value]="rows()" [lazy]="true" (onLazyLoad)="onLazyLoad($event)"
@@ -77,7 +80,7 @@
             <button type="button" class="edit-button" (click)="editingMemberId.set(row.memberId)">Sửa</button>
             <button type="button" class="edit-button"
               (click)="openAccountStatusMenu(row); accountMenu.toggle($event)">
-              Khóa/Đình chỉ
+              Thao tác tài khoản
             </button>
           </td>
         </tr>
@@ -90,4 +93,8 @@
   <app-account-status-dialog [request]="accountStatusRequest()"
     (closed)="accountStatusRequest.set(null)" (changed)="load()"
     (statusKnown)="onAccountStatusKnown($event)"></app-account-status-dialog>
+  <app-password-reset-dialog [request]="passwordResetRequest()"
+    (closed)="passwordResetRequest.set(null)"
+    (sent)="onPasswordResetSent($event)"
+    (statusKnown)="onAccountStatusKnown($event)"></app-password-reset-dialog>
 </section>

@@ -21,7 +21,7 @@ const makeViews = (overrides: Partial<WorkspaceViews> = {}): WorkspaceViews => (
   membershipType: 'GROUP_OWNER',
   membershipScope: 'MERCHANT',
   merchantViewAllowed: true,
-  businessViewAllowed: false,
+  groupViewAllowed: false,
   owner: true,
   stores: [{ storeId: 'store-1', storeName: 'Chi nhánh 1' }],
   views: [{ id: 'GROUP_WORKSPACE', actions: ['EDIT_CAPABILITY_SELECTION'] }],

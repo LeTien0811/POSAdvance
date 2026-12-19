@@ -6,6 +6,9 @@ import { RoleManagementService } from '../services/merchants/role-management.ser
 import { StaffInvitationService } from '../services/merchants/staff-invitation.service';
 import { AuthService } from '../services/merchants/auth.service';
 import { AuthorizationFacade } from '../authorization/authorization.facade';
+import { AuthzContextService } from '../authorization/authz-context.service';
+import { StoreContextService } from '../services/merchants/store-context.service';
+import { RoleManagementApi } from '../../features/dashboard/pages/staff/pages/role-management/role-management.api';
 import { permissionPreview, permissionGroups, AssignableRole, SystemPermission, BusinessRoleDefinition } from './staff-access.model';
 import { RoleManagementPage } from '../../features/dashboard/pages/staff/pages/role-management/role-management.page';
 import { StaffInvitationsPage } from '../../features/dashboard/pages/staff/pages/staff-invitations/staff-invitations.page';
@@ -44,31 +47,31 @@ describe('Staff permission matrix and real API contracts', () => {
 });
 
 describe('Role editor and canonical single-role invitation policies', () => {
-  let service: any; let invites: any; let authorization: any; let allowed: Set<string>;
+  let roleApi: any; let invites: any; let authorization: any; let allowed: Set<string>;
   beforeEach(() => {
     allowed = new Set(Object.values(P.AUTHORIZATION));
     authorization = {can:(code:string)=>allowed.has(code),canAccess:()=>true,isOwner:()=>false,ready:()=>true,membershipScope:()=> 'MERCHANT',membershipId:()=> 'member',refresh:()=>of(null),context:{stores:signal([{storeId:'s',storeName:'Store'}]),currentStoreId:signal<string|null>(null),merchantId:signal('merchant')}};
-    service = {catalog:vi.fn().mockReturnValue(of([permission(P.PRODUCT.CATALOG)])),create:vi.fn().mockReturnValue(of({})),update:vi.fn(),roles:vi.fn().mockReturnValue(of({content:[],totalElements:0})),assignable:vi.fn().mockReturnValue(of([role('a',[P.PRODUCT.CATALOG]),role('b',[P.ORDER.POS_OPERATION])]))};
+    roleApi = {listRoles:vi.fn().mockReturnValue(of({rows:[],total:0})),allPermissionOptions:vi.fn().mockReturnValue(of([permission(P.PRODUCT.CATALOG)])),replacementCandidates:vi.fn().mockReturnValue(of([])),create:vi.fn().mockReturnValue(of({})),update:vi.fn(),changeStatus:vi.fn(),history:vi.fn().mockReturnValue(of({rows:[],total:0}))};
     invites = {create:vi.fn().mockReturnValue(of({})),list:vi.fn().mockReturnValue(of({content:[],totalElements:0})),roleCandidates:vi.fn().mockImplementation((scope:string,storeId?:string)=>of({timeZoneId:'Asia/Ho_Chi_Minh',roles:scope==='STORE'&&storeId!=='s'?[]:[{roleId:'a',name:'A',roleScope:scope,version:2},{roleId:'b',name:'B',roleScope:scope,version:2}]}))};
-    TestBed.configureTestingModule({providers:[{provide:AuthorizationFacade,useValue:authorization},{provide:RoleManagementService,useValue:service},{provide:StaffInvitationService,useValue:invites}]});
+    TestBed.configureTestingModule({providers:[{provide:AuthorizationFacade,useValue:authorization},{provide:StaffInvitationService,useValue:invites},{provide:RoleManagementApi,useValue:roleApi},{provide:AuthzContextService,useValue:{can:(code:string)=>allowed.has(code),canAny:(codes:readonly string[])=>codes.some(code=>allowed.has(code))}},{provide:StoreContextService,useValue:{contextType:signal('MERCHANT'),groupId:signal(null),merchantId:signal('merchant'),currentStoreId:signal(null),workingContext:signal(null)}}]});
   });
   function editor() {return TestBed.runInInjectionContext(()=>new RoleManagementPage());}
   function invitation() {return TestBed.runInInjectionContext(()=>new StaffInvitationsPage());}
   it('keeps System Roles read-only even when the actor has all role-management permissions', () => {
-    const page=editor(); page.open({...role('system',[P.PRODUCT.CATALOG]),roleScope:'SYSTEM',editable:false,statusEditable:false,status:'ACTIVE',description:'System'} as BusinessRoleDefinition);
-    expect(page.canEdit()).toBe(false); page.save(); page.askStatus(page.selected()!);
-    expect(service.update).not.toHaveBeenCalled(); expect(page.statusTarget()).toBeNull();
+    const page=editor(); page.openView({...role('system',[P.PRODUCT.CATALOG]),roleScope:'SYSTEM',editable:false,statusEditable:false,status:'ACTIVE',description:'System'} as BusinessRoleDefinition);
+    expect(page.canEditForm()).toBe(false); page.save(); page.askStatus(page.selected()!);
+    expect(roleApi.update).not.toHaveBeenCalled(); expect(page.statusTarget()).toBeNull();
   });
   it('fails closed when the catalog becomes unavailable after an earlier successful load', () => {
-    const page=editor();page.open();page.code.set('TEST_ROLE');page.name.set('Test');page.description.set('Test');page.selectedIds.set([P.PRODUCT.CATALOG]);expect(page.canSave()).toBe(true);
-    service.catalog.mockReturnValue(throwError(()=>new Error('offline')));page.open();page.selectedIds.set([P.PRODUCT.CATALOG]);page.save();
-    expect(page.catalog()).toEqual([]);expect(page.canSave()).toBe(false);expect(service.create).not.toHaveBeenCalled();
+    const page=editor();page.openCreate();page.code.set('TEST_ROLE');page.name.set('Test');page.description.set('Test');page.selectedIds.set([P.PRODUCT.CATALOG]);expect(page.canSave()).toBe(true);
+    roleApi.allPermissionOptions.mockReturnValue(throwError(()=>new Error('offline')));page.openCreate();page.code.set('TEST_ROLE');page.name.set('Test');page.description.set('Test');page.selectedIds.set([P.PRODUCT.CATALOG]);page.save();
+    expect(page.catalog()).toEqual([]);expect(page.canSave()).toBe(false);expect(roleApi.create).not.toHaveBeenCalled();
   });
   it('rejects inactive or ungrantable definitions in the editor command', () => {
-    const page=editor();page.open();page.code.set('TEST_ROLE');page.name.set('Test');page.description.set('Test');page.selectedIds.set([P.PRODUCT.CATALOG]);page.catalog.set([{...permission(P.PRODUCT.CATALOG),grantable:false}]);expect(page.canSave()).toBe(false);
+    const page=editor();page.openCreate();page.code.set('TEST_ROLE');page.name.set('Test');page.description.set('Test');page.selectedIds.set([P.PRODUCT.CATALOG]);page.catalog.set([{...permission(P.PRODUCT.CATALOG),grantable:false}]);expect(page.canSave()).toBe(false);
     page.catalog.set([{...permission(P.PRODUCT.CATALOG),status:'INACTIVE'}]);expect(page.canSave()).toBe(false);
     page.catalog.set([{...permission(P.PRODUCT.CATALOG),grantable:undefined}]);expect(page.canSave()).toBe(false);
-    page.catalog.set([{...permission(P.PRODUCT.CATALOG),permissionScope:'SYSTEM'}]);expect(page.canSave()).toBe(false);
+    page.catalog.set([{...permission(P.PRODUCT.CATALOG),permissionScope:'SYSTEM',grantable:false}]);expect(page.canSave()).toBe(false);
     page.catalog.set([{...permission(P.PRODUCT.CATALOG),delegable:false,grantable:true}]);expect(page.canSave()).toBe(true);
   });
   function fill(page: StaffInvitationsPage) {
@@ -114,7 +117,7 @@ describe('Role change refresh and invalidation (authoritative views, no SSE endp
   const snapshot = (actions: string[]) => ({
     merchantId:'merchant', membershipId:'member', membershipType:'MERCHANT_STAFF',
     membershipScope:'MERCHANT', membershipDomain:'MERCHANT', owner:false,
-    merchantViewAllowed:true, businessViewAllowed:false, storeId:null, groupId:null, stores:[],
+    merchantViewAllowed:true, groupViewAllowed:false, storeId:null, groupId:null, stores:[],
     views: [{id:'ROLES',actions}],
   });
   beforeEach(() => {

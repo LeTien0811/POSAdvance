@@ -47,7 +47,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
     membershipDomain: 'STORE',
     membershipScope: 'STORE',
     merchantViewAllowed: false,
-    businessViewAllowed: false,
+    groupViewAllowed: false,
     owner: false,
     stores: [{ storeId: 'str-2', storeName: 'Chi Nhánh Test E2E 2' }],
     views: [
@@ -185,7 +185,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
       membershipDomain: 'MERCHANT',
       membershipScope: 'MERCHANT',
       merchantViewAllowed: true,
-      businessViewAllowed: false,
+      groupViewAllowed: false,
       owner: true,
       stores: [
         { storeId: 'str-1', storeName: 'Store 1' },
@@ -316,7 +316,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
       membershipDomain: 'MERCHANT',
       membershipScope: 'MERCHANT',
       merchantViewAllowed: true,
-      businessViewAllowed: false,
+      groupViewAllowed: false,
       owner: false,
       stores: [{ storeId: 'str-2', storeName: 'Store 2' }],
       views: [{ id: 'MERCHANT_OVERVIEW', actions: [] }],
@@ -442,7 +442,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
       membershipDomain: 'GROUP',
       membershipScope: 'MERCHANT',
       merchantViewAllowed: true,
-      businessViewAllowed: false,
+      groupViewAllowed: false,
       owner: true,
       stores: [{ storeId: 'str-2', storeName: 'Chi Nhánh Test E2E 2' }],
       views: [{ id: 'MERCHANT_OVERVIEW', actions: [] }],
@@ -454,7 +454,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
     if (!groupReq.cancelled) {
       groupReq.flush({ merchantId: null, storeId: null, groupId: 'grp-1',
         membershipId: 'mem-group', membershipType: 'GROUP_OWNER', membershipDomain: 'GROUP',
-        membershipScope: 'GROUP', merchantViewAllowed: false, businessViewAllowed: true,
+        membershipScope: 'GROUP', merchantViewAllowed: false, groupViewAllowed: true,
         owner: true, stores: [], views: [{ id: 'GROUP_WORKSPACE', actions: [] }] });
       TestBed.tick();
     }
@@ -477,7 +477,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
       membershipDomain: 'GROUP',
       membershipScope: 'STORE',
       merchantViewAllowed: true,
-      businessViewAllowed: false,
+      groupViewAllowed: false,
       owner: true,
       stores: [{ storeId: 'str-2', storeName: 'Chi Nhánh Test E2E 2' }],
       views: [{ id: 'STORE_OVERVIEW', actions: [] }],
@@ -500,7 +500,7 @@ describe('BUG-IAM-009/010 — Membership Domain & Workspace Context Initializati
       membershipDomain: 'GROUP',
       membershipScope: 'MERCHANT',
       merchantViewAllowed: true,
-      businessViewAllowed: false,
+      groupViewAllowed: false,
       owner: true,
       stores: [{ storeId: 'str-2', storeName: 'Chi Nhánh Test E2E 2' }],
       views: [{ id: 'MERCHANT_OVERVIEW', actions: [] }],

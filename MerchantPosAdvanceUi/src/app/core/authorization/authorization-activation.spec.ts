@@ -33,7 +33,7 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
     const currentStoreId = signal<string | null>(null);
     const context = {
       currentStoreId, merchantId: signal<string | null>(null),
-      contextType: signal('BUSINESS'), stores: signal([]),
+      contextType: signal('GROUP'), stores: signal([]),
       merchantViewAllowed: signal(false),
       reset: vi.fn(() => currentStoreId.set(null)),
       applyAuthorization: vi.fn((snap: { storeId: string | null }) => currentStoreId.set(snap.storeId)),
@@ -53,7 +53,7 @@ describe('workspace activation coordinator (real facade, deferred HTTP)', () => 
   const groupViews = {
     merchantId: null, storeId: null, groupId: 'group-1', membershipId: 'gm1',
     membershipDomain: 'GROUP', membershipType: 'GROUP_OWNER', membershipScope: 'GROUP',
-    owner: true, merchantViewAllowed: false, businessViewAllowed: true,
+    owner: true, merchantViewAllowed: false, groupViewAllowed: true,
     stores: [], views: [{ id: 'GROUP_WORKSPACE', actions: ['EDIT_CAPABILITY_SELECTION'] }],
   };
 

@@ -126,7 +126,7 @@ describe('GRADUATION-10 Workspace, Context & Operational View Contract', () => {
         membershipType: 'GROUP_OWNER',
         membershipScope: 'MERCHANT',
         merchantViewAllowed: true,
-        businessViewAllowed: false,
+        groupViewAllowed: false,
         owner: true,
         stores: [{ storeId: 'str-1', storeName: 'Cửa hàng 1' }],
         views: [
@@ -178,7 +178,7 @@ describe('GRADUATION-10 Workspace, Context & Operational View Contract', () => {
         membershipType: 'GROUP_OWNER',
         membershipScope: 'MERCHANT',
         merchantViewAllowed: true,
-        businessViewAllowed: false,
+        groupViewAllowed: false,
         owner: true,
         stores: [{ storeId: 'str-1', storeName: 'Cửa hàng 1' }],
         views: [

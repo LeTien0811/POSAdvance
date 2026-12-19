@@ -37,30 +37,30 @@ describe('AuthzContextService (WC-04)', () => {
 
   it('UNRESOLVED fail-closed kể cả permission rỗng', () => {
     ready.set(true);
-    expect(service.can()).toBeFalse();
-    expect(service.can('ORDER_READ')).toBeFalse();
+    expect(service.can()).toBe(false);
+    expect(service.can('ORDER_READ')).toBe(false);
     expect(service.denyReason({ contexts: ['STORE'] })).toBe('UNRESOLVED');
   });
 
   it('permission rỗng chỉ cần đúng contextType', () => {
     ready.set(true);
     scopeMode.set('GROUP');
-    expect(service.can()).toBeTrue();
-    expect(service.can(null, 'GROUP')).toBeTrue();
-    expect(service.can(null, 'STORE')).toBeFalse();
-    expect(service.hasContext(['GROUP', 'MERCHANT'])).toBeTrue();
+    expect(service.can()).toBe(true);
+    expect(service.can(null, 'GROUP')).toBe(true);
+    expect(service.can(null, 'STORE')).toBe(false);
+    expect(service.hasContext(['GROUP', 'MERCHANT'])).toBe(true);
   });
 
   it('can/canAll/canAny exact match, hợp mã WorkingContext', () => {
     ready.set(true);
     scopeMode.set('MERCHANT');
     workingContext.set({ permissions: ['MEMBER_MANAGE'] });
-    expect(service.can('ORDER_READ')).toBeTrue();
-    expect(service.can('order_read')).toBeFalse();
-    expect(service.canAll(['ORDER_READ', 'MEMBER_MANAGE'])).toBeTrue();
-    expect(service.canAll(['ORDER_READ', 'NOPE'])).toBeFalse();
-    expect(service.canAny(['NOPE', 'MEMBER_READ'])).toBeTrue();
-    expect(service.canAny([])).toBeTrue();
+    expect(service.can('ORDER_READ')).toBe(true);
+    expect(service.can('order_read')).toBe(false);
+    expect(service.canAll(['ORDER_READ', 'MEMBER_MANAGE'])).toBe(true);
+    expect(service.canAll(['ORDER_READ', 'NOPE'])).toBe(false);
+    expect(service.canAny(['NOPE', 'MEMBER_READ'])).toBe(true);
+    expect(service.canAny([])).toBe(true);
   });
 
   it('denyReason phân biệt WRONG_CONTEXT và MISSING_PERMISSION', () => {
@@ -74,9 +74,9 @@ describe('AuthzContextService (WC-04)', () => {
   it('mục còn view lọc projection cũ, mục đã migrate chỉ qua permissions', () => {
     ready.set(true);
     scopeMode.set('MERCHANT');
-    expect(service.canAccess({ contexts: ['MERCHANT'], view: 'ORDERS', viewAction: 'ORDER_READ' })).toBeTrue();
-    expect(service.canAccess({ contexts: ['MERCHANT'], view: 'ORDERS', viewAction: 'NOPE' })).toBeFalse();
-    expect(service.canAccess({ contexts: ['MERCHANT'], view: 'MISSING_VIEW' })).toBeFalse();
-    expect(service.canAccess({ contexts: ['MERCHANT'], allOf: ['ORDER_READ'] })).toBeTrue();
+    expect(service.canAccess({ contexts: ['MERCHANT'], view: 'ORDERS', viewAction: 'ORDER_READ' })).toBe(true);
+    expect(service.canAccess({ contexts: ['MERCHANT'], view: 'ORDERS', viewAction: 'NOPE' })).toBe(false);
+    expect(service.canAccess({ contexts: ['MERCHANT'], view: 'MISSING_VIEW' })).toBe(false);
+    expect(service.canAccess({ contexts: ['MERCHANT'], allOf: ['ORDER_READ'] })).toBe(true);
   });
 });

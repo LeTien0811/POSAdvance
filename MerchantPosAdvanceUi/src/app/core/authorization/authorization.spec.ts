@@ -14,7 +14,7 @@ const views = (codes: string[], storeId: string | null = null,
   overrides: Partial<WorkspaceViews> = {}): WorkspaceViews => ({
   merchantId: 'merchant', membershipId: 'membership', subjectId: 'staff',
   membershipType: 'MERCHANT_STAFF', membershipDomain: 'MERCHANT', membershipScope: 'MERCHANT',
-  owner: false, merchantViewAllowed: true, businessViewAllowed: false, groupId: null, storeId,
+  owner: false, merchantViewAllowed: true, groupViewAllowed: false, groupId: null, storeId,
   stores: [{ storeId: 'a', storeName: 'A' }, { storeId: 'b', storeName: 'B' }],
   views: codes.length ? [{ id: 'PRODUCTS', actions: codes }] : [],
   ...overrides,

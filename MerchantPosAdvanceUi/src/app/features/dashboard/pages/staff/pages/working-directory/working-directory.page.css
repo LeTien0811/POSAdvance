@@ -42,3 +42,15 @@
 .wd-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; }
 .wd-fieldset { border: 1px solid var(--border-subtle, #eaecf0); border-radius: 0.75rem; display: grid; gap: 0.75rem; }
 .wd-fieldset legend { font-weight: 700; padding: 0 0.4rem; }
+/* Modal mời gọn: hai cột cố định trên desktop, một cột trên màn hình hẹp. */
+.wd-invite-form { display: grid; gap: 0.65rem; }
+.wd-form-grid-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 0.75rem; }
+.wd-form-grid-compact .wd-field { gap: 0.25rem; }
+.wd-form-grid-compact .wd-field select,
+.wd-form-grid-compact .wd-field input { padding: 0.42rem 0.6rem; min-width: 0; }
+.wd-field-wide { grid-column: 1 / -1; }
+.wd-invite-hint { margin: 0; font-size: 0.82rem; line-height: 1.35; }
+.wd-invite-actions { justify-content: flex-end; }
+@media (max-width: 560px) {
+  .wd-form-grid-compact { grid-template-columns: 1fr; }
+}

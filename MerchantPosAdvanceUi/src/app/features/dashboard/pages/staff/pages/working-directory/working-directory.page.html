@@ -6,36 +6,40 @@
           <span>{{ item }}</span>@if (!$last) { <span aria-hidden="true">›</span> }
         }
       </nav>
-      <h1>Danh bạ nhân viên</h1>
-      <p>Kỳ làm việc, vai trò và tổ chức của thành viên trong không gian đang chọn.</p>
+      <h1>{{ pageTitle }}</h1>
+      <p>{{ pageSubtitle }}</p>
     </div>
     <div class="wd-actions">
-      <button type="button" class="wd-btn" (click)="toggleRenewalList()">Đơn gia hạn</button>
-      <button type="button" class="wd-btn" (click)="toggleInviteList()">Lời mời đã gửi</button>
-      @if (canInvite()) {
+      @if (mode === 'renewals') {
+        <button type="button" class="wd-btn" (click)="loadRenewals()">Làm mới</button>
+      } @else if (mode === 'invitations') {
+        <button type="button" class="wd-btn" (click)="refreshInvitations()">Làm mới</button>
+      }
+      @if (mode !== 'renewals' && canInvite()) {
         <button type="button" class="wd-btn wd-btn-primary" (click)="openInvite()">Mời thành viên</button>
       }
     </div>
   </header>
 
   @if (!workspace()) {
-    <p class="wd-empty">Hãy chọn không gian làm việc để xem danh bạ.</p>
-  } @else if (!canRead()) {
-    <p class="wd-empty">Bạn không có quyền xem danh bạ nhân viên trong không gian này.</p>
+    <p class="wd-empty">Hãy chọn không gian làm việc để xem {{ pageTitle.toLowerCase() }}.</p>
+  } @else if (!canViewPage()) {
+    <p class="wd-empty">Bạn không có quyền xem {{ pageTitle.toLowerCase() }} trong không gian này.</p>
   } @else {
     @if (notice()) { <p role="status" class="wd-notice">{{ notice() }}</p> }
-    @if (error()) {
+    @if (mode === 'directory' && error()) {
       <div role="alert" class="wd-error">{{ error() }}
         <button type="button" class="wd-btn" (click)="load()">Thử lại</button>
       </div>
     }
-    @if (targetsIncomplete()) {
+    @if (mode !== 'renewals' && targetsIncomplete()) {
       <div role="alert" class="wd-error">
         Danh sách tổ chức con chưa nạp trọn nên chưa thể mời hoặc lọc theo tổ chức con.
         <button type="button" class="wd-btn" (click)="retryTargets()">Nạp lại tổ chức</button>
       </div>
     }
 
+    @if (mode === 'directory') {
     <div class="wd-filters">
       <app-search-bar class="wd-search" placeholder="Tìm tên, email hoặc số điện thoại" (search)="search($event)" />
       <label class="wd-field">Cấp tổ chức
@@ -67,9 +71,10 @@
       </label>
     </div>
 
-    @if (renewalListOpen()) {
+    }
+
+    @if (mode === 'renewals') {
       <section class="wd-panel" aria-label="Đơn gia hạn kỳ làm việc">
-        <h2>Đơn gia hạn trong không gian này</h2>
         <label class="wd-field">Trạng thái đơn
           <select [ngModel]="renewalStatusFilter()" (ngModelChange)="onRenewalStatusFilter($event)">
             <option value="">Tất cả trạng thái</option>
@@ -107,9 +112,8 @@
       </section>
     }
 
-    @if (inviteListOpen()) {
+    @if (mode === 'invitations') {
       <section class="wd-panel" aria-label="Lời mời đã gửi">
-        <h2>Lời mời đã gửi</h2>
         @if (inviteListError()) { <p role="alert" class="wd-error">{{ inviteListError() }}</p> }
         @if (inviteListLoading()) {
           <p-skeleton height="4rem" />
@@ -139,6 +143,7 @@
       </section>
     }
 
+    @if (mode === 'directory') {
     <p-table [value]="rows()" [lazy]="true" [paginator]="true" [rows]="size()"
              [first]="page() * size()" [totalRecords]="total()" [loading]="loading()"
              [rowsPerPageOptions]="[10, 20, 50]" (onLazyLoad)="onLazyLoad($event)">
@@ -193,9 +198,11 @@
         <tr><td colspan="8" class="wd-empty">Không có thành viên nào khớp bộ lọc.</td></tr>
       </ng-template>
     </p-table>
+    }
   }
 </section>
 
+@if (mode === 'directory') {
 <p-dialog [visible]="detailOpen()" (visibleChange)="!$event && closeDetail()" [modal]="true"
           [style]="{ width: '720px', maxWidth: '94vw' }" header="Chi tiết kỳ làm việc">
   @if (detailLoading() && !detail()) {
@@ -349,24 +356,27 @@
     <p role="alert" class="wd-error">{{ detailError() }}</p>
   }
 </p-dialog>
+}
 
+@if (mode !== 'renewals') {
 <p-dialog [visible]="inviteOpen()" (visibleChange)="!$event && closeInvite()" [modal]="true"
-          [style]="{ width: '640px', maxWidth: '94vw' }" header="Mời thành viên">
-  <div class="wd-detail">
+          styleClass="wd-invite-dialog"
+          [style]="{ width: '560px', maxWidth: '94vw' }" header="Mời thành viên">
+  <div class="wd-invite-form">
     @if (inviteError()) { <p role="alert" class="wd-error">{{ inviteError() }}</p> }
     @if (targetsIncomplete()) {
       <div role="alert" class="wd-error">Danh sách tổ chức con chưa nạp trọn nên chưa thể gửi lời mời.
         <button type="button" class="wd-btn" (click)="retryTargets()">Nạp lại tổ chức</button></div>
     }
-    <div class="wd-form-grid">
-      <label class="wd-field">Cấp tổ chức đích
+    <div class="wd-form-grid wd-form-grid-compact">
+      <label class="wd-field">Cấp đích
         <select [ngModel]="inviteScope()" (ngModelChange)="onInviteScope($event)">
           @for (scope of inviteScopes(); track scope) {
             <option [value]="scope">{{ scopeLabel(scope) }}</option>
           }
         </select>
       </label>
-      <label class="wd-field">Tổ chức đích
+      <label class="wd-field">Tổ chức
         <select [ngModel]="inviteTargetId()" (ngModelChange)="selectInviteTarget($event)"
                 [disabled]="targetsLoading()">
           <option value="">Chọn tổ chức</option>
@@ -375,7 +385,7 @@
           }
         </select>
       </label>
-      <label class="wd-field">Họ
+      <label class="wd-field">Họ đệm
         <input [ngModel]="form().lastName" (ngModelChange)="patchForm({ lastName: $event })" />
       </label>
       <label class="wd-field">Tên
@@ -384,10 +394,11 @@
       <label class="wd-field">Email
         <input type="email" [ngModel]="form().email" (ngModelChange)="patchForm({ email: $event })" />
       </label>
-      <label class="wd-field">Số điện thoại (tùy chọn)
-        <input [ngModel]="form().phone" (ngModelChange)="patchForm({ phone: $event })" />
+      <label class="wd-field">Điện thoại
+        <input [ngModel]="form().phone" (ngModelChange)="patchForm({ phone: $event })"
+               placeholder="Tùy chọn" />
       </label>
-      <label class="wd-field">Vai trò
+      <label class="wd-field wd-field-wide">Vai trò
         <select [ngModel]="form().roleId" (ngModelChange)="patchForm({ roleId: $event })"
                 [disabled]="inviteRolesLoading() || !inviteTargetId()">
           <option value="">Chọn vai trò</option>
@@ -396,22 +407,22 @@
           }
         </select>
       </label>
-      <label class="wd-field">Múi giờ tổ chức đích
-        <input [value]="inviteTimeZone()" readonly />
-      </label>
-      <label class="wd-field">Ngày bắt đầu
+      <label class="wd-field">Bắt đầu
         <input type="date" [ngModel]="form().workingStart"
                (ngModelChange)="patchForm({ workingStart: $event })" />
       </label>
-      <label class="wd-field">Ngày kết thúc (để trống = không thời hạn)
+      <label class="wd-field">Kết thúc
         <input type="date" [ngModel]="form().workingEnd"
                (ngModelChange)="patchForm({ workingEnd: $event })" />
       </label>
     </div>
-    @if (inviteRolesLoading()) { <p-skeleton height="2.5rem" /> }
-    <p class="wd-hint">Mỗi lời mời gán đúng một vai trò. Nếu bạn có quyền duyệt, lời mời được gửi ngay;
-      nếu không, yêu cầu sẽ chờ người duyệt khác phê duyệt.</p>
-    <div class="wd-actions">
+    @if (inviteRolesLoading()) { <p-skeleton height="2rem" /> }
+    <p class="wd-hint wd-invite-hint">
+      Để trống ngày kết thúc = không thời hạn
+      @if (inviteTimeZone()) { · Múi giờ {{ inviteTimeZone() }} }
+      · Một vai trò; có quyền duyệt thì gửi ngay, không thì chờ duyệt.
+    </p>
+    <div class="wd-actions wd-invite-actions">
       <button type="button" class="wd-btn" (click)="closeInvite()">Hủy</button>
       <button type="button" class="wd-btn wd-btn-primary"
               [disabled]="!inviteValid() || inviteSaving() || inviteRolesLoading()"
@@ -419,6 +430,7 @@
     </div>
   </div>
 </p-dialog>
+}
 
 <p-dialog [visible]="renewalOpen()" (visibleChange)="!$event && closeRenewal()" [modal]="true"
           [style]="{ width: '720px', maxWidth: '94vw' }" header="Đơn gia hạn kỳ làm việc">

@@ -9,6 +9,9 @@ import {
 } from './working-directory.api';
 import { WorkingDirectoryPage } from './working-directory.page';
 import { RenewalView, WorkingRenewalApi } from '../working-renewal/working-renewal.api';
+import {
+  sentInvitationRoutes, workingDirectoryRoutes, workingRenewalManagementRoutes,
+} from './working-directory.routes';
 
 function renewal(partial: Partial<RenewalView>): RenewalView {
   return {
@@ -243,7 +246,7 @@ describe('WorkingDirectoryPage (danh bạ kỳ + mời theo WorkingContext)', ()
   });
 
   it('danh sách managed lọc trạng thái theo context, lazy không bắn đúp', () => {
-    component.toggleRenewalList();
+    component.loadRenewals();
     expect(renewals.managed).toHaveBeenCalledWith(
       { type: 'MERCHANT', id: 'merchant-1' }, '', 0, 20);
     component.onRenewalStatusFilter('PENDING_APPROVAL');
@@ -300,14 +303,23 @@ describe('WorkingDirectoryPage (danh bạ kỳ + mời theo WorkingContext)', ()
     expect(renewals.detail.mock.calls.length).toBeGreaterThan(detailCalls);
     expect(component.renewalError()).toContain('vẫn được giữ');
 
-    component.toggleRenewalList();
+    component.loadRenewals();
     merchantId.set('merchant-2');
     fixture.detectChanges();
     expect(component.renewalOpen()).toBe(false);
     expect(component.renewal()).toBeNull();
-    expect(component.renewalListOpen()).toBe(false);
     expect(component.renewalStatusFilter()).toBe('');
     expect(component.renewalSaving()).toBe(false);
+  });
+
+  it('danh bạ không còn nút Đơn gia hạn/Lời mời đã gửi; hai trang riêng theo route data', () => {
+    const actions = fixture.nativeElement.querySelector('.wd-actions')?.textContent as string;
+    expect(actions).toContain('Mời thành viên');
+    expect(actions).not.toContain('Đơn gia hạn');
+    expect(actions).not.toContain('Lời mời đã gửi');
+    expect(workingDirectoryRoutes[0].data).toEqual({ staffPageMode: 'directory' });
+    expect(workingRenewalManagementRoutes[0].data).toEqual({ staffPageMode: 'renewals' });
+    expect(sentInvitationRoutes[0].data).toEqual({ staffPageMode: 'invitations' });
   });
 
   it('nạp đa trang dừng khi trang rỗng bất thường, khử trùng và đủ tổng thì dừng', () => {

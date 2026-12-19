@@ -704,6 +704,33 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         keywords: 'danh ba nhan vien membership so luong ho so yeu cau nhan su',
       },
       {
+        id: 'staff-renewals',
+        label: 'Đơn gia hạn',
+        icon: 'matPerson2',
+        route: '/dashboard/staff/renewals',
+        access: {
+          contexts: CONTEXTS.ALL,
+          anyOf: [P.STAFF.READ, P.MEMBER.READ, P.MEMBERSHIP.DIRECTORY, P.STAFF.MANAGE, P.MEMBER.MANAGE],
+        },
+        keywords: 'don gia han ky lam viec renewal quan ly duyet',
+      },
+      {
+        id: 'staff-invitations',
+        label: 'Lời mời đã gửi',
+        icon: 'matPerson2',
+        route: '/dashboard/staff/invitations',
+        access: {
+          contexts: CONTEXTS.ALL,
+          // Xem danh sách giữ cùng cổng đọc như danh bạ trước đây;
+          // mời/gửi lại/thu hồi vẫn bị Backend + canInvite siết riêng.
+          anyOf: [
+            P.STAFF.READ, P.MEMBER.READ, P.MEMBERSHIP.DIRECTORY,
+            P.STAFF.MANAGE, P.MEMBER.MANAGE, P.MEMBERSHIP.INVITATION,
+          ],
+        },
+        keywords: 'loi moi da gui invitation moi thanh vien gui lai thu hoi',
+      },
+      {
         id: 'my-renewals',
         label: 'Gia hạn của tôi',
         icon: 'matPerson2',
@@ -716,8 +743,6 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         },
         keywords: 'gia han ky lam viec renewal ky xac nhan cua toi',
       },
-      // Mục 'Lời mời nhân viên' cũ đã bỏ (commit 6/6): mời nằm trong
-      // danh bạ nhân viên theo WorkingContext, route cũ redirect về đó.
       {
         id: 'role-management',
         label: 'Vai trò & Phân quyền',

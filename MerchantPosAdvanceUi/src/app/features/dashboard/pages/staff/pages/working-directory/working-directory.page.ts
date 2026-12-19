@@ -4,6 +4,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { EMPTY, Observable, Subject, catchError, map, of, switchMap, tap } from 'rxjs';
 import { DialogModule } from 'primeng/dialog';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -42,9 +43,13 @@ interface SaveRequest {
   workingId: string; run: () => Observable<unknown>; success: string;
 }
 
+/** Chế độ trang nhân sự theo route/sidebar. */
+export type StaffPageMode = 'directory' | 'renewals' | 'invitations';
+
 /**
- * Danh bạ nhân viên tích hợp kỳ làm việc + mời thành viên theo
- * WorkingContext (commit 4/6). Một computed contextType + id là nguồn sự
+ * Danh bạ nhân viên, đơn gia hạn quản lý và lời mời đã gửi là ba trang
+ * riêng trên sidebar nhưng dùng chung component này theo WorkingContext.
+ * Một computed contextType + id là nguồn sự
  * thật của trang; mọi request snapshot context lúc gửi, đổi workspace hủy
  * request cũ (Subject + switchMap), đóng modal và reset filter/form.
  * Cờ thao tác và lý do vô hiệu hóa do Backend tính, FE không tự suy quyền.
@@ -68,6 +73,20 @@ export class WorkingDirectoryPage {
   private readonly authz = inject(AuthzContextService);
   private readonly store = inject(StoreContextService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly route = inject(ActivatedRoute, { optional: true });
+
+  /** Trang hiện tại do route data quyết định; mặc định là danh bạ. */
+  readonly mode: StaffPageMode = (() => {
+    const value = this.route?.snapshot.data['staffPageMode'];
+    return value === 'renewals' || value === 'invitations' ? value : 'directory';
+  })();
+  readonly pageTitle = this.mode === 'renewals' ? 'Đơn gia hạn'
+    : this.mode === 'invitations' ? 'Lời mời đã gửi' : 'Danh bạ nhân viên';
+  readonly pageSubtitle = this.mode === 'renewals'
+    ? 'Đơn gia hạn kỳ làm việc trong không gian đang chọn.'
+    : this.mode === 'invitations'
+      ? 'Lời mời thành viên đã gửi trong không gian đang chọn.'
+      : 'Kỳ làm việc, vai trò và tổ chức của thành viên trong không gian đang chọn.';
 
   readonly scopeLabel = scopeLabel;
   readonly workingStatusLabel = workingStatusLabel;
@@ -103,6 +122,10 @@ export class WorkingDirectoryPage {
   readonly canAssignRole = computed(() => this.authz.can('ROLE_ASSIGN'));
   readonly canInvite = computed(() =>
     this.authz.canAll(['MEMBERSHIP_INVITATION', 'ROLE_ASSIGN']));
+  /** Trang lời mời mở thêm cho người chỉ có quyền mời/thu hồi. */
+  readonly canViewPage = computed(() => this.mode === 'invitations'
+    ? this.canRead() || this.authz.can('MEMBERSHIP_INVITATION')
+    : this.canRead());
 
   /** Cấp đích mời được theo ma trận context. */
   readonly inviteScopes = computed<readonly WorkingScope[]>(() => {
@@ -184,7 +207,6 @@ export class WorkingDirectoryPage {
   });
 
   // Lời mời đã gửi (list hiện có): gửi lại/thu hồi, cooldown 5 phút
-  readonly inviteListOpen = signal(false);
   readonly inviteRows = signal<readonly (StaffInvitation & { storeId?: string })[]>([]);
   readonly inviteListLoading = signal(false);
   readonly inviteListError = signal<string | null>(null);
@@ -206,7 +228,6 @@ export class WorkingDirectoryPage {
   readonly renewalEditDescription = signal('');
   readonly renewalActionsNow = computed(() =>
     renewalActions(this.renewal()?.status ?? '', this.canManage()));
-  readonly renewalListOpen = signal(false);
   readonly renewalRows = signal<readonly RenewalView[]>([]);
   readonly renewalTotal = signal(0);
   readonly renewalPage = signal(0);
@@ -253,12 +274,12 @@ export class WorkingDirectoryPage {
       const key = this.workspaceKey();
       untracked(() => this.resetForWorkspace(key));
     });
-    // Quyền đọc đến sau khi context rõ (refresh) thì nạp danh bạ.
+    // Quyền đọc đến sau khi context rõ (refresh) thì nạp trang hiện tại.
     effect(() => {
-      const allowed = this.canRead();
+      const allowed = this.canViewPage();
       const key = this.workspaceKey();
       untracked(() => {
-        if (allowed && key && this.loadedKey !== key) this.load();
+        if (allowed && key && this.loadedKey !== key) this.loadPageData();
       });
     });
   }
@@ -292,13 +313,11 @@ export class WorkingDirectoryPage {
     this.targetsIncomplete.set(false);
     this.closeDetail();
     this.closeInvite();
-    this.inviteListOpen.set(false);
     this.inviteRows.set([]);
     this.inviteListError.set(null);
     this.inviteBusyId.set(null);
     this.closeRenewal();
     this.renewalSaving.set(false);
-    this.renewalListOpen.set(false);
     this.renewalRows.set([]);
     this.renewalTotal.set(0);
     this.renewalPage.set(0);
@@ -308,8 +327,9 @@ export class WorkingDirectoryPage {
     const workspace = this.workspace();
     if (key && workspace) {
       this.inviteScope.set(workspace.type);
-      this.targetsRequests.next(workspace);
-      if (this.canRead()) this.load();
+      // Tổ chức con chỉ phục vụ lọc danh bạ và modal mời.
+      if (this.mode !== 'renewals') this.targetsRequests.next(workspace);
+      if (this.canViewPage()) this.loadPageData();
     }
   }
 
@@ -330,6 +350,15 @@ export class WorkingDirectoryPage {
       keyword: this.keyword(), status: this.statusFilter(),
       page: this.page(), size: this.size(), keepNotice: !!options?.keepNotice,
     });
+  }
+
+  /** Nạp đúng dữ liệu của trang sidebar hiện tại theo WorkingContext. */
+  loadPageData(): void {
+    if (!this.workspace() || !this.canViewPage()) return;
+    this.loadedKey = this.workspaceKey();
+    if (this.mode === 'renewals') this.loadRenewals();
+    else if (this.mode === 'invitations') this.inviteListRequests.next('LIST');
+    else this.load();
   }
 
   private watchLoad(): void {
@@ -774,7 +803,8 @@ export class WorkingDirectoryPage {
       const result: InvitationResult = outcome.result;
       this.notice.set(invitationStatusLabel(result.status));
       this.closeInvite();
-      this.load({ keepNotice: true });
+      if (this.mode === 'invitations') this.inviteListRequests.next('LIST');
+      else this.load({ keepNotice: true });
     });
   }
 
@@ -792,10 +822,9 @@ export class WorkingDirectoryPage {
     return fallback;
   }
 
-  toggleInviteList(): void {
-    this.inviteListOpen.update((open) => !open);
-    if (this.inviteListOpen()) this.inviteListRequests.next('LIST');
-    else this.inviteListRequests.next(null);
+  /** Nạp lại danh sách lời mời đã gửi của trang hiện tại. */
+  refreshInvitations(): void {
+    if (this.workspace() && this.canViewPage()) this.inviteListRequests.next('LIST');
   }
 
   private watchInviteList(): void {
@@ -868,15 +897,9 @@ export class WorkingDirectoryPage {
 
   // ===== Gia hạn kỳ làm việc (commit 5) =====
 
-  toggleRenewalList(): void {
-    this.renewalListOpen.update((open) => !open);
-    if (this.renewalListOpen()) this.loadRenewals();
-    else this.renewalListRequests.next(null);
-  }
-
   loadRenewals(): void {
     const workspace = this.workspace();
-    if (!workspace || !this.canRead()) return;
+    if (!workspace || !this.canViewPage()) return;
     this.renewalListRequests.next({
       workspace, status: this.renewalStatusFilter(),
       page: this.renewalPage(), size: this.renewalSize(),
@@ -1152,8 +1175,8 @@ export class WorkingDirectoryPage {
       if (outcome.request.openAfter) this.renewalOpen.set(true);
       this.renewalReason.set('');
       this.notice.set(outcome.request.success);
-      this.load({ keepNotice: true });
-      if (this.renewalListOpen()) this.loadRenewals();
+      if (this.mode === 'renewals') this.loadRenewals();
+      else this.load({ keepNotice: true });
       const detail = this.detail();
       if (this.detailOpen() && detail?.entry.workingId === outcome.renewal.workingId) {
         this.reloadDetailKeepingForm(detail.entry.workingId);

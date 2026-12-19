@@ -420,6 +420,15 @@ export const routes: Routes = [
               ).then((m) => m.workingDirectoryRoutes),
           },
           {
+            // Đơn gia hạn quản lý theo WorkingContext: trang riêng trên
+            // sidebar, tách khỏi danh bạ nhân viên.
+            path: 'renewals',
+            loadChildren: () =>
+              import(
+                './features/dashboard/pages/staff/pages/working-directory/working-directory.routes'
+              ).then((m) => m.workingRenewalManagementRoutes),
+          },
+          {
             // Hộp thư gia hạn tự phục vụ của member (commit 5/6): policy
             // menu chỉ yêu cầu WorkingContext, không quyền danh bạ.
             path: 'my-renewals',
@@ -436,15 +445,15 @@ export const routes: Routes = [
               ).then((m) => m.roleManagementRoutes),
           },
           {
-            // Thu hẹp trải nghiệm mời (commit 6/6): form mời + danh sách/
-            // gửi lại/thu hồi đã nằm trong danh bạ kỳ làm việc theo
-            // WorkingContext; route cũ chỉ redirect để không còn hai màn
-            // hình mời lệch nhau. File staff-invitations.page giữ lại
-            // (không xóa lớn trong đợt kiểm chứng), accept route riêng
+            // Lời mời đã gửi theo WorkingContext: trang riêng trên
+            // sidebar (danh sách + gửi lại/thu hồi + mời thành viên),
+            // không còn nút/panel trong danh bạ. Accept route riêng
             // /staff-invitation/:id và /store-invitation/:id không đổi.
             path: 'invitations',
-            redirectTo: 'directory',
-            pathMatch: 'full',
+            loadChildren: () =>
+              import(
+                './features/dashboard/pages/staff/pages/working-directory/working-directory.routes'
+              ).then((m) => m.sentInvitationRoutes),
           },
         ],
       },

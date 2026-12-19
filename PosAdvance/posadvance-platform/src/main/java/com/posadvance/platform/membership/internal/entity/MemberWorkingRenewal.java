@@ -73,6 +73,16 @@ public class MemberWorkingRenewal {
         roleId = role;
         this.description = description;
         contentRevision++;
+        // Sửa nội dung sau khi member đã ký: chữ ký revision cũ hết hiệu
+        // lực, đơn quay về DRAFT và member phải ký lại revision mới.
+        contentHash = null;
+        submittedAt = null;
+        signedAt = null;
+        signedRevision = null;
+        decidedBy = null;
+        decisionReason = null;
+        decidedAt = null;
+        status = WorkingRenewalStatus.DRAFT;
     }
 
     public void submit(String hash, Instant now) {

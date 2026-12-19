@@ -61,11 +61,14 @@ public class MemberWorkingQueryApiImpl implements MemberWorkingQueryApi {
     private final BusinessRoleQueryApi roles;
     private final ScopedPermissionApi permissions;
 
-    /** Đơn gia hạn còn sống: cùng tập trạng thái unique index V5_41 bảo vệ. */
+    /**
+     * Đơn gia hạn còn sống (commit 3): APPLIED/REJECTED/CANCELLED là
+     * terminal nên không chặn gia hạn kỳ mới sau khi đơn cũ đã áp dụng;
+     * khớp partial unique index V5_136.
+     */
     static final List<WorkingRenewalStatus> LIVE_RENEWAL_STATUSES = List.of(
             WorkingRenewalStatus.DRAFT, WorkingRenewalStatus.PENDING_SIGNATURE,
-            WorkingRenewalStatus.PENDING_APPROVAL, WorkingRenewalStatus.APPROVED,
-            WorkingRenewalStatus.APPLIED);
+            WorkingRenewalStatus.PENDING_APPROVAL, WorkingRenewalStatus.APPROVED);
 
     private BusinessException denied() {
         return new BusinessException("WORKING_ACCESS_DENIED", HttpStatus.FORBIDDEN);
@@ -346,6 +349,10 @@ public class MemberWorkingQueryApiImpl implements MemberWorkingQueryApi {
                 ? Map.of() : roles.findSummariesByIds(roleIds);
         Set<String> liveRenewalWorkingIds = workingIds.isEmpty() ? Set.of()
                 : new HashSet<>(renewals.findWorkingIdsWithLiveRenewal(workingIds, LIVE_RENEWAL_STATUSES));
+        // Bằng chứng hết hạn tự nhiên để canRenew cho kỳ vừa EXPIRE; kỳ
+        // terminate chủ động không có dòng EXPIRE nên không được gia hạn.
+        Set<String> expiredWorkingIds = workingIds.isEmpty() ? Set.of()
+                : new HashSet<>(histories.findWorkingIdsWithExpire(workingIds));
 
         CurrentActorContext actor = scope.actor();
         boolean canManage = anyAllowed(actor, "STAFF_MANAGE", "MEMBER_MANAGE");
@@ -359,6 +366,7 @@ public class MemberWorkingQueryApiImpl implements MemberWorkingQueryApi {
             entries.add(buildEntry(scope, work, member, organizationNames,
                     roleSummaries.get(work.getRoleId()),
                     liveRenewalWorkingIds.contains(work.getWorkingId()),
+                    expiredWorkingIds.contains(work.getWorkingId()),
                     canManage, canAssignRole, actorRank));
         }
         return entries;
@@ -366,7 +374,8 @@ public class MemberWorkingQueryApiImpl implements MemberWorkingQueryApi {
 
     private WorkingDirectoryEntry buildEntry(ContextScope scope, MemberWorkingContext work, Membership member,
             Map<String, String> organizationNames, BusinessRoleQueryApi.RoleDirectorySummary role,
-            boolean hasLiveRenewal, boolean canManage, boolean canAssignRole, int actorRank) {
+            boolean hasLiveRenewal, boolean naturallyExpired,
+            boolean canManage, boolean canAssignRole, int actorRank) {
         LocalDate today = WorkingTermPolicy.todayIn(work.getTimeZoneId());
         String effective = WorkingTermPolicy.effectiveStatus(work.getWorkingStatus(), work.getWorkingStart(),
                 work.getWorkingEnd(), today);
@@ -391,7 +400,20 @@ public class MemberWorkingQueryApiImpl implements MemberWorkingQueryApi {
 
         boolean manageable = disabledReason == null && canManage;
         boolean editable = manageable;
-        boolean canRenew = manageable && work.getWorkingEnd() != null && !hasLiveRenewal;
+        // Gia hạn (commit 3): kỳ WORKING hiệu lực có workingEnd, hoặc vừa
+        // hết hạn tự nhiên EXPIRE (kể cả scheduler chưa chạy, kỳ còn lưu
+        // WORKING nhưng đã qua workingEnd). Kỳ Không thời hạn, kỳ PENDING
+        // chưa bắt đầu và kỳ terminate chủ động không gia hạn được; rào
+        // self/Owner/cấp trên và quyền quản lý vẫn áp như mutation khác.
+        boolean renewableTerm = work.getWorkingEnd() != null && !hasLiveRenewal
+                && ("WORKING".equals(effective)
+                        || ("INACTIVE".equals(effective) && !today.isBefore(work.getWorkingEnd())
+                                && (overdue || naturallyExpired)));
+        boolean memberRenewable = memberActive
+                || ("INACTIVE".equals(member.status()) && "WORK_ENDED".equals(member.statusReason())
+                        && !"ADMIN_LOCK".equals(member.statusOrigin()));
+        boolean canRenew = canManage && !self && !ownerTarget && !superior && renewableTerm
+                && memberRenewable;
         boolean canSuspend = manageable && memberActive;
         boolean canActivateMember = manageable && managerSuspended && "WORKING".equals(effective);
         boolean canTerminate = manageable;

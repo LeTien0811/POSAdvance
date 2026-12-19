@@ -41,6 +41,15 @@ class ApprovalReadController {
         return new BusinessException("APPROVAL_ACCESS_DENIED", HttpStatus.FORBIDDEN);
     }
 
+    /** Quyền duyệt workflow có thể là danh sách any-of phân tách dấu phẩy. */
+    private boolean allowedAny(CurrentActorContext actor, String permission) {
+        if (permission == null) return false;
+        for (String code : permission.split(",")) {
+            if (!code.isBlank() && authorization.allowed(actor, code.trim())) return true;
+        }
+        return false;
+    }
+
     private void requireStoreScope(CurrentActorContext actor, String storeId) {
         if (storeId == null) {
             if ("STORE".equals(actor.membershipScope())) throw denied();
@@ -68,7 +77,7 @@ class ApprovalReadController {
             var handlers = commandHandlers.orderedStream()
                     .filter(handler -> handler.types().contains(request.getCommandType())).toList();
             if (actor.subject().equals(request.getRequesterUserId()) || handlers.size() != 1
-                    || !authorization.allowed(actor, request.getApprovalPermission())
+                    || !allowedAny(actor, request.getApprovalPermission())
                     || !handlers.getFirst().eligibleReviewer(request.getProposal(), actor)) throw denied();
         }
         Map<String, Object> result = new LinkedHashMap<>();

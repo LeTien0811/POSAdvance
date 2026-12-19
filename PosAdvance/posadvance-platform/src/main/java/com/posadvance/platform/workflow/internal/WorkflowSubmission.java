@@ -247,7 +247,14 @@ class WorkflowSubmission {
     }
 
     boolean allowed(CurrentActorContext a, String permission) {
-        return authorization.allowed(a, permission);
+        // Quyền workflow có thể là danh sách any-of phân tách dấu phẩy
+        // (vd STAFF_MANAGE,MEMBER_MANAGE của gia hạn kỳ làm việc); mã đơn
+        // lẻ cũ giữ nguyên hành vi.
+        if (permission == null) return false;
+        for (String code : permission.split(",")) {
+            if (!code.isBlank() && authorization.allowed(a, code.trim())) return true;
+        }
+        return false;
     }
 
     void require(CurrentActorContext a, String p) {

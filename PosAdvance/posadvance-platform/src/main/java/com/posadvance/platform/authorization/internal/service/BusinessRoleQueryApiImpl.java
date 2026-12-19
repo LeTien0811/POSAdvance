@@ -569,8 +569,8 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
     @Transactional(propagation = Propagation.MANDATORY)
     public RoleSummaryDto lockRenewalRole(String roleId, String targetMembershipId, String targetScope,
             String targetSpaceId) {
-        // Caller (WorkingRenewalService) đã xác minh quản lý trực tiếp +
-        // MEMBERSHIP_MANAGEMENT dưới fence/branch/member lock.
+        // Caller (WorkingRenewalService) đã xác minh quản lý trong nhánh +
+        // STAFF_MANAGE/MEMBER_MANAGE dưới fence/branch/member lock.
         return lockRoleGrant(roleId, targetMembershipId, targetScope, targetSpaceId, null,
                 CapabilityGate.NONE, false);
     }

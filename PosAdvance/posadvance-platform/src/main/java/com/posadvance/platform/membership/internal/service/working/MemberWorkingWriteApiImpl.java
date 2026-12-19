@@ -412,7 +412,7 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
      * Manager chạm MERCHANT_OWNER/GROUP_OWNER). Kỳ Owner đi đường bootstrap/
      * hệ thống riêng, không qua danh bạ Customer.
      */
-    private void requireMutableTarget(CurrentActorContext actor, MemberWorkingContext work) {
+    void requireMutableTarget(CurrentActorContext actor, MemberWorkingContext work) {
         if (WorkingTermPolicy.scopeRank(work.getWorkingScope())
                 > WorkingTermPolicy.scopeRank(actor.membershipScope())) {
             throw new BusinessException("Không thao tác trên kỳ thuộc cấp tổ chức cao hơn phạm vi của bạn.",
@@ -438,7 +438,7 @@ public class MemberWorkingWriteApiImpl implements MemberWorkingWriteApi {
      * lại ở request tiếp theo, đủ để mất quyền kỳ đã chấm dứt/đình chỉ/đổi
      * role mà không chạm phiên System.
      */
-    private void enqueueSessionRefresh(Membership member, String action, String workingId) {
+    void enqueueSessionRefresh(Membership member, String action, String workingId) {
         if (member.subject() == null || member.subject().isBlank()) return;
         String correlationId = "working-" + action.toLowerCase(java.util.Locale.ROOT) + "-"
                 + workingId + "-" + java.util.UUID.randomUUID();

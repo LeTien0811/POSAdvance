@@ -29,7 +29,7 @@ class RenewalHierarchyTest {
                 .timeZoneId("Asia/Ho_Chi_Minh").build();
         when(workings.findByWorkingScopeAndWorkingSpaceIdAndWorkingStatus("MERCHANT", "parent", "WORKING"))
                 .thenReturn(List.of(superior));
-        when(roles.hasManagementResponsibility("manager", WorkingRenewalService.MANAGE, WorkingRenewalService.APPROVE))
+        when(roles.hasManagementResponsibility("manager", "STAFF_MANAGE", "MEMBER_MANAGE"))
                 .thenReturn(true);
 
         assertTrue(service.hasHigherManager("MERCHANT", "parent"));

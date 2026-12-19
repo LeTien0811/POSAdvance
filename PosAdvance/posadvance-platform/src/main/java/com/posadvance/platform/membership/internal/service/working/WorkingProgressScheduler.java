@@ -73,7 +73,8 @@ class WorkingProgressScheduler {
                         String group = place.merchantId() == null ? place.groupId() : null;
                         for (var manager : notifications.recipients(group, place.merchantId(), place.storeId())) {
                                 if (!manager.membershipId().equals(work.getMemberId())
-                                        && permissions.allowed(manager, WorkingRenewalService.MANAGE)) {
+                                        && (permissions.allowed(manager, "STAFF_MANAGE")
+                                                || permissions.allowed(manager, "MEMBER_MANAGE"))) {
                                     digests.add(new Digest(group, place.merchantId(), place.storeId(), manager.membershipId(),
                                             notifications.milestoneDate(work), zone));
                                 }

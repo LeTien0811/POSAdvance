@@ -49,9 +49,14 @@ class RenewalApprovalCommand implements ApprovalCommandHandler {
         var values = read(arguments);
         var renewal = renewals.find(values.getFirst());
         renewals.validateForApproval(renewal, requester, values.getLast());
-        if (requester.merchantId() == null && !"GROUP".equals(renewal.getWorkingScope())) throw new BusinessException("NO_ELIGIBLE_APPROVER", HttpStatus.UNPROCESSABLE_ENTITY);
+        // Người lập có thể ở cấp trên của kỳ đích (GROUP lập cho Store con):
+        // merchant của workflow là merchant đích trong nhánh, không phải
+        // merchant của người lập. Kỳ GROUP giữ merchant null + groupScoped.
+        String merchantId = renewals.branchMerchantId(renewal);
+        if (merchantId == null && !"GROUP".equals(renewal.getWorkingScope()))
+            throw new BusinessException("NO_ELIGIBLE_APPROVER", HttpStatus.UNPROCESSABLE_ENTITY);
         String storeId = "STORE".equals(renewal.getWorkingScope()) ? renewal.getWorkingSpaceId() : null;
-        return new Prepared(requester.merchantId(), storeId, List.of(), List.of(renewal.getRoleId()), List.of(),
+        return new Prepared(merchantId, storeId, List.of(), List.of(renewal.getRoleId()), List.of(),
                 Map.of("renewalId", renewal.getRenewalId(), "renewalVersion", renewal.getVersion().toString(),
                         "signedHash", renewal.getContentHash()));
     }

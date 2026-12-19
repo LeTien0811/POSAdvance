@@ -25,6 +25,19 @@ public interface MemberWorkingRenewalRepository extends JpaRepository<MemberWork
     Page<MemberWorkingRenewal> findByWorkingScopeAndWorkingSpaceIdAndMemberIdNotOrderByCreatedAtDescRenewalIdDesc(
             String scope, String spaceId, String memberId, Pageable pageable);
 
+    /**
+     * Đơn gia hạn trong cây tổ chức của WorkingContext (commit 3): caller
+     * tính scopedSpaceIds theo context và guard danh sách rỗng trước IN (),
+     * không gồm đơn của chính actor.
+     */
+    Page<MemberWorkingRenewal> findByWorkingSpaceIdInAndMemberIdNotOrderByCreatedAtDescRenewalIdDesc(
+            java.util.Collection<String> spaceIds, String actorMemberId, Pageable pageable);
+
+    /** Như trên, lọc thêm trạng thái đơn trước phân trang. */
+    Page<MemberWorkingRenewal> findByWorkingSpaceIdInAndMemberIdNotAndStatusOrderByCreatedAtDescRenewalIdDesc(
+            java.util.Collection<String> spaceIds, String actorMemberId,
+            WorkingRenewalStatus status, Pageable pageable);
+
     List<MemberWorkingRenewal> findByStatusAndRenewalIdGreaterThanOrderByRenewalId(
             WorkingRenewalStatus status, String cursor, Pageable pageable);
 

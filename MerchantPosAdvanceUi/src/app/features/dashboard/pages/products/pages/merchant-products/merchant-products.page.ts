@@ -36,6 +36,7 @@ import { WorkspaceTarget } from '../../../../../../core/authorization/authorizat
 import { StoreContextService } from '../../../../../../core/services/merchants/store-context.service';
 import {
   MerchantProductAccess,
+  MerchantProductCapability,
   MerchantProductCategoryOption,
   MerchantProductContextType,
   MerchantProductDetail,
@@ -72,6 +73,22 @@ import {
 /** Nhãn trạng thái chỉ chữ xanh/đỏ, không badge nền. */
 export function merchantProductStatusLabel(status: string): string {
   return status === 'ACTIVE' ? 'Đang hoạt động' : 'Đã ngưng';
+}
+
+/** Nhãn tiếng Việt của nhóm hoạt động kinh doanh cho hint capability. */
+export function capabilityActivityLabels(
+  codes: readonly string[],
+): readonly string[] {
+  const labels: string[] = [];
+  for (const code of codes) {
+    const label = ['SALES', 'RETAIL', 'GOODS', 'OPERATIONS'].includes(code)
+      ? 'bán Hàng hóa'
+      : ['SERVICE', 'RENTAL'].includes(code)
+        ? 'cung cấp Dịch vụ'
+        : code === 'OTHER' ? 'hoạt động khác' : code;
+    if (!labels.includes(label)) labels.push(label);
+  }
+  return labels;
 }
 
 export interface MerchantProductContextAccess {
@@ -217,6 +234,8 @@ export class MerchantProductsPage {
   readonly vatOptions = signal<readonly MerchantProductVatOption[]>([]);
   readonly optionsLoading = signal(false);
   readonly optionsError = signal('');
+  readonly capability = signal<MerchantProductCapability | null>(null);
+  readonly capabilityError = signal('');
 
   readonly formOpen = signal(false);
   readonly formMode = signal<'create' | 'edit' | 'adopt'>('create');
@@ -344,9 +363,52 @@ export class MerchantProductsPage {
   });
   readonly needsStore = computed(() =>
     this.mode === 'store-selling' && !this.selectedStoreId());
-  readonly formLocked = computed(() =>
-    this.saving() || this.uploading() || this.optionsLoading()
-    || !!this.optionsError());
+  // Method (không computed): formKind là field thường của form,
+  // computed sẽ cache và không thấy lần đổi loại sản phẩm.
+  formLocked(): boolean {
+    return this.saving() || this.uploading() || this.optionsLoading()
+      || !!this.optionsError() || this.capabilityBlocksSave();
+  }
+  /**
+   * Đã biết chắc loại đang chọn không thuộc hoạt động của Chuỗi
+   * (tạo mới/nhận mẫu) thì khóa lưu; chưa nạp được capability thì
+   * không khóa cứng, Backend vẫn là chốt cuối khi submit.
+   */
+  capabilityBlocksSave(): boolean {
+    const capability = this.capability();
+    if (!capability || this.formMode() === 'edit') return false;
+    if (!capability.configured) return true;
+    return !!this.formKind
+      && !capability.allowedKinds.includes(this.formKind);
+  }
+  capabilityHint(): string {
+    const capability = this.capability();
+    if (!capability || this.formMode() === 'edit') return '';
+    const activities = capabilityActivityLabels(
+      capability.activityGroupCodes);
+    const current = activities.length
+      ? 'Chuỗi Kinh Doanh hiện có hoạt động: ' + activities.join(', ') + '. '
+      : '';
+    if (!capability.configured) {
+      return current + 'Chuỗi Kinh Doanh chưa cấu hình hoạt động bán '
+        + 'Hàng hóa hoặc cung cấp Dịch vụ nên chưa tạo/nhận sản phẩm '
+        + 'được. Bổ sung hoạt động kinh doanh trong cấu hình Chuỗi '
+        + 'Kinh Doanh rồi thử lại.';
+    }
+    if (this.formKind
+      && !capability.allowedKinds.includes(this.formKind)) {
+      return current + 'Loại sản phẩm đang chọn chưa thuộc hoạt động '
+        + 'của Chuỗi Kinh Doanh. Bổ sung hoạt động kinh doanh tương '
+        + 'ứng (bán Hàng hóa hoặc cung cấp Dịch vụ) trong cấu hình '
+        + 'Chuỗi Kinh Doanh, hoặc chọn loại sản phẩm được phép.';
+    }
+    if (capability.allowedKinds.length === 1) {
+      return current + 'Chỉ loại sản phẩm được phép mới chọn được; '
+        + 'muốn tạo loại còn lại, hãy bổ sung hoạt động kinh doanh '
+        + 'tương ứng trong cấu hình Chuỗi Kinh Doanh.';
+    }
+    return '';
+  }
   readonly baseUomLocked = computed(() =>
     this.formMode() === 'edit' && !!this.editing()?.baseUomLocked);
   readonly kindLocked = computed(() =>
@@ -381,6 +443,8 @@ export class MerchantProductsPage {
   private readonly loadRequests = new Subject<{ keepNotice: boolean }>();
   private readonly childRequests = new Subject<MerchantProductWorkspaceRef | null>();
   private readonly optionsRequests = new Subject<MerchantProductWorkspaceRef | null>();
+  private readonly capabilityRequests =
+    new Subject<MerchantProductWorkspaceRef | null>();
   private readonly detailRequests = new Subject<{
     workspace: MerchantProductWorkspaceRef;
     productId: string;
@@ -393,6 +457,7 @@ export class MerchantProductsPage {
     this.watchLoadRequests();
     this.watchChildRequests();
     this.watchOptionsRequests();
+    this.watchCapabilityRequests();
     this.watchDetailRequests();
     effect(() => {
       const workspace = this.workspace();
@@ -484,6 +549,7 @@ export class MerchantProductsPage {
     this.adoptTemplate.set(null);
     this.resetForm();
     this.formOpen.set(true);
+    this.loadCapability();
   }
 
   openEdit(item: MerchantProductItem): void {
@@ -519,6 +585,21 @@ export class MerchantProductsPage {
     this.imageValue.set(template.imageUrl
       ? { publicId: null, secureUrl: template.imageUrl } : null);
     this.formOpen.set(true);
+    this.loadCapability();
+  }
+
+  /** Loại sản phẩm có được phép theo capability đã nạp không. */
+  kindAllowed(kind: MerchantProductKind): boolean {
+    const capability = this.capability();
+    return !capability || this.formMode() === 'edit'
+      || capability.allowedKinds.includes(kind);
+  }
+
+  private loadCapability(): void {
+    const workspace = this.workspace();
+    if (workspace?.type === 'MERCHANT') {
+      this.capabilityRequests.next(workspace);
+    }
   }
 
   onImageValueChange(value: ImageUploaderValue | null): void {
@@ -944,6 +1025,9 @@ export class MerchantProductsPage {
     this.closeAllModals();
     this.childRequests.next(null);
     this.optionsRequests.next(null);
+    this.capabilityRequests.next(null);
+    this.capability.set(null);
+    this.capabilityError.set('');
     this.childMerchantId.set('');
     this.childMerchants.set([]);
     this.childStores.set([]);
@@ -1189,6 +1273,35 @@ export class MerchantProductsPage {
       this.uomOptions.set(result.units.filter(
         (unit) => unit.status === 'ACTIVE'));
       this.vatOptions.set(result.vats);
+    });
+  }
+
+  private watchCapabilityRequests(): void {
+    this.capabilityRequests.pipe(
+      switchMap((workspace) => {
+        if (workspace === null) return EMPTY;
+        return this.api.capabilities(workspace).pipe(
+          map((capability) => ({ capability, error: null as unknown })),
+          catchError((error) => of({ capability: null, error })),
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({ capability, error }) => {
+      if (error !== null || capability === null) {
+        // Không khóa cứng form: Backend vẫn chốt capability khi
+        // submit, FE chỉ cảnh báo nhẹ.
+        this.capability.set(null);
+        this.capabilityError.set(
+          'Chưa kiểm tra được hoạt động kinh doanh của Chuỗi Kinh '
+          + 'Doanh; bạn vẫn lưu được và hệ thống sẽ kiểm tra lại khi lưu.');
+        return;
+      }
+      this.capability.set(capability);
+      this.capabilityError.set('');
+      if (this.formOpen() && this.formMode() === 'create'
+        && !this.formKind && capability.defaultKind) {
+        this.onKindChange(capability.defaultKind);
+      }
     });
   }
 

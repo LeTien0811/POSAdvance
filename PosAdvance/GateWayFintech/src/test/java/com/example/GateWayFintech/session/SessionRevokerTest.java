@@ -1,6 +1,7 @@
 package com.example.GateWayFintech.session;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -46,6 +47,17 @@ class SessionRevokerTest {
 
         assertEquals(0, first.sessionsRevoked());
         assertEquals(0, second.sessionsRevoked());
+        verify(sessions, never()).deleteById(anyString());
+    }
+
+    @Test
+    void corruptSessionHashDoesNotReturnSuccess() {
+        when(sessions.findByPrincipalName("subject-1")).thenReturn(Mono.error(
+                new IllegalStateException("creationTime key must not be null")));
+
+        assertThrows(IllegalStateException.class,
+                () -> revoker.revokeSessionsForSubject("subject-1", "corr-2")
+                        .block());
         verify(sessions, never()).deleteById(anyString());
     }
 }

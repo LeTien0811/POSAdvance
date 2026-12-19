@@ -46,7 +46,8 @@ public class ProductCapabilityService {
     public ProductKindCapability resolveForCurrentMerchant() {
         CurrentActorContext actor = actorProvider.current();
         if (actor == null || actor.merchantId() == null || actor.merchantId().isBlank()) {
-            throw new BusinessException("PRODUCT_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+            throw new BusinessException("PRODUCT_ACCESS_DENIED", HttpStatus.FORBIDDEN,
+                    "PRODUCT_ACCESS_DENIED");
         }
         return resolveForMerchant(actor.merchantId().trim());
     }

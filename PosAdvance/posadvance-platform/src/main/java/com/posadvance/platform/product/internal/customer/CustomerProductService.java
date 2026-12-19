@@ -223,6 +223,27 @@ public class CustomerProductService {
 
     // --- Danh sach / chi tiet / thu vien mau ---
 
+    /**
+     * Capability Hàng hóa/Dịch vụ của Chuỗi trong WorkingContext của
+     * tab (header X-Context-Type/Id đã validate qua resolve()).
+     * Ngữ cảnh Hệ Thống Kinh Doanh phải chọn Chuỗi con qua merchantId
+     * và Chuỗi đó phải thuộc Hệ Thống (resolveReadMerchant chốt
+     * scope, không tin merchantId client tùy tiện); Chuỗi/Điểm lấy
+     * đúng merchant của context, bỏ qua merchantId truyền kèm.
+     */
+    @Transactional(readOnly = true)
+    public ProductCapabilityService.ProductKindCapability capabilities(
+            String contextType, String contextId, String merchantId) {
+        Ctx ctx = resolve(contextType, contextId);
+        String targetMerchantId = resolveReadMerchant(ctx, merchantId);
+        if (targetMerchantId == null || targetMerchantId.isBlank()) {
+            throw err("PRODUCT_ACCESS_DENIED", HttpStatus.FORBIDDEN,
+                    "Hãy chọn Chuỗi Kinh Doanh để xem hoạt động kinh doanh "
+                            + "được phép tạo sản phẩm.");
+        }
+        return capabilityService.resolveForMerchant(targetMerchantId);
+    }
+
     @Transactional(readOnly = true)
     public PagedProducts list(String contextType, String contextId, String keyword,
             String categoryId, String status, String productKind, String merchantId,
@@ -1519,8 +1540,7 @@ public class CustomerProductService {
             Boolean trackInventory) {
         var capability = capabilityService.resolveForMerchant(merchantId);
         if (!capability.configured()) {
-            throw new BusinessException("BUSINESS_CAPABILITY_UNCONFIGURED",
-                    HttpStatus.CONFLICT,
+            throw err("BUSINESS_CAPABILITY_UNCONFIGURED", HttpStatus.CONFLICT,
                     "Chuỗi Kinh Doanh chưa cấu hình hoạt động kinh doanh "
                             + "bán Hàng hóa hoặc cung cấp Dịch vụ. Bổ sung "
                             + "hoạt động kinh doanh rồi thử lại.");
@@ -1530,7 +1550,7 @@ public class CustomerProductService {
             throw err("PRODUCT_KIND_REQUIRED", HttpStatus.BAD_REQUEST);
         }
         if (!capability.supports(kind)) {
-            throw new BusinessException(
+            throw err(
                     "PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY",
                     HttpStatus.BAD_REQUEST,
                     "Chuỗi Kinh Doanh đang cấu hình hoạt động "
@@ -2018,5 +2038,15 @@ public class CustomerProductService {
 
     private BusinessException err(String code, HttpStatus status) {
         return new BusinessException(code, status, code);
+    }
+
+    /**
+     * Lỗi có thông điệp tiếng Việt cho người dùng: BusinessException
+     * 3-arg là (message, status, errorCode) nên message phải đứng
+     * trước, mã máy đọc đứng cuối (ErrorResponse.status = mã,
+     * ErrorResponse.message = tiếng Việt). Không đảo thứ tự.
+     */
+    private BusinessException err(String code, HttpStatus status, String message) {
+        return new BusinessException(message, status, code);
     }
 }

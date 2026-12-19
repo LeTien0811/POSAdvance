@@ -44,6 +44,22 @@ public interface CategoryRepository extends JpaRepository<Category, String>,
                           and c.initialCategory = false
                           and c.ownerMerchantId = cast(:ownerMerchantId as string)
                           and (:ownActiveOnly = false or c.status = 'ACTIVE')))
+               """,
+               countQuery = """
+               select count(c) from Category c
+               where (cast(:keyword as string) is null
+                      or locate(cast(:keyword as string), lower(c.name)) > 0
+                      or locate(cast(:keyword as string), lower(c.code)) > 0
+                      or locate(cast(:keyword as string),
+                                lower(coalesce(c.description, ''))) > 0)
+                 and (cast(:status as string) is null
+                      or c.status = cast(:status as string))
+                 and ((:includeSystem = true
+                       and c.initialCategory = true and c.status = 'ACTIVE')
+                      or (:includeOwn = true
+                          and c.initialCategory = false
+                          and c.ownerMerchantId = cast(:ownerMerchantId as string)
+                          and (:ownActiveOnly = false or c.status = 'ACTIVE')))
                """)
      Page<Category> searchForContext(
                @Param("ownerMerchantId") String ownerMerchantId,
@@ -61,6 +77,16 @@ public interface CategoryRepository extends JpaRepository<Category, String>,
      // trả Category riêng của Merchant.
      @Query("""
                select c from Category c
+               where c.initialCategory = true
+                 and (cast(:status as string) is null or c.status = cast(:status as string))
+                 and (cast(:keyword as string) is null
+                      or locate(cast(:keyword as string), lower(c.name)) > 0
+                      or locate(cast(:keyword as string), lower(c.code)) > 0
+                      or locate(cast(:keyword as string),
+                                lower(coalesce(c.description, ''))) > 0)
+               """,
+               countQuery = """
+               select count(c) from Category c
                where c.initialCategory = true
                  and (cast(:status as string) is null or c.status = cast(:status as string))
                  and (cast(:keyword as string) is null

@@ -74,19 +74,28 @@ describe('MerchantProductsApi contract Backend 2c', () => {
           params: method === 'GET' ? a : undefined,
           context: o?.context,
         });
-        return of({ data: url.endsWith('/templates') || url.endsWith('/units')
-          || url.endsWith('/store-selling-settings')
-          || url === '/api/v1/units' || url === '/api/v1/vat-classifications'
+        // GET danh sách trả mảng; POST đơn vị và PUT cài đặt Điểm trả
+        // đối tượng đơn lẻ đúng hợp đồng toItem, tránh lỗi unhandled.
+        return of({ data: method === 'GET' && (url.endsWith('/templates')
+            || url.endsWith('/units')
+            || url.endsWith('/store-selling-settings')
+            || url === '/api/v1/units' || url === '/api/v1/vat-classifications')
           ? []
           : url.endsWith('/status') && !url.includes('/units/')
             ? { product: ITEM, stockOnHand: 1, stockWarning: null }
-            : url.includes('/units/')
+            : url.includes('/units')
               ? { sellingUnitCode: 'THUNG' }
-              : url === '/api/v1/media/product-images'
-                ? { publicId: 'pub-1', secureUrl: 'https://example.test/a.jpg' }
-                : method === 'GET' && url === '/api/v1/products'
-                  ? { content: [ITEM], totalElements: 1 }
-                  : ITEM });
+              : url.endsWith('/store-selling-settings')
+                ? {
+                  storeId: 's-1', productId: 'p-1', sellingEnabled: true,
+                  posVisible: true, displayOrder: 2, localNote: 'Quầy chính',
+                  version: 1,
+                }
+                : url === '/api/v1/media/product-images'
+                  ? { publicId: 'pub-1', secureUrl: 'https://example.test/a.jpg' }
+                  : method === 'GET' && url === '/api/v1/products'
+                    ? { content: [ITEM], totalElements: 1 }
+                    : ITEM });
       };
     TestBed.configureTestingModule({
       providers: [{

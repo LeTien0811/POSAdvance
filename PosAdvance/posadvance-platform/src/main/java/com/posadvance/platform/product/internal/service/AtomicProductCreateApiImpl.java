@@ -245,7 +245,7 @@ public class AtomicProductCreateApiImpl implements AtomicProductCreateApi {
     }
 
     /** Mã lỗi máy đọc vào errorCode, message giữ mã (FE diễn giải). */
-    private BusinessException err(String code, HttpStatus status) {
+    private static BusinessException err(String code, HttpStatus status) {
         return new BusinessException(code, status, code);
     }
 }

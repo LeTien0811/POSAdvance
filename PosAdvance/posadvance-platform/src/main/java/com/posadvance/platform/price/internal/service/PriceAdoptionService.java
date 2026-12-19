@@ -184,9 +184,9 @@ public class PriceAdoptionService {
             .baseSalePrice(source.getBaseSalePrice())
             .currencyCode(source.getCurrencyCode()).status("ACTIVE").build());
         em.flush();
-        return source.getUnitCode() != null
+        return (source.getUnitCode() != null
             ? prices.findByMerchantIdAndStoreIdAndProductIdAndUnitCode(t.merchant(),t.store(),source.getMerchantProductId(),source.getUnitCode())
-            : prices.findByMerchantIdAndStoreIdAndMerchantProductId(t.merchant(),t.store(),source.getMerchantProductId())
+            : prices.findByMerchantIdAndStoreIdAndMerchantProductId(t.merchant(),t.store(),source.getMerchantProductId()))
             .orElseThrow(()->conflict("PRICE_TARGET_WRITE_MISSING"));
     }
     private void requireLocal(PriceAdoption a,StoreProductBasePrice local) {

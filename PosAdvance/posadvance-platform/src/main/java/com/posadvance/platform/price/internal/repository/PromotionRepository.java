@@ -44,7 +44,8 @@ public interface PromotionRepository extends JpaRepository<Promotion, String> {
     @Query("SELECT p FROM Promotion p WHERE p.merchantId = :merchantId "
             + "AND (:status IS NULL OR p.status = :status) "
             + "AND (:scopeType IS NULL OR p.scopeType = :scopeType) "
-            + "AND (:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%')))")
+            + "AND (cast(:keyword as string) IS NULL "
+            + "OR LOWER(p.name) LIKE LOWER(CONCAT('%', cast(:keyword as string), '%')))")
     Page<Promotion> search(
             @Param("merchantId") String merchantId,
             @Param("status") PromotionStatus status,

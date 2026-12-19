@@ -1,6 +1,5 @@
 package com.posadvance.platform.IdentityProvisioning.service;
 
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,7 +12,6 @@ import java.time.Instant;
 import java.util.*;
 
 @Service
-@RequiredArgsConstructor
 public class NativeIdentityAttempts {
     public record Evidence(String operationId, String user, long revision, String token, boolean required, String phase,
             boolean mutationCompleted, Boolean observedPresent) {

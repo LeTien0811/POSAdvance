@@ -16,12 +16,8 @@ import com.posadvance.platform.IdentityProvisioning.exception.InvalidKafkaEventE
 import com.posadvance.platform.IdentityProvisioning.service.IdentityProvisioningService;
 import com.posadvance.platform.IdentityProvisioning.service.ProcessedIdentityService;
 
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 @Component
-@RequiredArgsConstructor
-@Slf4j
 public class IdentityProvisioningConsumer {
     private static final Logger log = LoggerFactory.getLogger(IdentityProvisioningConsumer.class);
     private final ObjectMapper objectMapper;

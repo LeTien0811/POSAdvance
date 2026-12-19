@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.posadvance.platform.category.api.ProductCategoryAssignmentQueryApi;
 import com.posadvance.platform.category.api.dto.ProductCategoryDto;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -38,7 +39,11 @@ class ProductTemplateSearchBindingTest {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenAnswer(invocation -> {
                     sql.set(invocation.getArgument(0));
-                    params.set(invocation.getArgument(2));
+                    // JdbcTemplate.query la varargs: Mockito phang cac tham so
+                    // SQL thanh tung argument rieng (argument 2 la tham so dau
+                    // tien, khong phai Object[]), nen gom tu argument 2 tro di.
+                    params.set(Arrays.copyOfRange(invocation.getArguments(), 2,
+                            invocation.getArguments().length));
                     return List.of();
                 });
     }

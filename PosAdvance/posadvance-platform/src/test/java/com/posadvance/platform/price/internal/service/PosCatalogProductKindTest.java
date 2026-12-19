@@ -270,7 +270,8 @@ class PosCatalogProductKindTest {
                                                                 List.of("SALES"),
                                                                 null));
 
-                when(units.requireActiveCanonicalUnit("Cái"))
+                when(units.lockAndValidateSelectableUom(eq(MERCHANT_ID), eq("Cái"),
+                                                eq(false)))
                                 .thenReturn(new UnitOfMeasureApi.UnitDto(
                                                 "PCS", "Cái", "cái", "COUNT", "ACTIVE",
                                                 0, false, null, null, 1L, null));

@@ -152,6 +152,19 @@ workflow:
     client-id: ${WORKFLOW_BRIDGE_CLIENT_ID:}
 
 membership:
+  # Đặt lại mật khẩu qua Keycloak execute-actions UPDATE_PASSWORD.
+  # lifespan-seconds: hạn link trong mail (giây), mặc định 12 giờ.
+  # client-id/redirect-uri theo portal: để trống = Keycloak không gắn
+  # trang đích sau khi đặt mật khẩu xong; có redirect-uri thì bắt buộc
+  # client-id và redirect URI phải khai hợp lệ trên client Keycloak đó.
+  password-reset:
+    lifespan-seconds: ${MEMBERSHIP_PASSWORD_RESET_LIFESPAN_SECONDS:43200}
+    system:
+      client-id: ${MEMBERSHIP_PASSWORD_RESET_SYSTEM_CLIENT_ID:}
+      redirect-uri: ${MEMBERSHIP_PASSWORD_RESET_SYSTEM_REDIRECT_URI:}
+    merchant:
+      client-id: ${MEMBERSHIP_PASSWORD_RESET_MERCHANT_CLIENT_ID:}
+      redirect-uri: ${MEMBERSHIP_PASSWORD_RESET_MERCHANT_REDIRECT_URI:}
   group:
     invitation:
       expiry-cron: ${MEMBERSHIP_GROUP_INVITATION_EXPIRY_CRON:0 */5 * * * *}

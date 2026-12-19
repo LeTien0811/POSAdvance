@@ -40,6 +40,19 @@ public class SessionRevoker {
                     log.info("session-revoke subject={} correlation={} sessionsRevoked={}",
                             subject, correlationId, revoked);
                     return new RevokeResult(subject, correlationId, revoked);
+                })
+                // Hash zombie làm findByPrincipalName lỗi: chưa xóa
+                // được phiên lành nào nên tuyệt đối không trả 200;
+                // giữ lỗi lan lên thành 5xx để worker retry sau khi
+                // mapper an toàn/Owner dọn zombie. Chỉ log nguyên
+                // nhân phân loại, không log session id/token.
+                .onErrorResume(ex -> {
+                    log.warn("session-revoke subject={} correlation={} failed "
+                            + "corruptSession={} type={}",
+                            subject, correlationId,
+                            CorruptSessionErrors.isCorrupt(ex),
+                            ex.getClass().getSimpleName());
+                    return Mono.error(ex);
                 });
         // Lỗi xóa giữa chừng lan lên thành 5xx để worker Core retry;
         // lần retry chỉ còn phiên chưa xóa nên vẫn idempotent.

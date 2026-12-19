@@ -414,9 +414,17 @@
           [disabled]="kindLocked()">
           <option value="">Chọn loại sản phẩm</option>
           @for (kind of kindOptions; track kind.code) {
-            <option [value]="kind.code">{{ kind.label }}</option>
+            <option [value]="kind.code" [disabled]="!kindAllowed(kind.code)">
+              {{ kind.label }}
+            </option>
           }
         </select>
+        @if (capabilityHint()) {
+          <span class="hint">{{ capabilityHint() }}</span>
+        }
+        @if (capabilityError()) {
+          <span class="hint">{{ capabilityError() }}</span>
+        }
         @if (kindLocked()) {
           <span class="hint">
             Sản phẩm đã phát sinh giao dịch nên loại sản phẩm bị khóa,

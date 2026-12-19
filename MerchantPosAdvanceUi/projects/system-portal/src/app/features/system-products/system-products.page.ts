@@ -10,8 +10,8 @@ import {
   suggestCategoryCode,
 } from '@pos-advance/shared';
 import {
-  EMPTY, Observable, Subject, catchError, finalize, forkJoin, map, of,
-  switchMap, takeUntil, tap,
+  EMPTY, Observable, Subject, catchError, exhaustMap, finalize, forkJoin,
+  map, of, switchMap, takeUntil, tap,
 } from 'rxjs';
 import { DialogModule } from 'primeng/dialog';
 import { TableLazyLoadEvent, TableModule } from 'primeng/table';
@@ -392,7 +392,13 @@ export class SystemProductsPageComponent {
     this.statusOpen.set(visible);
   }
 
-  /** Nạp lại danh mục chọn khi tải thiếu/lỗi; khóa lưu tới khi đủ. */
+  /**
+   * Nạp danh mục chọn khi mở form/tải thiếu/lỗi; khóa lưu tới khi đủ.
+   * Options là request phụ cùng tham số: dedupe bằng exhaustMap ở
+   * watchOptionsRequests (request đang chạy thì bỏ qua lần gọi trùng,
+   * không hủy/abort request cũ gây NS_BINDING_ABORTED nhiễu). Đây
+   * không phải page load chính nên không dùng switchMap hủy stale.
+   */
   loadOptions(): void {
     this.optionsRequests.next();
   }
@@ -404,7 +410,7 @@ export class SystemProductsPageComponent {
         this.optionsReady.set(false);
         this.optionsError.set('');
       }),
-      switchMap(() => forkJoin({
+      exhaustMap(() => forkJoin({
         categories: collectAllPages(
           (page, size) => this.categoriesApi.list('', 'ACTIVE', page, size),
           (row) => row.categoryId),

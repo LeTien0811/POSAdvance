@@ -210,7 +210,7 @@ public class ProductManagementService {
                 where.append(" AND p.product_kind = ?");
                 params.add(normalizedKind);
             } else {
-                throw new BusinessException("INVALID_PRODUCT_KIND_FILTER", HttpStatus.BAD_REQUEST);
+                throw err("INVALID_PRODUCT_KIND_FILTER", HttpStatus.BAD_REQUEST);
             }
         }
         if (keyword != null && !keyword.isBlank()) {
@@ -280,10 +280,10 @@ public class ProductManagementService {
         CurrentActorContext actor = requireMerchantContext();
         String merchantId = actor.merchantId().trim();
         Product product = productRepository.findByProductId(productId.trim())
-                .orElseThrow(() -> new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> err("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
         MerchantProductAssignment assignment = assignmentRepository
                 .findByMerchantIdAndProductId(merchantId, product.getProductId())
-                .orElseThrow(() -> new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> err("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
 
         var cats = categoryAssignmentQueryApi.getByProductIds(List.of(product.getProductId()));
         String categoryId = cats.isEmpty() ? null : cats.getFirst().categoryId();
@@ -323,21 +323,21 @@ public class ProductManagementService {
     @Transactional(rollbackFor = Exception.class)
     public ProductDetailDto updateProduct(String productId, UpdateProductWithKindCommand cmd) {
         if (productId == null || productId.isBlank() || cmd == null) {
-            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+            throw err("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
         CurrentActorContext actor = requireMerchantWriteActor();
         String merchantId = actor.merchantId().trim();
         Product product = productRepository.findByProductId(productId.trim())
-                .orElseThrow(() -> new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> err("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
         MerchantProductAssignment assignment = assignmentRepository
                 .findByMerchantIdAndProductId(merchantId, product.getProductId())
-                .orElseThrow(() -> new BusinessException("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> err("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
 
         // Base UOM cố định tại thời điểm tạo (DEC-07); không cho đổi đơn vị gốc nếu gửi
         // khác giá trị hiện hành.
         String requestedUnit = CleanNewEntityUtils.cleanField(cmd.unitCode());
         if (requestedUnit != null && !requestedUnit.equalsIgnoreCase(product.getBaseUomCode())) {
-            throw new BusinessException("BASE_UNIT_CHANGE_NOT_ALLOWED", HttpStatus.CONFLICT);
+            throw err("BASE_UNIT_CHANGE_NOT_ALLOWED", HttpStatus.CONFLICT);
         }
 
         UnitOfMeasureStore.ProductDependencyCounts deps = unitStore.productDependencies(merchantId,
@@ -352,17 +352,17 @@ public class ProductManagementService {
         if (cmd.productKind() != null && cmd.productKind() != existingKind) {
             var cap = capabilityService.resolveForMerchant(merchantId);
             if (!cap.supports(cmd.productKind())) {
-                throw new BusinessException("PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY", HttpStatus.BAD_REQUEST);
+                throw err("PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY", HttpStatus.BAD_REQUEST);
             }
             // Nếu đã có lịch sử Order / Inventory / ServiceTask thì chặn đổi loại
             // (fail-closed);
             // riêng sản phẩm lịch sử NULL chưa có phân loại: chỉ cho gán GOODS nếu đã có
             // inventory, chặn gán SERVICE khi đang có tồn kho.
             if (existingKind != null && deps.hasAny()) {
-                throw new BusinessException("PRODUCT_RECLASSIFICATION_BLOCKED", HttpStatus.CONFLICT);
+                throw err("PRODUCT_RECLASSIFICATION_BLOCKED", HttpStatus.CONFLICT);
             }
             if (cmd.productKind() == ProductKind.SERVICE && deps.inventoryCount() > 0) {
-                throw new BusinessException("SERVICE_INVENTORY_DEPENDENCY_BLOCKED", HttpStatus.CONFLICT);
+                throw err("SERVICE_INVENTORY_DEPENDENCY_BLOCKED", HttpStatus.CONFLICT);
             }
             product.setProductKind(cmd.productKind().name());
         }
@@ -373,11 +373,11 @@ public class ProductManagementService {
                         : Boolean.TRUE.equals(assignment.getTrackInventory()));
 
         if (targetKind == ProductKind.SERVICE && effectiveTrack) {
-            throw new BusinessException("SERVICE_INVENTORY_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
+            throw err("SERVICE_INVENTORY_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
         }
         if (cmd.trackInventory() != null && !cmd.trackInventory().equals(assignment.getTrackInventory())) {
             if (deps.inventoryCount() > 0) {
-                throw new BusinessException("TRACK_INVENTORY_CHANGE_BLOCKED", HttpStatus.CONFLICT);
+                throw err("TRACK_INVENTORY_CHANGE_BLOCKED", HttpStatus.CONFLICT);
             }
             assignment.setTrackInventory(effectiveTrack);
             assignment.setUpdatedBy(actor.membershipId());
@@ -477,22 +477,22 @@ public class ProductManagementService {
     @Transactional(rollbackFor = Exception.class)
     public AtomicProductCreateApi.Result adoptSystemTemplate(String templateId, AdoptTemplateCommand cmd) {
         if (templateId == null || templateId.isBlank() || cmd == null) {
-            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+            throw err("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
         CurrentActorContext actor = requireMerchantWriteActor();
         String merchantId = actor.merchantId().trim();
 
         Product template = productRepository.findByProductId(templateId.trim())
-                .orElseThrow(() -> new BusinessException("TEMPLATE_NOT_FOUND", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> err("TEMPLATE_NOT_FOUND", HttpStatus.NOT_FOUND));
         // Template SYSTEM không thuộc Merchant nào; cấm adopt Product của Merchant
         // khác.
         if (!template.isTemplate() || !"ACTIVE".equalsIgnoreCase(template.getStatus())) {
-            throw new BusinessException("TEMPLATE_NOT_FOUND", HttpStatus.NOT_FOUND);
+            throw err("TEMPLATE_NOT_FOUND", HttpStatus.NOT_FOUND);
         }
 
         var capability = capabilityService.resolveForMerchant(merchantId);
         if (!capability.configured()) {
-            throw new BusinessException("BUSINESS_CAPABILITY_UNCONFIGURED", HttpStatus.CONFLICT);
+            throw err("BUSINESS_CAPABILITY_UNCONFIGURED", HttpStatus.CONFLICT);
         }
 
         // Xác định ProductKind hợp lệ mà KHÔNG sửa bản ghi template SYSTEM gốc.
@@ -500,10 +500,10 @@ public class ProductManagementService {
         if (template.getProductKind() != null && !template.getProductKind().isBlank()) {
             resolvedKind = ProductKind.valueOf(template.getProductKind().trim().toUpperCase(Locale.ROOT));
             if (!capability.supports(resolvedKind)) {
-                throw new BusinessException("TEMPLATE_KIND_INCOMPATIBLE_WITH_CAPABILITY", HttpStatus.CONFLICT);
+                throw err("TEMPLATE_KIND_INCOMPATIBLE_WITH_CAPABILITY", HttpStatus.CONFLICT);
             }
             if (cmd.productKind() != null && cmd.productKind() != resolvedKind) {
-                throw new BusinessException("TEMPLATE_KIND_IMMUTABLE", HttpStatus.BAD_REQUEST);
+                throw err("TEMPLATE_KIND_IMMUTABLE", HttpStatus.BAD_REQUEST);
             }
         } else {
             if (cmd.productKind() != null) {
@@ -511,10 +511,10 @@ public class ProductManagementService {
             } else if (capability.defaultKind() != null) {
                 resolvedKind = capability.defaultKind();
             } else {
-                throw new BusinessException("PRODUCT_KIND_REQUIRED", HttpStatus.BAD_REQUEST);
+                throw err("PRODUCT_KIND_REQUIRED", HttpStatus.BAD_REQUEST);
             }
             if (!capability.supports(resolvedKind)) {
-                throw new BusinessException("PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY", HttpStatus.BAD_REQUEST);
+                throw err("PRODUCT_KIND_NOT_ALLOWED_BY_CAPABILITY", HttpStatus.BAD_REQUEST);
             }
         }
 
@@ -522,7 +522,7 @@ public class ProductManagementService {
                 ? cmd.trackInventory()
                 : resolvedKind == ProductKind.GOODS;
         if (resolvedKind == ProductKind.SERVICE && trackInventory) {
-            throw new BusinessException("SERVICE_INVENTORY_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
+            throw err("SERVICE_INVENTORY_NOT_ALLOWED", HttpStatus.BAD_REQUEST);
         }
 
         String categoryId = (cmd.categoryId() != null && !cmd.categoryId().isBlank())
@@ -530,7 +530,7 @@ public class ProductManagementService {
                 : categoryAssignmentQueryApi.getByProductIds(List.of(template.getProductId()))
                         .stream().findFirst().map(c -> c.categoryId()).orElse(null);
         if (categoryId == null || categoryId.isBlank()) {
-            throw new BusinessException("PRODUCT_CATEGORY_NOT_CONFIGURED", HttpStatus.BAD_REQUEST);
+            throw err("PRODUCT_CATEGORY_NOT_CONFIGURED", HttpStatus.BAD_REQUEST);
         }
 
         VatClassification vat = cmd.vatClassification() != null
@@ -539,7 +539,7 @@ public class ProductManagementService {
                         ? null
                         : VatClassification.valueOf(template.getVatClassification()));
         if (vat == null) {
-            throw new BusinessException("PRODUCT_VAT_NOT_CONFIGURED", HttpStatus.BAD_REQUEST);
+            throw err("PRODUCT_VAT_NOT_CONFIGURED", HttpStatus.BAD_REQUEST);
         }
 
         String unitCode = (cmd.unitCode() != null && !cmd.unitCode().isBlank())
@@ -590,7 +590,7 @@ public class ProductManagementService {
     private CurrentActorContext requireMerchantContext() {
         CurrentActorContext actor = actorProvider.current();
         if (actor == null || actor.merchantId() == null || actor.merchantId().isBlank()) {
-            throw new BusinessException("PRODUCT_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+            throw err("PRODUCT_ACCESS_DENIED", HttpStatus.FORBIDDEN);
         }
         return actor;
     }
@@ -599,7 +599,7 @@ public class ProductManagementService {
         CurrentActorContext actor = requireMerchantContext();
         if (actor.membershipId() == null || actor.membershipId().isBlank()
                 || "STORE".equals(actor.membershipScope())) {
-            throw new BusinessException("PRODUCT_ACCESS_DENIED", HttpStatus.FORBIDDEN);
+            throw err("PRODUCT_ACCESS_DENIED", HttpStatus.FORBIDDEN);
         }
         return actor;
     }
@@ -608,10 +608,15 @@ public class ProductManagementService {
         if (sku != null && assignmentRepository.findByMerchantId(merchantId).stream()
                 .filter(a -> !a.getProductId().equals(productId))
                 .anyMatch(a -> sku.equalsIgnoreCase(a.getSku()))) {
-            throw new BusinessException("PRODUCT_SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
+            throw err("PRODUCT_SKU_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
         if (barcode != null && unitStore.existsActiveBarcode(merchantId, barcode, productId)) {
-            throw new BusinessException("PRODUCT_BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
+            throw err("PRODUCT_BARCODE_ALREADY_EXISTS", HttpStatus.CONFLICT);
         }
+    }
+
+    /** Mã lỗi máy đọc vào errorCode, message giữ mã (FE diễn giải). */
+    private BusinessException err(String code, HttpStatus status) {
+        return new BusinessException(code, status, code);
     }
 }

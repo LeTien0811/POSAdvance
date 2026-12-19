@@ -31,10 +31,8 @@ class ProductControllerTest {
 
     private final CustomerProductService customerProducts =
             mock(CustomerProductService.class);
-    private final ProductCapabilityService capability =
-            mock(ProductCapabilityService.class);
     private final ProductController controller =
-            new ProductController(customerProducts, capability);
+            new ProductController(customerProducts);
 
     private ProductView view() {
         return new ProductView("p1", "merchant-1", "Ca phe", null, "CF1", null,
@@ -51,6 +49,22 @@ class ProductControllerTest {
         assertEquals(HttpStatus.CREATED, response.getStatusCode());
         assertEquals("p1", response.getBody().getData().productId());
         verify(customerProducts).create(isNull(), isNull(), any());
+    }
+
+    @Test
+    void capabilitiesDelegatesWorkingContextHeaders() {
+        var capability = new ProductCapabilityService.ProductKindCapability(
+                "GOODS_ONLY", true,
+                java.util.List.of(
+                        com.posadvance.platform.product.api.enums.ProductKind.GOODS),
+                com.posadvance.platform.product.api.enums.ProductKind.GOODS,
+                java.util.List.of("SALES"), null);
+        when(customerProducts.capabilities("MERCHANT", "merchant-1", null))
+                .thenReturn(capability);
+        var response = controller.capabilities("MERCHANT", "merchant-1", null);
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals("GOODS_ONLY", response.getBody().getData().mode());
+        verify(customerProducts).capabilities("MERCHANT", "merchant-1", null);
     }
 
     @Test

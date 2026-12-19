@@ -17,6 +17,7 @@ const SYSTEM_NAVIGATION: readonly SystemNavItem[] = [
   { path: '/member-directory', group: 'SYSTEM', viewId: 'SYSTEM_MEMBERS', label: 'Member Directory' },
   { path: '/system-roles', group: 'SYSTEM', viewId: 'SYSTEM_ROLES', label: 'System Roles & Permissions' },
   { path: '/system-categories', group: 'SYSTEM', viewId: 'SYSTEM_CATALOG', label: 'System Category' },
+  { path: '/system-products', group: 'SYSTEM', viewId: 'SYSTEM_PRODUCTS', label: 'Sản phẩm mẫu hệ thống' },
   { path: '/system-units', group: 'SYSTEM', viewId: 'SYSTEM_UOM', label: 'Đơn vị tính hệ thống' },
   { path: '/system-vat-classifications', group: 'SYSTEM', viewId: 'SYSTEM_VAT', label: 'Phân loại thuế GTGT' },
   { path: '/system-audit', group: 'SYSTEM', viewId: 'SYSTEM_AUDIT', label: 'System Audit' },

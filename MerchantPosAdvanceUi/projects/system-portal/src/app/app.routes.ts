@@ -28,6 +28,7 @@ export const routes: Routes = [
       { path: 'system-roles', loadChildren: () => import('./features/system-roles/system-roles.routes').then(m => m.systemRolesRoutes) },
       { path: 'system-units', loadChildren: () => import('./features/system-units/system-units.routes').then(m => m.systemUnitsRoutes) },
       { path: 'system-categories', loadChildren: () => import('./features/system-categories/system-categories.routes').then(m => m.systemCategoriesRoutes) },
+      { path: 'system-products', loadChildren: () => import('./features/system-products/system-products.routes').then(m => m.systemProductsRoutes) },
       { path: 'system-vat-classifications', loadChildren: () => import('./features/system-vat-classifications/system-vat-classifications.routes').then(m => m.systemVatClassificationsRoutes) },
       { path: 'system-audit', loadChildren: () => import('./features/system-audit/system-audit.routes').then(m => m.systemAuditRoutes) },
       { path: 'machine/rules', loadChildren: () => import('./features/machine/rules/rules.routes').then(m => m.machineRulesRoutes) },

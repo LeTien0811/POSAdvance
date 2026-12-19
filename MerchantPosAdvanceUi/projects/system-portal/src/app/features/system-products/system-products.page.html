@@ -1,0 +1,244 @@
+<header class="heading">
+  <div>
+    <p class="eyebrow">QUẢN TRỊ HỆ THỐNG / SẢN PHẨM MẪU</p>
+    <h1>Sản phẩm mẫu hệ thống</h1>
+    <p class="muted">Thư viện mẫu dùng chung để Chuỗi Kinh Doanh nhận về làm sản phẩm của mình. Mã mẫu bắt buộc tiền tố SYS_ và bất biến sau khi tạo; đơn vị cơ sở, thuế GTGT và loại sản phẩm được để trống rồi bổ sung dần; ngưng dùng thay cho xóa.</p>
+  </div>
+  <div class="actions">
+    <button class="btn-md btn-secondary" type="button" (click)="load()" [disabled]="loading()">Làm mới</button>
+    @if (canManage()) {
+      <button class="btn-md btn-primary" type="button" (click)="openCreate()"
+        [disabled]="loading() || saving()">Thêm mẫu</button>
+    }
+  </div>
+</header>
+
+<section class="pos-card">
+  <div class="toolbar">
+    <div class="levels" role="group" aria-label="Lọc trạng thái">
+      <button type="button" [class.active]="statusFilter() === ''" (click)="selectStatus('')">Tất cả</button>
+      <button type="button" [class.active]="statusFilter() === 'ACTIVE'" (click)="selectStatus('ACTIVE')">Đang hoạt động</button>
+      <button type="button" [class.active]="statusFilter() === 'INACTIVE'" (click)="selectStatus('INACTIVE')">Đã ngưng</button>
+    </div>
+    <div class="search">
+      <select aria-label="Lọc ngành kinh doanh" [ngModel]="activityFilter()" name="activityFilter"
+        (ngModelChange)="selectActivity($event)">
+        <option value="">Mọi ngành</option>
+        @for (activity of activityOptions; track activity.code) {
+          <option [value]="activity.code">{{ activity.label }}</option>
+        }
+      </select>
+      <form class="search" (ngSubmit)="submitSearch()">
+        <input aria-label="Tìm kiếm mẫu sản phẩm hệ thống" placeholder="Tìm theo tên, mã SYS_, mô tả"
+          [(ngModel)]="searchText" name="search">
+        <button class="btn-md btn-primary" type="submit" [disabled]="loading()">Tìm kiếm</button>
+      </form>
+    </div>
+  </div>
+
+  @if (!canManage()) {
+    <p class="muted" role="status">Bạn chỉ có quyền xem sản phẩm mẫu hệ thống. Cần quyền SYSTEM_PRODUCT_MANAGE để tạo, sửa hoặc đổi trạng thái.</p>
+  }
+  <p class="muted">{{ loading() ? 'Đang tải từ Backend' : (loaded() ? total() + ' mẫu sản phẩm hệ thống' : 'Chưa xác minh dữ liệu') }}</p>
+  @if (error()) { <div class="notice error" role="alert">{{ error() }}</div> }
+  @if (notice()) { <div class="notice" role="status">{{ notice() }}</div> }
+
+  @if (loaded() || loading()) {
+    <p-table [value]="rows()" [lazy]="true" (onLazyLoad)="onLazyLoad($event)"
+      [paginator]="true" [rows]="size()" [first]="page() * size()" [totalRecords]="total()"
+      [rowsPerPageOptions]="[10, 20, 50]" [rowHover]="true" [scrollable]="true"
+      [loading]="loading()" [tableStyle]="{ 'min-width': '72rem' }">
+      <ng-template pTemplate="header"><tr>
+        <th>Ảnh</th><th>Mẫu sản phẩm</th><th>Danh mục</th><th>Đơn vị / Thuế / Loại</th>
+        <th>Lượt nhận mẫu</th><th>Trạng thái</th>
+        @if (canManage()) { <th>Thao tác</th> }
+      </tr></ng-template>
+      <ng-template pTemplate="body" let-item><tr>
+        <td>
+          @if (thumbnailUrl(item); as thumb) {
+            <img class="thumb" [src]="thumb" [alt]="'Ảnh mẫu ' + item.name" loading="lazy">
+          } @else {
+            <span class="thumb thumb-empty" aria-hidden="true">Chưa có ảnh</span>
+          }
+        </td>
+        <td>
+          <span class="subject">{{ item.name }}</span>
+          <span class="code">{{ item.templateCode }}</span>
+          @if (item.description) { <span class="description">{{ item.description }}</span> }
+          @if (missingHints(item)) { <span class="description">{{ missingHints(item) }}</span> }
+        </td>
+        <td>
+          <span class="subject">{{ item.categoryName || '—' }}</span>
+          @if (item.categoryCode) { <span class="code">{{ item.categoryCode }}</span> }
+        </td>
+        <td>
+          <span class="description">Đơn vị: {{ item.baseUomName || item.baseUomCode || 'Chưa khai' }}</span>
+          <span class="description">Thuế GTGT: {{ item.vatClassificationName || item.vatClassificationCode || 'Chưa khai' }}</span>
+          <span class="description">Loại: {{ item.productKind ? (kindLabels[item.productKind] || item.productKind) : 'Chưa khai' }}</span>
+        </td>
+        <td>
+          <span class="subject">{{ item.adoptionCount }} lượt</span>
+          <span class="description">{{ item.activeAdoptionCount }} đang hoạt động</span>
+        </td>
+        <td><span class="pos-status-text"
+          [class.pos-status-text--active]="item.status === 'ACTIVE'"
+          [class.pos-status-text--inactive]="item.status !== 'ACTIVE'">
+          {{ item.status === 'ACTIVE' ? 'Đang hoạt động' : 'Đã ngưng' }}</span></td>
+        @if (canManage()) {
+          <td><div class="actions">
+            <button class="btn-sm btn-secondary" type="button" (click)="openEdit(item)"
+              [disabled]="saving()">Sửa</button>
+            <button class="btn-sm btn-secondary" type="button" (click)="openStatus(item)"
+              [disabled]="saving()">
+              {{ item.status === 'ACTIVE' ? 'Ngưng hoạt động' : 'Kích hoạt' }}</button>
+          </div></td>
+        }
+      </tr></ng-template>
+      <ng-template pTemplate="emptymessage"><tr>
+        <td [attr.colspan]="canManage() ? 7 : 6">Không có mẫu sản phẩm hệ thống phù hợp.</td>
+      </tr></ng-template>
+    </p-table>
+  }
+</section>
+
+<p-dialog appendTo="body"
+  [header]="editing() ? 'Sửa mẫu sản phẩm hệ thống' : 'Thêm mẫu sản phẩm hệ thống'"
+  [visible]="editorOpen()" (visibleChange)="onEditorVisibleChange($event)" [modal]="true"
+  [closable]="!saving() && !uploading()"
+  [style]="{ width: '95vw', maxWidth: '680px' }" [contentStyle]="{ maxHeight: '78vh', overflow: 'auto' }">
+  <form class="editor" (ngSubmit)="save()">
+    <label>Mã mẫu
+      <input name="templateCode" [(ngModel)]="formTemplateCode" required maxlength="64"
+        (input)="onFormCodeInput()" [disabled]="!!editing()"
+        placeholder="Ví dụ SYS_CA_PHE_SUA">
+      <span class="hint">{{ editing() ? 'Mã mẫu bất biến sau khi tạo, không sửa được.' : 'Bắt buộc bắt đầu bằng SYS_, tối đa 64 ký tự. Nhập xong tên sẽ tự gợi ý mã; bạn tự sửa mã thì hệ thống không ghi đè nữa.' }}</span>
+    </label>
+    <label>Tên mẫu
+      <input name="name" [(ngModel)]="formName" required maxlength="255"
+        (blur)="onFormNameBlur()" placeholder="Ví dụ Cà phê sữa đá">
+    </label>
+    <label>Ảnh mẫu
+      <app-image-uploader
+        [value]="imageValue()"
+        [uploadHandler]="imageUploadHandler"
+        [contextKey]="editorContextKey()"
+        [disabled]="saving()"
+        (valueChange)="onImageValueChange($event)"
+        (uploadingChange)="onUploadingChange($event)" />
+      <span class="hint">{{ uploading() ? 'Đang tải ảnh lên, vui lòng chờ trước khi lưu.' : 'Ảnh tải lên thuộc miền hệ thống; gỡ ảnh chỉ gỡ khỏi mẫu, không xóa ảnh gốc.' }}</span>
+    </label>
+    <label>Danh mục hệ thống (bắt buộc)
+      <select name="categoryId" [(ngModel)]="formCategoryId" required
+        [disabled]="optionsLoading()">
+        <option value="">— Chọn danh mục hệ thống —</option>
+        @for (option of categoryOptions(); track option.value) {
+          <option [value]="option.value">{{ option.label }}</option>
+        }
+      </select>
+    </label>
+    <label>Ngành kinh doanh (tùy chọn)
+      <select name="businessActivityCode" [(ngModel)]="formActivityCode">
+        <option value="">— Chưa phân ngành —</option>
+        @for (activity of activityOptions; track activity.code) {
+          <option [value]="activity.code">{{ activity.label }}</option>
+        }
+        @if (formActivityCode && !activityKnown(formActivityCode)) {
+          <option [value]="formActivityCode">{{ formActivityCode }}</option>
+        }
+      </select>
+      <span class="hint">Dùng để lọc thư viện mẫu theo ngành khi Chuỗi Kinh Doanh nhận mẫu.</span>
+    </label>
+    <label>Đơn vị cơ sở gợi ý (tùy chọn)
+      <select name="baseUomCode" [(ngModel)]="formBaseUomCode"
+        [disabled]="optionsLoading()">
+        <option value="">— Chưa khai, bổ sung sau —</option>
+        @for (option of unitOptions(); track option.value) {
+          <option [value]="option.value">{{ option.label }}</option>
+        }
+      </select>
+    </label>
+    <label>Thuế GTGT gợi ý (tùy chọn)
+      <select name="vatClassificationCode" [(ngModel)]="formVatCode"
+        [disabled]="optionsLoading()">
+        <option value="">— Chưa khai, bổ sung sau —</option>
+        @for (option of vatOptions(); track option.value) {
+          <option [value]="option.value">{{ option.label }}</option>
+        }
+      </select>
+    </label>
+    <label>Loại sản phẩm gợi ý (tùy chọn)
+      <select name="productKind" [(ngModel)]="formKind">
+        <option value="">— Chưa khai, bổ sung sau —</option>
+        @for (kind of kindOptions; track kind.code) {
+          <option [value]="kind.code">{{ kind.label }}</option>
+        }
+      </select>
+      <span class="hint">Đơn vị, thuế và loại để trống vẫn lưu được mẫu; khai dần để gợi ý sẵn khi Chuỗi Kinh Doanh nhận mẫu, lúc nhận vẫn phải chọn đủ phần còn thiếu.</span>
+    </label>
+    <label>Mô tả
+      <textarea name="description" [(ngModel)]="formDescription" rows="3" maxlength="5000"></textarea>
+    </label>
+    <label>Lý do thay đổi (bắt buộc)
+      <textarea name="formReason" [(ngModel)]="formReason" rows="2" maxlength="500"
+        placeholder="Ví dụ Bổ sung mẫu theo yêu cầu vận hành"></textarea>
+    </label>
+    @if (optionsLoading()) {
+      <p class="muted" role="status">Đang tải danh mục hệ thống, đơn vị tính và thuế GTGT…</p>
+    }
+    @if (optionsError()) {
+      <div class="notice error" role="alert">
+        {{ optionsError() }}
+        <div class="actions">
+          <button class="btn-sm btn-secondary" type="button" (click)="loadOptions()"
+            [disabled]="optionsLoading()">Tải lại danh mục chọn</button>
+        </div>
+      </div>
+    }
+    @if (formError()) { <div class="notice error" role="alert">{{ formError() }}</div> }
+    <div class="actions">
+      <button class="btn-md btn-secondary" type="button"
+        (click)="onEditorVisibleChange(false)" [disabled]="saving() || uploading()">Hủy</button>
+      <button class="btn-md btn-primary" type="submit" [disabled]="saveLocked()">
+        {{ saving() ? 'Đang lưu…' : (uploading() ? 'Đang tải ảnh…' : 'Lưu') }}</button>
+    </div>
+  </form>
+</p-dialog>
+
+<p-dialog appendTo="body"
+  [header]="nextStatus() === 'ACTIVE' ? 'Kích hoạt mẫu sản phẩm' : 'Ngưng hoạt động mẫu sản phẩm'"
+  [visible]="statusOpen()" (visibleChange)="onStatusVisibleChange($event)" [modal]="true"
+  [closable]="!saving()"
+  [style]="{ width: '95vw', maxWidth: '560px' }" [contentStyle]="{ maxHeight: '75vh', overflow: 'auto' }">
+  <form class="editor" (ngSubmit)="confirmStatus()">
+    @if (statusTarget(); as target) {
+      <p class="muted">{{ nextStatus() === 'ACTIVE'
+        ? 'Kích hoạt lại mẫu ' + target.name + ' (' + target.templateCode + ') để Chuỗi Kinh Doanh nhận mẫu được nữa.'
+        : 'Ngưng mẫu ' + target.name + ' (' + target.templateCode + '): Chuỗi Kinh Doanh không nhận mẫu này nữa, nhưng sản phẩm đã nhận trước đó vẫn bán bình thường, không bị ngưng theo.' }}</p>
+    }
+    @if (statusAdoptions(); as adoptions) {
+      @if (adoptions.adoptionCount > 0) {
+        <div class="notice" role="status">
+          Mẫu này đã được nhận {{ adoptions.adoptionCount }} lượt
+          ({{ adoptions.activeAdoptionCount }} đang hoạt động,
+          {{ adoptions.inactiveAdoptionCount }} đã ngưng).
+          Đây chỉ là thông tin để cân nhắc: lượt nhận mẫu không chặn
+          ngưng/kích hoạt và thao tác này không ảnh hưởng sản phẩm
+          Chuỗi Kinh Doanh đã nhận mẫu.
+        </div>
+      } @else {
+        <p class="muted">Mẫu này chưa có Chuỗi Kinh Doanh nào nhận.</p>
+      }
+    }
+    <label>Lý do (bắt buộc, {{ reasonLength() }}/500)
+      <textarea name="reason" [ngModel]="reason()" (ngModelChange)="reason.set($event)"
+        rows="3" maxlength="500"></textarea>
+    </label>
+    @if (statusError()) { <div class="notice error" role="alert">{{ statusError() }}</div> }
+    <div class="actions">
+      <button class="btn-md btn-secondary" type="button"
+        (click)="onStatusVisibleChange(false)" [disabled]="saving()">Hủy</button>
+      <button class="btn-md btn-primary" type="submit" [disabled]="saving()">
+        {{ saving() ? 'Đang lưu…' : (nextStatus() === 'ACTIVE' ? 'Kích hoạt' : 'Ngưng hoạt động') }}</button>
+    </div>
+  </form>
+</p-dialog>

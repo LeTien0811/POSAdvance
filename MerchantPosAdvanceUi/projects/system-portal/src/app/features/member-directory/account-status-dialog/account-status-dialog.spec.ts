@@ -18,13 +18,20 @@ function detail(overrides: Partial<MemberDetail> = {}): MemberDetail {
   };
 }
 
+type MemberDirectoryApiMock = {
+  list: ReturnType<typeof vi.fn>;
+  detail: ReturnType<typeof vi.fn>;
+  updateBasicInfo: ReturnType<typeof vi.fn>;
+  retryNameSync: ReturnType<typeof vi.fn>;
+  changeAccountStatus: ReturnType<typeof vi.fn>;
+};
+
 describe('AccountStatusDialogComponent (commit 4/4)', () => {
-  let api: jasmine.SpyObj<MemberDirectoryApi>;
+  let api: MemberDirectoryApiMock;
   let component: AccountStatusDialogComponent;
 
   beforeEach(() => {
-    api = jasmine.createSpyObj<MemberDirectoryApi>('MemberDirectoryApi',
-      ['list', 'detail', 'updateBasicInfo', 'retryNameSync', 'changeAccountStatus']);
+    api = { list: vi.fn(), detail: vi.fn(), updateBasicInfo: vi.fn(), retryNameSync: vi.fn(), changeAccountStatus: vi.fn() };
     TestBed.configureTestingModule({
       imports: [AccountStatusDialogComponent],
       providers: [{ provide: MemberDirectoryApi, useValue: api }],
@@ -33,8 +40,8 @@ describe('AccountStatusDialogComponent (commit 4/4)', () => {
   });
 
   it('khóa: nạp chi tiết, chặn khi thiếu lý do, payload expectedVersion từ chi tiết', () => {
-    api.detail.and.returnValue(of(detail()));
-    api.changeAccountStatus.and.returnValue(of({
+    api.detail.mockReturnValue(of(detail()));
+    api.changeAccountStatus.mockReturnValue(of({
       membershipId: 'm1', outcome: 'UPDATED', status: 'INACTIVE',
       statusOrigin: 'ADMIN_LOCK', suspendedUntil: null, version: 4,
     }));
@@ -50,7 +57,7 @@ describe('AccountStatusDialogComponent (commit 4/4)', () => {
   });
 
   it('đình chỉ: mặc định +7 ngày, chặn mốc quá khứ/quá 90 ngày', () => {
-    api.detail.and.returnValue(of(detail()));
+    api.detail.mockReturnValue(of(detail()));
     component.request = { membershipId: 'm1', action: 'SUSPEND' };
     component.reason.set('tam dung');
     const until = component.suspendedUntil();
@@ -65,7 +72,7 @@ describe('AccountStatusDialogComponent (commit 4/4)', () => {
   });
 
   it('hành động từ menu lỗi thời so với chi tiết thì chặn xác nhận', () => {
-    api.detail.and.returnValue(of(detail({
+    api.detail.mockReturnValue(of(detail({
       status: 'INACTIVE', statusOrigin: 'ADMIN_LOCK',
     })));
     component.request = { membershipId: 'm1', action: 'SUSPEND' };
@@ -78,8 +85,8 @@ describe('AccountStatusDialogComponent (commit 4/4)', () => {
   });
 
   it('409 version nạp lại chi tiết nhưng giữ nguyên lý do', () => {
-    api.detail.and.returnValues(of(detail()), of(detail({ version: 9 })));
-    api.changeAccountStatus.and.returnValue(throwError(() => new HttpErrorResponse({
+    api.detail.mockReturnValueOnce(of(detail())).mockReturnValueOnce(of(detail({ version: 9 })));
+    api.changeAccountStatus.mockReturnValue(throwError(() => new HttpErrorResponse({
       status: 409, error: { status: 'MEMBER_VERSION_CONFLICT' },
     })));
     component.request = { membershipId: 'm1', action: 'LOCK' };
@@ -91,8 +98,8 @@ describe('AccountStatusDialogComponent (commit 4/4)', () => {
   });
 
   it('403 hiện banner quyền, không đóng dialog', () => {
-    api.detail.and.returnValue(of(detail()));
-    api.changeAccountStatus.and.returnValue(throwError(() => new HttpErrorResponse({
+    api.detail.mockReturnValue(of(detail()));
+    api.changeAccountStatus.mockReturnValue(throwError(() => new HttpErrorResponse({
       status: 403, error: { status: 'SYSTEM_PERMISSION_DENIED' },
     })));
     component.request = { membershipId: 'm1', action: 'SUSPEND' };

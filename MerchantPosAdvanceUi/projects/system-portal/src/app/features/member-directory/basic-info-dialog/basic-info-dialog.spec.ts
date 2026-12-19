@@ -18,13 +18,20 @@ function detail(overrides: Partial<MemberDetail> = {}): MemberDetail {
   };
 }
 
+type MemberDirectoryApiMock = {
+  list: ReturnType<typeof vi.fn>;
+  detail: ReturnType<typeof vi.fn>;
+  updateBasicInfo: ReturnType<typeof vi.fn>;
+  retryNameSync: ReturnType<typeof vi.fn>;
+  changeAccountStatus: ReturnType<typeof vi.fn>;
+};
+
 describe('BasicInfoDialogComponent (MB-04)', () => {
-  let api: jasmine.SpyObj<MemberDirectoryApi>;
+  let api: MemberDirectoryApiMock;
   let component: BasicInfoDialogComponent;
 
   beforeEach(() => {
-    api = jasmine.createSpyObj<MemberDirectoryApi>('MemberDirectoryApi',
-      ['list', 'detail', 'updateBasicInfo', 'retryNameSync', 'changeAccountStatus']);
+    api = { list: vi.fn(), detail: vi.fn(), updateBasicInfo: vi.fn(), retryNameSync: vi.fn(), changeAccountStatus: vi.fn() };
     TestBed.configureTestingModule({
       imports: [BasicInfoDialogComponent],
       providers: [{ provide: MemberDirectoryApi, useValue: api }],
@@ -33,8 +40,8 @@ describe('BasicInfoDialogComponent (MB-04)', () => {
   });
 
   it('nạp chi tiết, chặn lưu khi thiếu lý do, payload đủ trường', () => {
-    api.detail.and.returnValue(of(detail()));
-    api.updateBasicInfo.and.returnValue(of({
+    api.detail.mockReturnValue(of(detail()));
+    api.updateBasicInfo.mockReturnValue(of({
       membershipId: 'm1', version: 4, phoneStatus: 'UPDATED',
       nameSyncStatus: 'PENDING', nameChangeSeq: 1,
     }));
@@ -53,7 +60,7 @@ describe('BasicInfoDialogComponent (MB-04)', () => {
   });
 
   it('PENDING khóa toàn bộ form', () => {
-    api.detail.and.returnValue(of(detail({
+    api.detail.mockReturnValue(of(detail({
       nameSync: {
         status: 'PENDING', nameChangeSeq: 1, attemptCount: 1, lastError: null,
         updatedAt: null, newFirstName: 'Binh', newLastName: 'Tran',
@@ -66,7 +73,7 @@ describe('BasicInfoDialogComponent (MB-04)', () => {
   });
 
   it('FAILED sửa tên khác tên đích thì khóa Retry', () => {
-    api.detail.and.returnValue(of(detail({
+    api.detail.mockReturnValue(of(detail({
       nameSync: {
         status: 'FAILED', nameChangeSeq: 2, attemptCount: 5, lastError: 'loi',
         updatedAt: null, newFirstName: 'Binh', newLastName: 'Tran',
@@ -80,8 +87,8 @@ describe('BasicInfoDialogComponent (MB-04)', () => {
   });
 
   it('409 version nạp lại hồ sơ nhưng giữ nguyên reason', () => {
-    api.detail.and.returnValues(of(detail()), of(detail({ version: 9, phone: '0987654321' })));
-    api.updateBasicInfo.and.returnValue(throwError(() => new HttpErrorResponse({
+    api.detail.mockReturnValueOnce(of(detail())).mockReturnValueOnce(of(detail({ version: 9, phone: '0987654321' })));
+    api.updateBasicInfo.mockReturnValue(throwError(() => new HttpErrorResponse({
       status: 409, error: { status: 'MEMBER_VERSION_CONFLICT' },
     })));
     component.membershipId = 'm1';

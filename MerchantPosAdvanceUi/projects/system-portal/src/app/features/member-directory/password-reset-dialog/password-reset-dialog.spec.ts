@@ -21,14 +21,21 @@ function detail(overrides: Partial<MemberDetail> = {}): MemberDetail {
   };
 }
 
+type MemberDirectoryApiMock = {
+  list: ReturnType<typeof vi.fn>;
+  detail: ReturnType<typeof vi.fn>;
+  updateBasicInfo: ReturnType<typeof vi.fn>;
+  retryNameSync: ReturnType<typeof vi.fn>;
+  changeAccountStatus: ReturnType<typeof vi.fn>;
+  resetPassword: ReturnType<typeof vi.fn>;
+};
+
 describe('PasswordResetDialogComponent (commit 3/3)', () => {
-  let api: jasmine.SpyObj<MemberDirectoryApi>;
+  let api: MemberDirectoryApiMock;
   let component: PasswordResetDialogComponent;
 
   beforeEach(() => {
-    api = jasmine.createSpyObj<MemberDirectoryApi>('MemberDirectoryApi',
-      ['list', 'detail', 'updateBasicInfo', 'retryNameSync', 'changeAccountStatus',
-        'resetPassword']);
+    api = { list: vi.fn(), detail: vi.fn(), updateBasicInfo: vi.fn(), retryNameSync: vi.fn(), changeAccountStatus: vi.fn(), resetPassword: vi.fn() };
     TestBed.configureTestingModule({
       imports: [PasswordResetDialogComponent],
       providers: [{ provide: MemberDirectoryApi, useValue: api }],
@@ -37,7 +44,7 @@ describe('PasswordResetDialogComponent (commit 3/3)', () => {
   });
 
   function open(overrides: Partial<MemberDetail> = {}): void {
-    api.detail.and.returnValue(of(detail(overrides)));
+    api.detail.mockReturnValue(of(detail(overrides)));
     component.request = {
       membershipId: 'm1', displayName: 'Nguyen An', email: 'an@example.com',
     };
@@ -49,7 +56,7 @@ describe('PasswordResetDialogComponent (commit 3/3)', () => {
     component.reason.set('   ');
     expect(component.confirmDisabled()).toBe(true);
     expect(isValidPasswordResetReason('x'.repeat(501))).toBe(false);
-    api.resetPassword.and.returnValue(of({
+    api.resetPassword.mockReturnValue(of({
       status: 'RESET_EMAIL_SENT', maskedEmail: 'a***@example.com',
       requestedAt: '2026-12-19T01:30:00Z',
     }));
@@ -66,7 +73,7 @@ describe('PasswordResetDialogComponent (commit 3/3)', () => {
     expect(maskEmail('')).toBe('');
     const sent: PasswordResetResult[] = [];
     component.sent.subscribe(result => sent.push(result));
-    api.resetPassword.and.returnValue(of({
+    api.resetPassword.mockReturnValue(of({
       status: 'RESET_EMAIL_SENT', maskedEmail: 'a***@example.com',
       requestedAt: '2026-12-19T01:30:00Z',
     }));
@@ -80,7 +87,7 @@ describe('PasswordResetDialogComponent (commit 3/3)', () => {
   it('đang gửi thì khóa submit và không đóng được dialog', () => {
     open();
     const pending = new Subject<PasswordResetResult>();
-    api.resetPassword.and.returnValue(pending.asObservable());
+    api.resetPassword.mockReturnValue(pending.asObservable());
     component.reason.set('ly do');
     component.confirm();
     expect(component.saving()).toBe(true);
@@ -100,7 +107,7 @@ describe('PasswordResetDialogComponent (commit 3/3)', () => {
 
   it('lỗi giữ nguyên lý do, dialog vẫn mở', () => {
     open();
-    api.resetPassword.and.returnValue(throwError(() => new HttpErrorResponse({
+    api.resetPassword.mockReturnValue(throwError(() => new HttpErrorResponse({
       status: 502, error: { status: 'KEYCLOAK_HTTP_502' },
     })));
     component.reason.set('ly do quan trong');
@@ -115,7 +122,7 @@ describe('PasswordResetDialogComponent (commit 3/3)', () => {
     // 01:30 UTC = 08:30 giờ Việt Nam cùng ngày.
     expect(formatRetryAt('2026-12-19T01:30:00Z')).toBe('19/12/2026 08:30');
     open();
-    api.resetPassword.and.returnValue(throwError(() => new HttpErrorResponse({
+    api.resetPassword.mockReturnValue(throwError(() => new HttpErrorResponse({
       status: 429,
       headers: new HttpHeaders({ 'Retry-After': '900' }),
       error: {

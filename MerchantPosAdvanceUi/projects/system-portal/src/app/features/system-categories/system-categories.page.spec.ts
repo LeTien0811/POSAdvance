@@ -58,8 +58,8 @@ describe('SystemCategoriesApi', () => {
   it('omits empty keyword/status so Backend returns every status', () => {
     api.list('', '', 0, 20).subscribe();
     const req = http.expectOne(request => request.url === base);
-    expect(req.request.params.has('keyword')).toBeFalse();
-    expect(req.request.params.has('status')).toBeFalse();
+    expect(req.request.params.has('keyword')).toBe(false);
+    expect(req.request.params.has('status')).toBe(false);
     req.flush({ data: { content: [], totalElements: 0 } });
   });
 
@@ -245,10 +245,10 @@ describe('SystemCategoriesPageComponent guards (5.3)', () => {
 
   it('does not load or allow writes without SYSTEM_CATALOG view', () => {
     const page = createPage([]);
-    expect(page.canRead()).toBeFalse();
+    expect(page.canRead()).toBe(false);
     expect(api.listRequests.length).toBe(0);
     page.openCreate();
-    expect(page.editorOpen()).toBeFalse();
+    expect(page.editorOpen()).toBe(false);
   });
 
   it('read-only actor loads the list but cannot open write modals', () => {
@@ -259,8 +259,8 @@ describe('SystemCategoriesPageComponent guards (5.3)', () => {
     page.openCreate();
     page.openEdit(ITEM);
     page.openStatus(ITEM);
-    expect(page.editorOpen()).toBeFalse();
-    expect(page.statusOpen()).toBeFalse();
+    expect(page.editorOpen()).toBe(false);
+    expect(page.statusOpen()).toBe(false);
     expect(api.detailRequests.length).toBe(0);
   });
 
@@ -295,11 +295,11 @@ describe('SystemCategoriesPageComponent guards (5.3)', () => {
     api.listRequests[0].next({ rows: [ITEM], total: 40 });
     page.onLazyLoad({ first: 20, rows: 20 });
     page.openCreate();
-    expect(page.editorOpen()).toBeTrue();
+    expect(page.editorOpen()).toBe(true);
     page.selectStatus('ACTIVE');
-    expect(page.editorOpen()).toBeFalse();
+    expect(page.editorOpen()).toBe(false);
     expect(page.page()).toBe(0);
-    expect(page.saving()).toBeFalse();
+    expect(page.saving()).toBe(false);
     // Response của request trang 2 về muộn bị switchMap hủy, không ghi đè.
     api.listRequests[1].next({ rows: [], total: 0 });
     expect(page.rows()).toEqual([ITEM]);
@@ -312,13 +312,13 @@ describe('SystemCategoriesPageComponent guards (5.3)', () => {
     api.listRequests[0].next({ rows: [ITEM], total: 1 });
     page.openEdit(ITEM);
     api.detailRequests[0].next(ITEM);
-    expect(page.editorOpen()).toBeTrue();
+    expect(page.editorOpen()).toBe(true);
     expect(page.formCode).toBe('SYS_DO_UONG');
     page.formName = 'Đồ uống lạnh';
     page.save();
-    expect(page.saving()).toBeTrue();
+    expect(page.saving()).toBe(true);
     api.updateRequests[0].next({ ...ITEM, name: 'Đồ uống lạnh', version: 4 });
-    expect(page.editorOpen()).toBeFalse();
+    expect(page.editorOpen()).toBe(false);
     expect(page.notice()).toContain('Đã lưu');
     api.listRequests[1].next({ rows: [{ ...ITEM, name: 'Đồ uống lạnh' }], total: 1 });
     expect(page.notice()).toContain('Đã lưu');
@@ -329,24 +329,24 @@ describe('SystemCategoriesPageComponent guards (5.3)', () => {
     api.listRequests[0].next({ rows: [ITEM], total: 1 });
     page.openStatus(ITEM);
     api.detailRequests[0].next(ITEM);
-    expect(page.statusOpen()).toBeTrue();
-    expect(page.replaceDataLoading()).toBeTrue();
+    expect(page.statusOpen()).toBe(true);
+    expect(page.replaceDataLoading()).toBe(true);
     page.reason.set('Chuẩn hóa danh mục');
-    expect(page.canConfirmStatus()).toBeFalse();
+    expect(page.canConfirmStatus()).toBe(false);
     api.previewRequests[0].next(PREVIEW);
     // Nạp đích đa trang: trang đầu chưa đủ tổng thì nạp tiếp, khử trùng.
     api.listRequests[1].next({ rows: [ITEM, TARGET], total: 3 });
     api.listRequests[2].next({ rows: [TARGET], total: 3 });
-    expect(page.replaceDataLoading()).toBeTrue();
+    expect(page.replaceDataLoading()).toBe(true);
     api.listRequests[3].next({
       rows: [{ ...ITEM, categoryId: 'cat-3', code: 'SYS_KHAC' }], total: 3,
     });
-    expect(page.replaceDataLoading()).toBeFalse();
+    expect(page.replaceDataLoading()).toBe(false);
     expect(page.replacementOptions().map(item => item.categoryId))
       .toEqual(['cat-2', 'cat-3']);
-    expect(page.canConfirmStatus()).toBeFalse();
+    expect(page.canConfirmStatus()).toBe(false);
     page.replacementId.set('cat-2');
-    expect(page.canConfirmStatus()).toBeTrue();
+    expect(page.canConfirmStatus()).toBe(true);
     page.confirmStatus();
     expect(api.replacePayloads[0]).toEqual({
       replacementCategoryId: 'cat-2', expectedVersion: 3,
@@ -356,7 +356,7 @@ describe('SystemCategoriesPageComponent guards (5.3)', () => {
       category: { ...ITEM, status: 'INACTIVE', version: 4 },
       movedProductCount: 3, movedTemplateCount: 1,
     });
-    expect(page.statusOpen()).toBeFalse();
+    expect(page.statusOpen()).toBe(false);
     expect(page.notice()).toContain('đã chuyển 3 sản phẩm và 1 mẫu sản phẩm');
     api.listRequests[4].next({ rows: [], total: 0 });
     expect(page.notice()).toContain('Đã ngưng');
@@ -370,13 +370,13 @@ describe('SystemCategoriesPageComponent guards (5.3)', () => {
     page.reason.set('Chuẩn hóa danh mục');
     api.previewRequests[0].error(new HttpErrorResponse({ status: 500, error: {} }));
     expect(page.replaceDataError()).not.toBe('');
-    expect(page.canConfirmStatus()).toBeFalse();
+    expect(page.canConfirmStatus()).toBe(false);
     page.retryReplaceData();
     expect(api.previewRequests.length).toBe(2);
     api.previewRequests[1].next({ ...PREVIEW, totalCount: 0, replacementRequired: false,
       activeProductCount: 0, inactiveProductCount: 0, publishedTemplateCount: 0 });
     api.listRequests[1].next({ rows: [TARGET], total: 1 });
-    expect(page.canConfirmStatus()).toBeTrue();
+    expect(page.canConfirmStatus()).toBe(true);
   });
 
   it('409 dependency block keeps modal, reason and shows breakdown', () => {
@@ -384,7 +384,7 @@ describe('SystemCategoriesPageComponent guards (5.3)', () => {
     api.listRequests[0].next({ rows: [ITEM], total: 1 });
     page.openStatus(ITEM);
     api.detailRequests[0].next(ITEM);
-    expect(page.statusOpen()).toBeTrue();
+    expect(page.statusOpen()).toBe(true);
     page.confirmStatus();
     expect(page.statusError()).toContain('lý do');
     expect(api.replaceRequests.length).toBe(0);
@@ -403,9 +403,9 @@ describe('SystemCategoriesPageComponent guards (5.3)', () => {
         },
       },
     }));
-    expect(page.statusOpen()).toBeTrue();
+    expect(page.statusOpen()).toBe(true);
     expect(page.reason()).toBe('Chuẩn hóa danh mục');
-    expect(page.saving()).toBeFalse();
+    expect(page.saving()).toBe(false);
     expect(page.breakdown()).toEqual({
       activeProductCount: 2, inactiveProductCount: 1,
       publishedTemplateCount: 1, otherTemplateCount: 0, totalCount: 4,

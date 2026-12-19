@@ -13,6 +13,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
@@ -400,7 +401,7 @@ public class SecurityConfig {
             if (isSpaApiRequest(exchange.getRequest())) {
                 exchange.getResponse().beforeCommit(() -> {
                     var response = exchange.getResponse();
-                    HttpStatus status = response.getStatusCode();
+                    HttpStatusCode status = response.getStatusCode();
                     String location = response.getHeaders().getFirst(HttpHeaders.LOCATION);
                     if (status != null && status.is3xxRedirection()
                             && isAuthRedirectLocation(location)) {

@@ -187,14 +187,21 @@ public class KeycloakPasswordResetAdapter implements KeycloakPasswordResetPort {
         return value == null || value.isBlank() ? null : value.strip();
     }
 
-    /** Che email để hiển thị/log/audit: {@code ph•••@gmail.com}. */
+    /**
+     * Che email để hiển thị/log/audit: {@code ph•••@gmail.com}. Local
+     * ngắn không lộ gần hết: 1 ký tự che toàn bộ ({@code •••@b.com}),
+     * 2 ký tự chỉ lộ ký tự đầu ({@code a•••@b.com}).
+     */
     static String maskEmail(String email) {
         int at = email.indexOf('@');
         if (at <= 0) {
             return "•••";
         }
         String local = email.substring(0, at);
-        String visible = local.substring(0, Math.min(2, local.length()));
+        if (local.length() == 1) {
+            return "•••" + email.substring(at);
+        }
+        String visible = local.substring(0, Math.min(2, local.length() - 1));
         return visible + "•••" + email.substring(at);
     }
 }

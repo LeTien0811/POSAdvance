@@ -720,7 +720,9 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         icon: 'matPerson2',
         route: '/dashboard/staff/roles',
         access: {
-          contexts: CONTEXTS.MANAGEMENT,
+          // Customer role theo WorkingContext: STORE cũng xem/tạo/sao chép
+          // role STORE của chính mình; Backend siết stewardship từng role.
+          contexts: CONTEXTS.ALL,
           // Chuyển đổi Commit 1: mã chuẩn mới song song mã cũ; MANAGE bao gồm READ ở backend.
           anyOf: [
             P.AUTHORIZATION.MEMBER_ROLE_READ,

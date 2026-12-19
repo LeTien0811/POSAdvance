@@ -1,117 +1,344 @@
 <div class="p-4 md:p-6 space-y-5">
-  <header class="flex flex-wrap gap-3 items-center justify-between"><div><h1 class="title-h2">Vai trò & Phân quyền</h1><p class="text-greyScale-600 mt-1">Vai trò doanh nghiệp, quyền hệ thống và lịch sử thay đổi.</p></div><button *hasPermission="permissions.AUTHORIZATION.ROLE_MANAGEMENT" class="btn-md bg-primary-300 text-white" (click)="open()">Tạo vai trò</button></header>
-  <app-search-bar placeholder="Tìm tên hoặc mã vai trò" (search)="search($event)" />
-  @if (notice()) { <p role="status" class="p-3 bg-primary-25 rounded-lg">{{notice()}}</p> }
-  @if (error()) { <div role="alert" class="p-4 bg-white text-alertError-200">{{error()}} <button class="btn-md" (click)="load()">Thử lại</button></div> }
-  <p-table [value]="rows()" [lazy]="true" (onLazyLoad)="load($event)" [paginator]="true" [rows]="size()" [first]="page()*size()" [totalRecords]="total()" [rowsPerPageOptions]="[10,20,50]" [rowHover]="true" [scrollable]="true" [loading]="loading()" [tableStyle]="{'min-width':'65rem'}">
-    <ng-template pTemplate="header"><tr><th>Vai trò / Mã</th><th>Loại</th><th>Trạng thái</th><th>Quyền</th><th>Staff được gán</th><th>Người quản lý</th><th>Ngày tạo</th><th>Thao tác</th></tr></ng-template>
-    <ng-template pTemplate="body" let-role><tr><td><button class="font-semibold text-primary-300 text-left" (click)="open(role)">{{role.name}}</button><span class="block text-xs text-greyScale-600">{{role.code}}</span></td><td><span class="px-2 py-1 rounded bg-greyScale-100">{{role.roleScope}}</span></td><td>{{role.status}}</td><td>{{role.permissions.length}}</td><td>{{role.assignmentCountAvailable ? role.assignedStaffCount : '—'}}</td><td class="max-w-40 truncate" [title]="role.createdBy ?? ''">{{role.roleScope === 'SYSTEM' ? 'Hệ thống' : role.createdBy || 'Legacy: chưa xác định'}}</td><td>{{role.createdAt | date:'dd/MM/yyyy'}}</td><td><div class="flex gap-2 flex-wrap">
-      <button class="btn-sm border border-greyScale-200" (click)="open(role)">{{role.editable ? 'Sửa / Chi tiết' : 'Chi tiết'}}</button>
-      @if(role.statusEditable) { <button *hasPermission="permissions.AUTHORIZATION.ROLE_MANAGEMENT" class="btn-sm border border-greyScale-200" (click)="askStatus(role)">{{role.status === 'ACTIVE' ? 'Vô hiệu hóa' : 'Kích hoạt'}}</button> }
-      <button *hasPermission="permissions.AUTHORIZATION.AUTHORIZATION_AUDIT" class="btn-sm border border-greyScale-200" (click)="openHistory(role)">Lịch sử</button>
-      @if(authorization.isOwner() && role.roleScope === 'MERCHANT') { <button class="btn-sm border border-greyScale-200" (click)="openTransfer(role)">Chuyển người quản lý</button> }
-    </div></td></tr></ng-template>
-    <ng-template pTemplate="emptymessage"><tr><td colspan="8" class="text-center p-8">Chưa có vai trò phù hợp. System Role được nền tảng quản lý và chỉ cho phép xem.</td></tr></ng-template>
-  </p-table>
-  <p-dialog appendTo="body" [header]="creating() ? 'Tạo vai trò doanh nghiệp' : 'Chi tiết vai trò'" [visible]="editorOpen()" (visibleChange)="editorOpen.set($event)" [modal]="true" [style]="{width:'95vw',maxWidth:'900px'}" [contentStyle]="{maxHeight:'75vh',overflow:'auto'}">
-    @if(editorLoading()) { <p-skeleton height="15rem" /> } @else {
-      @if(selected()?.roleScope === 'SYSTEM') { <p class="p-3 bg-greyScale-100 rounded">SYSTEM ROLE: chỉ xem. Merchant không được sửa tên, mã, quyền hoặc trạng thái.</p> }
-      @if(selected() && selected()?.merchantId === null && selected()?.editable) { <p class="p-3 bg-greyScale-100 rounded">Lưu sẽ tạo vai trò riêng và chuyển các nhân viên đang sử dụng mẫu tại doanh nghiệp này. Vai trò mẫu vẫn được giữ nguyên.</p> }
-      @if(editorError()) { <p role="alert" class="text-alertError-200 p-3">{{editorError()}}</p> }
-      <div class="grid md:grid-cols-2 gap-4 mt-4"><label>Mã vai trò<input class="border rounded p-2 block w-full" [ngModel]="code()" (ngModelChange)="code.set($event.toUpperCase())" [disabled]="!creating() || !canEdit()" maxlength="64" /></label><label>Tên vai trò<input class="border rounded p-2 block w-full" [ngModel]="name()" (ngModelChange)="name.set($event)" [disabled]="!canEdit()" maxlength="255" /></label><label class="md:col-span-2">Mô tả<textarea class="border rounded p-2 block w-full" [ngModel]="description()" (ngModelChange)="description.set($event)" [disabled]="!canEdit()" maxlength="2000"></textarea></label></div>
-      @if (creating()) {
-        <label class="block mt-4">Phạm vi vai trò
-          <select class="border rounded p-2 block w-full" [ngModel]="roleScope()" (ngModelChange)="changeRoleScope($event)">
-            @if (authorization.membershipScope() === 'GROUP') { <option value="GROUP">Nhóm doanh nghiệp</option> }
-            @if (authorization.membershipScope() !== 'STORE') { <option value="MERCHANT">Doanh nghiệp</option> }
-            <option value="STORE">Cửa hàng</option>
+  <header class="flex flex-wrap gap-3 items-center justify-between">
+    <div>
+      <nav class="role-breadcrumb" aria-label="Không gian làm việc hiện tại">
+        @for (crumb of breadcrumb(); track $index) {
+          <span>{{ crumb }}</span>
+          @if (!$last) { <span aria-hidden="true">/</span> }
+        }
+      </nav>
+      <h1 class="title-h2">Vai trò &amp; Phân quyền</h1>
+      <p class="text-greyScale-600 mt-1">
+        Quản lý vai trò của tổ chức trong không gian đang chọn. Role mẫu hệ thống chỉ xem và sao chép để tùy chỉnh.
+      </p>
+    </div>
+    @if (canManage()) {
+      <button type="button" class="btn-md bg-primary-300 text-white" (click)="openCreate()">Tạo vai trò</button>
+    }
+  </header>
+
+  @if (!workspace()) {
+    <div class="role-empty" role="status">
+      Chưa xác định được không gian làm việc. Hãy chọn lại Nhóm doanh nghiệp, Doanh nghiệp hoặc Cửa hàng ở thanh điều hướng.
+    </div>
+  } @else if (!canRead()) {
+    <div class="role-empty" role="status">
+      Bạn chưa có quyền xem vai trò trong không gian này. Hãy chuyển sang không gian khác hoặc liên hệ chủ sở hữu để được cấp quyền.
+    </div>
+  } @else {
+    <div class="role-tabs" role="tablist" aria-label="Nguồn vai trò">
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="tab() === 'ORGANIZATION'"
+        [class.active]="tab() === 'ORGANIZATION'"
+        (click)="selectTab('ORGANIZATION')"
+      >
+        Role của tổ chức
+      </button>
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="tab() === 'SYSTEM_TEMPLATE'"
+        [class.active]="tab() === 'SYSTEM_TEMPLATE'"
+        (click)="selectTab('SYSTEM_TEMPLATE')"
+      >
+        Role mẫu hệ thống
+      </button>
+    </div>
+
+    <div class="flex flex-wrap gap-3 items-end">
+      <app-search-bar class="flex-1 min-w-56" placeholder="Tìm tên hoặc mã vai trò" (search)="search($event)" />
+      <label class="role-filter">
+        Phạm vi
+        <select [ngModel]="scopeFilter()" (ngModelChange)="onScopeFilter($event)">
+          <option value="">Tất cả phạm vi</option>
+          @for (scope of allowedScopes(); track scope) {
+            <option [value]="scope">{{ scopeLabel(scope) }}</option>
+          }
+        </select>
+      </label>
+      <label class="role-filter">
+        Trạng thái
+        <select [ngModel]="statusFilter()" (ngModelChange)="onStatusFilter($event)">
+          <option value="">Tất cả trạng thái</option>
+          <option value="ACTIVE">Đang hoạt động</option>
+          <option value="INACTIVE">Đã ngừng dùng</option>
+        </select>
+      </label>
+    </div>
+
+    @if (notice()) {
+      <p role="status" class="role-notice">{{ notice() }}</p>
+    }
+    @if (error()) {
+      <div role="alert" class="role-error">
+        {{ error() }}
+        <button type="button" class="btn-sm border border-greyScale-200" (click)="load()">Thử lại</button>
+      </div>
+    }
+
+    <p-table
+      [value]="rows()"
+      [lazy]="true"
+      (onLazyLoad)="onLazyLoad($event)"
+      [paginator]="true"
+      [rows]="size()"
+      [first]="page() * size()"
+      [totalRecords]="total()"
+      [rowsPerPageOptions]="[10, 20, 50]"
+      [rowHover]="true"
+      [scrollable]="true"
+      [loading]="loading()"
+      [tableStyle]="{ 'min-width': '72rem' }"
+    >
+      <ng-template pTemplate="header">
+        <tr>
+          <th>Vai trò</th>
+          <th>Phạm vi</th>
+          <th>Nguồn</th>
+          <th>Quyền</th>
+          <th>Người đang giữ</th>
+          <th>Trạng thái</th>
+          <th>Thao tác</th>
+        </tr>
+      </ng-template>
+      <ng-template pTemplate="body" let-role>
+        <tr>
+          <td>
+            <button type="button" class="role-name" (click)="openView(role)">{{ role.name }}</button>
+            <span class="role-code">{{ role.code }}</span>
+            @if (role.description) {
+              <span class="role-description">{{ role.description }}</span>
+            }
+          </td>
+          <td><span class="role-badge">{{ scopeLabel(role.roleScope) }}</span></td>
+          <td>
+            {{ sourceLabel(role) }}
+            @if (role.assignable) {
+              <span class="role-badge role-badge-ok">Gán được</span>
+            }
+          </td>
+          <td>
+            <strong>{{ role.permissions.length }}</strong> quyền
+            @if (role.permissions.length) {
+              <span class="role-description">{{ permissionPreview(role) }}</span>
+            }
+          </td>
+          <td>{{ holderCount(role) }}</td>
+          <td>
+            <span class="role-badge" [class.role-badge-ok]="role.status === 'ACTIVE'">
+              {{ statusLabel(role.status) }}
+            </span>
+          </td>
+          <td>
+            <div class="flex gap-2 flex-wrap">
+              <button type="button" class="btn-sm border border-greyScale-200" (click)="openView(role)">Xem</button>
+              @if (canManage() && role.copyable) {
+                <button type="button" class="btn-sm border border-greyScale-200" (click)="openCopy(role)">Sao chép</button>
+              }
+              @if (canManage() && role.editable) {
+                <button type="button" class="btn-sm border border-greyScale-200" (click)="openEdit(role)">Sửa</button>
+              }
+              @if (canManage() && role.statusEditable) {
+                <button type="button" class="btn-sm border border-greyScale-200" (click)="askStatus(role)">
+                  {{ role.status === 'ACTIVE' ? 'Ngừng dùng' : 'Kích hoạt lại' }}
+                </button>
+              }
+              @if (canAudit()) {
+                <button type="button" class="btn-sm border border-greyScale-200" (click)="openHistory(role)">Lịch sử</button>
+              }
+            </div>
+            @if (roleDisabledReasonLabel(role.disabledReason); as reason) {
+              <span class="role-reason">{{ reason }}</span>
+            }
+          </td>
+        </tr>
+      </ng-template>
+      <ng-template pTemplate="emptymessage">
+        <tr>
+          <td colspan="7" class="text-center p-8">
+            @if (tab() === 'SYSTEM_TEMPLATE') {
+              Chưa có role mẫu hệ thống phù hợp trong không gian này.
+            } @else {
+              Chưa có vai trò của tổ chức phù hợp. Bạn có thể tạo mới hoặc sao chép từ tab Role mẫu hệ thống.
+            }
+          </td>
+        </tr>
+      </ng-template>
+    </p-table>
+  }
+
+  <p-dialog
+    appendTo="body"
+    [header]="editorTitle()"
+    [visible]="editorOpen()"
+    (visibleChange)="$event ? editorOpen.set(true) : closeEditor()"
+    [modal]="true"
+    [style]="{ width: '95vw', maxWidth: '920px' }"
+    [contentStyle]="{ maxHeight: '78vh', overflow: 'auto' }"
+  >
+    @if (editorMode() === 'copy') {
+      <p class="role-banner">
+        Bản sao thuộc tổ chức của bạn và mã do hệ thống tự sinh. Nhân viên đang giữ vai trò gốc chưa được chuyển sang bản sao.
+      </p>
+    }
+    @if (editorMode() === 'edit' && permissionSetChanged()) {
+      <p class="role-banner" role="alert">
+        Bạn đã thay đổi tập quyền: lưu sẽ tạo bản sao vai trò mới với mã do hệ thống tự sinh, vai trò cũ giữ nguyên và nhân viên đang giữ vai trò cũ chưa được chuyển.
+      </p>
+    }
+    @if (selected()?.disabledReason && editorMode() === 'view') {
+      <p class="role-banner">{{ roleDisabledReasonLabel(selected()?.disabledReason) }}</p>
+    }
+    @if (editorError()) {
+      <p role="alert" class="role-error">{{ editorError() }}</p>
+    }
+
+    <div class="grid md:grid-cols-2 gap-4 mt-4">
+      <label class="role-field">
+        Mã vai trò
+        @if (editorMode() === 'create') {
+          <input
+            [ngModel]="code()"
+            (ngModelChange)="code.set($event.toUpperCase())"
+            [disabled]="!canEditForm()"
+            maxlength="64"
+            placeholder="Ví dụ: THU_NGAN_SANG"
+          />
+          <span class="role-hint">Chữ in hoa, số và dấu gạch dưới, bắt đầu bằng chữ cái. Mã không trùng với bất kỳ vai trò nào.</span>
+        } @else if (editorMode() === 'copy') {
+          <input value="Hệ thống tự sinh khi lưu" disabled />
+        } @else {
+          <input [ngModel]="code()" disabled />
+        }
+      </label>
+      <label class="role-field">
+        Tên vai trò
+        <input [ngModel]="name()" (ngModelChange)="name.set($event)" [disabled]="!canEditForm()" maxlength="255" />
+      </label>
+      <label class="role-field md:col-span-2">
+        Mô tả
+        <textarea
+          [ngModel]="description()"
+          (ngModelChange)="description.set($event)"
+          [disabled]="!canEditForm()"
+          maxlength="2000"
+          rows="3"
+        ></textarea>
+      </label>
+      <label class="role-field">
+        Phạm vi vai trò
+        @if (editorMode() === 'create') {
+          <select [ngModel]="formScope()" (ngModelChange)="changeFormScope($event)" [disabled]="!canEditForm()">
+            @for (scope of allowedScopes(); track scope) {
+              <option [value]="scope">{{ scopeLabel(scope) }}</option>
+            }
           </select>
-        </label>
+        } @else {
+          <input [value]="scopeLabel(formScope())" disabled />
+        }
+      </label>
+      @if (selected(); as role) {
+        <div class="role-field">
+          <span>Nguồn</span>
+          <span>{{ sourceLabel(role) }} · {{ holderCount(role) }} người đang giữ trong không gian này</span>
+        </div>
       }
-      <div class="flex flex-wrap items-center justify-between gap-3 mt-5 pt-3 border-t border-greyScale-200">
-        <div>
-          <h3 class="title-h3">Danh mục Quyền Chức năng (Permission Matrix V2)</h3>
-          <p class="text-xs text-greyScale-600 mt-0.5">Chọn quyền đang hoạt động phù hợp phạm vi vai trò.</p>
-        </div>
-        <div class="flex items-center gap-2">
-          <span class="px-2.5 py-1 rounded bg-primary-50 text-primary-300 font-semibold text-xs border border-primary-200">
-            Đã chọn: <strong class="font-mono">{{selectedIds().length}}</strong> quyền
-          </span>
-        </div>
-      </div>
+    </div>
 
-      <label class="flex items-center gap-2 mt-3 text-xs text-greyScale-600"><input type="checkbox" [checked]="showTechnicalCodes()" (change)="showTechnicalCodes.set($any($event.target).checked)" /> Hiện mã kỹ thuật</label>
-      <div class="mt-3">
+    <div class="flex flex-wrap items-center justify-between gap-3 mt-5 pt-3 border-t border-greyScale-200">
+      <div>
+        <h3 class="title-h3">Quyền của vai trò</h3>
+        <p class="text-xs text-greyScale-600 mt-0.5">
+          Chỉ chọn được quyền hệ thống cho phép cấp trong không gian này. Quyền bị vô hiệu hóa kèm lý do bên dưới.
+        </p>
+      </div>
+      <span class="role-badge">Đã chọn: {{ selectedIds().length }} quyền</span>
+    </div>
+
+    <div class="flex flex-wrap gap-3 items-center mt-3">
+      <input
+        type="text"
+        class="role-perm-search"
+        placeholder="Lọc quyền theo tên hoặc nhóm chức năng..."
+        [ngModel]="permSearch()"
+        (ngModelChange)="permSearch.set($event)"
+      />
+      <label class="flex items-center gap-2 text-xs text-greyScale-600">
         <input
-          type="text"
-          placeholder="Lọc quyền theo tên, mã hoặc nhóm chức năng..."
-          class="border border-greyScale-300 rounded-lg p-2 text-sm w-full bg-white focus:outline-none focus:ring-2 focus:ring-primary-300"
-          [ngModel]="permSearch()"
-          (ngModelChange)="permSearch.set($event)"
+          type="checkbox"
+          [checked]="showTechnicalCodes()"
+          (change)="showTechnicalCodes.set($any($event.target).checked)"
         />
-      </div>
+        Hiện mã kỹ thuật
+      </label>
+    </div>
 
+    @if (optionsLoading()) {
+      <p-skeleton height="12rem" styleClass="mt-4" />
+    } @else if (optionsError()) {
+      <div role="alert" class="role-error mt-4">
+        {{ optionsError() }}
+        <button type="button" class="btn-sm border border-greyScale-200" (click)="retryPermissionOptions()">Nạp lại</button>
+      </div>
+    } @else {
       <div class="space-y-3 mt-4">
-        @for(group of matrix(); track group.resource) {
+        @for (group of matrix(); track group.resource) {
           <fieldset class="border border-greyScale-200 rounded-lg p-3 bg-white">
-            <legend class="font-semibold text-sm px-2 text-greyScale-900 flex items-center gap-2">
-              <button
-                type="button"
-                class="hover:text-primary-300 font-semibold cursor-pointer text-left"
-                (click)="toggleGroupCollapse(group.resource)"
-              >
+            <legend class="font-semibold text-sm px-2">
+              <button type="button" class="role-group-toggle" (click)="toggleGroupCollapse(group.resource)">
                 {{ permissionGroupLabel(group.resource) }}
-                @if (showTechnicalCodes()) { <span class="text-xs font-normal text-greyScale-500 font-mono">({{ group.resource }})</span> }
-                <span class="text-xs text-greyScale-400 ml-1">[{{ collapsedGroups()[group.resource] ? 'Mở rộng' : 'Thu gọn' }}]</span>
+                @if (showTechnicalCodes()) {
+                  <span class="role-code-inline">({{ group.resource }})</span>
+                }
+                <span class="role-hint">[{{ collapsedGroups()[group.resource] ? 'Mở rộng' : 'Thu gọn' }}]</span>
               </button>
             </legend>
-
             @if (!collapsedGroups()[group.resource]) {
-              <div class="flex items-center justify-between gap-2 mb-2 pb-1 border-b border-greyScale-100 text-xs">
-                <span class="text-greyScale-500">{{ group.permissions.length }} quyền trong nhóm</span>
-                @if (canEdit()) {
-                  <div class="flex items-center gap-2">
-                    <button
-                      type="button"
-                      class="text-primary-300 hover:underline cursor-pointer"
-                      (click)="toggleAllInGroup(group.permissions, true)"
-                    >
-                      Chọn tất cả
-                    </button>
-                    <span class="text-greyScale-300">|</span>
-                    <button
-                      type="button"
-                      class="text-greyScale-600 hover:underline cursor-pointer"
-                      (click)="toggleAllInGroup(group.permissions, false)"
-                    >
-                      Bỏ chọn
-                    </button>
-                  </div>
-                }
-              </div>
-
+              @if (canEditForm()) {
+                <div class="flex gap-2 mb-2 text-xs">
+                  <button type="button" class="role-link" (click)="toggleAllInGroup(group.permissions, true)">Chọn tất cả quyền cấp được</button>
+                  <span aria-hidden="true">|</span>
+                  <button type="button" class="role-link" (click)="toggleAllInGroup(group.permissions, false)">Bỏ chọn</button>
+                </div>
+              }
               <div class="grid md:grid-cols-2 gap-3">
-                @for(permission of group.permissions; track permission.permissionId) {
-                  <label class="flex gap-2 items-start text-sm p-2 rounded hover:bg-greyScale-50 transition border border-transparent hover:border-greyScale-200">
+                @for (permission of group.permissions; track permission.permissionId) {
+                  <label class="role-permission" [class.role-permission-disabled]="!canSelectPermission(permission)">
                     <input
                       type="checkbox"
-                      class="mt-1 rounded text-primary-300 focus:ring-primary-300 cursor-pointer"
                       [checked]="selectedIds().includes(permission.permissionId)"
-                      [disabled]="!canEdit() || (!canSelectPermission(permission) && !selectedIds().includes(permission.permissionId))"
-                      (change)="togglePermission(permission.permissionId, $any($event.target).checked)"
+                      [disabled]="!canEditForm() || !canSelectPermission(permission)"
+                      (change)="togglePermission(permission, $any($event.target).checked)"
                     />
                     <span class="flex-1">
-                      <span class="font-medium text-greyScale-800">{{ permissionLabel(permission) }}</span>
-                      @if (showTechnicalCodes()) { <span class="block text-xs font-mono text-greyScale-500">{{ permission.code }}</span> }
-                      <span class="block text-xs text-greyScale-600 mt-0.5">{{ permissionScopeLabel(permission.permissionScope) }}@if (permission.grantable && !permission.redelegable) { · Owner cấp được, không ủy quyền lại }</span>
+                      <span class="font-medium">{{ permissionLabel(permission) }}</span>
+                      @if (showTechnicalCodes()) {
+                        <span class="role-code">{{ permission.code }}</span>
+                      }
+                      <span class="role-description">
+                        {{ permissionScopeLabel(permission.permissionScope) }}
+                        @if (permission.grantClassification === 'PROTECTED') {
+                          · Quyền được bảo vệ, chỉ chủ sở hữu cấp
+                        }
+                      </span>
                       @if (permissionDescription(permission)) {
-                        <span class="block text-xs text-greyScale-600 mt-0.5">{{ permissionDescription(permission) }}</span>
+                        <span class="role-description">{{ permissionDescription(permission) }}</span>
                       }
                       @if (permission.requiredCapability) {
-                        <span class="inline-block text-[11px] text-teal-800 bg-teal-50 px-1 rounded mt-0.5">Cần capability: {{ capabilityLabel(permission.requiredCapability) }}</span>
+                        <span class="role-badge">Cần tính năng: {{ capabilityLabel(permission.requiredCapability) }}</span>
                       }
-                      @if (!canSelectPermission(permission)) {
-                        <span class="inline-block text-[11px] text-amber-700 bg-amber-50 px-1 rounded mt-0.5">{{ permissionDisabledReason(permission) }}</span>
+                      @if (permissionReason(permission); as reason) {
+                        <span class="role-reason">
+                          {{ reason }}
+                          @if (selectedIds().includes(permission.permissionId) && editorMode() === 'edit') {
+                            Quyền hiện hữu này được giữ nguyên khi sửa thông tin.
+                          }
+                          @if (selectedIds().includes(permission.permissionId) && editorMode() === 'copy') {
+                            Quyền này sẽ không được đưa vào bản sao.
+                          }
+                        </span>
                       }
                     </span>
                   </label>
@@ -119,19 +346,139 @@
               </div>
             }
           </fieldset>
+        } @empty {
+          <p class="role-empty">Không có quyền phù hợp với bộ lọc hiện tại.</p>
         }
       </div>
-      @if(canEdit()) { <button class="btn-md bg-primary-300 text-white mt-4" [disabled]="!canSave() || busy() || !!editorError()" (click)="save()">{{busy() ? 'Đang lưu...' : 'Lưu vai trò'}}</button> }
+    }
+
+    @if (canEditForm()) {
+      <div class="flex justify-end gap-2 mt-5">
+        <button type="button" class="btn-md border border-greyScale-200" (click)="closeEditor()">Hủy</button>
+        <button
+          type="button"
+          class="btn-md bg-primary-300 text-white"
+          [disabled]="!canSave()"
+          (click)="save()"
+        >
+          {{ saving() ? 'Đang lưu...' : editorMode() === 'copy' ? 'Tạo bản sao' : 'Lưu vai trò' }}
+        </button>
+      </div>
     }
   </p-dialog>
-  <p-dialog appendTo="body" header="Xác nhận đổi trạng thái vai trò" [visible]="!!statusTarget()" (visibleChange)="statusTarget.set(null)" [modal]="true" [style]="{width:'95vw',maxWidth:'500px'}">
-    @if(statusTarget(); as role) { <p>{{role.name}} đang được gán cho {{role.assignedStaffCount}} Staff.</p><p class="mt-3">Vô hiệu hóa sẽ ngừng cấp quyền từ vai trò này. Các assignment và lịch sử được giữ lại. Kích hoạt lại không phục hồi assignment đã bị revoke riêng.</p><button class="btn-md bg-primary-300 text-white mt-4" [disabled]="busy()" (click)="changeStatus()">{{busy() ? 'Đang xử lý...' : 'Xác nhận'}}</button> }
+
+  <p-dialog
+    appendTo="body"
+    [header]="nextStatus() === 'INACTIVE' ? 'Ngừng dùng vai trò' : 'Kích hoạt lại vai trò'"
+    [visible]="confirmOpen()"
+    (visibleChange)="$event ? confirmOpen.set(true) : closeConfirm()"
+    [modal]="true"
+    [style]="{ width: '95vw', maxWidth: '560px' }"
+  >
+    @if (statusTarget(); as role) {
+      @if (nextStatus() === 'INACTIVE') {
+        <p>
+          Vai trò <strong>{{ role.name }}</strong> đang được {{ holderCount(role) }} người giữ trong không gian này.
+        </p>
+        @if (holderCount(role) > 0) {
+          <p class="mt-2">
+            Chọn vai trò thay thế cùng phạm vi {{ scopeLabel(role.roleScope) }} đang hoạt động để chuyển những người này sang.
+            Nếu còn người giữ ở không gian khác hoặc lời mời đang tham chiếu, hệ thống sẽ chặn và yêu cầu xử lý ở cấp sở hữu.
+          </p>
+          @if (replacementLoading()) {
+            <p-skeleton height="3rem" styleClass="mt-3" />
+          } @else if (replacementError()) {
+            <div role="alert" class="role-error mt-3">
+              {{ replacementError() }}
+              <button type="button" class="btn-sm border border-greyScale-200" (click)="retryReplacementOptions()">Nạp lại</button>
+            </div>
+          } @else {
+            <label class="role-field mt-3">
+              Vai trò thay thế
+              <select [ngModel]="replacementRoleId()" (ngModelChange)="replacementRoleId.set($event)">
+                <option value="">Chọn vai trò thay thế</option>
+                @for (option of replacementOptions(); track option.roleId) {
+                  <option [value]="option.roleId">{{ option.name }} ({{ option.code }})</option>
+                }
+              </select>
+              @if (!replacementOptions().length) {
+                <span class="role-hint">Chưa có vai trò thay thế phù hợp mà bạn được phép gán trong không gian này.</span>
+              }
+            </label>
+          }
+        } @else {
+          <p class="mt-2">Không còn người giữ vai trò này trong không gian hiện tại. Lịch sử phân quyền vẫn được giữ lại.</p>
+        }
+      } @else {
+        <p>
+          Kích hoạt lại vai trò <strong>{{ role.name }}</strong>. Hệ thống kiểm tra lại toàn bộ quyền của vai trò theo trần cấp quyền và tính năng đã chọn của tổ chức.
+        </p>
+      }
+      @if (statusError()) {
+        <p role="alert" class="role-error mt-3">{{ statusError() }}</p>
+      }
+      <div class="flex justify-end gap-2 mt-5">
+        <button type="button" class="btn-md border border-greyScale-200" (click)="closeConfirm()">Hủy</button>
+        <button
+          type="button"
+          class="btn-md bg-primary-300 text-white"
+          [disabled]="!canConfirmStatus()"
+          (click)="confirmStatus()"
+        >
+          {{ saving() ? 'Đang xử lý...' : 'Xác nhận' }}
+        </button>
+      </div>
+    }
   </p-dialog>
-  <p-dialog appendTo="body" header="Chuyển người quản lý vai trò" [visible]="transferOpen()" (visibleChange)="transferOpen.set($event)" [modal]="true" [style]="{width:'95vw',maxWidth:'550px'}">
-    <p>Owner thực hiện thao tác khôi phục có audit. Mặc định là Membership của bạn; người quản lý mới phải có quyền sửa vai trò hiện tại.</p><label class="block mt-3">Membership người quản lý mới<input class="border rounded p-2 block w-full" [ngModel]="steward()" (ngModelChange)="steward.set($event)" /></label><label class="block mt-3">Lý do<textarea class="border rounded p-2 block w-full" [ngModel]="reason()" (ngModelChange)="reason.set($event)" maxlength="1000"></textarea></label>@if(editorError()) {<p role="alert" class="text-alertError-200">{{editorError()}}</p>}<button class="btn-md bg-primary-300 text-white mt-4" [disabled]="busy() || !reason().trim() || !steward().trim()" (click)="transfer()">Xác nhận chuyển</button>
-  </p-dialog>
-  <p-dialog appendTo="body" header="Lịch sử phân quyền" [visible]="auditOpen()" (visibleChange)="auditOpen.set($event)" [modal]="true" [style]="{width:'95vw',maxWidth:'950px'}">
-    @if(auditError()) {<p role="alert">{{auditError()}}</p>}
-    <p-table [value]="auditRows()" [lazy]="true" (onLazyLoad)="loadHistory($event)" [paginator]="true" [rows]="20" [totalRecords]="auditTotal()" [loading]="auditLoading()" [rowHover]="true" [scrollable]="true" [tableStyle]="{'min-width':'50rem'}"><ng-template pTemplate="header"><tr><th>Thời gian</th><th>Thao tác</th><th>Actor Membership</th><th>Thay đổi</th></tr></ng-template><ng-template pTemplate="body" let-event><tr><td>{{event.createdAt | date:'dd/MM/yyyy HH:mm:ss'}}</td><td>{{auditLabels[event.action] || event.action}}</td><td>{{event.actorMembershipId || event.actorIdentityId || event.actorKind}}</td><td><details><summary>Trước / Sau</summary><pre class="whitespace-pre-wrap text-xs">{{event.beforeState}} → {{event.afterState}}</pre><p>{{event.reason}}</p></details></td></tr></ng-template><ng-template pTemplate="emptymessage"><tr><td colspan="4" class="p-6 text-center">Chưa có lịch sử của vai trò này trong doanh nghiệp.</td></tr></ng-template></p-table>
+
+  <p-dialog
+    appendTo="body"
+    [header]="historyRole() ? 'Lịch sử vai trò: ' + historyRole()!.name : 'Lịch sử vai trò'"
+    [visible]="historyOpen()"
+    (visibleChange)="$event ? historyOpen.set(true) : closeHistory()"
+    [modal]="true"
+    [style]="{ width: '95vw', maxWidth: '950px' }"
+  >
+    @if (historyError()) {
+      <div role="alert" class="role-error">
+        {{ historyError() }}
+        <button type="button" class="btn-sm border border-greyScale-200" (click)="loadHistory()">Thử lại</button>
+      </div>
+    }
+    <p-table
+      [value]="historyRows()"
+      [lazy]="true"
+      (onLazyLoad)="onHistoryLazyLoad($event)"
+      [paginator]="true"
+      [rows]="historySize()"
+      [first]="historyPage() * historySize()"
+      [totalRecords]="historyTotal()"
+      [rowsPerPageOptions]="[10, 20, 50]"
+      [loading]="historyLoading()"
+      [rowHover]="true"
+      [scrollable]="true"
+      [tableStyle]="{ 'min-width': '50rem' }"
+    >
+      <ng-template pTemplate="header">
+        <tr><th>Thời gian</th><th>Thao tác</th><th>Người thực hiện</th><th>Thay đổi</th></tr>
+      </ng-template>
+      <ng-template pTemplate="body" let-event>
+        <tr>
+          <td>{{ event.createdAt | date: 'dd/MM/yyyy HH:mm:ss' }}</td>
+          <td>{{ auditLabel(event.action) }}</td>
+          <td>{{ event.actorMembershipId || event.actorIdentityId || event.actorKind }}</td>
+          <td>
+            <details>
+              <summary>Trước / Sau</summary>
+              <pre class="role-audit-state">{{ event.beforeState }} → {{ event.afterState }}</pre>
+              @if (event.reason) { <p>{{ event.reason }}</p> }
+            </details>
+          </td>
+        </tr>
+      </ng-template>
+      <ng-template pTemplate="emptymessage">
+        <tr><td colspan="4" class="p-6 text-center">Chưa có lịch sử của vai trò này.</td></tr>
+      </ng-template>
+    </p-table>
   </p-dialog>
 </div>

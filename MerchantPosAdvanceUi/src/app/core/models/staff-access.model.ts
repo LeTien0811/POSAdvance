@@ -1,7 +1,13 @@
 import { permissionLabel } from './permission-labels';
 export interface BackendPage<T> { content: T[]; totalElements: number; totalPages: number; number: number; }
-export interface SystemPermission { permissionId: string; code: string; resource: string; action: string; description: string; status: string; permissionScope?: 'STORE' | 'MERCHANT' | 'GROUP' | 'BUSINESS' | 'SYSTEM'; delegable?: boolean; grantable?: boolean; redelegable?: boolean; requiredCapability?: string | null; systemOnly?: boolean; }
-export interface BusinessRoleDefinition { roleId: string; merchantId: string | null; code: string; name: string; description: string; roleScope: 'SYSTEM' | 'BUSINESS' | 'GROUP' | 'MERCHANT' | 'STORE'; status: string; createdBy: string | null; createdAt: string; version: number; assignedStaffCount: number; assignmentCountAvailable?: boolean; editable: boolean; statusEditable: boolean; assignable: boolean; permissions: SystemPermission[]; }
+export interface SystemPermission { permissionId: string; code: string; resource: string; action: string; description: string; status: string; permissionScope?: 'STORE' | 'MERCHANT' | 'GROUP' | 'BUSINESS' | 'SYSTEM'; delegable?: boolean; grantable?: boolean; redelegable?: boolean; requiredCapability?: string | null; systemOnly?: boolean; grantClassification?: string | null; disabledReason?: string | null; version?: number; }
+export interface BusinessRoleDefinition { roleId: string; merchantId: string | null; code: string; name: string; description: string; roleScope: 'SYSTEM' | 'BUSINESS' | 'GROUP' | 'MERCHANT' | 'STORE'; status: string; createdBy: string | null; createdAt: string; version: number; assignedStaffCount: number; assignmentCountAvailable?: boolean; editable: boolean; statusEditable: boolean; assignable: boolean; permissions: SystemPermission[];
+  // Commit 2/3 customer role: Backend tính theo WorkingContext + stewardship,
+  // FE không tự suy. holderCount chỉ đếm người giữ trong nhánh context.
+  sourceKind?: 'SYSTEM_TEMPLATE' | 'ORGANIZATION'; ownerScope?: string | null; ownerId?: string | null; ownerName?: string | null;
+  createdScope?: string | null; createdSpaceId?: string | null; createdSpaceName?: string | null; sourceRoleId?: string | null;
+  holderCount?: number; copyable?: boolean; disabledReason?: string | null;
+  updatedInPlace?: boolean; copiedToNewRole?: boolean; }
 export interface RoleCommand { code?: string; name: string; description: string; roleScope?: 'GROUP' | 'MERCHANT' | 'STORE'; permissionCodes: {permissionId: string}[]; version?: number; }
 export interface AssignableRole { roleId: string; code: string; name: string; roleScope: string; version: number; permissions: Pick<SystemPermission, 'permissionId' | 'code' | 'resource' | 'action' | 'description'>[]; }
 export interface StaffAccess { membershipId: string; merchantId: string; status: string; version: number; roles: AssignableRole[]; effectivePermissions: string[]; storeIds: string[]; }

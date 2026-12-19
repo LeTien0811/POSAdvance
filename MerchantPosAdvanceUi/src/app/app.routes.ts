@@ -418,10 +418,10 @@ export const routes: Routes = [
           },
           {
             path: 'roles',
-            loadComponent: () =>
-              import('./features/dashboard/pages/staff/pages/role-management/role-management.page').then(
-                (m) => m.RoleManagementPage,
-              ),
+            loadChildren: () =>
+              import(
+                './features/dashboard/pages/staff/pages/role-management/role-management.routes'
+              ).then((m) => m.roleManagementRoutes),
           },
           {
             path: 'invitations',

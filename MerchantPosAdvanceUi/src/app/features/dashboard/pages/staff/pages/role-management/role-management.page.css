@@ -1,0 +1,214 @@
+/* Trang Vai trò & Phân quyền (Merchant Portal): tab nguồn role, breadcrumb
+   WorkingContext, nhãn phụ mã role và trạng thái quyền bị vô hiệu hóa. */
+.role-breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: 0.8rem;
+  color: var(--text-muted, #667085);
+  margin-bottom: 0.35rem;
+}
+
+.role-tabs {
+  display: flex;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--border-subtle, #eaecf0);
+}
+
+.role-tabs button {
+  border: 0;
+  background: none;
+  padding: 0.65rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--text-muted, #667085);
+  border-bottom: 2px solid transparent;
+}
+
+.role-tabs button.active {
+  color: var(--color-brand-primary, #175cd3);
+  border-bottom-color: var(--color-brand-primary, #175cd3);
+}
+
+.role-filter,
+.role-field {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.role-filter select,
+.role-field input,
+.role-field select,
+.role-field textarea,
+.role-perm-search {
+  border: 1px solid var(--border-default, #d0d5dd);
+  border-radius: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  font: inherit;
+  font-weight: 400;
+  background: var(--surface-ground, #fff);
+  color: inherit;
+  min-width: 0;
+}
+
+.role-field input:disabled,
+.role-field select:disabled,
+.role-field textarea:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.role-perm-search {
+  flex: 1;
+  min-width: 14rem;
+}
+
+.role-name {
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+}
+
+.role-name:hover {
+  text-decoration: underline;
+}
+
+.role-code {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-muted, #667085);
+  font-family: var(--font-mono, monospace);
+}
+
+.role-code-inline {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--text-muted, #667085);
+  font-family: var(--font-mono, monospace);
+}
+
+.role-description {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--text-muted, #667085);
+  margin-top: 0.15rem;
+}
+
+.role-hint {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--text-muted, #667085);
+}
+
+.role-badge {
+  display: inline-block;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: var(--surface-muted, #f2f4f7);
+  font-size: 0.75rem;
+  font-weight: 600;
+  margin-top: 0.2rem;
+}
+
+.role-badge-ok {
+  background: #ecfdf3;
+  color: #067647;
+}
+
+.role-reason {
+  display: block;
+  font-size: 0.75rem;
+  color: #b54708;
+  margin-top: 0.3rem;
+}
+
+.role-notice {
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: #ecfdf3;
+  border-left: 3px solid #067647;
+}
+
+.role-error {
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: #fef3f2;
+  border-left: 3px solid #b42318;
+  color: #b42318;
+}
+
+.role-banner {
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: #fffaeb;
+  border-left: 3px solid #b54708;
+  margin-top: 0.75rem;
+}
+
+.role-empty {
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--text-muted, #667085);
+  border: 1px dashed var(--border-subtle, #eaecf0);
+  border-radius: 0.75rem;
+}
+
+.role-group-toggle {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.role-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--color-brand-primary, #175cd3);
+  cursor: pointer;
+}
+
+.role-link:hover {
+  text-decoration: underline;
+}
+
+.role-permission {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  font-size: 0.875rem;
+  padding: 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+}
+
+.role-permission:hover {
+  border-color: var(--border-subtle, #eaecf0);
+}
+
+.role-permission-disabled {
+  opacity: 0.75;
+}
+
+.role-audit-state {
+  white-space: pre-wrap;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

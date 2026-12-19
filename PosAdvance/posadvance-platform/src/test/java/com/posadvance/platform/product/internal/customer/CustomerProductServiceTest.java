@@ -15,6 +15,7 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -184,6 +185,24 @@ class CustomerProductServiceTest {
         assertEquals("PRODUCT_SKU_ALREADY_EXISTS", ex.getErrorCode());
         verify(categoryQueryApi, never())
                 .lockAndValidateSelectableCategory(any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
+    @Test
+    void duplicateSkuAtFlushIs409WithoutRequery() {
+        // Race: pre-check qua, flush trung uk_mpa_merchant_sku.
+        // Catch khong duoc query lai trong transaction da abort;
+        // ma 409 chon theo ten constraint.
+        when(products.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(assignments.saveAndFlush(any())).thenThrow(
+                new DataIntegrityViolationException(
+                        "duplicate key value violates unique constraint "
+                                + "\"uk_mpa_merchant_sku\""));
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.create(null, null, createRequest()));
+        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        assertEquals("PRODUCT_SKU_ALREADY_EXISTS", ex.getErrorCode());
+        verify(assignments, org.mockito.Mockito.times(1))
+                .existsSkuIgnoreCase(any(), any(), any());
     }
 
     @Test

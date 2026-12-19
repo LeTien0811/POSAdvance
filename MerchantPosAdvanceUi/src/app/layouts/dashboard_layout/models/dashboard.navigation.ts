@@ -356,13 +356,16 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         route: '/dashboard/products/pricing',
         access: {
           contexts: CONTEXTS.ALL,
+          // Khớp mã quyền đọc/ghi Backend 2b: PRICING_READ/MANAGE
+          // song song legacy PRICE_CATALOG/PRICE_MANAGEMENT/
+          // PRICE_SCHEDULING/BULK_PRICE_MANAGEMENT.
           anyOf: [
+            P.PRICING.READ,
+            P.PRICING.MANAGE,
             P.PRICING.CATALOG,
             P.PRICING.MANAGEMENT,
             P.PRICING.SCHEDULING,
             P.PRICING.BULK_PRICE_MANAGEMENT,
-            P.PRICING.PROMOTION_CATALOG,
-            P.PRICING.PROMOTION_MANAGEMENT,
           ],
         },
         keywords: 'gia ban bang gia khuyen mai voucher discount gia ban le',

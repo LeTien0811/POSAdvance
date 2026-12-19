@@ -1,0 +1,449 @@
+import { HttpContext } from '@angular/common/http';
+import { WritableSignal, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { Observable, Subject, of, throwError } from 'rxjs';
+import { WORKSPACE_CONTEXT_TARGET } from '../../../../../../core/auth-http-context';
+import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
+import { StoreContextService } from '../../../../../../core/services/merchants/store-context.service';
+import { ApiService } from '../../../../../../core/services/systems/api.service';
+import {
+  BulkPreview,
+  PricingHubApi,
+  PricingPage,
+  PricingRow,
+  buildBulkItems,
+  describePricingError,
+  validatePricingForm,
+} from './pricing-hub.api';
+import { PricingHubPage, formatPricingMoney } from './pricing-hub.page';
+
+const CONFIGURED: PricingRow = {
+  productId: 'p-1', productName: 'Cà phê lon', sku: 'CF-LON', unitCode: 'LON',
+  categoryId: 'c-1', categoryName: 'Đồ uống', storeId: null,
+  productStatus: 'ACTIVE', merchantBasePrice: 15000, storeBasePrice: null,
+  effectivePrice: 15000, currencyCode: 'VND', priceSource: 'MERCHANT_BASE',
+  hasOverride: false, priceStatus: 'CONFIGURED', merchantId: 'm-1',
+  configured: true, effectiveTier: 'MERCHANT_BASE',
+  displayStatus: 'CONFIGURED', editable: true, schedulable: true,
+  disabledReason: null, nextSchedule: null,
+  merchantBaseVersion: 3, storeBaseVersion: null,
+};
+const ZERO: PricingRow = {
+  ...CONFIGURED, productId: 'p-2', productName: 'Khăn lạnh', sku: 'KL',
+  unitCode: 'CAI', merchantBasePrice: 0, effectivePrice: 0,
+  merchantBaseVersion: 1,
+};
+const NOT_CONFIGURED: PricingRow = {
+  ...CONFIGURED, productId: 'p-1', unitCode: 'THUNG',
+  merchantBasePrice: null, effectivePrice: null, priceSource: 'NONE',
+  priceStatus: 'PRICE_NOT_CONFIGURED', configured: false,
+  effectiveTier: null, displayStatus: 'PRICE_NOT_CONFIGURED',
+  merchantBaseVersion: null,
+};
+const WORKSPACE = { type: 'MERCHANT', id: 'm-1' } as const;
+
+describe('PricingHubApi contract 2b', () => {
+  let api: PricingHubApi;
+  let calls: {
+    method: string; url: string; body?: unknown; params?: unknown;
+    context?: HttpContext;
+  }[];
+
+  beforeEach(() => {
+    calls = [];
+    const record = (method: string) =>
+      (url: string, a?: unknown, _h?: unknown, o?: { context?: HttpContext }) => {
+        calls.push({
+          method, url,
+          body: method === 'GET' || method === 'DELETE' ? undefined : a,
+          params: method === 'GET' ? a : undefined,
+          context: o?.context,
+        });
+        return of({ data: method === 'GET'
+          ? { content: [CONFIGURED], totalElements: 1 }
+          : { committedCount: 1, message: 'ok' } });
+      };
+    TestBed.configureTestingModule({
+      providers: [{
+        provide: ApiService,
+        useValue: {
+          get: record('GET'), post: record('POST'),
+          put: record('PUT'), delete: record('DELETE'),
+        },
+      }],
+    });
+    api = TestBed.inject(PricingHubApi);
+  });
+
+  it('listPrices sends literal keyword/category/store/priceStatus with context target', () => {
+    let page: PricingPage<PricingRow> | undefined;
+    api.listPrices({ type: 'GROUP', id: 'g-1' }, {
+      keyword: ' cà phê ', categoryId: 'c-1', storeId: 's-1',
+      merchantId: 'm-2', priceStatus: 'NOT_CONFIGURED', page: 2, size: 20,
+    }).subscribe((value) => page = value);
+    expect(calls[0].url).toBe('/api/v1/pricing-management/prices');
+    expect(calls[0].params).toEqual({
+      priceStatus: 'NOT_CONFIGURED', page: 2, size: 20,
+      keyword: 'cà phê', categoryId: 'c-1', storeId: 's-1', merchantId: 'm-2',
+    });
+    expect(calls[0].context?.get(WORKSPACE_CONTEXT_TARGET))
+      .toEqual({ type: 'GROUP', id: 'g-1' });
+    expect(page?.total).toBe(1);
+  });
+
+  it('base/schedule/bulk payloads carry productId, unitCode, expectedVersion', () => {
+    api.setMerchantBase(WORKSPACE, {
+      productId: 'p-1', merchantProductId: 'p-1', unitCode: 'LON',
+      baseSalePrice: 0, currencyCode: 'VND', pricingMode: 'MANUAL',
+      expectedVersion: 3,
+    }).subscribe();
+    expect(calls[0].url).toBe('/api/v1/catalog/prices/base/merchant');
+    expect(calls[0].body).toMatchObject({
+      productId: 'p-1', unitCode: 'LON', baseSalePrice: 0, expectedVersion: 3,
+    });
+
+    api.createSchedule(WORKSPACE, {
+      storeId: 's-1', productId: 'p-1', merchantProductId: 'p-1',
+      unitCode: 'THUNG', pricingMode: 'MANUAL', baseSalePrice: 300000,
+      startsAt: '2026-12-20T08:00:00', endsAt: '2026-12-21T08:00:00',
+      status: 'DRAFT',
+    }).subscribe();
+    expect(calls[1].url).toBe('/api/v1/catalog/prices/schedules');
+    expect(calls[1].body).toMatchObject({ status: 'DRAFT', unitCode: 'THUNG' });
+
+    api.scheduleAction(WORKSPACE, 'sch-1', 'early-stop', 5, '').subscribe();
+    expect(calls[2].url)
+      .toBe('/api/v1/catalog/prices/schedules/sch-1/early-stop?expectedVersion=5');
+
+    api.bulkCommit(WORKSPACE, {
+      items: [{
+        storeId: null, productId: 'p-1', unitCode: 'LON',
+        newPrice: 16000, expectedVersion: 3,
+      }],
+      reason: 'Điều chỉnh',
+    }).subscribe();
+    expect(calls[3].url).toBe('/api/v1/pricing-management/bulk/commit');
+    expect((calls[3].body as { items: unknown[] }).items).toEqual([{
+      storeId: null, productId: 'p-1', unitCode: 'LON',
+      newPrice: 16000, expectedVersion: 3,
+    }]);
+    for (const call of calls) {
+      expect(call.context?.get(WORKSPACE_CONTEXT_TARGET))
+        .toEqual({ type: 'MERCHANT', id: 'm-1' });
+    }
+  });
+
+  it('describes overlap 409 with conflicting range and duplicate bulk key', () => {
+    const overlap = describePricingError({
+      status: 409,
+      error: {
+        status: 'PRICE_SCHEDULE_OVERLAP',
+        message: 'chồng lịch',
+        details: {
+          conflictingStartsAt: '2026-12-20T08:00',
+          conflictingEndsAt: '2026-12-21T08:00',
+        },
+      },
+    });
+    expect(overlap).toContain('409');
+    expect(overlap).toContain('20/12/2026');
+    expect(overlap).toContain('giữ nguyên');
+    const duplicate = describePricingError({
+      status: 400,
+      error: {
+        status: 'DUPLICATE_BULK_KEY',
+        details: { storeId: '', productId: 'p-1', unitCode: 'LON' },
+      },
+    });
+    expect(duplicate).toContain('p-1');
+    expect(duplicate).toContain('LON');
+  });
+});
+
+describe('pricing form and bulk helpers', () => {
+  it('price 0 is configured, distinct from not configured', () => {
+    expect(ZERO.configured).toBe(true);
+    expect(formatPricingMoney(ZERO.effectivePrice, 'VND')).toBe('0 VND');
+    expect(NOT_CONFIGURED.configured).toBe(false);
+    expect(formatPricingMoney(NOT_CONFIGURED.effectivePrice, 'VND')).toBe('—');
+    expect(validatePricingForm({
+      price: 0, scheduled: false, startsAt: '', endsAt: '',
+      scope: 'MERCHANT', scopeStoreId: '',
+    })).toBe('');
+    expect(validatePricingForm({
+      price: -1, scheduled: false, startsAt: '', endsAt: '',
+      scope: 'MERCHANT', scopeStoreId: '',
+    })).toContain('không được âm');
+    expect(validatePricingForm({
+      price: 1000, scheduled: true,
+      startsAt: '2026-12-21T08:00', endsAt: '2026-12-20T08:00',
+      scope: 'MERCHANT', scopeStoreId: '',
+    })).toContain('kết thúc phải sau');
+  });
+
+  it('buildBulkItems carries expectedVersion and blocks duplicate pairs', () => {
+    const built = buildBulkItems({
+      rows: [CONFIGURED, ZERO], scope: 'MERCHANT', storeId: '',
+      adjustmentType: 'SET_FIXED_PRICE', adjustmentValue: 20000,
+      roundingMode: 'NONE',
+    });
+    expect(built.error).toBe('');
+    expect(built.items).toEqual([
+      {
+        storeId: null, productId: 'p-1', unitCode: 'LON',
+        newPrice: 20000, expectedVersion: 3,
+      },
+      {
+        storeId: null, productId: 'p-2', unitCode: 'CAI',
+        newPrice: 20000, expectedVersion: 1,
+      },
+    ]);
+    const duplicate = buildBulkItems({
+      rows: [CONFIGURED, CONFIGURED], scope: 'MERCHANT', storeId: '',
+      adjustmentType: 'SET_FIXED_PRICE', adjustmentValue: 20000,
+      roundingMode: 'NONE',
+    });
+    expect(duplicate.error).toContain('Trùng cặp');
+    expect(duplicate.items).toEqual([]);
+  });
+});
+
+/** API giả điều khiển bằng Subject để kiểm chứng guard FE. */
+class FakePricingHubApi {
+  readonly listCalls: unknown[] = [];
+  readonly listRequests: Subject<PricingPage<PricingRow>>[] = [];
+  readonly saveRequests: Subject<unknown>[] = [];
+  readonly bulkPreviewRequests: Subject<BulkPreview>[] = [];
+  saveError: unknown = null;
+  categoriesError = false;
+
+  listPrices(_workspace: unknown, query: unknown): Observable<PricingPage<PricingRow>> {
+    this.listCalls.push(query);
+    const subject = new Subject<PricingPage<PricingRow>>();
+    this.listRequests.push(subject);
+    return subject;
+  }
+  scheduled(): Observable<PricingPage<never>> {
+    return of({ rows: [], total: 0 });
+  }
+  matrix(): Observable<PricingPage<never>> {
+    return of({ rows: [], total: 0 });
+  }
+  syncDiffs(): Observable<readonly never[]> { return of([]); }
+  categories(): Observable<PricingPage<{ categoryId: string; name: string }>> {
+    if (this.categoriesError) {
+      return throwError(() => ({ status: 500, error: { message: 'lỗi' } }));
+    }
+    return of({ rows: [{ categoryId: 'c-1', name: 'Đồ uống' }], total: 1 });
+  }
+  childMerchants(): Observable<PricingPage<never>> {
+    return of({ rows: [], total: 0 });
+  }
+  childStores(): Observable<PricingPage<never>> {
+    return of({ rows: [], total: 0 });
+  }
+  auditHistory(): Observable<PricingPage<never>> {
+    return of({ rows: [], total: 0 });
+  }
+  setMerchantBase(_workspace: unknown, payload: unknown): Observable<unknown> {
+    this.saveCalls.push(payload);
+    if (this.saveError) return throwError(() => this.saveError);
+    const subject = new Subject<unknown>();
+    this.saveRequests.push(subject);
+    return subject;
+  }
+  setStoreBase(_workspace: unknown, payload: unknown): Observable<unknown> {
+    return this.setMerchantBase(_workspace, payload);
+  }
+  createSchedule(_workspace: unknown, payload: unknown): Observable<never> {
+    this.saveCalls.push(payload);
+    if (this.saveError) return throwError(() => this.saveError);
+    const subject = new Subject<never>();
+    this.saveRequests.push(subject as Subject<unknown>);
+    return subject;
+  }
+  readonly saveCalls: unknown[] = [];
+  bulkPreview(): Observable<BulkPreview> {
+    const subject = new Subject<BulkPreview>();
+    this.bulkPreviewRequests.push(subject);
+    return subject;
+  }
+  bulkCommit(): Observable<{ committedCount: number; message: string }> {
+    return of({ committedCount: 1, message: 'Đã điều chỉnh 1 giá.' });
+  }
+}
+
+describe('PricingHubPage WorkingContext matrix and guards', () => {
+  let api: FakePricingHubApi;
+  let contextType: WritableSignal<string>;
+  let workingContext: WritableSignal<unknown>;
+
+  function createPage(
+    type: 'GROUP' | 'MERCHANT' | 'STORE',
+  ): PricingHubPage {
+    api = new FakePricingHubApi();
+    contextType = signal<string>(type);
+    workingContext = signal<unknown>({
+      contextType: type,
+      groupId: type === 'GROUP' ? 'g-1' : null,
+      merchantId: type === 'MERCHANT' ? 'm-1' : null,
+      storeId: type === 'STORE' ? 's-1' : null,
+    });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: PricingHubApi, useValue: api },
+        {
+          provide: AuthorizationFacade,
+          useValue: { ready: signal(true), canAny: () => true },
+        },
+        {
+          provide: StoreContextService,
+          useValue: {
+            contextType,
+            workingContext,
+            groupId: signal('g-1'),
+            merchantId: signal('m-1'),
+            currentStoreId: signal('s-1'),
+            currentStoreName: signal('Điểm 1'),
+            stores: signal([{ storeId: 's-1', storeName: 'Điểm 1' }]),
+          },
+        },
+      ],
+    });
+    const page = TestBed.runInInjectionContext(() => new PricingHubPage());
+    TestBed.flushEffects();
+    return page;
+  }
+
+  it('MERCHANT loads rows, price 0 configured vs not configured row', () => {
+    const page = createPage('MERCHANT');
+    expect(api.listCalls.length).toBe(1);
+    expect((api.listCalls[0] as { priceStatus: string }).priceStatus)
+      .toBe('ALL');
+    api.listRequests[0].next({
+      rows: [CONFIGURED, ZERO, NOT_CONFIGURED], total: 3,
+    });
+    expect(page.rows()[1].configured).toBe(true);
+    expect(page.rows()[1].effectivePrice).toBe(0);
+    expect(page.rows()[2].configured).toBe(false);
+    expect(page.rows()[2].effectivePrice).toBeNull();
+    expect(page.canManage()).toBe(true);
+    expect(page.rowWritable(CONFIGURED)).toBe(true);
+  });
+
+  it('NOT_CONFIGURED filter resets page and pages server-side', () => {
+    const page = createPage('MERCHANT');
+    api.listRequests[0].next({ rows: [CONFIGURED], total: 60 });
+    page.onLazyLoad({ first: 20, rows: 20 });
+    expect(page.page()).toBe(1);
+    api.listRequests[1].next({ rows: [CONFIGURED], total: 60 });
+    page.selectPriceStatus('NOT_CONFIGURED');
+    expect(page.page()).toBe(0);
+    const query = api.listCalls[2] as {
+      priceStatus: string; page: number; size: number;
+    };
+    expect(query.priceStatus).toBe('NOT_CONFIGURED');
+    expect(query.page).toBe(0);
+    api.listRequests[2].next({ rows: [NOT_CONFIGURED], total: 1 });
+    expect(page.rows()).toEqual([NOT_CONFIGURED]);
+    expect(page.total()).toBe(1);
+  });
+
+  it('onLazyLoad ignores duplicate first event and size <= 0', () => {
+    const page = createPage('MERCHANT');
+    api.listRequests[0].next({ rows: [CONFIGURED], total: 60 });
+    page.onLazyLoad({ first: 0, rows: 20 });
+    page.onLazyLoad({ first: 20, rows: 0 });
+    expect(api.listCalls.length).toBe(1);
+    page.onLazyLoad({ first: 20, rows: 20 });
+    expect(api.listCalls.length).toBe(2);
+  });
+
+  it('GROUP without child does not load and has no write buttons', () => {
+    const page = createPage('GROUP');
+    expect(page.needsChildMerchant()).toBe(true);
+    expect(api.listCalls.length).toBe(0);
+    expect(page.canWriteContext()).toBe(false);
+    expect(page.canManage()).toBe(false);
+    expect(page.canBulk()).toBe(false);
+    page.openBaseEditor(CONFIGURED);
+    expect(page.editorOpen()).toBe(false);
+  });
+
+  it('STORE is read-only: no editor, no bulk', () => {
+    const page = createPage('STORE');
+    api.listRequests[0].next({ rows: [CONFIGURED], total: 1 });
+    expect(page.canWriteContext()).toBe(false);
+    expect(page.canManage()).toBe(false);
+    expect(page.rowWritable(CONFIGURED)).toBe(false);
+    page.openBaseEditor(CONFIGURED);
+    page.openScheduleEditor(CONFIGURED);
+    expect(page.editorOpen()).toBe(false);
+    page.toggleSelected(CONFIGURED, true);
+    page.openBulk();
+    expect(page.bulkOpen()).toBe(false);
+  });
+
+  it('save sends expectedVersion and keepNotice survives reload', () => {
+    const page = createPage('MERCHANT');
+    api.listRequests[0].next({ rows: [CONFIGURED], total: 1 });
+    page.openBaseEditor(CONFIGURED);
+    page.formPrice = 16000;
+    page.saveEditor();
+    expect(page.saving()).toBe(true);
+    expect(api.saveCalls[0]).toMatchObject({
+      productId: 'p-1', unitCode: 'LON', baseSalePrice: 16000,
+      expectedVersion: 3,
+    });
+    api.saveRequests[0].next({});
+    expect(page.editorOpen()).toBe(false);
+    expect(page.notice()).toContain('Đã cập nhật giá');
+    api.listRequests[1].next({ rows: [CONFIGURED], total: 1 });
+    expect(page.notice()).toContain('Đã cập nhật giá');
+  });
+
+  it('overlap 409 keeps modal and form input', () => {
+    const page = createPage('MERCHANT');
+    api.listRequests[0].next({ rows: [CONFIGURED], total: 1 });
+    page.openScheduleEditor(CONFIGURED);
+    page.formPrice = 14000;
+    page.formStartsAt = '2026-12-20T08:00';
+    page.formEndsAt = '2026-12-21T08:00';
+    api.saveError = {
+      status: 409,
+      error: {
+        status: 'PRICE_SCHEDULE_OVERLAP',
+        details: {
+          conflictingStartsAt: '2026-12-20T00:00',
+          conflictingEndsAt: '2026-12-22T00:00',
+        },
+      },
+    };
+    page.saveEditor();
+    expect(page.editorOpen()).toBe(true);
+    expect(page.saving()).toBe(false);
+    expect(page.formPrice).toBe(14000);
+    expect(page.formStartsAt).toBe('2026-12-20T08:00');
+    expect(page.formError()).toContain('409');
+    expect(page.formError()).toContain('20/12/2026');
+  });
+
+  it('workspace switch closes modal, cancels stale list, no stuck saving', () => {
+    const page = createPage('MERCHANT');
+    page.openBaseEditor(CONFIGURED);
+    expect(page.editorOpen()).toBe(true);
+    contextType.set('STORE');
+    workingContext.set({
+      contextType: 'STORE', groupId: null, merchantId: null, storeId: 's-1',
+    });
+    TestBed.flushEffects();
+    expect(page.editorOpen()).toBe(false);
+    expect(page.saving()).toBe(false);
+    expect(page.canManage()).toBe(false);
+    expect(page.rows()).toEqual([]);
+    api.listRequests[0].next({ rows: [CONFIGURED], total: 1 });
+    expect(page.rows()).toEqual([]);
+    api.listRequests[1].next({ rows: [CONFIGURED], total: 1 });
+    expect(page.rows()).toEqual([CONFIGURED]);
+  });
+});

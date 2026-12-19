@@ -30,14 +30,34 @@ export interface PricingRowDto {
   categoryName?: string;
   storeId?: string;
   productStatus: 'ACTIVE' | 'INACTIVE';
-  merchantBasePrice?: number;
-  storeBasePrice?: number;
-  effectivePrice?: number;
+  merchantBasePrice?: number | null;
+  storeBasePrice?: number | null;
+  effectivePrice?: number | null;
   currencyCode: string;
-  priceSource: 'STORE_OVERRIDE' | 'MERCHANT_BASE' | 'SYSTEM_BASE' | 'NONE';
+  priceSource: string;
   hasOverride: boolean;
   priceStatus?: string;
   priceUpdatedAt?: string;
+  // Đợt 4 Commit 2b: cặp sản phẩm/đơn vị, bốn tầng, cờ Backend.
+  merchantId?: string | null;
+  configured?: boolean;
+  effectiveTier?: string | null;
+  displayStatus?: string | null;
+  editable?: boolean;
+  schedulable?: boolean;
+  disabledReason?: string | null;
+  nextSchedule?: {
+    scheduleId: string;
+    storeId: string | null;
+    price: number | null;
+    startsAt: string;
+    endsAt: string | null;
+    status: string;
+    displayStatus: string;
+    version: number | null;
+  } | null;
+  merchantBaseVersion?: number | null;
+  storeBaseVersion?: number | null;
 }
 
 export interface StorePriceCellDto {
@@ -71,25 +91,35 @@ export type BulkAdjustmentType =
 export type BulkRoundingMode = 'NONE' | 'ROUND_TO_100' | 'ROUND_TO_500' | 'ROUND_TO_1000';
 
 export interface BulkPriceAdjustmentRequest {
-  scope: 'MERCHANT' | 'STORE';
+  scope?: 'MERCHANT' | 'STORE';
   storeId?: string;
-  adjustmentType: BulkAdjustmentType;
-  adjustmentValue: number;
+  adjustmentType?: BulkAdjustmentType;
+  adjustmentValue?: number;
   roundingMode?: BulkRoundingMode;
-  productIds: string[];
+  productIds?: string[];
   reason?: string;
+  // Đợt 4 Commit 2b: bulk theo cặp sản phẩm/đơn vị tối đa 100.
+  items?: {
+    storeId: string | null;
+    productId: string;
+    unitCode: string;
+    newPrice: number;
+    expectedVersion?: number;
+  }[];
 }
 
 export interface BulkPriceItemPreviewDto {
   productId: string;
   productName: string;
   sku: string;
-  currentPrice?: number;
-  newPrice?: number;
-  diffAmount?: number;
-  diffPercent?: number;
+  currentPrice?: number | null;
+  newPrice?: number | null;
+  diffAmount?: number | null;
+  diffPercent?: number | null;
   valid: boolean;
-  validationError?: string;
+  validationError?: string | null;
+  storeId?: string | null;
+  unitCode?: string | null;
 }
 
 export interface BulkPricePreviewResponse {
@@ -135,15 +165,20 @@ export interface ScheduledPricingItem {
   startsAt: string;
   endsAt: string;
   // Đợt 4 (V5_145): PUBLISHED cũ chuẩn hóa thành ACTIVE.
-  status: 'DRAFT' | 'ACTIVE' | 'CANCELLED' | 'SUPERSEDED';
+  status: 'DRAFT' | 'ACTIVE' | 'CANCELLED' | 'SUPERSEDED' | 'EXPIRED';
   productId?: string;
   unitCode?: string;
   createdByMembershipId?: string;
   createdAt: string;
+  version?: number | null;
+  displayStatus?: string | null;
+  editable?: boolean | null;
+  disabledReason?: string | null;
 }
 
 export interface MerchantBasePriceRequest {
   merchantProductId: string;
+  productId?: string;
   unitCode?: string;
   baseSalePrice: number;
   currencyCode?: string;
@@ -151,12 +186,17 @@ export interface MerchantBasePriceRequest {
   costPricingMethod?: string;
   costPricingValue?: number;
   roundingIncrement?: number;
+  expectedVersion?: number;
+  reason?: string;
 }
 
 export interface StoreBasePriceRequest {
   storeId: string;
   merchantProductId: string;
+  productId?: string;
   unitCode?: string;
   baseSalePrice: number;
   currencyCode?: string;
+  expectedVersion?: number;
+  reason?: string;
 }

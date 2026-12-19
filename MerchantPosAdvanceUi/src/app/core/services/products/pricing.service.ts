@@ -33,6 +33,8 @@ export class PricingService {
     scope?: string;
     categoryId?: string;
     status?: string;
+    priceStatus?: string;
+    merchantId?: string;
     keyword?: string;
     page?: number;
     size?: number;
@@ -102,8 +104,11 @@ export class PricingService {
   /**
    * Hủy lịch giá
    */
-  public cancelScheduledPricing(id: string): Observable<any> {
-    return this.apiService.delete<any>(`/api/v1/pricing-management/scheduled/${id}`);
+  public cancelScheduledPricing(id: string, expectedVersion?: number): Observable<any> {
+    const query = expectedVersion === undefined
+      ? '' : `?expectedVersion=${expectedVersion}`;
+    return this.apiService.delete<any>(
+      `/api/v1/pricing-management/scheduled/${id}${query}`);
   }
 
   /**
@@ -141,9 +146,20 @@ export class PricingService {
   /**
    * Xóa giá ghi đè Store (Revert về giá Merchant)
    */
-  public deleteStoreBasePrice(storeId: string, merchantProductId: string): Observable<any> {
+  public deleteStoreBasePrice(
+    storeId: string,
+    merchantProductId: string,
+    unitCode?: string,
+    expectedVersion?: number,
+  ): Observable<any> {
+    const query = new URLSearchParams();
+    if (unitCode) query.set('unitCode', unitCode);
+    if (expectedVersion !== undefined) {
+      query.set('expectedVersion', String(expectedVersion));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : '';
     return this.apiService.delete<any>(
-      `/api/v1/catalog/prices/base/store/${storeId}/${merchantProductId}`,
+      `/api/v1/catalog/prices/base/store/${storeId}/${merchantProductId}${suffix}`,
     );
   }
 }

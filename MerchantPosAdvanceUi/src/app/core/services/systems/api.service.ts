@@ -145,11 +145,12 @@ export class ApiService {
    * @param headers Các tiêu đề bổ sung.
    * @returns Luồng Observable chứa kết quả trả về.
    */
-  delete<T>(path: string, headers?: HttpHeaders): Observable<T> {
+  delete<T>(path: string, headers?: HttpHeaders,
+    options?: { context?: HttpContext }): Observable<T> {
     const url = this.buildUrl(path);
     this.logger.debug(`ApiService.delete: Bắt đầu gọi API tới ${url}`);
 
-    return this.http.delete<T>(url, { headers }).pipe(
+    return this.http.delete<T>(url, { headers, context: options?.context }).pipe(
       tap((response) => this.logger.debug(`ApiService.delete: Thành công từ ${url}`, response)),
       catchError((error) => this.handleError(error, `DELETE ${url}`)),
     );

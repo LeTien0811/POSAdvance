@@ -8,7 +8,6 @@ import { Forbidden } from './features/forbidden/pages/main.component';
 import { ServerErrorComponent } from './features/server_error/pages/server-error.component';
 import { authGuard, permissionGuard, wizardGuard } from './core/guards/auth.guard';
 import { InventoryListPage } from './features/dashboard/pages/products/pages/inventory-list/inventory-list.page';
-import { PricingHubPage } from './features/dashboard/pages/products/pages/pricing-hub/pricing-hub.page';
 import { OrdersListPage } from './features/dashboard/pages/orders/pages/orders-list/orders-list.page';
 import { OrderCreatePage } from './features/dashboard/pages/orders/pages/orders-create/order-create.page';
 import { OrderCancelPage } from './features/dashboard/pages/orders/pages/order-cancel/order-cancel.page';
@@ -197,8 +196,14 @@ export const routes: Routes = [
               ),
           },
           {
+            // Bảng giá đa đơn vị Đợt 4 Commit 3: ba ngữ cảnh
+            // Hệ Thống/Chuỗi/Điểm Kinh Doanh, guard quyền theo
+            // policy điều hướng khớp PRICING_READ/MANAGE Backend.
             path: 'pricing',
-            component: PricingHubPage,
+            loadChildren: () =>
+              import('./features/dashboard/pages/products/pages/pricing-hub/pricing-hub.routes').then(
+                (m) => m.pricingHubRoutes,
+              ),
           },
           {
             path: 'import-reports',

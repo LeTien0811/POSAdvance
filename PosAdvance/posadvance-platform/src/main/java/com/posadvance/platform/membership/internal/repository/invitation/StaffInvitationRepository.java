@@ -29,6 +29,8 @@ public interface StaffInvitationRepository extends JpaRepository<StaffInvitation
 
     Page<StaffInvitation> findByMerchantId(String merchantId, Pageable pageable);
 
+    Page<StaffInvitation> findByMerchantIdIn(java.util.Collection<String> merchantIds, Pageable pageable);
+
     @Query("select invitation.invitationId from StaffInvitation invitation where invitation.status = :status and invitation.expiresAt <= :now order by invitation.expiresAt, invitation.invitationId")
     List<String> findDueExpiryIds(@Param("status") InvitationStatus status, @Param("now") Instant now, Pageable pageable);
 }

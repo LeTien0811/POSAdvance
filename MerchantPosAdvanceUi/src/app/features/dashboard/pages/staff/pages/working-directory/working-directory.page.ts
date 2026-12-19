@@ -185,7 +185,7 @@ export class WorkingDirectoryPage {
 
   // Lời mời đã gửi (list hiện có): gửi lại/thu hồi, cooldown 5 phút
   readonly inviteListOpen = signal(false);
-  readonly inviteRows = signal<readonly StaffInvitation[]>([]);
+  readonly inviteRows = signal<readonly (StaffInvitation & { storeId?: string })[]>([]);
   readonly inviteListLoading = signal(false);
   readonly inviteListError = signal<string | null>(null);
   readonly inviteBusyId = signal<string | null>(null);
@@ -807,8 +807,22 @@ export class WorkingDirectoryPage {
       }),
       switchMap((request) => {
         if (!request) return EMPTY;
-        return this.invitations.list(0, 20).pipe(
-          map((page) => ({ rows: page.content ?? [] })),
+        // Danh sách theo context: STORE dùng endpoint store-invitations
+        // của chính Store (endpoint staff cũ neo Merchant nên 403 ở
+        // STORE); GROUP/MERCHANT dùng staff-invitations (Backend đã mở
+        // cho context GROUP liệt kê theo nhánh).
+        const workspace = this.workspace();
+        const source = workspace?.type === 'STORE'
+          ? this.invitations.listStore(workspace.id, 0, 20).pipe(map((page) => ({
+              rows: (page.content ?? []).map((row) => ({
+                ...row, invitationId: row.id, merchantName: '', merchantId: row.merchantId,
+                email: row.email ?? '', firstName: row.firstName ?? '', lastName: row.lastName ?? '',
+                phone: '', roleVersions: {}, storeIds: [row.storeId], invitedBy: '',
+                deliveryStatus: '', deliveryAttempts: 0, deliveryErrorCode: null, createdAt: '',
+              } as StaffInvitation & { storeId?: string })),
+            })))
+          : this.invitations.list(0, 20).pipe(map((page) => ({ rows: page.content ?? [] })));
+        return source.pipe(
           catchError((error) => of({ error })),
         );
       }),
@@ -824,12 +838,15 @@ export class WorkingDirectoryPage {
   }
 
   /** Gửi lại (reissue, chỉ PENDING theo Backend) / thu hồi lời mời. */
-  changeInvitation(invitation: StaffInvitation, action: 'reissue' | 'revoke'): void {
+  changeInvitation(invitation: StaffInvitation & { storeId?: string }, action: 'reissue' | 'revoke'): void {
     if (this.inviteBusyId() || invitation.status !== 'PENDING') return;
     this.inviteBusyId.set(invitation.invitationId);
     this.inviteListError.set(null);
-    const request = action === 'reissue'
-      ? this.invitations.reissue(invitation) : this.invitations.revoke(invitation);
+    const request = invitation.storeId
+      ? this.invitations.changeStoreInvitation(
+          { id: invitation.invitationId, storeId: invitation.storeId, version: invitation.version } as never, action)
+      : action === 'reissue'
+        ? this.invitations.reissue(invitation) : this.invitations.revoke(invitation);
     request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         this.inviteBusyId.set(null);

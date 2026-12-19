@@ -459,11 +459,15 @@ public class BusinessRoleQueryApiImpl implements BusinessRoleQueryApi {
         // Capability của tổ chức đích: Merchant thuộc Group phải đã chọn và
         // còn hiệu lực; Merchant độc lập chưa có mô hình chọn capability nên
         // không suy diễn chặn tại đây.
-        if (branch.groupId() != null) {
+        if (branch.groupId() != null && !requiredCapabilities.isEmpty()) {
+            // Đọc thuần tập capability đã chọn, không dùng state(): state()
+            // khóa ghi Group (SELECT FOR UPDATE) nên vỡ trong transaction
+            // read-only của GET role-candidates (lỗi 500). Effective đòi
+            // Selected nên xét Selected là đủ cho cổng mời này.
+            var selected = capabilities.selectedCapabilities(branch.groupId());
             for (String capability : requiredCapabilities) {
-                var state = capabilities.state(branch.groupId(), branch.merchantId(), branch.storeId(),
-                        GroupCapabilityApi.Capability.valueOf(capability));
-                if (state == null || (!state.selected() && !state.effective())) {
+                if (selected == null
+                        || !selected.contains(GroupCapabilityApi.Capability.valueOf(capability))) {
                     throw roleNotAssignable(
                             "Tổ chức đích chưa bật chức năng tương ứng với quyền của role này.");
                 }

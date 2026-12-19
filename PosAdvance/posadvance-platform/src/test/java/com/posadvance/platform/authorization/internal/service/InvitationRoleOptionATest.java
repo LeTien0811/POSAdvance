@@ -125,9 +125,9 @@ class InvitationRoleOptionATest {
                 .status(RoleStatus.ACTIVE).build();
         when(permissions.findLinksForRole("role-1")).thenReturn(List.of(RolePermissionsAssignment.builder()
                 .roleId("role-1").permissionId("permission-1").permission(permission).active(true).build()));
-        when(capabilities.state(eq("group-1"), eq("merchant-1"), eq("store-b"), any()))
-                .thenReturn(new GroupCapabilityApi.CapabilityState(
-                        GroupCapabilityApi.Capability.SALES, false, false, false, false));
+        // Cổng mời đọc thuần capability đã chọn (không khóa ghi) để chạy
+        // được trong transaction read-only của GET role-candidates.
+        when(capabilities.selectedCapabilities("group-1")).thenReturn(java.util.Set.of());
         var ex = assertThrows(BusinessException.class,
                 () -> queries.inspectInvitationRole(groupManager, "role-1", "STORE", "store-b"));
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());

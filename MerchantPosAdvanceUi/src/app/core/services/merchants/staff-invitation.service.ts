@@ -12,6 +12,9 @@ export interface StoreInvitationView {
   version: number;
   responseSupported?: boolean;
   declineSupported?: boolean;
+  email?: string;
+  firstName?: string;
+  lastName?: string;
 }
 
 export interface ApprovalRow {

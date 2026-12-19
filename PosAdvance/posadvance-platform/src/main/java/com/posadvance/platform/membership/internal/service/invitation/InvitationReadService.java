@@ -12,6 +12,7 @@ import com.posadvance.platform.membership.internal.repository.invitation.StaffIn
 import com.posadvance.platform.membership.internal.repository.invitation.StoreInvitationRepository;
 import com.posadvance.platform.merchant.api.merchant.MerchantQueryApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantStoreAssignmentApi;
+import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -36,11 +37,12 @@ public class InvitationReadService {
     private final WorkspaceAccessApi workspaces;
     private final MerchantStoreAssignmentApi bindings;
     private final InvitationRecipientEligibilityPolicy eligibility;
+    private final OrganizationBranchApi branches;
 
     public record StoreInvitationResponse(String id, String storeId, String merchantId, String status,
             Instant expiresAt, String acceptedMembershipId, Long version, boolean responseSupported,
             boolean declineSupported, LocalDate workingStart, LocalDate workingEnd, String timeZoneId,
-            String phone) {
+            String phone, String email, String firstName, String lastName) {
     }
 
     private BusinessException invalidInvitation() {
@@ -90,7 +92,8 @@ public class InvitationReadService {
         return new StoreInvitationResponse(invitation.getInvitationId(), invitation.getStoreId(), merchantId,
                 invitation.getStatus(), invitation.getExpiresAt(), invitation.getCanonicalRecipientId(),
                 invitation.getVersion(), responseSupported, true, invitation.getWorkingStart(), invitation.getWorkingEnd(),
-                invitation.getWorkingTimeZone(), invitation.getPhone());
+                invitation.getWorkingTimeZone(), invitation.getPhone(), invitation.getEmail(),
+                invitation.getFirstName(), invitation.getLastName());
     }
 
     /**
@@ -99,9 +102,20 @@ public class InvitationReadService {
      */
     public Page<StaffInvitationResponse> listStaff(Pageable pageable) {
         var actor = actors.current();
-        if (actor == null || actor.merchantId() == null
+        if (actor == null
                 || !List.of("GROUP", "MERCHANT", "BUSINESS").contains(actor.membershipScope())) {
             throw new BusinessException("INVITATION_SCOPE_DENIED", HttpStatus.FORBIDDEN);
+        }
+        // Context GROUP: actor không neo Merchant nào (merchantId null) nên
+        // liệt kê lời mời của mọi Merchant trong Group thay vì 403.
+        if (actor.merchantId() == null) {
+            if (!"GROUP".equals(actor.membershipScope()) || actor.groupId() == null) {
+                throw new BusinessException("INVITATION_SCOPE_DENIED", HttpStatus.FORBIDDEN);
+            }
+            List<String> merchantIds = branches.findActiveMerchantIdsInGroup(actor.groupId());
+            if (merchantIds == null || merchantIds.isEmpty()) return Page.empty(pageable);
+            return staffInvitations.findByMerchantIdIn(merchantIds, pageable)
+                    .map(invitation -> staffResponse(invitation));
         }
         workspaces.requireMerchant(actor, actor.merchantId(), true);
         String merchantName = merchants.findById(actor.merchantId())

@@ -90,4 +90,27 @@ final class ProductCatalogPolicy {
     private static Sort defaultSort() {
         return Sort.by("name").ascending().and(Sort.by("productId"));
     }
+
+    /**
+     * Phân trang cho native query catalog: Sort của Pageable KHÔNG được
+     * truyền xuống repository, vì Spring Data append tên thuộc tính
+     * Java vào ORDER BY của native SQL (vd {@code p.productId}) và
+     * PostgreSQL báo cột không tồn tại (UAT 2026-12-20, ma trận giá
+     * 500). Trường/chiều sắp xếp đầu tiên đã qua allowlist ở
+     * {@link #normalizePageable} được tách thành tham số tường minh
+     * để SQL tự map sang cột thật (product_id, mpa.sku, barcode của
+     * dòng quy đổi base, base_uom_code, created_at...), kèm tie-break
+     * p.product_id trong SQL. Pageable trả về không còn Sort.
+     */
+    record NativePageable(Pageable pageable, String sortField, String sortDirection) {
+    }
+
+    static NativePageable normalizeNativePageable(Pageable pageable) {
+        Pageable normalized = normalizePageable(pageable);
+        Sort.Order first = normalized.getSort().iterator().next();
+        return new NativePageable(
+                PageRequest.of(normalized.getPageNumber(), normalized.getPageSize()),
+                first.getProperty(),
+                first.getDirection().name());
+    }
 }

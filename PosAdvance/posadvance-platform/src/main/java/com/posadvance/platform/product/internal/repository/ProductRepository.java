@@ -70,46 +70,28 @@ public interface ProductRepository extends JpaRepository<Product, String>, JpaSp
             @Param("businessActivityCode") String businessActivityCode,
             Pageable pageable);
 
-    @Query(value = """
-            select p.* from product_schema.products p
-            left join product_schema.merchant_product_assignment mpa
-                on mpa.product_id = p.product_id
-            where (cast(:status as varchar) is null or p.status = cast(:status as varchar))
-              and (cast(:keyword as varchar) is null
-                   or lower(p.name) like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'
-                   or lower(coalesce(mpa.sku, '')) like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'
-                   or exists (select 1 from product_schema.product_unit_conversions c
-                              where c.product_id = p.product_id and c.is_base
-                                and lower(coalesce(c.barcode, ''))
-                                    like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'))
-            """,
-            countQuery = """
-            select count(*) from product_schema.products p
-            left join product_schema.merchant_product_assignment mpa
-                on mpa.product_id = p.product_id
-            where (cast(:status as varchar) is null or p.status = cast(:status as varchar))
-              and (cast(:keyword as varchar) is null
-                   or lower(p.name) like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'
-                   or lower(coalesce(mpa.sku, '')) like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'
-                   or exists (select 1 from product_schema.product_unit_conversions c
-                              where c.product_id = p.product_id and c.is_base
-                                and lower(coalesce(c.barcode, ''))
-                                    like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'))
-            """, nativeQuery = true)
-    Page<Product> searchProducts(
-            @Param("keyword") String keyword,
-            @Param("status") String status,
-            Pageable pageable);
-
     /**
      * Tenant-scoped catalog search. Ownership la MerchantProductAssignment,
      * loc trong query truoc count/page; Category qua assignment canonical.
      * Keyword phai duoc caller escape LIKE truoc.
+     *
+     * <p>Sap xep tuong minh trong SQL theo sortField/sortDirection da
+     * qua allowlist o ProductCatalogPolicy: Pageable truyen vao phai
+     * khong chua Sort, neu khong Spring Data append ten thuoc tinh
+     * Java (p.productId) vao ORDER BY native va PostgreSQL bao cot
+     * khong ton tai (UAT ma tran gia 2026-12-20). Map truong -> cot
+     * that: productId -> p.product_id, sku -> mpa.sku, barcode ->
+     * barcode dong quy doi base cua dung Chuoi, unitCode ->
+     * p.base_uom_code, createdAt/updatedAt -> p.created_at/updated_at;
+     * tie-break cuoi p.product_id de phan trang on dinh.
      */
     @Query(value = """
             select p.* from product_schema.products p
             join product_schema.merchant_product_assignment mpa
                 on mpa.product_id = p.product_id and mpa.merchant_id = :merchantId
+            left join product_schema.product_unit_conversions base_c
+                on base_c.merchant_id = mpa.merchant_id
+               and base_c.product_id = p.product_id and base_c.is_base
             where p.initial_product = false
               and (cast(:status as varchar) is null or p.status = cast(:status as varchar))
               and (cast(:categoryId as varchar) is null or exists (
@@ -123,6 +105,24 @@ public interface ProductRepository extends JpaRepository<Product, String>, JpaSp
                               where c.product_id = p.product_id and c.is_base
                                 and lower(coalesce(c.barcode, ''))
                                     like lower(concat('%', cast(:keyword as varchar), '%')) escape '\\'))
+            order by
+              case when cast(:sortField as varchar) = 'name' and cast(:sortDirection as varchar) = 'DESC' then p.name end desc nulls last,
+              case when cast(:sortField as varchar) = 'name' and cast(:sortDirection as varchar) <> 'DESC' then p.name end asc nulls last,
+              case when cast(:sortField as varchar) = 'sku' and cast(:sortDirection as varchar) = 'DESC' then mpa.sku end desc nulls last,
+              case when cast(:sortField as varchar) = 'sku' and cast(:sortDirection as varchar) <> 'DESC' then mpa.sku end asc nulls last,
+              case when cast(:sortField as varchar) = 'barcode' and cast(:sortDirection as varchar) = 'DESC' then base_c.barcode end desc nulls last,
+              case when cast(:sortField as varchar) = 'barcode' and cast(:sortDirection as varchar) <> 'DESC' then base_c.barcode end asc nulls last,
+              case when cast(:sortField as varchar) = 'status' and cast(:sortDirection as varchar) = 'DESC' then p.status end desc nulls last,
+              case when cast(:sortField as varchar) = 'status' and cast(:sortDirection as varchar) <> 'DESC' then p.status end asc nulls last,
+              case when cast(:sortField as varchar) = 'unitCode' and cast(:sortDirection as varchar) = 'DESC' then p.base_uom_code end desc nulls last,
+              case when cast(:sortField as varchar) = 'unitCode' and cast(:sortDirection as varchar) <> 'DESC' then p.base_uom_code end asc nulls last,
+              case when cast(:sortField as varchar) = 'createdAt' and cast(:sortDirection as varchar) = 'DESC' then p.created_at end desc nulls last,
+              case when cast(:sortField as varchar) = 'createdAt' and cast(:sortDirection as varchar) <> 'DESC' then p.created_at end asc nulls last,
+              case when cast(:sortField as varchar) = 'updatedAt' and cast(:sortDirection as varchar) = 'DESC' then p.updated_at end desc nulls last,
+              case when cast(:sortField as varchar) = 'updatedAt' and cast(:sortDirection as varchar) <> 'DESC' then p.updated_at end asc nulls last,
+              case when cast(:sortField as varchar) = 'productId' and cast(:sortDirection as varchar) = 'DESC' then p.product_id end desc nulls last,
+              case when cast(:sortField as varchar) = 'productId' and cast(:sortDirection as varchar) <> 'DESC' then p.product_id end asc nulls last,
+              p.product_id asc
             """,
             countQuery = """
             select count(*) from product_schema.products p
@@ -147,5 +147,7 @@ public interface ProductRepository extends JpaRepository<Product, String>, JpaSp
             @Param("categoryId") String categoryId,
             @Param("keyword") String keyword,
             @Param("status") String status,
+            @Param("sortField") String sortField,
+            @Param("sortDirection") String sortDirection,
             Pageable pageable);
 }

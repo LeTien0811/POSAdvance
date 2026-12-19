@@ -45,19 +45,27 @@ class ProductQueryApiImplTest {
                 null, null, "issuer", "ACTIVE", null, null, "group-1", "working-1", "role-1");
     }
 
-    private Pageable captureSearch(String keyword, String status, Pageable pageable,
+    private record CapturedSearch(Pageable pageable, String sortField, String sortDirection) {
+    }
+
+    private CapturedSearch captureSearch(String keyword, String status, Pageable pageable,
                                    ArgumentCaptor<String> keywordCaptor,
                                    ArgumentCaptor<String> statusCaptor) {
         when(actors.current()).thenReturn(actor("merchant-1"));
-        when(repository.searchProductsForMerchant(any(), any(), any(), any(), any()))
+        when(repository.searchProductsForMerchant(any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new PageImpl<>(List.of()));
         service.search(keyword, status, pageable);
         ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
         ArgumentCaptor<String> merchantCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> sortFieldCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> sortDirectionCaptor = ArgumentCaptor.forClass(String.class);
         verify(repository).searchProductsForMerchant(merchantCaptor.capture(), any(),
-                keywordCaptor.capture(), statusCaptor.capture(), pageableCaptor.capture());
+                keywordCaptor.capture(), statusCaptor.capture(),
+                sortFieldCaptor.capture(), sortDirectionCaptor.capture(),
+                pageableCaptor.capture());
         assertEquals("merchant-1", merchantCaptor.getValue());
-        return pageableCaptor.getValue();
+        return new CapturedSearch(pageableCaptor.getValue(),
+                sortFieldCaptor.getValue(), sortDirectionCaptor.getValue());
     }
 
     @Test
@@ -114,30 +122,35 @@ class ProductQueryApiImplTest {
     void unsortedPageableGetsDeterministicDefaultSortAndSizeCap() {
         ArgumentCaptor<String> keyword = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> status = ArgumentCaptor.forClass(String.class);
-        Pageable effective = captureSearch(null, null, PageRequest.of(2, 500), keyword, status);
-        assertEquals(2, effective.getPageNumber());
-        assertEquals(100, effective.getPageSize());
-        List<String> properties = effective.getSort().stream().map(Sort.Order::getProperty).toList();
-        assertEquals(List.of("name", "productId"), properties);
+        CapturedSearch captured = captureSearch(null, null, PageRequest.of(2, 500), keyword, status);
+        assertEquals(2, captured.pageable().getPageNumber());
+        assertEquals(100, captured.pageable().getPageSize());
+        // Sort tường minh cho native SQL (tie-break p.product_id trong
+        // SQL); Pageable không còn Sort để tránh p.productId (UAT 500).
+        assertEquals("name", captured.sortField());
+        assertEquals("ASC", captured.sortDirection());
+        assertTrue(captured.pageable().getSort().isUnsorted());
     }
 
     @Test
-    void callerSortIsKeptWithProductIdTieBreak() {
+    void callerSortIsKeptAsExplicitNativeSort() {
         ArgumentCaptor<String> keyword = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> status = ArgumentCaptor.forClass(String.class);
-        Pageable effective = captureSearch(null, null,
+        CapturedSearch captured = captureSearch(null, null,
                 PageRequest.of(0, 20, Sort.by("createdAt").descending()), keyword, status);
-        List<String> properties = effective.getSort().stream().map(Sort.Order::getProperty).toList();
-        assertEquals(List.of("createdAt", "productId"), properties);
+        assertEquals("createdAt", captured.sortField());
+        assertEquals("DESC", captured.sortDirection());
+        assertTrue(captured.pageable().getSort().isUnsorted());
     }
 
     @Test
     void nullPageableFallsBackToFirstPage() {
         ArgumentCaptor<String> keyword = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> status = ArgumentCaptor.forClass(String.class);
-        Pageable effective = captureSearch(null, null, null, keyword, status);
-        assertEquals(0, effective.getPageNumber());
-        assertEquals(20, effective.getPageSize());
-        assertTrue(effective.getSort().isSorted());
+        CapturedSearch captured = captureSearch(null, null, null, keyword, status);
+        assertEquals(0, captured.pageable().getPageNumber());
+        assertEquals(20, captured.pageable().getPageSize());
+        assertEquals("name", captured.sortField());
+        assertEquals("ASC", captured.sortDirection());
     }
 }

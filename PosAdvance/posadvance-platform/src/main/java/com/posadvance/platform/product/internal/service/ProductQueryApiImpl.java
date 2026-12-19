@@ -39,12 +39,16 @@ public class ProductQueryApiImpl implements ProductQueryApi {
     @Override
     public Page<ProductSummaryResponse> search(String keyword, String status, Pageable pageable) {
         CurrentActorContext actor = requireMerchantActor();
+        ProductCatalogPolicy.NativePageable nativePageable =
+                ProductCatalogPolicy.normalizeNativePageable(pageable);
         return productRepository.searchProductsForMerchant(
                         actor.merchantId(),
                         null,
                         ProductCatalogPolicy.normalizeKeyword(keyword),
                         ProductCatalogPolicy.normalizeStatusFilter(status),
-                        ProductCatalogPolicy.normalizePageable(pageable))
+                        nativePageable.sortField(),
+                        nativePageable.sortDirection(),
+                        nativePageable.pageable())
                 .map(p -> toSummaryResponse(p, actor.merchantId()));
     }
 

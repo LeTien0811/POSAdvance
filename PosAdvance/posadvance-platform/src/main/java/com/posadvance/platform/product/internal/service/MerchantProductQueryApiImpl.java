@@ -239,12 +239,16 @@ public class MerchantProductQueryApiImpl implements MerchantProductQueryApi {
         if (normalizedCategoryId != null) {
             categoryQueryApi.validateCategoryAccess(normalizedCategoryId, merchantId.trim());
         }
+        ProductCatalogPolicy.NativePageable nativePageable =
+                ProductCatalogPolicy.normalizeNativePageable(pageable);
         Page<Product> page = productRepository.searchProductsForMerchant(
                 merchantId.trim(),
                 normalizedCategoryId,
                 ProductCatalogPolicy.normalizeKeyword(keyword),
                 ProductCatalogPolicy.normalizeStatusFilter(status),
-                ProductCatalogPolicy.normalizePageable(pageable));
+                nativePageable.sortField(),
+                nativePageable.sortDirection(),
+                nativePageable.pageable());
         Map<String, ProductSummaryDto> summaries = toSummaryDtos(merchantId.trim(), page.getContent());
         return page.map(product -> Optional.ofNullable(summaries.get(product.getProductId()))
                 .orElseThrow(() -> new BusinessException(

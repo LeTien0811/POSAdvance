@@ -55,7 +55,7 @@ class MerchantProductQueryApiImplTest {
     @Test
     void pricingSearchFiltersByMerchantAndCategoryWithEscapedKeyword() {
         when(actors.current()).thenReturn(actor("merchant-1"));
-        when(products.searchProductsForMerchant(any(), any(), any(), any(), any()))
+        when(products.searchProductsForMerchant(any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new PageImpl<>(List.of()));
 
         service.searchProductsForPricing("merchant-1", "store-1", "STORE_SPECIFIC",
@@ -65,11 +65,20 @@ class MerchantProductQueryApiImplTest {
         ArgumentCaptor<String> keyword = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> status = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        ArgumentCaptor<String> sortField = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> sortDirection = ArgumentCaptor.forClass(String.class);
         verify(products).searchProductsForMerchant(eq("merchant-1"), eq("cat-1"),
-                keyword.capture(), status.capture(), pageable.capture());
+                keyword.capture(), status.capture(),
+                sortField.capture(), sortDirection.capture(), pageable.capture());
         assertEquals("50\\%\\_off", keyword.getValue());
         assertEquals("ACTIVE", status.getValue());
         assertEquals(100, pageable.getValue().getPageSize());
+        // Native query: sort tách thành tham số tường minh cho SQL map
+        // sang cột thật, Pageable không còn Sort để Spring Data không
+        // append p.productId vào ORDER BY (UAT ma trận giá 500).
+        assertEquals("name", sortField.getValue());
+        assertEquals("ASC", sortDirection.getValue());
+        assertTrue(pageable.getValue().getSort().isUnsorted());
     }
 
     @Test

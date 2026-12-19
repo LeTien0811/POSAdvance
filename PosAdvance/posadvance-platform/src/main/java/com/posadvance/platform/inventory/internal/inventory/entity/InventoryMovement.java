@@ -76,4 +76,12 @@ public class InventoryMovement {
 
     @Column(name = "reversal_of_movement_id", updatable = false)
     private String reversalOfMovementId;
+
+    // Snapshot don vi + lo Dot 6 (V5_149, 6A-1b): quantity_delta la delta co so co dau,
+    // transaction_quantity cung dau; lot_id NULL = khong theo lo/SERVICE.
+    @Column(name = "unit_code", length = 32, updatable = false) private String unitCode;
+    @Column(name = "transaction_quantity", precision = 19, scale = 4, updatable = false) private BigDecimal transactionQuantity;
+    @Column(name = "conversion_rate", precision = 19, scale = 6, updatable = false) private BigDecimal conversionRate;
+    @Column(name = "base_unit_code", length = 32, updatable = false) private String baseUnitCode;
+    @Column(name = "lot_id", length = 255, updatable = false) private String lotId;
 }

@@ -43,4 +43,11 @@ public class StockIssueItem {
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
+
+    // Snapshot don vi Dot 6 (V5_149, 6A-1b): all-or-none, NULL = dong lich su.
+    @Column(name = "unit_code", length = 32) private String unitCode;
+    @Column(name = "conversion_rate", precision = 19, scale = 6) private BigDecimal conversionRate;
+    @Column(name = "base_unit_code", length = 32) private String baseUnitCode;
+    @Column(name = "base_quantity", precision = 19, scale = 4) private BigDecimal baseQuantity;
+    @Column(name = "lot_id", length = 255) private String lotId;
 }

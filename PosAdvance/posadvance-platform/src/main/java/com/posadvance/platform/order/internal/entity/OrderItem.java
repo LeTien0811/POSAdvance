@@ -270,4 +270,11 @@ public class OrderItem implements Persistable<UUID> {
             }
         }
     }
+
+    // Snapshot phan loai VAT dong Dot 6 (V5_149, 6A-1b): lop phan loai Product,
+    // vat_rate hien huu la rateFraction cua Tax Core. NULL = don cu.
+    @Column(name = "vat_classification_code", length = 32, updatable = false) private String vatClassificationCode;
+    @Column(name = "vat_tax_treatment", length = 16, updatable = false) private String vatTaxTreatment;
+    @Column(name = "vat_rate_percent", precision = 5, scale = 2, updatable = false) private BigDecimal vatRatePercent;
+    @Column(name = "vat_einvoice_tax_code", length = 32, updatable = false) private String vatEinvoiceTaxCode;
 }

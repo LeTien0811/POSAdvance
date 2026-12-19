@@ -49,4 +49,10 @@ public class StockTakeAdjustmentItem {
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
+
+    // Snapshot don vi + lo Dot 6 (V5_149, 6A-1b): ba cot quantity hien huu la so co so.
+    @Column(name = "unit_code", length = 32) private String unitCode;
+    @Column(name = "conversion_rate", precision = 19, scale = 6) private BigDecimal conversionRate;
+    @Column(name = "base_unit_code", length = 32) private String baseUnitCode;
+    @Column(name = "lot_id", length = 255) private String lotId;
 }

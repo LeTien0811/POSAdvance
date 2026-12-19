@@ -23,7 +23,10 @@ import { PosProduct, PosSellingUnit, PosService } from '../../../../../../core/s
 import { StoreContextService } from '../../../../../../core/services/merchants/store-context.service';
 import { AppModalComponent } from '../../../../../../shared/components/app-modal/app-modal.component';
 import { OrderReceiptComponent } from '../../components/order-receipt/order-receipt.component';
-import { OrderResponse } from '../../../../../../shared/interfaces/order.interface';
+import {
+  OrderItemResponse, OrderResponse, PosPromotionDisplay,
+  posPromotionDisplay,
+} from '../../../../../../shared/interfaces/order.interface';
 import { CustomersService, CustomerView } from '../../../../../../core/services/customers/customers.service';
 import { PosCashAccount, MoneyService } from '../../../../../../core/services/finance/money.service';
 
@@ -537,6 +540,16 @@ export class OrderCreatePage {
   cartConversion(item: PosCartItem): number {
     return this.pricedSellingUnits(item.product).find(unit => unit.unitCode === item.sellingUnitCode)
       ?.conversionFactor ?? 1;
+  }
+  /**
+   * Khuyến mãi đã chốt của một dòng đơn (snapshot checkout/frozen,
+   * Đợt 5): giá gốc/giảm/giá sau/tên chương trình đúng đơn vị đã
+   * quét, cờ chạm trần pháp lý 50%. Không đánh giá lại chương trình
+   * sống nên đơn cũ giữ nguyên snapshot; giỏ chưa tạo đơn chưa có
+   * số giảm vì Backend chốt khi tạo đơn theo đúng đơn vị bán.
+   */
+  promotionDisplay(item: OrderItemResponse): PosPromotionDisplay | null {
+    return posPromotionDisplay(item);
   }
   selectCartUnit(id: string, unitCode: string): void {
     if (this.locked()) return;

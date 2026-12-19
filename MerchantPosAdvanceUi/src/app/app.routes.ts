@@ -206,6 +206,17 @@ export const routes: Routes = [
               ),
           },
           {
+            // Chương trình khuyến mãi đa đơn vị Đợt 5 Commit 3: ba
+            // ngữ cảnh Hệ Thống/Chuỗi/Điểm Kinh Doanh, guard quyền
+            // theo policy điều hướng khớp PROMOTION_MANAGE/READ/
+            // CATALOG Backend 2b.
+            path: 'promotions',
+            loadChildren: () =>
+              import('./features/dashboard/pages/products/pages/promotion-list/promotion-list.routes').then(
+                (m) => m.promotionListRoutes,
+              ),
+          },
+          {
             path: 'import-reports',
             component: ImportReportsPage,
           },

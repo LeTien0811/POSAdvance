@@ -312,6 +312,44 @@
           </div>
         </div>
 
+        @if (current.items?.length) {
+          <div class="mt-3 space-y-1.5" aria-label="Khuyến mãi đã áp trên đơn">
+            @for (item of current.items ?? []; track item.id) {
+              @if (promotionDisplay(item); as promo) {
+                <div class="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900">
+                  <p class="font-semibold">
+                    {{ item.productName }} · {{ promo.name }}
+                    (đơn vị {{ promo.unitCode }})
+                  </p>
+                  <p>
+                    Giá gốc:
+                    {{ promo.baseUnitPrice !== null
+                      ? (promo.baseUnitPrice | currency:'VND':'symbol':'1.0-0')
+                      : 'Chưa lưu' }}
+                    · Giảm:
+                    {{ promo.discountTotal !== null
+                      ? '-' + (promo.discountTotal | currency:'VND':'symbol':'1.0-0')
+                      : 'Đã phản ánh trong tiền hàng' }}
+                    · Giá sau giảm:
+                    {{ promo.unitPriceAfter !== null
+                      ? (promo.unitPriceAfter | currency:'VND':'symbol':'1.0-0')
+                      : 'Chưa lưu' }}
+                    / {{ promo.unitCode }}
+                  </p>
+                  @if (promo.cappedByLegalLimit) {
+                    <p>
+                      Mức giảm đã được giới hạn ở trần pháp lý 50% giá hiệu lực.
+                    </p>
+                  }
+                  @if (promo.concentratedProgram) {
+                    <p>Chương trình khuyến mãi tập trung.</p>
+                  }
+                </div>
+              }
+            }
+          </div>
+        }
+
         @if (current.status === 'CANCELLED') {
           <div class="mt-3 p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-900 flex items-center gap-2">
             <i class="pi pi-times-circle text-rose-600 text-sm"></i>
@@ -684,7 +722,9 @@
             </span>
           </div>
           <p class="text-[11px] text-greyScale-400 leading-tight">
-            Tổng tạm tính từ giá hiển thị. Số tiền cần thu được backend xác nhận trên đơn hàng.
+            Tổng tạm tính từ giá hiển thị, chưa gồm khuyến mãi. Khuyến mãi (nếu có)
+            được hệ thống chốt theo đúng đơn vị bán khi tạo đơn và hiện trên đơn
+            hàng; số tiền cần thu được backend xác nhận trên đơn hàng.
           </p>
         </div>
 

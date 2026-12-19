@@ -370,6 +370,24 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
         },
         keywords: 'gia ban bang gia khuyen mai voucher discount gia ban le',
       },
+      {
+        id: 'product-promotions',
+        label: 'Khuyến mãi',
+        icon: 'heroReceiptPercentMini',
+        route: '/dashboard/products/promotions',
+        access: {
+          contexts: CONTEXTS.ALL,
+          // Khớp mã quyền đọc Backend 2b: PROMOTION_MANAGE/
+          // PROMOTION_READ song song legacy PROMOTION_CATALOG.
+          // Hệ Thống/Điểm chỉ đọc, Chuỗi Kinh Doanh quản trị.
+          anyOf: [
+            P.PRICING.PROMOTION_MANAGE,
+            P.PRICING.PROMOTION_READ,
+            P.PRICING.PROMOTION_CATALOG,
+          ],
+        },
+        keywords: 'khuyen mai giam gia chuong trinh promotion discount voucher',
+      },
     ],
   },
 

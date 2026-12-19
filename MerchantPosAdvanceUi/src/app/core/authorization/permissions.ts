@@ -104,6 +104,11 @@ export const PERMISSIONS = {
     // Đợt 5 Commit 1 (V5_147): cặp chuẩn song song legacy PROMOTION_*.
     PROMOTION_READ: 'PROMOTION_READ',
     PROMOTION_MANAGE: 'PROMOTION_MANAGE',
+    // Đợt 5 Commit 2b/3: legacy ghi song song MANAGE, khớp
+    // @RequirePermission tạo/sửa-publish-cancel-clone/xóa nháp.
+    PROMOTION_CREATE: 'PROMOTION_CREATE',
+    PROMOTION_UPDATE: 'PROMOTION_UPDATE',
+    PROMOTION_DELETE: 'PROMOTION_DELETE',
     TAX_CONFIGURATION: 'PRICE_TAX_CONFIGURATION',
   },
   INVENTORY: {

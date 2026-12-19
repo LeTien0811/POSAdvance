@@ -1,0 +1,577 @@
+<header class="heading">
+  <div>
+    <p class="eyebrow">SẢN PHẨM / KHUYẾN MÃI</p>
+    <h1>Chương trình khuyến mãi</h1>
+    <p class="muted">
+      Khuyến mãi theo từng cặp sản phẩm và đơn vị bán tường minh, không
+      cộng dồn: khi nhiều chương trình cùng khớp, hệ thống chọn giá tốt
+      nhất cho khách hoặc chương trình có độ ưu tiên cao. Giảm thông
+      thường tối đa 50% theo trần pháp lý; ngoại lệ là chương trình
+      khuyến mãi tập trung kèm căn cứ pháp lý.
+    </p>
+  </div>
+  <div class="actions">
+    <button class="btn-md btn-secondary" type="button" (click)="load()"
+      [disabled]="loading()">Làm mới</button>
+    @if (canCreate()) {
+      <button class="btn-md btn-primary" type="button" (click)="openCreate()"
+        [disabled]="saving()">Tạo chương trình</button>
+    }
+  </div>
+</header>
+
+<section class="pos-card">
+  @if (isGroup()) {
+    <div class="notice" role="status">
+      Bạn đang ở Hệ Thống Kinh Doanh nên chỉ xem được chương trình
+      khuyến mãi. Muốn tạo, sửa, xuất bản hoặc hủy chương trình, hãy
+      chuyển sang Chuỗi Kinh Doanh con tương ứng.
+    </div>
+    <div class="toolbar">
+      <label class="child-filter">
+        Chuỗi Kinh Doanh con
+        <select [ngModel]="childMerchantId()"
+          (ngModelChange)="selectChildMerchant($event)"
+          [disabled]="childLoading()"
+          aria-label="Lọc theo Chuỗi Kinh Doanh con">
+          <option value="">Chưa chọn Chuỗi Kinh Doanh con</option>
+          @for (child of childMerchants(); track child.id) {
+            <option [value]="child.id">{{ child.name }}</option>
+          }
+        </select>
+      </label>
+      @if (childLoading()) {
+        <span class="muted">Đang tải Chuỗi Kinh Doanh con…</span>
+      }
+      @if (childError()) {
+        <span class="error-text" role="alert">{{ childError() }}</span>
+        <button class="btn-sm btn-secondary" type="button"
+          (click)="retryChildMerchants()">Thử lại</button>
+      }
+    </div>
+  }
+  @if (isStore()) {
+    <div class="notice" role="status">
+      Bạn đang ở Điểm Kinh Doanh nên chỉ xem chương trình khuyến mãi áp
+      cho chính điểm này. Việc tạo và quản trị chương trình thực hiện ở
+      Chuỗi Kinh Doanh.
+    </div>
+  }
+
+  <div class="toolbar">
+    <form class="search" (ngSubmit)="submitSearch()">
+      <input aria-label="Tìm kiếm chương trình khuyến mãi"
+        placeholder="Tìm tên chương trình"
+        [(ngModel)]="searchText" name="search">
+      <button class="btn-md btn-primary" type="submit"
+        [disabled]="loading()">Tìm kiếm</button>
+    </form>
+    <div class="filters">
+      <label>
+        Trạng thái
+        <select [ngModel]="statusFilter()"
+          (ngModelChange)="selectStatus($event)"
+          aria-label="Lọc theo trạng thái chương trình">
+          <option value="">Tất cả trạng thái</option>
+          <option value="DRAFT">Bản nháp</option>
+          <option value="PUBLISHED">Đang xuất bản</option>
+          <option value="CANCELLED">Đã hủy</option>
+        </select>
+      </label>
+      <label>
+        Phạm vi
+        <select [ngModel]="scopeFilter()"
+          (ngModelChange)="selectScope($event)"
+          aria-label="Lọc theo phạm vi chương trình">
+          <option value="">Tất cả phạm vi</option>
+          <option value="MERCHANT">Toàn Chuỗi Kinh Doanh</option>
+          <option value="STORE">Điểm Kinh Doanh đã chọn</option>
+        </select>
+      </label>
+      @if (!isStore()) {
+        <label>
+          Điểm Kinh Doanh
+          <select [ngModel]="storeFilterId()"
+            (ngModelChange)="selectStoreFilter($event)"
+            aria-label="Lọc theo Điểm Kinh Doanh áp dụng">
+            <option value="">Tất cả Điểm Kinh Doanh</option>
+            @for (store of storeOptions(); track store.id) {
+              <option [value]="store.id">{{ store.name }}</option>
+            }
+          </select>
+        </label>
+      }
+      <label>
+        Hiệu lực từ
+        <input type="datetime-local" [(ngModel)]="fromDate" name="fromDate"
+          (ngModelChange)="applyTimeFilter()"
+          aria-label="Lọc chương trình hiệu lực từ">
+      </label>
+      <label>
+        Hiệu lực đến
+        <input type="datetime-local" [(ngModel)]="toDate" name="toDate"
+          (ngModelChange)="applyTimeFilter()"
+          aria-label="Lọc chương trình hiệu lực đến">
+      </label>
+    </div>
+  </div>
+
+  @if (error()) { <div class="notice error" role="alert">{{ error() }}</div> }
+  @if (notice()) { <div class="notice" role="status">{{ notice() }}</div> }
+
+  @if (needsChildMerchant()) {
+    <div class="notice" role="status">
+      Hãy chọn một Chuỗi Kinh Doanh con ở trên để xem chương trình
+      khuyến mãi của chuỗi đó. Hệ thống không tự chọn doanh nghiệp đầu
+      tiên để tránh hiểu nhầm số liệu.
+    </div>
+  } @else {
+    <p class="muted">
+      {{ loading() ? 'Đang tải từ Backend'
+        : (loaded() ? total() + ' chương trình khuyến mãi'
+          : 'Chưa xác minh dữ liệu') }}
+    </p>
+    <p-table [value]="rows()" [lazy]="true" (onLazyLoad)="onLazyLoad($event)"
+      [paginator]="true" [rows]="size()" [first]="page() * size()"
+      [totalRecords]="total()" [rowsPerPageOptions]="[10, 20, 50]"
+      [rowHover]="true" [scrollable]="true" [loading]="loading()"
+      [tableStyle]="{ 'min-width': '72rem' }">
+      <ng-template pTemplate="header"><tr>
+        <th>Chương trình</th><th>Phạm vi</th><th>Phương thức</th>
+        <th>Hiệu lực</th><th>Trạng thái</th><th>Ngân sách đã dùng</th>
+        <th>Thao tác</th>
+      </tr></ng-template>
+      <ng-template pTemplate="body" let-row><tr>
+        <td>
+          <span class="subject">{{ row.name }}</span>
+          @if (row.description) {
+            <span class="description">{{ row.description }}</span>
+          }
+          <span class="description">{{ policyLabel(row.conflictPolicy) }}</span>
+          @if (row.concentratedProgram) {
+            <span class="description">
+              Chương trình khuyến mãi tập trung
+              @if (row.legalReference) { · {{ row.legalReference }} }
+            </span>
+          }
+          @if (row.disabledReason && canWriteContext()) {
+            <span class="description">{{ row.disabledReason }}</span>
+          }
+        </td>
+        <td>{{ scopeSummary(row) }}</td>
+        <td>{{ methodsSummary(row) }}</td>
+        <td>
+          <span class="description">{{ formatDateTime(row.startsAt) }}</span>
+          <span class="description">đến {{ formatDateTime(row.endsAt) }}</span>
+        </td>
+        <td>
+          <span class="pos-status-text"
+            [class.pos-status-text--active]="row.status === 'PUBLISHED'"
+            [class.pos-status-text--inactive]="row.status !== 'PUBLISHED'">
+            {{ statusLabel(row.status) }}
+          </span>
+        </td>
+        <td>{{ budgetLabel(row) }}</td>
+        <td>
+          <div class="actions">
+            <button class="btn-sm btn-secondary" type="button"
+              (click)="openDetail(row)">Chi tiết</button>
+            @if (canUpdate() && row.status === 'DRAFT') {
+              <button class="btn-sm btn-secondary" type="button"
+                (click)="openEdit(row)"
+                [disabled]="!row.editable || saving()"
+                [title]="disabledReasonFor(row, 'editable')">
+                Sửa nháp
+              </button>
+            }
+            @if (canUpdate()) {
+              <button class="btn-sm btn-primary" type="button"
+                (click)="openAction(row, 'publish')"
+                [disabled]="!row.publishable || saving()"
+                [title]="disabledReasonFor(row, 'publishable')">
+                Xuất bản
+              </button>
+              <button class="btn-sm btn-secondary" type="button"
+                (click)="openAction(row, 'cancel')"
+                [disabled]="!row.cancellable || saving()"
+                [title]="disabledReasonFor(row, 'cancellable')">
+                Hủy
+              </button>
+              <button class="btn-sm btn-secondary" type="button"
+                (click)="openAction(row, 'clone')"
+                [disabled]="!row.cloneable || saving()"
+                [title]="disabledReasonFor(row, 'cloneable')">
+                Nhân bản
+              </button>
+            }
+            @if (canDelete() && row.status === 'DRAFT') {
+              <button class="btn-sm btn-secondary" type="button"
+                (click)="openAction(row, 'delete')"
+                [disabled]="!row.deletable || saving()"
+                [title]="disabledReasonFor(row, 'deletable')">
+                Xóa nháp
+              </button>
+            }
+          </div>
+        </td>
+      </tr></ng-template>
+      <ng-template pTemplate="emptymessage"><tr>
+        <td colspan="7" class="muted">
+          Không có chương trình khuyến mãi nào khớp bộ lọc hiện tại.
+        </td>
+      </tr></ng-template>
+    </p-table>
+  }
+</section>
+
+<p-dialog [visible]="editorOpen()" (visibleChange)="$event || closeEditor()"
+  [modal]="true" [draggable]="false" [resizable]="false"
+  [style]="{ width: 'min(46rem, 96vw)' }"
+  [header]="editing() ? 'Sửa bản nháp khuyến mãi' : 'Tạo chương trình khuyến mãi'">
+  <div class="editor">
+    <label>
+      Tên chương trình
+      <input [(ngModel)]="formName" name="formName"
+        placeholder="Ví dụ: Giảm giá nước ngọt cuối tuần">
+    </label>
+    <label>
+      Mô tả (tùy chọn)
+      <textarea [(ngModel)]="formDescription" name="formDescription"
+        rows="2" placeholder="Ghi chú nội bộ về chương trình"></textarea>
+    </label>
+    <label>
+      Phạm vi áp dụng
+      <select [ngModel]="formScopeType"
+        (ngModelChange)="onFormScopeChange($event)" name="formScopeType">
+        <option value="MERCHANT">Toàn Chuỗi Kinh Doanh</option>
+        <option value="STORE">Điểm Kinh Doanh đã chọn</option>
+      </select>
+    </label>
+    @if (formScopeType === 'STORE') {
+      <div>
+        <p class="field-label">Điểm Kinh Doanh áp dụng</p>
+        <div class="option-list">
+          @for (store of storeOptions(); track store.id) {
+            <label class="option-row">
+              <input type="checkbox" [checked]="isFormStoreSelected(store.id)"
+                (change)="toggleFormStore(store.id, $any($event.target).checked)"
+                [attr.aria-label]="'Áp dụng tại ' + store.name">
+              {{ store.name }}
+            </label>
+          } @empty {
+            <span class="muted">Chưa có Điểm Kinh Doanh nào để chọn.</span>
+          }
+        </div>
+      </div>
+    }
+    <div class="grid-2">
+      <label>
+        Bắt đầu hiệu lực
+        <input type="datetime-local" [(ngModel)]="formStartsAt" name="formStartsAt">
+      </label>
+      <label>
+        Kết thúc hiệu lực
+        <input type="datetime-local" [(ngModel)]="formEndsAt" name="formEndsAt">
+        <span class="hint">
+          Khoảng nửa mở: hết đúng mốc kết thúc thì chương trình ngừng áp dụng.
+        </span>
+      </label>
+    </div>
+    <div class="grid-2">
+      <label>
+        Khi nhiều chương trình cùng khớp
+        <select [(ngModel)]="formConflictPolicy" name="formConflictPolicy">
+          <option value="BEST_PRICE">Giá tốt nhất cho khách (không cộng dồn)</option>
+          <option value="PRIORITY">Ưu tiên độ ưu tiên cao (không cộng dồn)</option>
+        </select>
+      </label>
+      <label>
+        Độ ưu tiên
+        <input type="number" step="1" [(ngModel)]="formPriority"
+          name="formPriority" inputmode="numeric">
+        <span class="hint">Số càng cao càng được ưu tiên khi chọn theo ưu tiên.</span>
+      </label>
+    </div>
+
+    <div>
+      <p class="field-label">Sản phẩm và đơn vị áp dụng</p>
+      @if (optionsLoading()) {
+        <p class="muted">Đang tải danh sách sản phẩm…</p>
+      }
+      @if (optionsError()) {
+        <p class="error-text" role="alert">
+          {{ optionsError() }}
+          <button class="btn-sm btn-secondary" type="button"
+            (click)="retryOptions()">Thử lại</button>
+        </p>
+      }
+      @for (item of formItems(); track $index) {
+        <div class="item-row">
+          <label>
+            Sản phẩm
+            <select [ngModel]="item.merchantProductId"
+              (ngModelChange)="onItemProductChange(item, $event)"
+              [name]="'itemProduct' + $index"
+              [attr.aria-label]="'Sản phẩm dòng ' + ($index + 1)">
+              <option value="">Chọn sản phẩm</option>
+              @for (product of productOptions(); track product.productId) {
+                <option [value]="product.productId">
+                  {{ product.name }}@if (product.sku) { · {{ product.sku }} }
+                </option>
+              }
+            </select>
+          </label>
+          <label>
+            Đơn vị bán
+            <select [(ngModel)]="item.unitCode" [name]="'itemUnit' + $index"
+              [disabled]="!item.merchantProductId || item.unitsLoading"
+              [attr.aria-label]="'Đơn vị bán dòng ' + ($index + 1)">
+              <option value="">Chọn đơn vị</option>
+              @for (unit of item.units; track unit.unitCode) {
+                <option [value]="unit.unitCode">{{ unit.label }}</option>
+              }
+            </select>
+            <span class="hint">
+              Khuyến mãi chỉ áp đúng đơn vị đã chọn, ví dụ Lon không áp Thùng.
+            </span>
+          </label>
+          <label>
+            Phương thức
+            <select [(ngModel)]="item.pricingMethod"
+              [name]="'itemMethod' + $index"
+              [attr.aria-label]="'Phương thức dòng ' + ($index + 1)">
+              <option value="PERCENT_OFF">Giảm theo phần trăm</option>
+              <option value="AMOUNT_OFF">Giảm theo số tiền</option>
+              <option value="FIXED_PRICE">Giá cố định sau giảm</option>
+            </select>
+          </label>
+          <label>
+            Giá trị
+            <input type="number" min="0" step="any" [(ngModel)]="item.value"
+              [name]="'itemValue' + $index" inputmode="decimal"
+              [placeholder]="item.pricingMethod === 'PERCENT_OFF'
+                ? 'Phần trăm giảm, tối đa 50 nếu không tập trung'
+                : 'Số tiền (VND)'">
+          </label>
+          <label>
+            Số lượng tối thiểu
+            <input type="number" min="0" step="any"
+              [(ngModel)]="item.minQuantity" [name]="'itemMinQty' + $index"
+              inputmode="decimal">
+          </label>
+          <button class="btn-sm btn-secondary" type="button"
+            (click)="removeFormItem($index)"
+            [attr.aria-label]="'Xóa dòng sản phẩm ' + ($index + 1)">
+            Xóa dòng
+          </button>
+          @if (item.unitsLoading) {
+            <span class="muted">Đang tải đơn vị của sản phẩm…</span>
+          }
+          @if (item.unitsError) {
+            <span class="error-text" role="alert">
+              {{ item.unitsError }}
+              <button class="btn-sm btn-secondary" type="button"
+                (click)="retryItemUnits(item)">Thử lại</button>
+            </span>
+          }
+        </div>
+      }
+      <button class="btn-sm btn-secondary" type="button" (click)="addFormItem()">
+        Thêm dòng sản phẩm
+      </button>
+    </div>
+
+    <label>
+      Ngân sách khuyến mãi tối đa (VND, tùy chọn)
+      <input type="number" min="0" step="any" [(ngModel)]="formBudgetAmount"
+        name="formBudgetAmount" inputmode="decimal"
+        placeholder="Để trống nếu không giới hạn">
+      <span class="hint">
+        Hết ngân sách thì chương trình ngừng giảm. Khi sửa, để trống là
+        giữ nguyên ngân sách hiện tại.
+      </span>
+    </label>
+    <label class="option-row">
+      <input type="checkbox" [(ngModel)]="formConcentrated"
+        name="formConcentrated">
+      Chương trình khuyến mãi tập trung (ngoại lệ trần giảm 50%)
+    </label>
+    @if (formConcentrated) {
+      <label>
+        Căn cứ pháp lý
+        <textarea [(ngModel)]="formLegalReference" name="formLegalReference"
+          rows="2" maxlength="500"
+          placeholder="Số văn bản/chương trình tập trung đã đăng ký"></textarea>
+        <span class="hint">
+          Bắt buộc khi bật chương trình tập trung, tối đa 500 ký tự
+          ({{ formLegalReference.trim().length }}/500).
+        </span>
+      </label>
+    } @else {
+      <p class="muted">
+        Chương trình thông thường giảm tối đa 50% giá hiệu lực. Giảm
+        phần trăm trên 50% sẽ bị chặn; nếu thuộc chương trình tập trung
+        đã đăng ký, hãy bật mục trên và nhập căn cứ pháp lý.
+      </p>
+    }
+    @if (editing()) {
+      <label>
+        Lý do sửa (tùy chọn)
+        <input [(ngModel)]="formReason" name="formReason"
+          placeholder="Ghi vào lịch sử thay đổi chương trình">
+      </label>
+    }
+    @if (formError()) {
+      <p class="error-text" role="alert">{{ formError() }}</p>
+    }
+    <div class="actions">
+      <button class="btn-md btn-secondary" type="button" (click)="closeEditor()"
+        [disabled]="saving()">Đóng</button>
+      <button class="btn-md btn-primary" type="button" (click)="saveEditor()"
+        [disabled]="formLocked()">
+        {{ saving() ? 'Đang lưu…' : (editing() ? 'Lưu bản nháp' : 'Tạo bản nháp') }}
+      </button>
+    </div>
+  </div>
+</p-dialog>
+
+<p-dialog [visible]="actionOpen()" (visibleChange)="$event || closeAction()"
+  [modal]="true" [draggable]="false" [resizable]="false"
+  [style]="{ width: 'min(34rem, 94vw)' }"
+  [header]="actionMode() === 'publish' ? 'Xuất bản chương trình'
+    : actionMode() === 'cancel' ? 'Hủy chương trình'
+    : actionMode() === 'clone' ? 'Nhân bản thành bản nháp'
+    : 'Xóa bản nháp'">
+  <div class="editor">
+    @if (actionTarget(); as target) {
+      <p class="muted">
+        {{ target.name }} · {{ statusLabel(target.status) }} ·
+        {{ formatDateTime(target.startsAt) }} đến
+        {{ formatDateTime(target.endsAt) }}
+      </p>
+    }
+    @if (actionMode() === 'publish') {
+      <p class="muted">
+        Xuất bản sẽ kiểm tra giá hiệu lực và trần giảm 50% trong toàn
+        phạm vi. Chương trình đã xuất bản là bất biến; muốn chỉnh sửa
+        hãy nhân bản thành bản nháp mới.
+      </p>
+    }
+    @if (actionMode() === 'delete') {
+      <p class="muted">
+        Xóa cứng bản nháp này? Chỉ bản nháp mới xóa được, chương trình
+        đã xuất bản hoặc đã hủy không xóa cứng.
+      </p>
+    }
+    @if (actionMode() === 'clone') {
+      <label>
+        Tên bản nháp mới (tùy chọn)
+        <input [(ngModel)]="cloneName" name="cloneName"
+          placeholder="Để trống để sao chép tên gốc">
+      </label>
+    }
+    <label>
+      {{ actionMode() === 'cancel' ? 'Lý do hủy (bắt buộc)' : 'Lý do (tùy chọn)' }}
+      <textarea [(ngModel)]="actionReason" name="actionReason" rows="3"
+        maxlength="500"
+        [placeholder]="actionMode() === 'cancel'
+          ? 'Nhập lý do hủy chương trình'
+          : 'Ghi vào lịch sử thay đổi chương trình'"></textarea>
+      <span class="hint">{{ actionReason.trim().length }}/500 ký tự</span>
+    </label>
+    @if (actionError()) {
+      <p class="error-text" role="alert">{{ actionError() }}</p>
+    }
+    <div class="actions">
+      <button class="btn-md btn-secondary" type="button" (click)="closeAction()"
+        [disabled]="saving()">Đóng</button>
+      <button class="btn-md btn-primary" type="button" (click)="confirmAction()"
+        [disabled]="saving()">
+        {{ saving() ? 'Đang xử lý…'
+          : actionMode() === 'publish' ? 'Xuất bản'
+          : actionMode() === 'cancel' ? 'Hủy chương trình'
+          : actionMode() === 'clone' ? 'Nhân bản' : 'Xóa bản nháp' }}
+      </button>
+    </div>
+  </div>
+</p-dialog>
+
+<p-dialog [visible]="detailOpen()" (visibleChange)="$event || closeDetail()"
+  [modal]="true" [draggable]="false" [resizable]="false"
+  [style]="{ width: 'min(44rem, 96vw)' }"
+  header="Chi tiết chương trình khuyến mãi">
+  <div class="editor">
+    @if (detailLoading()) {
+      <p class="muted">Đang tải chi tiết và lịch sử…</p>
+    }
+    @if (detailError()) {
+      <p class="error-text" role="alert">{{ detailError() }}</p>
+    }
+    @if (detail(); as row) {
+      <div>
+        <span class="subject">{{ row.name }}</span>
+        @if (row.description) {
+          <span class="description">{{ row.description }}</span>
+        }
+        <span class="pos-status-text"
+          [class.pos-status-text--active]="row.status === 'PUBLISHED'"
+          [class.pos-status-text--inactive]="row.status !== 'PUBLISHED'">
+          {{ statusLabel(row.status) }}
+        </span>
+        <span class="description">Phạm vi: {{ scopeSummary(row) }}</span>
+        <span class="description">
+          Hiệu lực: {{ formatDateTime(row.startsAt) }} đến
+          {{ formatDateTime(row.endsAt) }}
+        </span>
+        <span class="description">
+          Khi nhiều chương trình cùng khớp: {{ policyLabel(row.conflictPolicy) }}
+          · Độ ưu tiên {{ row.priority }}
+        </span>
+        <span class="description">
+          Ngân sách đã dùng: {{ budgetLabel(row) }}
+        </span>
+        @if (row.concentratedProgram) {
+          <span class="description">
+            Chương trình khuyến mãi tập trung
+            @if (row.legalReference) { · Căn cứ: {{ row.legalReference }} }
+          </span>
+        }
+      </div>
+      <div>
+        <p class="field-label">Sản phẩm và đơn vị áp dụng</p>
+        @for (item of row.items; track item.id) {
+          <p class="muted">
+            Sản phẩm {{ item.productId || item.merchantProductId }} ·
+            Đơn vị {{ item.unitCode }} ·
+            {{ methodLabel(item.pricingMethod) }}:
+            {{ item.pricingMethod === 'PERCENT_OFF'
+              ? item.value + '%' : formatMoney(item.value) }}
+            · Số lượng tối thiểu {{ item.minQuantity }}
+          </p>
+        } @empty {
+          <p class="muted">Chương trình chưa có dòng sản phẩm nào.</p>
+        }
+      </div>
+      <div>
+        <p class="field-label">
+          Lịch sử thay đổi ({{ historyTotal() }})
+        </p>
+        @for (entry of historyRows(); track entry.auditId) {
+          <p class="muted">
+            {{ formatDateTime(entry.createdAt) }} ·
+            {{ historyLabel(entry.action) }}
+            @if (entry.reason) { · Lý do: {{ entry.reason }} }
+          </p>
+        } @empty {
+          @if (!detailLoading()) {
+            <p class="muted">Chưa có lịch sử thay đổi nào.</p>
+          }
+        }
+      </div>
+    }
+    <div class="actions">
+      <button class="btn-md btn-secondary" type="button"
+        (click)="closeDetail()">Đóng</button>
+    </div>
+  </div>
+</p-dialog>

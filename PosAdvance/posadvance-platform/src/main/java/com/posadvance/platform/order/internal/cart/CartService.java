@@ -509,7 +509,7 @@ class CartService implements CartApi {
                         if (p.calculation() != null)
                             byLine.put(p.lineId(), p.calculation());
                     calculations = byLine;
-                    totals = totalsOf(byLine.values(), evidence.currency());
+                    totals = totalsOf(byLine.values(), evidence.currencyCode());
                 } catch (BusinessException ignored) {
                     calculations = Map.of();
                 }

@@ -129,8 +129,10 @@ class CashRefundOutTest {
         assertEquals(0, new BigDecimal("60000").compareTo(cmd.amount()));
         assertEquals(MoneyMovementApi.SourceType.REFUND, cmd.sourceType());
         assertEquals("POS_REFUND_CASH:" + caseId, cmd.sourceKey());
-        verify(store, times(1)).refund(any(), any(), any());
-        verify(store, times(1)).cashEntry(any(), any());
+        verify(store, times(1)).refund(any(CashShiftView.class),
+                any(CashShiftStore.Refund.class), any(UUID.class));
+        verify(store, times(1)).cashEntry(any(CashShiftView.class),
+                any(CashLedgerEntry.class));
     }
 
     @Test

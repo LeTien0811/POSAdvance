@@ -35,11 +35,11 @@ public class CustomerDebtService implements CustomerDebtApi {
     private DebtOrderCloseApi debtOrderClose;
 
     public record Entry(UUID id, UUID customerId, UUID orderId, String entryType, BigDecimal amount,
-                        String currency, String note, String createdAt) { }
+                        String currency, String note, String createdAt, UUID moneyAccountId) { }
     public record Balance(UUID customerId, BigDecimal balance, long entryCount,
-                          BigDecimal legacyUnallocatedAmount) {
+                          BigDecimal legacyUnallocatedAmount, String customerName, boolean hasDebtHistory) {
         public Balance(UUID customerId, BigDecimal balance, long entryCount) {
-            this(customerId, balance, entryCount, BigDecimal.ZERO);
+            this(customerId, balance, entryCount, BigDecimal.ZERO, null, false);
         }
     }
     /** Entry giảm nợ lịch sử chưa phân bổ (trước BCR-02): cần đối soát thủ công. */
@@ -473,29 +473,39 @@ public class CustomerDebtService implements CustomerDebtApi {
     }
 
     public List<Balance> balances(UUID merchantId) {
+        return balances(merchantId, false);
+    }
+
+    public List<Balance> balances(UUID merchantId, boolean includeSettled) {
         // legacyUnallocatedAmount để UI cảnh báo đối soát thay vì hiện
         // remaining thổi phồng như thể thu tiếp được.
-        return jdbc.query(
+        List<Balance> balances = jdbc.query(
             "SELECT e.customer_id, SUM(CASE WHEN e.entry_type='CHARGE' THEN e.amount ELSE -e.amount END), COUNT(*), "
             + "COALESCE(SUM(CASE WHEN e.entry_type IN ('REPAYMENT','RETURN_ADJUSTMENT') THEN e.amount ELSE 0 END),0) "
             + "- COALESCE((SELECT SUM(a.amount) FROM finance_schema.customer_debt_allocations a "
-            + "WHERE a.merchant_id=e.merchant_id AND a.customer_id=e.customer_id),0) "
+            + "WHERE a.merchant_id=e.merchant_id AND a.customer_id=e.customer_id),0), "
+            + "BOOL_OR(e.entry_type='CHARGE') "
             + "FROM finance_schema.customer_debt_entries e WHERE e.merchant_id=? "
             + "GROUP BY e.merchant_id, e.customer_id "
             + "HAVING SUM(CASE WHEN e.entry_type='CHARGE' THEN e.amount ELSE -e.amount END) <> 0 "
             + "OR COALESCE(SUM(CASE WHEN e.entry_type IN ('REPAYMENT','RETURN_ADJUSTMENT') THEN e.amount ELSE 0 END),0) "
             + "- COALESCE((SELECT SUM(a.amount) FROM finance_schema.customer_debt_allocations a "
             + "WHERE a.merchant_id=e.merchant_id AND a.customer_id=e.customer_id),0) <> 0 "
-            + "ORDER BY 2 DESC",
+            + "OR (? AND BOOL_OR(e.entry_type='CHARGE')) "
+            + "ORDER BY 2 DESC, e.customer_id ASC",
             (rs, i) -> new Balance(rs.getObject(1, UUID.class), rs.getBigDecimal(2), rs.getLong(3),
-                    rs.getBigDecimal(4)), merchantId);
+                    rs.getBigDecimal(4), null, rs.getBoolean(5)), merchantId, includeSettled);
+        if (balances.isEmpty()) return balances;
+        var names = customers.displayNames(merchantId.toString(), balances.stream().map(Balance::customerId).toList());
+        return balances.stream().map(row -> new Balance(row.customerId(), row.balance(),
+                row.entryCount(), row.legacyUnallocatedAmount(), names.get(row.customerId()), row.hasDebtHistory())).toList();
     }
 
     public List<Entry> entries(UUID merchantId, UUID customerId) {
         return jdbc.query(
-            "SELECT id,customer_id,order_id,entry_type,amount,currency,note,created_at::text FROM finance_schema.customer_debt_entries WHERE merchant_id=? AND customer_id=? ORDER BY created_at DESC LIMIT 200",
+            "SELECT id,customer_id,order_id,entry_type,amount,currency,note,created_at::text,money_account_id FROM finance_schema.customer_debt_entries WHERE merchant_id=? AND customer_id=? ORDER BY created_at DESC LIMIT 200",
             (rs, i) -> new Entry(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
                     rs.getObject(3, UUID.class), rs.getString(4), rs.getBigDecimal(5),
-                    rs.getString(6), rs.getString(7), rs.getString(8)), merchantId, customerId);
+                    rs.getString(6), rs.getString(7), rs.getString(8), rs.getObject(9, UUID.class)), merchantId, customerId);
     }
 }

@@ -580,7 +580,7 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
 
       {
         id: 'customer-debt',
-        label: 'Sổ nợ khách hàng',
+        label: 'Sổ nợ',
         icon: 'heroBookOpenMini',
         route: '/dashboard/settlements/customer-debt',
         access: {

@@ -7,6 +7,7 @@ import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.finance.api.FinancePermissions;
 import com.posadvance.platform.finance.internal.dto.PaymentSearchRequest;
 import com.posadvance.platform.finance.internal.dto.PaymentSearchResponse;
+import com.posadvance.platform.finance.internal.entity.PaymentTransaction;
 import com.posadvance.platform.finance.internal.repository.PaymentTransactionRepository;
 import com.posadvance.platform.finance.internal.repository.PaymentTransactionSpecifications;
 import com.posadvance.platform.merchant.api.dto.StoreQueryDto;
@@ -32,15 +33,15 @@ public class PaymentSearchService {
 
     @Transactional(readOnly=true)
     public Page<PaymentSearchResponse> search(PaymentSearchRequest request) {
-        return searchAuthorized(request, FinancePermissions.PAYMENT_DIRECTORY);
+        return searchAuthorized(request, FinancePermissions.PAYMENT_DIRECTORY).map(PaymentSearchResponse::from);
     }
 
     @Transactional(readOnly = true)
-    Page<PaymentSearchResponse> searchForReconciliation(PaymentSearchRequest request) {
+    Page<PaymentTransaction> searchForReconciliation(PaymentSearchRequest request) {
         return searchAuthorized(request, FinancePermissions.PAYMENT_RECONCILIATION);
     }
 
-    private Page<PaymentSearchResponse> searchAuthorized(PaymentSearchRequest request, String permission) {
+    private Page<PaymentTransaction> searchAuthorized(PaymentSearchRequest request, String permission) {
         var pageable=request.pageable(); var range=request.range();
         var paymentId=request.paymentUuid(); var providerCode=request.providerCode();
         CurrentActorContext actor=actors.current();
@@ -64,8 +65,7 @@ public class PaymentSearchService {
         log.info("PaymentSearch merchantId={}, selectedStoreId={}, authorizedStoreCount={}",actor.merchantId(),requested,scope.size());
         return payments.findAll(PaymentTransactionSpecifications.search(List.copyOf(scope),
                 PaymentSearchRequest.filter(request.getStatus()),PaymentSearchRequest.filter(request.getPaymentMethod()),
-                range.from(),range.to(),request.getSearch(),request.getOrderId(),paymentId,providerCode,range.toExclusive()),pageable)
-                .map(PaymentSearchResponse::from);
+                range.from(),range.to(),request.getSearch(),request.getOrderId(),paymentId,providerCode,range.toExclusive()),pageable);
     }
     private boolean allowed(CurrentActorContext actor,String permission) {
         String store = actor.storeId();

@@ -6,6 +6,13 @@ public interface CustomerProfileRepository extends JpaRepository<CustomerProfile
     List<CustomerProfile> findByMerchantIdAndNormalizedNameAndNormalizedPhone(String m,String n,String p);
     List<CustomerProfile> findByMerchantIdAndNormalizedPhone(String m,String p);
     boolean existsByIdAndMerchantId(UUID id,String merchantId);
+    interface CustomerName {
+        UUID getId();
+        String getName();
+    }
+    @Query("select c.id as id, c.name as name from CustomerProfile c where c.merchantId=:merchant and c.id in :ids")
+    List<CustomerName> findNamesInMerchant(@Param("merchant") String merchant,
+            @Param("ids") Collection<UUID> ids);
     // Tim khach hien huu chi doc 6B-1-BE: ten chuan hoa chua tu khoa
     // hoac SDT chuan hoa chua chuoi so; sentinel rong = khong loc.
     // Tu khoa da duoc service bo ky tu wildcard LIKE (% _ \).

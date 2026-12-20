@@ -43,6 +43,23 @@ describe('Live Sales Return management (offline contract)', () => {
     expect(fixture.nativeElement.textContent).toContain('RET-TEST');
     expect(fixture.nativeElement.textContent).not.toContain('Lê Quản Lý (Mô phỏng)');
   });
+  it('renders each real source lot even when the singular lot ID is null', () => {
+    c.selectedCase.set({
+      ...RETURN_CASE,
+      items: [{
+        ...RETURN_CASE.items[0], lotId: null, lotAllocations: [
+          { lotId: 'lot-soon', baseQuantity: 2 },
+          { lotId: 'lot-later', baseQuantity: 1 },
+        ],
+      }],
+    });
+    fixture.detectChanges();
+    const rows = fixture.nativeElement.querySelector('ul[aria-label="Phân bổ lô gốc"]');
+    expect(rows.textContent).toContain('lot-soon');
+    expect(rows.textContent).toContain('lot-later');
+    expect(rows.children).toHaveLength(2);
+    expect(fixture.nativeElement.textContent).not.toContain('Không ghi nhận lô trên dòng trả.');
+  });
   it('sends server pagination and Store',()=>{
     c.onCreated(); expect(api.getReturnCases).toHaveBeenLastCalledWith({storeId:'store-1',page:0,size:10,sort:'requestedAt,desc'});
     c.onPage({first:20,rows:10}); expect(api.getReturnCases).toHaveBeenLastCalledWith({storeId:'store-1',page:2,size:10,sort:'requestedAt,desc'});
@@ -86,12 +103,30 @@ describe('Live Sales Return management (offline contract)', () => {
   it('blocks MOLDY restock before HTTP',()=>{
     c.selectedCase.set(RETURN_CASE);c.openAction('inspect',RETURN_CASE.items[0]);c.condition.set('MOLDY');c.disposition.set('RESTOCK');c.executeAction();expect(api.inspectItem).not.toHaveBeenCalled();
   });
-  it('blocks CASH payout until CashShift rollout is verified even with canonical disbursement permission',()=>{
+  it('blocks requested cash without canonical allocation even with execute permission',()=>{
     const approved: ReturnCaseResponse={...RETURN_CASE,refundStatus:'APPROVED',approvedRefundAmount:16000};
     permissions.add(P.FINANCE.REFUND_DISBURSEMENT);
     c.selectedCase.set(approved);c.openAction('disburse');c.refundMethod.set('CASH');c.executeAction();
-    expect(c.cashDisbursementAvailable).toBe(false);expect(c.actionError()).toContain('CASH chưa mở');
+    expect(c.actionError()).toContain('chưa xác nhận phân bổ');
     expect(api.disburseRefund).not.toHaveBeenCalled();
+  });
+  it.each([60_000, 0])('finalizes canonical return with cash amount %i without bank evidence',cash=>{
+    permissions.add(P.FINANCE.REFUND_DISBURSEMENT);
+    const debt=110_000-cash;
+    const refundAllocations=[{sequenceNo:1,refundMethod:'DEBT_ADJUSTMENT',amount:debt,status:'SETTLED'},
+      ...(cash ? [{sequenceNo:2,refundMethod:'CASH',amount:cash,status:'PENDING'}] : [])];
+    const approved={...RETURN_CASE,refundStatus:'APPROVED',approvedRefundAmount:110_000,debtAdjustedAmount:debt,remainingRefundAmount:cash,refundAllocations};
+    const settled={...approved,refundStatus:'REFUNDED',actualRefundedAmount:110_000,disbursedBy:'test-actor',disbursedAt:'2026-12-20',
+      refundAllocations:refundAllocations.map(row=>row.refundMethod==='CASH'?{...row,status:'SETTLED',refundTransactionId:'tx',shiftId:'shift'}:row)};
+    api.getReturnCaseById.mockReturnValue(of(settled)); api.disburseRefund.mockReturnValue(of(settled));
+    c.selectedCase.set(approved); c.openAction('disburse'); c.executeAction();
+    expect(money.listAccounts).not.toHaveBeenCalled();
+    expect(api.disburseRefund).toHaveBeenCalledWith('ret-1',{amount:cash,paymentMethod:cash?'CASH':'MANUAL_BANK_TRANSFER',notes:''});
+    expect(c.cashPaid(settled)).toBe(cash); expect(notifications.success).toHaveBeenCalledOnce();
+    expect(c.remainingRefund(settled)).toBe(cash); // Existing command amount, not display.
+    fixture.detectChanges();
+    const line = document.body.textContent ?? '';
+    expect(line).toMatch(/Còn chi 0 · Thực chi/);
   });
   it('preserves a draft while permissions refresh, without permitting commands',()=>{
     c.isCreateModalOpen.set(true);c.selectedCase.set(RETURN_CASE);merchant.set('');fixture.detectChanges();expect(c.isCreateModalOpen()).toBe(true);expect(c.selectedCase()?.id).toBe('ret-1');expect(c.canApprove(RETURN_CASE)).toBe(false);

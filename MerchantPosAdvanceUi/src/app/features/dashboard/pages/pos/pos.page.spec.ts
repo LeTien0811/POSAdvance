@@ -12,6 +12,8 @@ import { mapPosError, taxBlockedCode } from './pos-error-mapper';
 import { PosProductCardComponent } from './components/pos-product-card.component';
 import { PosCartApi } from './pos-cart.api';
 import { PosCartView } from './pos-cart.types';
+import { savePosAttempt } from './pos-checkout-attempt';
+import { validatePosPayments } from './pos-payment';
 
 const ITEM: PosCatalogItem = {
   productId: 'p1',
@@ -40,6 +42,12 @@ const ITEM: PosCatalogItem = {
     },
   ],
 };
+
+function frozenCheckoutCart(): PosCartView {
+  return { ...cartView(4, 'FROZEN'), preparationId: 'prep-1', frozenOrderId: 'order-1',
+    totals: { subtotal: 110000, promotionDiscountTotal: 0, netTotal: 110000, taxableBase: 100000,
+      vatTotal: 10000, payableTotal: 110000, currencyCode: 'VND' }, customerId: 'customer-1' };
+}
 
 function cartView(version: number, status = 'ACTIVE'): PosCartView {
   return {
@@ -78,6 +86,14 @@ describe('Màn bán hàng mới 6B-1b (nối giỏ)', () => {
   };
   const cartApi = {
     current: vi.fn(() => of({ cart: null as PosCartView | null })),
+    get: vi.fn(),
+    freeze: vi.fn(),
+    unfreeze: vi.fn(),
+    checkout: vi.fn(),
+    lookupCustomer: vi.fn(),
+    resolveCustomerForDebt: vi.fn(),
+    customer: vi.fn(),
+    confirmedOrderSummary: vi.fn(),
     create: vi.fn(() => of(cartView(1))),
     add: vi.fn(() => of(cartView(2))),
     quantity: vi.fn(() => of(cartView(3))),
@@ -91,6 +107,9 @@ describe('Màn bán hàng mới 6B-1b (nối giỏ)', () => {
     contextType.set('STORE');
     currentStoreId.set('store-1');
     ready.set(true);
+    sessionStorage.clear();
+    for (const fn of [cartApi.get, cartApi.freeze, cartApi.unfreeze, cartApi.checkout, cartApi.lookupCustomer,
+      cartApi.resolveCustomerForDebt, cartApi.customer, cartApi.confirmedOrderSummary]) fn.mockReset();
     canAtStore.mockReset().mockReturnValue(true);
     permissionCodes.set(new Set());
     merchantId.set('merchant-1');
@@ -122,6 +141,12 @@ describe('Màn bán hàng mới 6B-1b (nối giỏ)', () => {
             permissionCodes,
             activateWorkspace,
             merchantId: signal('merchant-1'),
+            subjectId: signal(''),
+            membershipId: signal(''),
+            context: { stores: signal([]), currentStoreId },
+            can: () => false,
+            workspaceTargets: vi.fn(() => of({ items: [], totalElements: 0 })),
+
           },
         },
         { provide: Router, useValue: { navigateByUrl } },
@@ -130,6 +155,227 @@ describe('Màn bán hàng mới 6B-1b (nối giỏ)', () => {
     fixture = TestBed.createComponent(PosPage);
     page = fixture.componentInstance;
     fixture.detectChanges();
+  });
+
+  it('tra cứu chỉ đọc và chỉ tạo khách khi bấm hành động rõ ràng', async () => {
+    await vi.waitFor(() => expect(page.cartLoading()).toBe(false));
+    page.cart.set(cartView(2));
+    const customer = { name: 'Khách QA', phone: '0900000100' };
+    cartApi.lookupCustomer.mockReturnValue(of({ state: 'NOT_FOUND', customers: [] }));
+    cartApi.resolveCustomerForDebt.mockReturnValue(of({ customerId: 'customer-qa', name: 'Khách QA', created: true }));
+    cartApi.customer.mockReturnValue(of({ ...cartView(3), customerId: 'customer-qa' }));
+    page.findCustomer(customer);
+    expect(cartApi.lookupCustomer).toHaveBeenCalledExactlyOnceWith('store-1', customer);
+    expect(cartApi.resolveCustomerForDebt).not.toHaveBeenCalled();
+    expect(cartApi.customer).not.toHaveBeenCalled();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    [...root.querySelectorAll('button')].find(b => b.textContent.includes('Tạo & gắn khách để ghi nợ'))?.click();
+    expect(cartApi.resolveCustomerForDebt).toHaveBeenCalledExactlyOnceWith('store-1', customer);
+    expect(cartApi.customer).toHaveBeenCalledExactlyOnceWith('cart-1', 2, 'customer-qa');
+    expect(page.cart()?.customerId).toBe('customer-qa');
+    expect(JSON.stringify(sessionStorage)).not.toContain(customer.phone);
+  });
+
+  it('gắn đúng hồ sơ khớp mà không gọi tạo khách; bỏ khách gửi null', async () => {
+    await vi.waitFor(() => expect(page.cartLoading()).toBe(false));
+    page.cart.set(cartView(2));
+    const customer = { name: 'Khách QA', phone: '0900000100' };
+    cartApi.lookupCustomer.mockReturnValue(of({ state: 'EXACT_MATCH', customers: [
+      { ...customer, id: 'customer-1', merchantId: 'merchant-1' },
+    ] }));
+    cartApi.customer.mockReturnValueOnce(of({ ...cartView(3), customerId: 'customer-1' }));
+    page.findCustomer(customer);
+    page.attachCustomer(false);
+    expect(cartApi.customer).toHaveBeenCalledWith('cart-1', 2, 'customer-1');
+    expect(cartApi.resolveCustomerForDebt).not.toHaveBeenCalled();
+    cartApi.customer.mockReturnValueOnce(of(cartView(4)));
+    page.removeCustomerFromCart();
+    expect(cartApi.customer).toHaveBeenCalledWith('cart-1', 3, null);
+    expect(page.cart()?.customerId).toBeNull();
+  });
+
+  it.each(['PHONE_EXISTS_DIFFERENT_NAME', 'AMBIGUOUS_MATCH'] as const)(
+    '%s không tạo hoặc gắn khách',
+    async state => {
+      await vi.waitFor(() => expect(page.cartLoading()).toBe(false));
+      page.cart.set(cartView(2));
+      cartApi.lookupCustomer.mockReturnValue(of({ state, customers: [
+        { id: 'c1', name: 'Tên đã lưu', merchantId: 'merchant-1' },
+      ] }));
+      page.findCustomer({ name: 'Tên mới', phone: '0900000100' });
+      page.attachCustomer(false);
+      page.attachCustomer(true);
+      expect(cartApi.resolveCustomerForDebt).not.toHaveBeenCalled();
+      expect(cartApi.customer).not.toHaveBeenCalled();
+    },
+  );
+
+  it('hủy chốt dùng version đã khóa, không tạo đơn', async () => {
+    await vi.waitFor(() => expect(page.cartLoading()).toBe(false));
+    page.cart.set(frozenCheckoutCart());
+    cartApi.unfreeze.mockReturnValue(of(cartView(5)));
+    page.unfreezeCart();
+    expect(cartApi.unfreeze).toHaveBeenCalledExactlyOnceWith('cart-1', 4);
+    expect(page.cart()?.status).toBe('ACTIVE');
+  });
+
+  it('chốt với version hiện tại rồi đối chiếu đúng chứng cứ giỏ đã khóa', async () => {
+    await vi.waitFor(() => expect(page.cartLoading()).toBe(false));
+    const cart = { ...cartView(3), lines: [{}] } as PosCartView;
+    page.cart.set(cart);
+    cartApi.freeze.mockReturnValue(of({
+      preparation: { cartId: 'cart-1', id: 'prep-1', cartVersion: 4, total: 110000 },
+      frozenOrderId: 'order-1',
+    }));
+    cartApi.get.mockReturnValue(of(frozenCheckoutCart()));
+    page.freezeCart();
+    expect(cartApi.freeze).toHaveBeenCalledExactlyOnceWith('cart-1', 3);
+    expect(cartApi.get).toHaveBeenCalledExactlyOnceWith('cart-1');
+    expect(page.cart()?.preparationId).toBe('prep-1');
+    expect(page.frozenRemaining()).toBe(600);
+  });
+
+  it('không nhận thêm hàng hoặc hủy giỏ khi lệnh chốt đang chạy', async () => {
+    await vi.waitFor(() => expect(page.cartLoading()).toBe(false));
+    page.cart.set({ ...cartView(3), lines: [{}] } as PosCartView);
+    const response = new Subject<unknown>();
+    cartApi.freeze.mockReturnValue(response);
+    page.freezeCart();
+    expect(page.checkoutWorking()).toBe(true);
+    page.onUnitSelect({ item: ITEM, unit: ITEM.units[0] });
+    page.onCartCancel();
+    const scan = document.createElement('input');
+    scan.value = '222';
+    page.onScanEnter(scan);
+    expect(cartApi.create).not.toHaveBeenCalled();
+    expect(cartApi.add).not.toHaveBeenCalled();
+    expect(cartApi.cancel).not.toHaveBeenCalled();
+    expect(api.scan).not.toHaveBeenCalled();
+    response.complete();
+    expect(page.checkoutWorking()).toBe(false);
+  });
+
+  it('kết hợp thu/nợ, khóa giỏ và gửi lại cùng payload sau mất phản hồi', async () => {
+    await vi.waitFor(() => expect(page.cartLoading()).toBe(false));
+    page.cart.set(frozenCheckoutCart());
+    page.frozenRemaining.set(30);
+    const payments = [{ method: 'CASH', amount: 60000 }, { method: 'DEBT', amount: 50000 }] as const;
+    const response = new Subject<never>();
+    cartApi.checkout.mockReturnValueOnce(response);
+    cartApi.get.mockReturnValue(of(frozenCheckoutCart()));
+    page.submitCheckout(payments);
+    page.submitCheckout(payments);
+    expect(cartApi.checkout).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(sessionStorage)).not.toMatch(/60000|50000|customer-1/);
+    response.error({ status: 0 });
+    expect(cartApi.get).toHaveBeenCalledExactlyOnceWith('cart-1');
+    expect(page.pendingSale()).not.toBeNull();
+    expect(page.saleDone()).toBeNull();
+    const firstBody = cartApi.checkout.mock.calls[0][1];
+    cartApi.checkout.mockReturnValueOnce(of({
+      orderId: 'order-1', orderCode: 'ORD-1', payments,
+      cart: { ...frozenCheckoutCart(), status: 'CONSUMED', orderId: 'order-1', version: 5 },
+    }));
+    page.replayCheckout();
+    expect(cartApi.checkout.mock.calls[1][1]).toBe(firstBody);
+    expect(page.saleDone()?.orderCode).toBe('ORD-1');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Đã thu · Tiền mặt');
+    expect(root.textContent).toContain('Ghi nợ');
+    expect([...root.querySelectorAll('button')].find(b => b.textContent.includes('Bán đơn mới'))).toBeDefined();
+    expect(root.textContent).not.toContain('In biên nhận');
+    page.startNewSale();
+    expect(page.saleDone()).toBeNull();
+  });
+
+  it('không checkout khi giỏ hết hạn; với giỏ hợp lệ tổng 0 thì gửi payments rỗng', async () => {
+    await vi.waitFor(() => expect(page.cartLoading()).toBe(false));
+    const base = frozenCheckoutCart();
+    page.cart.set({ ...base, totals: { ...base.totals!, payableTotal: 0 } });
+    page.frozenRemaining.set(0);
+    page.submitCheckout([]);
+    expect(cartApi.checkout).not.toHaveBeenCalled();
+    page.frozenRemaining.set(90);
+    cartApi.checkout.mockReturnValueOnce(of({
+      orderId: 'order-1', orderCode: 'ZERO', payments: [],
+      cart: { ...base, status: 'CONSUMED', orderId: 'order-1', version: 5 },
+    }));
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const finish = [...root.querySelectorAll('button')].find(b => b.textContent.trim() === 'Hoàn tất đơn');
+    expect(finish?.disabled).toBe(false);
+    finish!.click();
+    expect(cartApi.checkout).toHaveBeenCalledExactlyOnceWith('cart-1', {
+      preparationId: 'prep-1', expectedVersion: 4, payments: [],
+    });
+    expect(page.saleDone()).toEqual({ orderId: 'order-1', orderCode: 'ZERO', payments: [] });
+  });
+
+  it('đọc phân bổ có căn cứ sau xác minh CONSUMED mà không gửi lại checkout', async () => {
+    await vi.waitFor(() => expect(page.cartLoading()).toBe(false));
+    page.pendingSale.set({ cartId: 'cart-1', orderId: 'order-1', preparationId: 'prep-1', version: 4 });
+    cartApi.get.mockReturnValue(of({ ...frozenCheckoutCart(), status: 'CONSUMED', orderId: 'order-1' }));
+    cartApi.confirmedOrderSummary.mockReturnValue(of({
+      orderId: 'order-1', storeId: 'store-1', merchantId: 'merchant-1', orderCode: 'ORD-Z',
+      status: 'COMPLETED', totalAmount: '110000.00', payments: [
+        { method: 'CASH', amount: '60000.00' }, { method: 'DEBT', amount: '50000.00' },
+      ],
+    }));
+    page.verifyCheckout();
+    expect(page.saleDone()).toEqual({ orderId: 'order-1', orderCode: 'ORD-Z', payments: [
+      { method: 'CASH', amount: 60000 }, { method: 'DEBT', amount: 50000 },
+    ] });
+    expect(cartApi.checkout).not.toHaveBeenCalled();
+  });
+
+  it('sau F5, current rỗng vẫn kiểm giỏ cũ theo ID; 403 chi tiết không cho thu lại', async () => {
+    fixture.destroy();
+    const scope = JSON.stringify(['merchant-1', 'store-1', '', '', '']);
+    expect(savePosAttempt(scope, { cartId: 'cart-1', orderId: 'order-1', preparationId: 'prep-1', version: 4 })).toBe(true);
+    cartApi.get.mockReturnValue(of({
+      ...frozenCheckoutCart(), status: 'CONSUMED', orderId: 'order-1', version: 5,
+    }));
+    cartApi.confirmedOrderSummary.mockReturnValue(throwError(() => ({ status: 403 })));
+    fixture = TestBed.createComponent(PosPage);
+    page = fixture.componentInstance;
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(page.pendingSale()?.cartId).toBe('cart-1'));
+    expect(page.cart()).toBeNull();
+    page.verifyCheckout();
+    expect(cartApi.get).toHaveBeenCalledExactlyOnceWith('cart-1');
+    expect(cartApi.confirmedOrderSummary).toHaveBeenCalledExactlyOnceWith('order-1');
+    expect(page.saleDone()).toEqual({ orderId: 'order-1' });
+    page.replayCheckout();
+    expect(cartApi.checkout).not.toHaveBeenCalled();
+  });
+
+  it('không hiện kết quả thanh toán cũ khi chuyển Điểm lúc đang chờ', async () => {
+    await vi.waitFor(() => expect(page.cartLoading()).toBe(false));
+    page.cart.set(frozenCheckoutCart());
+    page.frozenRemaining.set(80);
+    const response = new Subject<unknown>();
+    cartApi.checkout.mockReturnValueOnce(response);
+    page.submitCheckout([{ method: 'CASH', amount: 110000 }]);
+    currentStoreId.set('store-2');
+    fixture.detectChanges();
+    response.next({ orderId: 'order-1', orderCode: 'ORD-1', payments: [],
+      cart: { ...frozenCheckoutCart(), status: 'CONSUMED', orderId: 'order-1' } });
+    response.complete();
+    expect(page.saleDone()).toBeNull();
+    expect(page.pendingSale()).toBeNull();
+    expect(JSON.stringify(sessionStorage)).toContain('cart-1');
+  });
+
+  it('kiểm tiền bằng đơn vị nhỏ nhất, không dùng so sánh số thực', () => {
+    const cash = (amount: string) => ({ method: 'CASH' as const, amount, reference: '' });
+    expect(validatePosPayments(0, [], null)).toEqual({ payments: [] });
+    expect(validatePosPayments(0.3, [cash('0,10'), { method: 'MANUAL_TRANSFER', amount: '0.20', reference: '' }], null))
+      .toEqual({ payments: [{ method: 'CASH', amount: 0.1 }, { method: 'MANUAL_TRANSFER', amount: 0.2 }] });
+    expect(validatePosPayments(1, [cash('1.000')], null)).toHaveProperty('error');
+    expect(validatePosPayments(1, [cash('0.5'), cash('0.5')], null)).toHaveProperty('error');
+    expect(validatePosPayments(1, [{ method: 'DEBT', amount: '1', reference: '' }], null)).toHaveProperty('error');
   });
 
   it('tải danh mục và lưới đúng Điểm khi có POS_OPERATION', async () => {
@@ -289,6 +535,8 @@ describe('Màn bán hàng mới 6B-1b (nối giỏ)', () => {
 
   it('sửa số lượng/xóa dòng/hủy giỏ gửi expectedVersion mới nhất', () => {
     page.cart.set(cartView(5));
+    cartApi.quantity.mockReturnValueOnce(of(cartView(6)));
+    cartApi.remove.mockReturnValueOnce(of(cartView(7)));
     const line = {
       id: 'line-1', productId: 'p1', quantity: 1, status: 'ACTIVE',
       version: 1, unitCode: 'LON', conversionRate: 1, baseUnitCode: 'LON',
@@ -299,9 +547,9 @@ describe('Màn bán hàng mới 6B-1b (nối giỏ)', () => {
       expectedVersion: 5, quantity: 3, unitCode: 'THUNG',
     });
     page.onCartRemoveLine(line);
-    expect(cartApi.remove).toHaveBeenCalledWith('cart-1', 'line-1', 3);
+    expect(cartApi.remove).toHaveBeenCalledWith('cart-1', 'line-1', 6);
     page.onCartCancel();
-    expect(cartApi.cancel).toHaveBeenCalledWith('cart-1', 4);
+    expect(cartApi.cancel).toHaveBeenCalledWith('cart-1', 7);
     expect(page.cart()).toBeNull();
   });
 

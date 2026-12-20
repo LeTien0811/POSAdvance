@@ -75,7 +75,11 @@ export class ApiService {
 
   /** Che dữ liệu PII/nhạy cảm khỏi console debug logs. */
   private shouldRedact(path: string): boolean {
-    return /\/(me|merchants\/setup-wizard|memberships|staff|store-invitations|staff-invitations|auth)(?:[/?]|$)/.test(path);
+    return this.shouldRedactPosCustomer(path) || /\/(me|merchants\/setup-wizard|memberships|staff|store-invitations|staff-invitations|auth)(?:[/?]|$)/.test(path);
+  }
+
+  private shouldRedactPosCustomer(path: string): boolean {
+    return /\/api\/v1\/pos\/customers\/(lookup|resolve-for-debt)(?:[?#]|$)/.test(path);
   }
 
   /** Private evidence bytes use the same interceptor/session/error handling as JSON. */
@@ -99,7 +103,7 @@ export class ApiService {
 
     return this.http.post<T>(url, body, { headers, context: options?.context }).pipe(
       tap((response) => this.logger.debug(`ApiService.post: Thành công từ ${url}`, this.shouldRedact(path) ? '[redacted]' : response)),
-      catchError((error) => this.handleError(error, `POST ${url}`)),
+      catchError((error) => this.handleError(error, `POST ${url}`, this.shouldRedactPosCustomer(path))),
     );
   }
 
@@ -180,8 +184,8 @@ export class ApiService {
    * @param error Lỗi phát sinh từ HttpClient.
    * @param action Tên hành động hoặc URL phát sinh lỗi.
    */
-  private handleError(error: HttpErrorResponse, action: string): Observable<never> {
-    this.logger.error(`ApiService: Gặp lỗi khi thực hiện ${action}`, error);
+  private handleError(error: HttpErrorResponse, action: string, redact = false): Observable<never> {
+    this.logger.error(`ApiService: Gặp lỗi khi thực hiện ${action}`, redact ? { status: error.status } : error);
     if (error.status === 403 && (error.error?.message === 'EMAIL_VERIFICATION_REQUIRED' || error.error?.message === 'EMAIL_NOT_VERIFIED')) {
       if (!this.router.url.startsWith('/verify-email')) {
         this.router.navigate(['/verify-email']);

@@ -1,3 +1,6 @@
+@if (!storeId()) {
+  <app-pos-store-picker [enabled]="contextReady()" [restorePreferred]="!visitedPosStore()" />
+}
 <section class="pos-layout">
   <div class="pos-main">
     <header class="pos-toolbar">
@@ -130,7 +133,7 @@
               [selected]="selectedProductId() === item.productId"
               [expanded]="expandedProductId() === item.productId"
               [highlightedUnitCode]="highlightedUnitFor(item)"
-              [cartFrozen]="cartFrozen()"
+              [cartFrozen]="cartFrozen() || saleBlocked() || checkoutWorking()"
               (select)="onSelectProduct($event)"
               (unitSelect)="onUnitSelect($event)"
             />
@@ -162,12 +165,29 @@
     <app-pos-cart
       [cart]="cart()"
       [loading]="cartLoading()"
-      [busy]="cartBusy()"
+      [busy]="cartBusy() || saleBlocked()"
       [notice]="cartNotice()"
       [frozenRemaining]="frozenRemaining()"
       (quantityChange)="onCartQuantityChange($event)"
       (removeLine)="onCartRemoveLine($event)"
       (cancelCart)="onCartCancel()"
     />
+    <app-pos-checkout
+      [cart]="cart()" [busy]="cartBusy() || cartLoading()" [blocked]="!canOperate()"
+      [remaining]="frozenRemaining()" [error]="checkoutIssue()" [unknown]="!!pendingSale()"
+      [canReplay]="!!pendingSale()?.body" [canReleaseUnknown]="mayReleaseAttempt()" [success]="saleDone()"
+      [lookup]="customerLookup()" [customerName]="customerName()" [customerError]="customerIssue()"
+      (lookupCustomer)="findCustomer($event)" (forgetLookup)="forgetCustomer()"
+      (attachExisting)="attachCustomer(false)" (createCustomer)="attachCustomer(true)"
+      (removeCustomer)="removeCustomerFromCart()" (freeze)="freezeCart()" (unfreeze)="unfreezeCart()"
+      (checkout)="submitCheckout($event)" (verify)="verifyCheckout()" (replay)="replayCheckout()"
+      (newSale)="startNewSale()"
+    />
+    @if (saleDone(); as sale) {
+      @if (storeId(); as activeStore) {
+        <app-order-receipt [orderId]="sale.orderId" [storeId]="activeStore" [isOwnOrder]="true"
+          [orderStatus]="'COMPLETED'" [canonicalPos]="true" />
+      }
+    }
   </aside>
 </section>

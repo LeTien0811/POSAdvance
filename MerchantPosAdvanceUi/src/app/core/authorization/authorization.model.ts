@@ -32,6 +32,14 @@ export interface WorkingContext {
   roleCodes: string[];
   permissions: string[];
 }
+/** Chỉ màn chọn Điểm; không cấp POS_OPERATION hay cho gọi API nghiệp vụ. */
+export function allowsPosStorePicker(
+  url: string, type: string, context: WorkingContext | null | undefined,
+): boolean {
+  return url.split(/[?#]/)[0].replace(/\/+$/, '') === '/dashboard/pos'
+    && (type === 'MERCHANT' || type === 'GROUP')
+    && context?.contextType === type && context.allowedContextTypes?.includes('STORE') === true;
+}
 export interface WorkspaceTarget { type: string; id: string; name: string; merchantId: string | null; merchantName: string | null; }
 export interface WorkspaceTargetPage { items: WorkspaceTarget[]; page: number; size: number; totalElements: number; }
 export interface WorkspaceViews {

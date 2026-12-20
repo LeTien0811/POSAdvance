@@ -1,5 +1,5 @@
 package com.posadvance.platform.customer.api;
-import java.util.List; import java.util.UUID;
+import java.util.Collection; import java.util.List; import java.util.Map; import java.util.UUID;
 /** Hồ sơ khách hàng theo Merchant (DEC-10): tên + SĐT bắt buộc, chuẩn hóa tra cứu cùng Merchant,
  *  không gộp chỉ theo SĐT, chỉ tạo khi người dùng xác nhận. */
 public interface CustomerApi {
@@ -45,6 +45,8 @@ public interface CustomerApi {
     default PosResolveResult resolveForPosDebt(String merchantId, String name, String phone) {
         throw new UnsupportedOperationException("resolveForPosDebt chua duoc cai dat");
     }
+    /** Identity-only read for already-authorized consumers; no contact data. */
+    default Map<UUID,String> displayNames(String merchantId, Collection<UUID> ids) { return Map.of(); }
     /** Khách có thuộc đúng Merchant của WorkingContext không; mặc định fail-closed. */
     default boolean existsForMerchant(String merchantId, UUID customerId) { return false; }
     /** confirmed=false chỉ trả ứng viên; confirmed=true mới tạo (idempotent theo tên+SĐT chuẩn hóa). */

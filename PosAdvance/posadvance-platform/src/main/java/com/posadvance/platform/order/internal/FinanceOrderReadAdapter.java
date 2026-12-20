@@ -83,6 +83,25 @@ public class FinanceOrderReadAdapter implements PaymentOrderLookup {
                         a.getPaymentMethod() == null ? null : a.getPaymentMethod().name(),
                         a.getAmount()));
     }
+    @Override public Map<String,List<PaymentAllocationSnapshot>> findAllocationsForReconciliation(
+            Collection<String> ids, Collection<String> storeIds, String merchantId) {
+        var allowed=scope(storeIds);
+        if (ids==null || ids.isEmpty() || allowed.isEmpty() || merchantId==null || merchantId.isBlank()) return Map.of();
+        var orderIds=ids.stream().map(this::uuid).flatMap(Optional::stream).distinct().toList();
+        if (orderIds.isEmpty()) return Map.of();
+        if (entityManager==null) throw new IllegalStateException("Reconciliation allocation evidence unavailable");
+        // Scalar projection: do not load Order items or payment collections per row.
+        var allocations=entityManager.createQuery("""
+                select a.id,o.id,a.merchantId,a.storeId,a.paymentMethod,a.amount
+                from OrderPaymentAllocation a join a.order o
+                where o.id in :orders and o.merchantId=:merchant and o.storeId in :stores
+                order by o.id,a.sequenceNo
+                """,Object[].class).setParameter("orders",orderIds).setParameter("merchant",merchantId)
+                .setParameter("stores",allowed).getResultList();
+        return allocations.stream().map(a -> new PaymentAllocationSnapshot(a[0].toString(),a[1].toString(),
+                (String)a[2],(String)a[3],a[4]==null?null:a[4].toString(),(java.math.BigDecimal)a[5]))
+                .collect(Collectors.groupingBy(PaymentAllocationSnapshot::orderId));
+    }
     private PaymentOrderSnapshot snapshot(Order o) {
         return new PaymentOrderSnapshot(o.getId().toString(),o.getMerchantId(),o.getStoreId(),o.getTotalAmount(),o.getStatus().name(),
                 o.getCreatedAt()!=null?o.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant():Instant.now(),

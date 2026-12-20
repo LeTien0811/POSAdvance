@@ -103,6 +103,7 @@ export interface ReturnCaseItemResponse {
   productName?: string | null;
   sku?: string | null;
   lotId?: string | null;
+  lotAllocations?: { lotId: string; baseQuantity: number; unitCost?: number }[] | null;
   lotNumber?: string | null;
   requestedQty: number;
   receivedQty: number;
@@ -114,6 +115,18 @@ export interface ReturnCaseItemResponse {
   dispositionConfirmedBy?: string | null;
   dispositionConfirmedAt?: string | null;
   inspection?: ReturnInspectionResponse | null;
+}
+
+export interface ReturnRefundAllocation {
+  sequenceNo: number;
+  refundMethod: string;
+  amount: number;
+  status: string;
+  refundTransactionId?: string | null;
+  shiftId?: string | null;
+  moneyAccountId?: string | null;
+  externalReference?: string | null;
+  settledAt?: string | null;
 }
 
 export interface ReturnCaseResponse {
@@ -130,6 +143,7 @@ export interface ReturnCaseResponse {
   approvedRefundAmount: number;
   actualRefundedAmount: number;
   debtAdjustedAmount?: number;
+  refundAllocations?: ReturnRefundAllocation[] | null;
   remainingRefundAmount?: number;
   requestedBy?: string | null;
   approvedBy?: string | null;

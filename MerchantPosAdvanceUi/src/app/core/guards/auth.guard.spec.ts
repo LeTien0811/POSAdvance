@@ -61,6 +61,27 @@ describe('permissionGuard (WC-04)', () => {
     }
   });
 
+  it('mở riêng màn chọn Điểm POS khi ngữ cảnh Merchant đã xác minh cho phép STORE', async () => {
+    setup({
+      ensureLoaded: () => of({ workingContext: { contextType: 'MERCHANT', allowedContextTypes: ['STORE'] } }),
+      ready: signal(true),
+      context: { contextType: signal('MERCHANT') },
+    }, { denyReason: (policy: { unsupported?: boolean }) => policy.unsupported ? 'MISSING_PERMISSION' : null });
+    expect(await firstValueFrom(run('/dashboard/pos'))).toBe(true);
+    expect(await firstValueFrom(run('/dashboard/pos/other'))).toMatchObject({ commands: ['/forbidden'] });
+  });
+
+  it('không bỏ qua thiếu POS_OPERATION tại Điểm đã chọn', async () => {
+    setup({
+      ensureLoaded: () => of({ workingContext: { contextType: 'STORE', allowedContextTypes: ['STORE'] } }),
+      ready: signal(true),
+      context: { contextType: signal('STORE') },
+    }, { denyReason: () => 'MISSING_PERMISSION' });
+    expect(await firstValueFrom(run('/dashboard/pos'))).toMatchObject({
+      commands: ['/forbidden'], queryParams: { reason: 'MISSING_PERMISSION' },
+    });
+  });
+
   it('đủ quyền cho qua', async () => {
     setup(readyFacade(() => of({})), { denyReason: () => null });
     expect(await firstValueFrom(run('/dashboard/orders'))).toBe(true);

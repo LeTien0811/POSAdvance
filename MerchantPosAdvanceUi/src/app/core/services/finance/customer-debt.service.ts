@@ -2,23 +2,27 @@ import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { ApiService } from '../systems/api.service';
 
-export interface DebtBalance { customerId: string; balance: number; entryCount: number;
-  legacyUnallocatedAmount?: number; }
+export interface DebtBalance { customerId: string; customerName?: string | null; balance: number; entryCount: number;
+  legacyUnallocatedAmount?: number; hasDebtHistory?: boolean; }
 export interface LegacyUnallocatedEntry { entryId: string; entryType: string; amount: number;
   allocatedAmount: number; unallocatedAmount: number; currency: string; createdAt: string; }
 export interface DebtAllocation { chargeEntryId: string; amount: number; }
 export interface OpenObligation { chargeEntryId: string; orderId?: string | null;
   originalAmount: number; allocatedAmount: number; remainingAmount: number;
   currency: string; note?: string | null; createdAt: string; }
-export interface DebtEntry { id: string; customerId: string; orderId?: string | null;
-  entryType: 'CHARGE' | 'REPAYMENT'; amount: number; currency: string; note?: string | null; createdAt: string; }
+export interface DebtEntry { id: string; customerId: string; orderId?: string | null; moneyAccountId?: string | null;
+  entryType: 'CHARGE' | 'REPAYMENT' | 'RETURN_ADJUSTMENT'; amount: number; currency: string; note?: string | null; createdAt: string; }
 
 /** FIN-07 sổ nợ khách hàng. BCR-02: trả nợ phân bổ thủ công theo khoản nợ gốc. */
 @Injectable({ providedIn: 'root' })
 export class CustomerDebtService {
   private readonly api = inject(ApiService);
   private readonly base = '/api/v1/finance/customer-debt';
-  balances(): Observable<DebtBalance[]> { return this.api.get<DebtBalance[]>(`${this.base}/balances`); }
+  balances(includeSettled = false): Observable<DebtBalance[]> {
+    return includeSettled
+      ? this.api.get<DebtBalance[]>(`${this.base}/balances`, { includeSettled: true })
+      : this.api.get<DebtBalance[]>(`${this.base}/balances`);
+  }
   entries(customerId: string): Observable<DebtEntry[]> {
     return this.api.get<DebtEntry[]>(`${this.base}/${customerId}/entries`);
   }

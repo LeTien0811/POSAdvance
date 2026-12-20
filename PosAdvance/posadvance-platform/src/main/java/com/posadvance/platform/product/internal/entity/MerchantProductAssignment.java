@@ -47,6 +47,13 @@ public class MerchantProductAssignment {
     @Column(name = "track_inventory", nullable = false)
     private Boolean trackInventory = true;
 
+    /** Explicit lot configuration; NULL keeps legacy track_inventory semantics. */
+    @Column(name = "inventory_tracking_mode", length = 24)
+    private String inventoryTrackingMode;
+
+    @Column(name = "picking_policy", length = 16)
+    private String pickingPolicy;
+
     /** Mau SYSTEM da adopt (products.initial_product = true); null neu tu tao. */
     @Column(name = "source_product_id")
     private String sourceProductId;

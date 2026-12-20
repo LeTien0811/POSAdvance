@@ -1,0 +1,60 @@
+<p-dialog header="Chọn Điểm Kinh Doanh" [visible]="enabled() || started()" [modal]="true" [closable]="false"
+  [closeOnEscape]="false" [draggable]="false" [resizable]="false" [style]="{width:'min(29rem, calc(100vw - 2rem))'}">
+  <form class="store-picker" (submit)="open($event)">
+    @if (entering()) {
+      <p role="status">Đang xác minh Điểm Kinh Doanh…</p>
+    } @else {
+      <p>Chọn Điểm và tiếp tục. Hệ thống sẽ xác minh quyền bán hàng tại Điểm đó.</p>
+      <details #dropdown class="store-dropdown" (keydown.escape)="dropdown.open = false; trigger.focus(); $event.stopPropagation()">
+        <summary #trigger class="store-trigger">
+          <span>{{ selectedTarget()?.name || 'Mở danh sách Điểm' }}</span>
+          <i class="pi pi-chevron-down" aria-hidden="true"></i>
+        </summary>
+        <div class="store-options">
+          <label class="store-search" for="pos-store-keyword">
+            <span>Tìm Điểm <small>(không bắt buộc)</small></span>
+            <input id="pos-store-keyword" type="search" maxlength="100" class="finpos-input"
+              placeholder="Tên Điểm hoặc Chuỗi Kinh Doanh" [value]="keyword()"
+              (keydown.enter)="$event.preventDefault()" (input)="filterBy($any($event.target).value)" />
+          </label>
+          @if (loading()) {
+            <p role="status">Đang tải các Điểm có thể truy cập…</p>
+          } @else if (targets().length) {
+            <fieldset class="store-choices">
+              <legend class="sr-only">Điểm có thể truy cập</legend>
+              <div class="store-rows">
+                @for (target of targets(); track target.id) {
+                  <label class="store-option" [class.store-option--selected]="selected() === target.id">
+                    <input type="radio" name="posStore" [value]="target.id" [checked]="selected() === target.id"
+                      (change)="selected.set(target.id)" />
+                    <span><strong>{{ target.name }}</strong>
+                      @if (target.merchantName) { <small>{{ target.merchantName }}</small> }
+                    </span>
+                  </label>
+                }
+              </div>
+            </fieldset>
+            <div class="store-pager">
+              <span>{{ page() * pageSize + 1 }}–{{ page() * pageSize + targets().length }} / {{ total() }} Điểm</span>
+              @if (pages() > 1) {
+                <div class="store-actions">
+                  <button type="button" class="btn-sm btn-secondary" [disabled]="page() === 0" (click)="load(page() - 1)">Trang trước</button>
+                  <button type="button" class="btn-sm btn-secondary" [disabled]="page() + 1 >= pages()" (click)="load(page() + 1)">Trang sau</button>
+                </div>
+              }
+            </div>
+          } @else if (!error()) {
+            <p>Không tìm thấy Điểm. Hãy thử từ khóa khác hoặc liên hệ quản lý.</p>
+          }
+        </div>
+      </details>
+      <div class="store-actions">
+        <button type="submit" class="btn-md btn-primary" [disabled]="!selectedTarget() || loading()">Vào trang bán hàng</button>
+        <button type="button" class="btn-md btn-secondary" (click)="leave()">Về không gian làm việc</button>
+      </div>
+    }
+    @if (error(); as message) {
+      <p role="alert">{{ message }} <button type="button" class="btn-sm btn-secondary" (click)="load(0)">Thử lại</button></p>
+    }
+  </form>
+</p-dialog>

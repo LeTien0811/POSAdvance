@@ -1,4 +1,5 @@
 import { AuthService } from '../../../core/services/merchants/auth.service';
+import { allowsPosStorePicker } from '../../../core/authorization/authorization.model';
 import { AuthorizationFacade } from '../../../core/authorization/authorization.facade';
 import { BusinessStateResetService } from '../../../core/authorization/business-state-reset.service';
 import { StoreContextService } from '../../../core/services/merchants/store-context.service';
@@ -206,6 +207,8 @@ export class DashBoardayout implements OnInit {
       }
       if (this.auth.isBusiness()) return;
       if (this.authorization.loading() || this.router.currentNavigation()) return;
+      if (this.authorization.ready()
+          && allowsPosStorePicker(url, this.context.contextType(), this.context.workingContext?.())) return;
       if (this.authorization.ready() && !this.authorization.commands().length) {
         this.router.navigate([this.authorization.hasView('GROUP_WORKSPACE') ? '/workspace-start' : '/forbidden']);
         return;

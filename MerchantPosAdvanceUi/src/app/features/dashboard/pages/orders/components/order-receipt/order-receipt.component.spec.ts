@@ -12,6 +12,8 @@ import { OrderReceipt } from '../../../../../../shared/interfaces/order-receipt.
 describe('Order receipt preview and printing', () => {
   let fixture: ComponentFixture<OrderReceiptComponent>;
   const store = signal('store');
+  const membership = signal('member-a');
+  const merchant = signal('merchant');
   const userPerms = signal<string[]>([PERMISSIONS.ORDER.RECEIPT]);
   let get: ReturnType<typeof vi.fn>;
   let getOwnReceipt: ReturnType<typeof vi.fn>;
@@ -20,10 +22,13 @@ describe('Order receipt preview and printing', () => {
     ready: ReturnType<typeof signal<boolean>>;
     can: ReturnType<typeof vi.fn>;
     context: { currentStoreId: typeof store };
+    membershipId: typeof membership; merchantId: typeof merchant; subjectId: () => string; membershipDomain: () => string;
   };
 
   beforeEach(() => {
     store.set('store');
+    membership.set('member-a');
+    merchant.set('merchant');
     userPerms.set([PERMISSIONS.ORDER.RECEIPT]);
     get = vi.fn().mockReturnValue(of(TEST_RECEIPT));
     getOwnReceipt = vi.fn().mockReturnValue(of(TEST_RECEIPT));
@@ -32,6 +37,7 @@ describe('Order receipt preview and printing', () => {
       ready: signal(true),
       can: vi.fn((perm: string) => userPerms().includes(perm)),
       context: { currentStoreId: store },
+      membershipId: membership, merchantId: merchant, subjectId: () => 'cashier', membershipDomain: () => 'STORE',
     };
 
     TestBed.configureTestingModule({
@@ -61,6 +67,32 @@ describe('Order receipt preview and printing', () => {
     c.print();
     expect(print.mock.calls[1][1]).toBe(80);
     expect(c.notice()).toContain('không xác nhận');
+  });
+
+  it('formats exact decimals without guessing currency, and prints only the receipt paper', () => {
+    const c = fixture.componentInstance;
+    const provenance = 'Tên và đầu/cuối phiếu dùng cấu hình cửa hàng hiện tại; chưa có snapshot pháp nhân lúc bán.';
+    const warning = 'Đã ghi nhận thanh toán; xuất kho chưa hoàn thành, cần đối soát.';
+    const item = { ...TEST_RECEIPT.items[0], quantity: '1.0000', unit: 'PIECE',
+      unitPrice: '110000.0000', lineTotal: '110000.0000' };
+    get.mockReturnValueOnce(of({ ...TEST_RECEIPT, currencyCode: 'VND', items: [item], warnings: [provenance, warning] }));
+    expect(c.formatQuantity('2.2500', 'PIECE')).toBe('2,25 cái');
+    expect(c.formatMoney('110000.1275', null)).toBe('110.000,1275');
+    expect(c.formatMoney('110000.1275', 'USD')).toBe('110.000,1275 USD');
+    c.preview();
+    fixture.detectChanges();
+    c.print();
+    const paper = print.mock.calls[0][0] as HTMLElement;
+    expect(paper.textContent).toContain('1 cái × 110.000 ₫ = 110.000 ₫');
+    expect(paper.textContent).toContain(warning);
+    expect(paper.textContent).not.toContain(provenance);
+    expect(paper.textContent).not.toContain('Khổ giấy in');
+    expect(paper.querySelector('button')).toBeNull();
+    expect(paper.style.width).toBe('');
+    expect(c.receipt()?.warnings).toEqual([provenance, warning]);
+    c.closePreview();
+    c.print();
+    expect(print).toHaveBeenCalledTimes(1);
   });
 
   it('reports HTTP failure and permits retry without a fake success', () => {
@@ -303,5 +335,72 @@ describe('Order receipt preview and printing', () => {
     // Chuỗi rỗng hoặc null
     expect(c.formatSoldAt(null)).toBe('');
     expect(c.formatSoldAt(undefined)).toBe('');
+  });
+
+  function setupCanonical() {
+    userPerms.set([PERMISSIONS.ORDER.READ_OWN]);
+    fixture.componentRef.setInput('isOwnOrder', true);
+    fixture.componentRef.setInput('orderStatus', 'COMPLETED');
+    fixture.componentRef.setInput('canonicalPos', true);
+    fixture.detectChanges();
+  }
+  const mixed: OrderReceipt = { ...TEST_RECEIPT, status: 'COMPLETED', currencyCode: 'VND',
+    totalAmount: '110000.0000', payments: [{ method: 'CASH', amount: '60000.0000' },
+      { method: 'DEBT', amount: '50000.0000' }] };
+
+  it('takes POS split only from canonical server endpoint, prints 80mm, and uses historical labels', () => {
+    setupCanonical();
+    get.mockReturnValue(of(mixed));
+    fixture.componentInstance.preview();
+    fixture.detectChanges();
+    expect(get).toHaveBeenCalledWith('order');
+    expect(getOwnReceipt).not.toHaveBeenCalled();
+    const text = fixture.nativeElement.querySelector('.receipt').textContent as string;
+    expect(text).toContain('Đã thu lúc bán · Tiền mặt: 60.000 ₫');
+    expect(text).toContain('Ghi nợ lúc bán: 50.000 ₫');
+    expect(text).toContain('Tổng tiền: 110.000 ₫');
+    expect(text).toContain('không phải số dư nợ hiện tại');
+    fixture.componentInstance.print();
+    expect(print.mock.calls[0][1]).toBe(80);
+  });
+
+  it('ignores an async response if membership changed even within the same Store', () => {
+    setupCanonical();
+    const delayed = new Subject<OrderReceipt>();
+    get.mockReturnValue(delayed);
+    const c = fixture.componentInstance;
+    c.preview();
+    membership.set('member-b');
+    delayed.next(mixed);
+    expect(c.visibleReceipt()).toBeNull();
+    fixture.detectChanges();
+    expect(c.receipt()).toBeNull();
+    c.print();
+    expect(print).not.toHaveBeenCalled();
+  });
+
+  it('blocks a merchant mismatch, payment-only privilege, and printing after scope changes', () => {
+    setupCanonical();
+    const c = fixture.componentInstance;
+    get.mockReturnValueOnce(of({ ...mixed, merchantId: 'wrong-merchant' }));
+    c.preview();
+    expect(c.visibleReceipt()).toBeNull();
+    userPerms.set([PERMISSIONS.ORDER.PAYMENT_CONFIRM_OWN]);
+    fixture.detectChanges();
+    c.preview();
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(c.canViewReceipt()).toBe(false);
+  });
+
+  it('does not infer collection for missing legacy lines and shows completed zero explicitly', () => {
+    setupCanonical();
+    const c = fixture.componentInstance;
+    get.mockReturnValueOnce(of({ ...mixed, payments: undefined }))
+      .mockReturnValueOnce(of({ ...mixed, payments: [], totalAmount: '0.0000' }));
+    c.preview(); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.receipt').textContent).toContain('Chưa có dữ liệu phân bổ');
+    expect(fixture.nativeElement.querySelector('.receipt').textContent).not.toContain('Đã thu lúc bán');
+    c.preview(); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.receipt').textContent).toContain('không phát sinh khoản thu hoặc ghi nợ');
   });
 });

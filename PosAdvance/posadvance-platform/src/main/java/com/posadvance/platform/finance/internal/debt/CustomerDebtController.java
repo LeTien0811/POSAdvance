@@ -26,8 +26,9 @@ public class CustomerDebtController {
 
     @GetMapping("/balances")
     @RequirePermission(action = FinancePermissions.PAYMENT_DIRECTORY, resourceType = "FINANCE")
-    public List<CustomerDebtService.Balance> balances() {
-        return service.balances(UUID.fromString(actors.current().merchantId()));
+    public List<CustomerDebtService.Balance> balances(
+            @RequestParam(defaultValue = "false") boolean includeSettled) {
+        return service.balances(UUID.fromString(actors.current().merchantId()), includeSettled);
     }
 
     @GetMapping("/{customerId}/entries")

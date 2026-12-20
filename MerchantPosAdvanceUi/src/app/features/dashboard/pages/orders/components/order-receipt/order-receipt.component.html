@@ -1,39 +1,72 @@
-<div class="space-y-3">
-  <button
-    type="button"
-    class="btn-md border border-greyScale-600 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-    [disabled]="loading() || !canViewReceipt()"
-    [title]="canViewReceipt() ? 'In phiếu / Tải lại bản in từ máy chủ' : 'Tài khoản cần có quyền xem đơn hàng (ORDER_DIRECTORY) hoặc quyền xác nhận đơn của mình để in phiếu'"
-    (click)="preview()"
-  >
-    In phiếu / Tải lại bản in
-  </button>
-  @if (loading()) { <p-skeleton height="8rem" /> }
-  @if (error()) { <p role="alert" class="text-alertError-200 text-sm">{{ error() }}</p> }
-  @if (notice()) { <p role="status" class="text-primary-300 text-sm">{{ notice() }}</p> }
-  @if (receipt(); as r) {
-    <div class="flex gap-3 items-center flex-wrap">
-      <label>Khổ giấy <select aria-label="Khổ giấy" [value]="width()" (change)="width.set($any($event.target).value === '58' ? 58 : 80)"><option value="58">58 mm</option><option value="80">80 mm</option></select></label>
-      <button type="button" class="btn-md border border-greyScale-600 cursor-pointer" [disabled]="r.items.length === 0" (click)="print()">Mở hộp thoại in / In lại</button>
+<div class="receipt-launch">
+  <button type="button" class="btn-md btn-secondary" [disabled]="loading() || !canViewReceipt()"
+    [title]="canViewReceipt() ? 'Đọc phiếu đã lưu từ máy chủ' : 'Cần quyền đọc phiếu trong phạm vi đơn và Điểm Kinh Doanh'"
+    (click)="preview()"><i class="pi pi-file" aria-hidden="true"></i> Xem phiếu bán hàng đã lưu</button>
+  @if (!previewOpen() && error(); as message) { <p role="alert" class="receipt-error">{{ message }}</p> }
+</div>
+
+<p-dialog header="Phiếu bán hàng đã lưu" [visible]="previewOpen()" [modal]="true" [draggable]="false"
+  [resizable]="false" [style]="{width:'min(36rem, calc(100vw - 2rem))'}"
+  (visibleChange)="$event ? null : closePreview()">
+  @if (loading()) { <div role="status"><span class="sr-only">Đang đọc phiếu…</span><p-skeleton height="8rem" /></div> }
+  @if (error(); as message) { <p role="alert" class="receipt-error">{{ message }}</p> }
+  @if (notice(); as message) { <p role="status">{{ message }}</p> }
+  @if (visibleReceipt(); as r) {
+    <div class="receipt-controls">
+      <fieldset class="receipt-size">
+        <legend>Khổ giấy in</legend>
+        <label><input type="radio" name="receipt-paper" [checked]="width() === 58" (change)="width.set(58)" /> 58 mm</label>
+        <label><input type="radio" name="receipt-paper" [checked]="width() === 80" (change)="width.set(80)" /> 80 mm</label>
+      </fieldset>
+      <button type="button" class="btn-md btn-primary" [disabled]="r.items.length === 0"
+        (click)="print()"><i class="pi pi-print" aria-hidden="true"></i> In phiếu</button>
     </div>
     @if (r.items.length === 0) { <p>Phiếu không có dòng hàng để in.</p> }
-    <section #receiptContent class="receipt bg-white p-3 border border-greyScale-200" [style.width.mm]="width()" aria-label="Xem trước phiếu bán hàng">
-      <h2>PHIẾU BÁN HÀNG</h2><p>Không phải hóa đơn điện tử hợp pháp.</p>
-      <p>{{ r.storeName ?? r.storeId }}</p><p>{{ r.header }}</p>
-      <p>Merchant: {{ r.merchantId }}<br />Store: {{ r.storeId }}</p>
-      <p>{{ r.orderCode }}<br />{{ formatSoldAt(r.soldAt) }}</p>
-      <p>Trạng thái: {{ r.status }} · {{ r.paymentMethod }}</p>
-      @for (item of r.items; track item.orderItemId) {
-        <div class="receipt-line"><strong>{{ item.name }}</strong><p>{{ item.sku }}</p>
-          <p>{{ item.quantity }} {{ item.unit }} × {{ item.unitPrice }} = {{ item.lineTotal }}</p>
-          @if (item.lineDiscountTotal && item.lineDiscountTotal !== '0' && item.lineDiscountTotal !== '0.00') { <p>Giá gốc: {{ item.baseUnitPrice ?? item.unitPrice }} · Giảm giá: -{{ item.lineDiscountTotal }} (đã phản ánh trong tiền hàng)</p> }
-          @if (item.allocatedDiscount !== null) { <p>Giảm giá phân bổ (đã phản ánh trong tiền hàng): {{ item.allocatedDiscount }}</p> }
-        </div>
-      }
-      <p>Giảm giá đơn (thông tin snapshot): {{ r.orderDiscount ?? 'Chưa lưu' }}</p>
-      @if (r.taxDisclosure === 'RECORDED_SNAPSHOT') { <p>VAT theo snapshot: {{ r.vatAmount ?? 'Chưa đủ dữ liệu' }}</p> }
-      <p class="receipt-total">Tổng tiền: {{ r.totalAmount }} {{ r.currencyCode ?? '(đơn vị tiền tệ chưa lưu)' }}</p>
-      <p>{{ r.footer }}</p><ul>@for (warning of r.warnings; track warning) { <li>{{ warning }}</li> }</ul>
-    </section>
+    <div class="receipt-paper" [style.width.mm]="width()">
+      <section #receiptContent class="receipt" aria-label="Xem trước phiếu bán hàng">
+        <h2>PHIẾU BÁN HÀNG</h2>
+        <p>Không phải hóa đơn điện tử.</p>
+        <p>{{ r.storeName ?? r.storeId }}</p>
+        @if (r.header) { <p>{{ r.header }}</p> }
+        <p><strong>{{ r.orderCode }}</strong><br />{{ formatSoldAt(r.soldAt) }}</p>
+        <p>Trạng thái: {{ r.status === 'COMPLETED' ? 'Đã hoàn tất' : r.status === 'PAID' ? 'Đã thanh toán' : 'Chưa xác định' }}</p>
+        @for (item of r.items; track item.orderItemId) {
+          <div class="receipt-line">
+            <strong>{{ item.name }}</strong><p>{{ item.sku }}</p>
+            <p>{{ formatQuantity(item.quantity, item.unit) }} × {{ formatMoney(item.unitPrice, r.currencyCode) }} = {{ formatMoney(item.lineTotal, r.currencyCode) }}</p>
+            @if (item.lineDiscountTotal && hasValue(item.lineDiscountTotal)) {
+              <p>Giá gốc: {{ formatMoney(item.baseUnitPrice ?? item.unitPrice, r.currencyCode) }} · Giảm giá: {{ formatMoney(item.lineDiscountTotal, r.currencyCode) }}</p>
+            }
+            @if (item.allocatedDiscount && hasValue(item.allocatedDiscount)) {
+              <p>Giảm giá phân bổ (đã phản ánh trong tiền hàng): {{ formatMoney(item.allocatedDiscount, r.currencyCode) }}</p>
+            }
+          </div>
+        }
+        <p>Giảm giá đơn: {{ r.orderDiscount !== null ? formatMoney(r.orderDiscount, r.currencyCode) : 'Chưa lưu' }}</p>
+        @if (r.taxDisclosure === 'RECORDED_SNAPSHOT') { <p>VAT tại thời điểm bán: {{ r.vatAmount !== null ? formatMoney(r.vatAmount, r.currencyCode) : 'Chưa đủ dữ liệu' }}</p> }
+        <p class="receipt-total">Tổng tiền: {{ formatMoney(r.totalAmount, r.currencyCode) }} @if (!r.currencyCode) { <span>(chưa lưu đơn vị tiền tệ)</span> }</p>
+        @if (r.payments?.length && (r.status === 'PAID' || r.status === 'COMPLETED')) {
+          <div class="receipt-line">
+            <strong>Thanh toán theo phiếu đã lưu lúc bán</strong>
+            @for (payment of r.payments; track payment.method) {
+              <p>{{ paymentLabel(payment.method) }}: <strong>{{ formatMoney(payment.amount, r.currencyCode) }}</strong></p>
+            }
+            <p>Ghi nợ lúc bán không phải số dư nợ hiện tại. Chuyển khoản không xác nhận quyết toán ngân hàng.</p>
+          </div>
+        } @else if (r.payments && r.status === 'COMPLETED' && formatMoney(r.totalAmount) === '0') {
+          <p>Đơn bằng 0, không phát sinh khoản thu hoặc ghi nợ.</p>
+        } @else {
+          <p>Chưa có dữ liệu phân bổ đã xác minh; không suy ra khoản đã thu từ tổng đơn.</p>
+        }
+        @if (r.footer) { <p>{{ r.footer }}</p> }
+        @if (visibleWarnings(r); as warnings) {
+          @if (warnings.length) {
+            <ul>@for (warning of warnings; track $index) { <li>{{ warning }}</li> }</ul>
+          }
+        }
+      </section>
+    </div>
+  } @else if (error() && !loading()) {
+    <button type="button" class="btn-md btn-secondary" (click)="preview()">Thử lại</button>
   }
-</div>
+</p-dialog>

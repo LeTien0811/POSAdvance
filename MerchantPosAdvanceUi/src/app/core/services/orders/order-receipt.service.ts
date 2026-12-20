@@ -2,9 +2,41 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { map, timeout } from 'rxjs/operators';
 import { ApiService } from '../systems/api.service';
-import { OrderReceipt } from '../../../shared/interfaces/order-receipt.interface';
+import { OrderReceipt, ReceiptPayment, ReceiptPaymentMethod } from '../../../shared/interfaces/order-receipt.interface';
 
 const isDecimal = (v: unknown): boolean => typeof v === 'string' && /^\d+(\.\d{1,4})?$/.test(v);
+
+const receiptPaymentMethods = new Set<ReceiptPaymentMethod>(['CASH', 'MANUAL_TRANSFER', 'DEBT']);
+
+function decimalUnits(value: string): bigint {
+  const [integer, fraction = ''] = value.split('.');
+  return BigInt(integer + fraction.padEnd(4, '0'));
+}
+
+/** Preserve legacy absence, but never print a partial or inconsistent new allocation. */
+function withVerifiedPayments(receipt: OrderReceipt): OrderReceipt {
+  if (receipt.payments === undefined) return receipt;
+  const raw: unknown = receipt.payments;
+  if (!Array.isArray(raw) || raw.length > 2) throw new Error('INVALID_RECEIPT_PAYMENTS');
+  const methods = new Set<ReceiptPaymentMethod>();
+  const payments: ReceiptPayment[] = [];
+  let total = 0n;
+  for (const row of raw) {
+    if (!row || typeof row !== 'object' || Array.isArray(row) ||
+        !receiptPaymentMethods.has(row.method) || methods.has(row.method) ||
+        !isDecimal(row.amount) || decimalUnits(row.amount) <= 0n) {
+      throw new Error('INVALID_RECEIPT_PAYMENTS');
+    }
+    methods.add(row.method);
+    total += decimalUnits(row.amount);
+    // Explicitly omit reference even if a verified raw DTO carries one.
+    payments.push({ method: row.method, amount: row.amount });
+  }
+  if (payments.length && total !== decimalUnits(receipt.totalAmount)) {
+    throw new Error('INVALID_RECEIPT_PAYMENT_TOTAL');
+  }
+  return { ...receipt, payments };
+}
 
 /**
  * Strict decoder cho endpoint GET /api/v1/orders/{orderId}/own-receipt.
@@ -47,7 +79,7 @@ export function decodeOwnReceiptResponse(value: unknown, expectedOrderId: string
   ) {
     throw new Error('INVALID_RECEIPT_SNAPSHOT: Dữ liệu snapshot phiếu thu ngân không đúng schema hợp đồng');
   }
-  return val;
+  return withVerifiedPayments(val);
 }
 
 /**
@@ -82,7 +114,7 @@ export function decodeManagerReceiptResponse(value: unknown, expectedOrderId: st
   ) {
     throw new Error('INVALID_RECEIPT_SNAPSHOT: Dữ liệu snapshot phiếu quản lý không đúng schema');
   }
-  return val;
+  return withVerifiedPayments(val);
 }
 
 @Injectable({ providedIn: 'root' })

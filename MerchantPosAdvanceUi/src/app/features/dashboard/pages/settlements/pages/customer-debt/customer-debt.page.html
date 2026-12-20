@@ -1,81 +1,229 @@
-<section>
-  <h1>Sổ nợ khách hàng</h1>
-  @if (error()) { <p role="alert">{{ error() }}</p> }
-  @if (notice()) { <p>{{ notice() }}</p> }
-  <table>
-    <thead><tr><th>Khách hàng</th><th>Số dư nợ</th><th>Số bút toán</th><th>Chưa phân bổ lịch sử</th><th></th></tr></thead>
-    <tbody>
-      @for (b of balances(); track b.customerId) {
-        <tr><td>{{ b.customerId }}</td><td>{{ b.balance }}</td><td>{{ b.entryCount }}</td><td>{{ b.legacyUnallocatedAmount ?? 0 }}</td>
-        <td><button type="button" (click)="select(b.customerId)">Lịch sử</button></td></tr>
-      } @empty { <tr><td colspan="5">Chưa có khách còn nợ.</td></tr> }
-    </tbody>
-  </table>
-  <form (ngSubmit)="record()">
-    <label>Tên khách <input [(ngModel)]="lookupName" name="lookupName" /></label>
-    <label>Số điện thoại <input [(ngModel)]="lookupPhone" name="lookupPhone" /></label>
-    <button type="button" (click)="lookup()">Tra cứu khách</button>
-    @for (c of candidates(); track c.id) {
-      <button type="button" (click)="pick(c)">{{ c.name }} — {{ c.phone }}</button>
+<section class="debt-page p-4 md:p-6">
+  <header class="debt-header">
+    <div>
+      <h1 class="title-h2">Sổ nợ</h1>
+      <p>Khách hàng từng phát sinh nợ trong Chuỗi đang chọn, kể cả đã trả hết. Chọn một khách để xem các khoản ghi nợ, thu tiền và giảm nợ do trả hàng.</p>
+    </div>
+    @if (hasScope()) {
+      <div class="debt-actions">
+        <button type="button" class="debt-button" (click)="load()" [disabled]="listLoading()">Tải lại</button>
+        <button type="button" class="debt-button" (click)="toggleLookup()" [attr.aria-expanded]="lookupOpen()" aria-controls="debt-lookup">
+          {{ lookupOpen() ? 'Đóng tra cứu' : 'Tra cứu khách khác' }}
+        </button>
+      </div>
     }
-    @if (selected()) { <p>Khách đã chọn: {{ selected()!.name }} — {{ selected()!.phone }}</p> }
-    <label>Loại
-      <select [(ngModel)]="entryType" name="entryType">
-        <option value="CHARGE">Ghi nợ</option><option value="REPAYMENT">Khách trả</option>
-      </select></label>
-    @if (entryType === 'REPAYMENT') {
-      <label>Tài khoản nhận tiền
-        <select [(ngModel)]="moneyAccountId" name="moneyAccountId" required>
-          @for (a of accounts(); track a.id) { <option [value]="a.id">{{ a.name }} ({{ a.accountType }})</option> }
-        </select></label>
-      <fieldset>
-        <legend>Phân bổ thủ công theo khoản nợ (không tự động)</legend>
-        @for (o of obligations(); track o.chargeEntryId) {
-          <div>
-            <span>{{ o.createdAt }} — gốc {{ o.originalAmount }} {{ o.currency }},
-              đã phân bổ {{ o.allocatedAmount }}, còn lại {{ o.remainingAmount }}
-              @if (o.orderId) { (đơn {{ o.orderId }}) } {{ o.note }}</span>
-            <label>Phân bổ
-              <input type="number" min="0" [max]="o.remainingAmount"
-                     [(ngModel)]="allocationAmounts[o.chargeEntryId]"
-                     [name]="'alloc-' + o.chargeEntryId" /></label>
-          </div>
-        } @empty { <p>Khách không còn khoản nợ mở.</p> }
-        <p>Tổng phân bổ: {{ allocatedTotal() }} / Số tiền thu: {{ amount ?? 0 }}</p>
-      </fieldset>
-    }
-    <label>Số tiền <input type="number" min="0" [(ngModel)]="amount" name="amount" required /></label>
-    <label>Ghi chú <input [(ngModel)]="note" name="note" /></label>
-    <button type="submit">Ghi sổ</button>
-  </form>
+  </header>
 
-  @if (legacy().length) {
-    <fieldset>
-      <legend>Đối soát trả nợ lịch sử chưa phân bổ (thủ công, không FIFO)</legend>
-      <p>Thu nợ mới bị chặn cho tới khi đối soát xong từng khoản dưới đây.</p>
-      @for (entry of legacy(); track entry.entryId) {
-        <div>
-          <p>{{ entry.createdAt }} — {{ entry.entryType }} {{ entry.amount }} {{ entry.currency }},
-            đã phân bổ {{ entry.allocatedAmount }}, chưa phân bổ {{ entry.unallocatedAmount }}</p>
-          @for (o of obligations(); track o.chargeEntryId) {
-            <div>
-              <span>Khoản nợ {{ o.createdAt }} — còn lại {{ o.remainingAmount }} {{ o.currency }}
-                @if (o.orderId) { (đơn {{ o.orderId }}) }</span>
-              <label>Phân bổ
-                <input type="number" min="0" [max]="o.remainingAmount"
-                       [(ngModel)]="legacyAmounts[entry.entryId][o.chargeEntryId]"
-                       [name]="'legacy-' + entry.entryId + '-' + o.chargeEntryId" /></label>
-            </div>
-          } @empty { <p>Khách không còn khoản nợ mở để phân bổ.</p> }
-          <p>Tổng phân bổ: {{ legacyTotal(entry) }} / Chưa phân bổ: {{ entry.unallocatedAmount }}</p>
-          <button type="button" (click)="allocateLegacy(entry)">Đối soát khoản này</button>
-        </div>
-      }
-    </fieldset>
-  }
-  @if (entries().length) {
-    <ul>@for (e of entries(); track e.id) {
-      <li>{{ e.createdAt }} — {{ e.entryType === 'CHARGE' ? 'Ghi nợ' : 'Trả nợ' }} {{ e.amount }} {{ e.currency }} {{ e.note }}</li>
-    }</ul>
+  @if (!canRead()) {
+    <p class="debt-alert" role="status">Bạn chưa có quyền xem sổ nợ trong không gian này.</p>
+  } @else if (!hasScope()) {
+    <p class="debt-alert" role="status">Chọn Chuỗi kinh doanh để xem sổ nợ.</p>
+  } @else {
+    @if (listError()) { <p class="debt-alert" role="alert">{{ listError() }}</p> }
+    @if (lookupOpen()) {
+      <section class="debt-panel" id="debt-lookup">
+        <h2 class="title-h3">Tra cứu khách khác</h2>
+        <p>Tra cứu khách không xuất hiện trong danh sách để ghi nợ hoặc đối soát khoản cũ.</p>
+        <form class="debt-fields" (ngSubmit)="lookup()">
+          <label>Tên khách <input pInputText [(ngModel)]="lookupName" name="lookupName" autocomplete="off" /></label>
+          <label>Số điện thoại <input pInputText type="tel" [(ngModel)]="lookupPhone" name="lookupPhone" autocomplete="off" /></label>
+          <button class="debt-button" type="submit" [disabled]="lookupLoading()">Tra cứu</button>
+        </form>
+        @if (error()) { <p class="debt-alert" role="alert">{{ error() }}</p> }
+        @if (notice()) { <p role="status">{{ notice() }}</p> }
+        @for (customer of candidates(); track customer.id) {
+          <button type="button" class="debt-button" (click)="pick(customer)">{{ customer.name }} · {{ customer.phone }}</button>
+        }
+      </section>
+    }
+
+    <div class="debt-panel debt-table">
+      <div class="debt-fields debt-filters">
+        <label>Trạng thái dư nợ
+          <select [ngModel]="filter()" (ngModelChange)="setFilter($event)">
+            <option value="ALL">Tất cả</option>
+            <option value="OPEN">Còn nợ</option>
+            <option value="SETTLED">Đã hết nợ</option>
+          </select>
+        </label>
+        <label>Sắp xếp dư nợ
+          <select [ngModel]="balanceSort()" (ngModelChange)="setSort($event)">
+            <option value="DESC">Cao → thấp</option>
+            <option value="ASC">Thấp → cao</option>
+          </select>
+        </label>
+      </div>
+      <p-table [value]="balances()" [loading]="listLoading()" [rowHover]="true"
+        [paginator]="true" [rows]="15" [first]="first()" (onPage)="first.set($event.first)" [rowsPerPageOptions]="[15, 30, 50]" [tableStyle]="{'min-width': '37rem'}">
+        <ng-template pTemplate="header">
+          <tr>
+            <th>Khách hàng</th>
+            <th class="numeric">Dư nợ hiện tại</th>
+            <th>Trạng thái</th>
+            <th class="numeric">Số bút toán</th>
+            <th>Thao tác</th>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="body" let-row>
+          <tr>
+            <td>
+              <button type="button" class="debt-link" (click)="select(row)">
+                {{ row.customerName || 'Khách chưa có tên hiển thị' }}
+              </button>
+              @if (!row.customerName) { <span class="debt-reference">{{ row.customerId }}</span> }
+              @if (row.legacyUnallocatedAmount > 0) { <small class="debt-status">Có khoản cũ cần đối soát</small> }
+            </td>
+            <td class="numeric debt-value">{{ formatMoney(row.balance, 'VND') }}</td>
+            <td><span class="debt-badge" [class.debt-badge-open]="row.balance > 0">{{ balanceLabel(row) }}</span></td>
+            <td class="numeric">{{ row.entryCount }}</td>
+            <td>
+              <div class="debt-row-actions">
+                <button type="button" class="debt-button" (click)="select(row)" [attr.aria-label]="'Xem sổ nợ của ' + (row.customerName || row.customerId)">Xem chi tiết</button>
+                @if (canWrite() && row.balance > 0) {
+                  <button type="button" class="debt-button debt-primary" (click)="select(row, true)" [attr.aria-label]="'Trả nợ cho ' + (row.customerName || row.customerId)">Trả nợ</button>
+                }
+              </div>
+            </td>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="emptymessage">
+          <tr><td colspan="5" class="debt-empty">
+            @if (listError()) { Không xác nhận được danh sách sổ nợ. }
+            @else if (listLoading()) { Đang tải khách hàng… }
+            @else if (filter() === 'OPEN') { Không có khách còn nợ. }
+            @else if (filter() === 'SETTLED') { Chưa có khách đã hết nợ. }
+            @else { Chưa có khách hàng phát sinh nợ. }
+          </td></tr>
+        </ng-template>
+      </p-table>
+    </div>
   }
 </section>
+
+<p-dialog [visible]="!!selected() && hasScope()" (visibleChange)="!$event && closeDetail()"
+  [modal]="true" [dismissableMask]="false" [closeOnEscape]="!busy()" [closable]="!busy()" appendTo="body"
+  [draggable]="false" [resizable]="false" [style]="{width: 'min(64rem, 96vw)'}"
+  header="Chi tiết sổ nợ">
+  @if (selected(); as customer) {
+    <div class="debt-detail">
+      <header class="debt-header">
+        <div><h2 class="title-h3">{{ customer.name || 'Khách chưa có tên hiển thị' }}</h2>
+          @if (!customer.name) { <span class="debt-reference">{{ customer.id }}</span> }
+        </div>
+        @if (balance() !== null) {
+          <div><small>Dư nợ hiện tại</small><div class="debt-value">{{ formatMoney(balance()!, 'VND') }}</div></div>
+        }
+      </header>
+
+      @if (error()) { <p class="debt-alert" role="alert">{{ error() }} <button type="button" class="debt-link" (click)="loadDetail()" [disabled]="detailLoading() || busy()">Tải lại chi tiết</button></p> }
+      @if (notice()) { <p class="debt-notice" role="status">{{ notice() }}</p> }
+      @if (detailLoading()) { <p role="status">Đang đọc sổ nợ…</p> }
+
+      <section class="debt-panel debt-table" aria-labelledby="debt-history">
+        <h3 class="title-h3" id="debt-history">Lịch sử bút toán</h3>
+        <p-table [value]="entries()" [paginator]="entries().length > 10" [rows]="10" [tableStyle]="{'min-width':'39rem'}">
+          <ng-template pTemplate="header"><tr><th>Thời gian</th><th>Nghiệp vụ</th><th class="numeric">Số tiền</th><th>Nguồn và ghi chú</th></tr></ng-template>
+          <ng-template pTemplate="body" let-entry>
+            <tr>
+              <td>{{ formatTime(entry.createdAt) }}</td>
+              <td>{{ typeLabel(entry.entryType) }}</td>
+              <td class="numeric debt-value">{{ formatMoney(entry.amount, entry.currency) }}</td>
+              <td>
+                @if (entry.orderId) { <span class="debt-reference">Đơn gốc: {{ entry.orderId }}</span> }
+                @if (entry.moneyAccountId) { <span class="debt-reference">Tài khoản nhận: {{ entry.moneyAccountId }}</span> }
+                <span class="debt-reference">Bút toán: {{ entry.id }}</span>
+                @if (entry.note) { <p>{{ entry.note }}</p> }
+              </td>
+            </tr>
+          </ng-template>
+          <ng-template pTemplate="emptymessage"><tr><td colspan="4" class="debt-empty">
+            {{ detailLoading() ? 'Đang tải lịch sử…' : detailLoaded() ? 'Chưa có bút toán cho khách hàng này.' : 'Chưa xác nhận được dữ liệu lịch sử.' }}
+          </td></tr></ng-template>
+        </p-table>
+      </section>
+
+      @if (canRecordSelected() && detailLoaded()) {
+        <form class="debt-panel debt-collection" id="debt-collection" (ngSubmit)="record()">
+          <h3 class="title-h3">Ghi sổ nợ</h3>
+          <fieldset [disabled]="busy()">
+            <div class="debt-fields">
+              <label>Nghiệp vụ
+                <select [ngModel]="entryType" (ngModelChange)="changeEntryType($event)" name="entryType"><option value="REPAYMENT">Thu nợ</option><option value="CHARGE">Ghi nợ</option></select>
+              </label>
+              <label>Số tiền (₫) <input pInputText type="number" min="0" [ngModel]="amount" (ngModelChange)="changeAmount($event)" name="amount" required /></label>
+              @if (entryType === 'REPAYMENT') {
+                <label>Tài khoản nhận tiền
+                  <select [(ngModel)]="moneyAccountId" name="moneyAccountId" required>
+                    <option value="">Chọn tài khoản</option>
+                    @for (account of accounts(); track account.id) { <option [value]="account.id">{{ account.name }}</option> }
+                  </select>
+                </label>
+              }
+              <label>Ghi chú <input pInputText [(ngModel)]="note" name="note" /></label>
+            </div>
+            @if (entryType === 'REPAYMENT') {
+              @if (legacy().length) {
+                <p class="debt-alert" role="status">Đối soát khoản cũ chưa phân bổ ở dưới trước khi thu nợ mới.</p>
+              } @else {
+                <h4>Phân bổ theo khoản nợ</h4>
+                @if (obligations().length === 1) {
+                  <p>Đã chọn khoản nợ duy nhất. Số tiền phân bổ lấy từ số tiền thu bạn nhập.</p>
+                } @else if (obligations().length > 1) {
+                  <p>Chọn khoản nợ để phân bổ toàn bộ số tiền, hoặc nhập số phân bổ cho từng khoản. Hệ thống không tự chia.</p>
+                }
+                @for (obligation of obligations(); track obligation.chargeEntryId) {
+                  <div class="debt-obligation">
+                    <div>
+                      <strong>Còn lại {{ formatMoney(obligation.remainingAmount, obligation.currency) }}</strong>
+                      <small>{{ formatTime(obligation.createdAt) }} · Gốc {{ formatMoney(obligation.originalAmount, obligation.currency) }} · Đã phân bổ {{ formatMoney(obligation.allocatedAmount, obligation.currency) }}</small>
+                      @if (obligation.orderId) { <small class="debt-reference">Đơn gốc: {{ obligation.orderId }}</small> }
+                      @if (obligation.note) { <small>{{ obligation.note }}</small> }
+                    </div>
+                    @if (obligations().length === 1) {
+                      <div><span>Đã chọn · </span><strong>{{ formatMoney(allocationAmounts[obligation.chargeEntryId] ?? 0, obligation.currency) }}</strong></div>
+                    } @else {
+                      <div class="debt-fields">
+                        <label>Số tiền phân bổ <input pInputText type="number" min="0" [max]="obligation.remainingAmount"
+                          [(ngModel)]="allocationAmounts[obligation.chargeEntryId]" [name]="'alloc-' + obligation.chargeEntryId" /></label>
+                        <button type="button" class="debt-button" (click)="allocateFull(obligation)"
+                          [attr.aria-label]="'Phân bổ toàn bộ vào ' + (obligation.orderId || obligation.chargeEntryId)">Chọn khoản này</button>
+                      </div>
+                    }
+                  </div>
+                } @empty { <p>Khách không còn khoản nợ mở.</p> }
+                <p>Đã phân bổ {{ formatMoney(allocatedTotal(), 'VND') }} / {{ formatMoney(amount ?? 0, 'VND') }}</p>
+              }
+            }
+            <button class="debt-button debt-primary" type="submit" [disabled]="busy() || (entryType === 'REPAYMENT' && (!!legacy().length || !obligations().length || !accounts().length))">
+              {{ busy() ? 'Đang ghi sổ…' : entryType === 'REPAYMENT' ? 'Xác nhận thu nợ' : 'Ghi sổ' }}
+            </button>
+          </fieldset>
+        </form>
+      }
+
+      @if (detailLoaded() && legacy().length) {
+        <section class="debt-panel">
+          <h3 class="title-h3">Đối soát khoản lịch sử chưa phân bổ</h3>
+          <p>Thu nợ mới chỉ thực hiện được sau khi đã đối soát các khoản này.</p>
+          @for (entry of legacy(); track entry.entryId) {
+            <div class="debt-legacy">
+              <p>{{ typeLabel(entry.entryType) }} · {{ formatTime(entry.createdAt) }} · Chưa phân bổ {{ formatMoney(entry.unallocatedAmount, entry.currency) }}</p>
+              @if (canWrite()) {
+                @for (obligation of obligations(); track obligation.chargeEntryId) {
+                  <div class="debt-obligation">
+                    <span>Khoản nợ {{ formatTime(obligation.createdAt, true) }} · Còn {{ formatMoney(obligation.remainingAmount, obligation.currency) }}</span>
+                    <label>Số tiền phân bổ <input pInputText type="number" min="0" [max]="obligation.remainingAmount"
+                      [(ngModel)]="legacyAmounts[entry.entryId][obligation.chargeEntryId]" [disabled]="busy()"
+                      [name]="'legacy-' + entry.entryId + '-' + obligation.chargeEntryId" /></label>
+                  </div>
+                } @empty { <p>Không có khoản nợ mở để phân bổ.</p> }
+                <p>Đã phân bổ {{ formatMoney(legacyTotal(entry), entry.currency) }} / {{ formatMoney(entry.unallocatedAmount, entry.currency) }}</p>
+                <button class="debt-button" type="button" (click)="allocateLegacy(entry)" [disabled]="busy() || !obligations().length">Đối soát khoản này</button>
+              }
+            </div>
+          }
+        </section>
+      }
+    </div>
+  }
+</p-dialog>

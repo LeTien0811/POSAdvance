@@ -111,6 +111,8 @@ export interface MerchantProductItem {
   readonly vatClassificationCode: string | null;
   readonly productKind: string | null;
   readonly trackInventory: boolean;
+  readonly inventoryTrackingMode?: 'UNTRACKED' | 'TRACKED' | 'BATCH' | 'LOT_TRACKED' | null;
+  readonly pickingPolicy?: 'FEFO' | 'FIFO' | null;
   readonly imageUrl: string | null;
   readonly status: string;
   readonly sourceProductId: string | null;
@@ -223,6 +225,8 @@ export interface MerchantProductCreatePayload {
   readonly vatClassificationCode: string;
   readonly productKind: MerchantProductKind;
   readonly trackInventory: boolean;
+  readonly inventoryTrackingMode?: 'LOT_TRACKED';
+  readonly pickingPolicy?: 'FEFO' | 'FIFO';
   readonly imageAction: 'ATTACH' | 'REMOVE';
   readonly imagePublicId: string | null;
   readonly imageSecureUrl: string | null;

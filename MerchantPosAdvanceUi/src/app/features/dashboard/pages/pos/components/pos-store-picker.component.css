@@ -1,0 +1,26 @@
+.store-picker, .store-search, .store-rows { display: grid; gap: .65rem; }
+.store-picker p { margin: 0; }
+.store-search span, .store-choices legend { font-weight: 650; }
+.store-choices { min-width: 0; border: 0; padding: 0; margin: 0; }
+.store-choices legend { padding: 0 0 .35rem; }
+.store-rows { max-height: min(42vh, 24rem); overflow: auto; padding: .2rem; }
+.store-option { display: flex; align-items: center; gap: .7rem; min-height: 3rem; padding: .5rem .65rem;
+  border: 1px solid var(--border-default); border-radius: var(--radius-card); background: var(--surface-card);
+  color: var(--text-primary); cursor: pointer; overflow-wrap: anywhere; }
+.store-option:hover, .store-option--selected { background: var(--color-brand-primary-subtle); }
+.store-option--selected { border-color: var(--color-brand-primary); }
+.store-option:focus-within { outline: 2px solid var(--color-brand-primary); outline-offset: 1px; }
+.store-option input { accent-color: var(--color-brand-primary); flex: none; }
+.store-option small { display: block; color: var(--text-secondary); }
+.store-pager, .store-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
+.store-pager { justify-content: space-between; color: var(--text-secondary); font-size: .85rem; }
+.store-dropdown { border: 1px solid var(--border-default); border-radius: var(--radius-card); min-width: 0; }
+.store-trigger { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 2.5rem;
+  padding: .45rem .65rem; font-weight: 650; cursor: pointer; list-style: none; }
+.store-trigger::-webkit-details-marker { display: none; }
+.store-trigger:focus-visible { outline: 2px solid var(--color-brand-primary); outline-offset: 1px; }
+.store-dropdown[open] .store-trigger i { transform: rotate(180deg); }
+.store-options { display: grid; gap: .55rem; border-top: 1px solid var(--border-subtle); padding: .6rem; }
+.store-options .store-rows { max-height: min(31vh, 16rem); gap: .25rem; }
+.store-options .store-option { min-height: 2.5rem; padding-block: .3rem; }
+.store-search small { font-weight: 400; color: var(--text-secondary); }

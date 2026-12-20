@@ -22,4 +22,9 @@ public interface PaymentOrderLookup {
             String allocationId, String orderId, String paymentStoreId) {
         return Optional.empty();
     }
+    /** Batch read of immutable checkout allocations for already authorized Order/Store scope. */
+    default Map<String,List<PaymentAllocationSnapshot>> findAllocationsForReconciliation(
+            Collection<String> orderIds, Collection<String> scopedStoreIds, String merchantId) {
+        throw new UnsupportedOperationException("Reconciliation allocation evidence unavailable");
+    }
 }

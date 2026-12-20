@@ -57,8 +57,6 @@ export class SalesReturnManagementPage {
   readonly refundAccountsLoading = signal(false);
   readonly refundAccountsError = signal<string | null>(null);
   private evidenceReads: Subscription[] = [];
-  // PostgreSQL is verified; real JWT/Core/Store/shift rollout remains unverified.
-  readonly cashDisbursementAvailable = false;
   private generation = 0;
   private actionGeneration = 0;
   private readonly uncertain = new Set<string>();
@@ -77,6 +75,7 @@ export class SalesReturnManagementPage {
     });
   }
 
+  // The Store view projects action IDs after evaluating server canonical permissions.
   canCreate(): boolean {
     return this.auth.canAtStore(PERMISSIONS.ORDER.RETURN_REQUEST, this.context.currentStoreId());
   }
@@ -92,7 +91,6 @@ export class SalesReturnManagementPage {
     return !['COMPLETED', 'REJECTED'].includes(c.returnStatus) && this.scoped(c, PERMISSIONS.ORDER.RETURN_INSPECTION);
   }
   canDisburse(c: ReturnCaseResponse): boolean {
-    // CASH còn khóa rollout ca; MANUAL_BANK_TRANSFER mở theo cơ chế thủ công có bằng chứng.
     return ['APPROVED', 'PENDING_DISBURSEMENT'].includes(c.refundStatus) &&
       this.scoped(c, PERMISSIONS.FINANCE.REFUND_DISBURSEMENT);
   }
@@ -148,6 +146,32 @@ export class SalesReturnManagementPage {
     });
   }
   remainingRefund(c: ReturnCaseResponse): number { return c.remainingRefundAmount ?? Math.max(0, (c.approvedRefundAmount ?? 0) - (c.debtAdjustedAmount ?? 0)); }
+  outstandingPayout(c: ReturnCaseResponse): number {
+    return c.refundStatus === 'REFUNDED' ? 0 : this.remainingRefund(c);
+  }
+  hasAllocation(c: ReturnCaseResponse, method: string): boolean {
+    return c.refundAllocations?.some(row => row.refundMethod === method && row.amount > 0) ?? false;
+  }
+  refundChannel(method: string): string {
+    return ({ CASH: 'Tiền mặt tại quầy', MANUAL_BANK_TRANSFER: 'Chuyển khoản thủ công', DEBT_ADJUSTMENT: 'Giảm nợ' } as Record<string, string>)[method] ?? 'Kênh chưa xác minh';
+  }
+  needsBankEvidence(c: ReturnCaseResponse): boolean {
+    return this.remainingRefund(c) > 0 && (!c.refundAllocations?.length || this.hasAllocation(c, 'MANUAL_BANK_TRANSFER'));
+  }
+  authorizedPlan(c: ReturnCaseResponse): boolean {
+    const rows = c.refundAllocations;
+    if (!rows?.length) return true; // Keep the existing manual transfer / zero legacy path.
+    if (rows.some(row => !['CASH', 'MANUAL_BANK_TRANSFER', 'DEBT_ADJUSTMENT'].includes(row.refundMethod) ||
+      !Number.isFinite(row.amount) || row.amount < 0 ||
+      (row.refundMethod === 'DEBT_ADJUSTMENT' && row.status !== 'SETTLED'))) return false;
+    return Math.abs(rows.reduce((sum, row) => sum + row.amount, 0) - c.approvedRefundAmount) < 0.00001 &&
+      Math.abs(rows.filter(row => row.refundMethod !== 'DEBT_ADJUSTMENT').reduce((sum, row) => sum + row.amount, 0) - this.remainingRefund(c)) < 0.00001;
+  }
+  cashPaid(c: ReturnCaseResponse): number {
+    if (!c.refundAllocations?.length) return Math.max(0, c.actualRefundedAmount - (c.debtAdjustedAmount ?? 0));
+    return c.refundAllocations.filter(row => row.status === 'SETTLED' && row.refundMethod !== 'DEBT_ADJUSTMENT')
+      .reduce((sum, row) => sum + row.amount, 0);
+  }
   openAction(kind: 'approve' | 'reject' | 'inspect' | 'disburse', item?: ReturnCaseItemResponse): void {
     const c = this.selectedCase();
     if (!c || this.isActionSubmitting()) return;
@@ -158,7 +182,11 @@ export class SalesReturnManagementPage {
     this.notes.set(''); this.amount.set(kind === 'disburse' ? this.remainingRefund(c) : c.requestedAmount);
     this.inspectionItem.set(item || null); this.condition.set('UNKNOWN'); this.fault.set('UNKNOWN');
     this.disposition.set('QUARANTINE'); this.actionError.set(null); this.action.set(kind);
-    if (kind === 'disburse') { this.refundMethod.set('MANUAL_BANK_TRANSFER'); this.refundExternalReference.set(''); this.loadRefundAccounts(c); }
+    if (kind === 'disburse') {
+      this.refundMethod.set(this.hasAllocation(c, 'CASH') && !this.needsBankEvidence(c) ? 'CASH' : 'MANUAL_BANK_TRANSFER');
+      this.refundExternalReference.set('');
+      if (this.needsBankEvidence(c)) this.loadRefundAccounts(c);
+    }
   }
   executeAction(): void {
     const c = this.selectedCase(), kind = this.action(), item = this.inspectionItem();
@@ -175,16 +203,17 @@ export class SalesReturnManagementPage {
       if (!this.notes().trim()) { this.actionError.set('Cần lý do từ chối.'); return; }
       request = this.api.rejectRefund(c.id, { rejectionReason: this.notes().trim() });
     } else if (kind === 'inspect' && item && (!item.inspection || item.inspection.preliminary) && this.canInspect(c)) {
-      if (this.disposition() === 'RESTOCK') {
-        this.actionError.set('Chưa có nguồn Restock Policy được phê duyệt; không thể nhập lại tồn bán được.'); return;
+      if (this.disposition() === 'RESTOCK' && this.condition() !== 'GOOD') {
+        this.actionError.set('Chỉ đề xuất nhập lại hàng còn tốt; máy chủ sẽ kiểm tra chứng từ và chính sách nhập kho.'); return;
       }
       request = this.api.inspectItem(c.id, item.id, { condition: this.condition(), faultType: this.fault(), disposition: this.disposition(), receivedQty: item.requestedQty, notes: this.notes() });
     } else if (kind === 'disburse' && this.canDisburse(c)) {
+      if (!this.authorizedPlan(c)) { this.actionError.set('Phân bổ hoàn tiền chưa khớp số tiền được duyệt. Hãy tải lại hồ sơ.'); return; }
       if (this.remainingRefund(c) === 0) {
         // Đã giảm nợ đủ: Backend đóng REFUNDED, không chi tiền/không cần bằng chứng quỹ.
         request = this.api.disburseRefund(c.id, { amount: 0, paymentMethod: 'MANUAL_BANK_TRANSFER', notes: this.notes() });
       } else if (this.refundMethod() === 'CASH') {
-        if (!this.cashDisbursementAvailable) { this.actionError.set('Chi CASH chưa mở rollout ca. Chọn hoàn chuyển khoản thủ công.'); return; }
+        if (!this.hasAllocation(c, 'CASH') || this.needsBankEvidence(c)) { this.actionError.set('Máy chủ chưa xác nhận phân bổ tiền mặt riêng cho hồ sơ này.'); return; }
         request = this.api.disburseRefund(c.id, { amount: this.remainingRefund(c), paymentMethod: 'CASH', notes: this.notes() });
       } else {
         const moneyAccountId = this.refundMoneyAccountId();
@@ -195,6 +224,7 @@ export class SalesReturnManagementPage {
       }
     } else { this.actionError.set('Không đủ quyền hoặc trạng thái đã thay đổi.'); return; }
     const gen = this.actionGeneration; const store = this.context.currentStoreId();
+    const bankReference = this.refundExternalReference().trim();
     this.isActionSubmitting.set(true); this.actionError.set(null);
     request.pipe(finalize(() => this.isActionSubmitting.set(false)), takeUntilDestroyed(this.destroy)).subscribe({
       next: response => {
@@ -204,7 +234,14 @@ export class SalesReturnManagementPage {
         }
         const confirmed = kind === 'approve' ? response.refundStatus === 'APPROVED' :
           kind === 'reject' ? response.refundStatus === 'REJECTED' :
-          kind === 'inspect' ? response.items.some(line => line.id === item?.id && line.inspection && !line.inspection.preliminary) : response.refundStatus === 'REFUNDED' && !!response.disbursedBy && !!response.disbursedAt && (this.remainingRefund(c) === 0 ? (response.debtAdjustedAmount ?? 0) >= c.approvedRefundAmount : this.refundMethod() === 'MANUAL_BANK_TRANSFER' ? response.refundMethod === 'MANUAL_BANK_TRANSFER' && response.refundExternalReference === this.refundExternalReference().trim() : !!response.refundTransactionId && !!response.refundShiftId);
+          kind === 'inspect' ? response.items.some(line => line.id === item?.id && line.inspection && !line.inspection.preliminary) : response.refundStatus === 'REFUNDED' && !!response.disbursedBy && !!response.disbursedAt && (c.refundAllocations?.length
+          ? c.refundAllocations.every(expected => response.refundAllocations?.some(actual =>
+              actual.sequenceNo === expected.sequenceNo && actual.refundMethod === expected.refundMethod &&
+              actual.amount === expected.amount && actual.status === 'SETTLED' &&
+              (actual.refundMethod !== 'CASH' || !!actual.refundTransactionId && !!actual.shiftId) &&
+              (actual.refundMethod !== 'MANUAL_BANK_TRANSFER' || actual.externalReference === bankReference && !!actual.moneyAccountId)))
+          : this.remainingRefund(c) === 0 ? (response.debtAdjustedAmount ?? 0) >= c.approvedRefundAmount
+            : response.refundMethod === 'MANUAL_BANK_TRANSFER' && response.refundExternalReference === bankReference);
         if (kind === 'disburse' && response.refundStatus === 'PENDING_DISBURSEMENT') {
           this.action.set(null); this.selectedCase.set(response); this.actionError.set('Chưa chi tiền: quỹ có chứng cứ không đủ. Hồ sơ vẫn được duyệt; cần bổ sung và xác nhận quỹ.'); this.loadReturnCases(); return;
         }

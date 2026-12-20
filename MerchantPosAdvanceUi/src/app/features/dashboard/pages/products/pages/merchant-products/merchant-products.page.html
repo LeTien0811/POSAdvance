@@ -438,11 +438,39 @@
         }
       </label>
     </div>
-    <label class="option-row">
-      <input type="checkbox" [(ngModel)]="formTrackInventory"
-        [disabled]="formKind === 'SERVICE'">
-      Theo dõi tồn kho
-    </label>
+    @if (formMode() === 'create' && formKind !== 'SERVICE') {
+      <div class="form-grid">
+        <label>Quản lý tồn kho
+          <select [ngModel]="newInventoryMode()" (ngModelChange)="setNewInventoryMode($event)">
+            <option value="QUANTITY">Theo số lượng</option>
+            <option value="LOT">Theo lô</option>
+            <option value="NONE">Không theo dõi tồn kho</option>
+          </select>
+        </label>
+        @if (formLotTracked) {
+          <label>Cách xuất lô *
+            <select [(ngModel)]="formPickingPolicy">
+              <option value="">Chọn cách xuất lô</option>
+              <option value="FEFO">Ưu tiên lô gần hết hạn (FEFO)</option>
+              <option value="FIFO">Ưu tiên lô nhập trước (FIFO)</option>
+            </select>
+            <span class="hint">FEFO dùng khi có hạn sử dụng; FIFO dùng cho hàng không có hạn sử dụng.</span>
+          </label>
+        }
+      </div>
+    } @else if (editing()?.inventoryTrackingMode === 'LOT_TRACKED' || editing()?.inventoryTrackingMode === 'BATCH') {
+      <p class="hint">Đang theo dõi tồn kho theo lô.
+        @switch (editing()?.pickingPolicy) {
+          @case ('FEFO') { Xuất lô gần hết hạn trước (FEFO). }
+          @case ('FIFO') { Xuất lô nhập trước (FIFO). }
+        }
+      </p>
+    } @else {
+      <label class="option-row">
+        <input type="checkbox" [(ngModel)]="formTrackInventory" [disabled]="formKind === 'SERVICE'">
+        Theo dõi tồn kho
+      </label>
+    }
     @if (formMode() === 'adopt') {
       <div>
         <p class="field-label">Ảnh kế thừa từ Sản phẩm mẫu (chỉ xem)</p>

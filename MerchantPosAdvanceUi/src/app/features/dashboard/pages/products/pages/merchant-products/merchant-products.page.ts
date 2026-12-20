@@ -265,6 +265,8 @@ export class MerchantProductsPage {
   formVatCode = '';
   formKind: MerchantProductKind | '' = '';
   formTrackInventory = true;
+  formLotTracked = false;
+  formPickingPolicy: '' | 'FEFO' | 'FIFO' = '';
 
   newUnitCode = '';
   newUnitFactor: number | null = null;
@@ -612,7 +614,7 @@ export class MerchantProductsPage {
 
   onKindChange(kind: MerchantProductKind | ''): void {
     this.formKind = kind;
-    if (kind === 'SERVICE') this.formTrackInventory = false;
+    if (kind === 'SERVICE') this.setNewInventoryMode('NONE');
   }
 
   closeForm(): void {
@@ -628,6 +630,16 @@ export class MerchantProductsPage {
 
   generateBarcode(): void {
     this.formBarcode = generateInternalBarcode();
+  }
+
+  newInventoryMode(): 'NONE' | 'QUANTITY' | 'LOT' {
+    return this.formLotTracked ? 'LOT' : this.formTrackInventory ? 'QUANTITY' : 'NONE';
+  }
+
+  setNewInventoryMode(mode: 'NONE' | 'QUANTITY' | 'LOT'): void {
+    this.formTrackInventory = mode !== 'NONE';
+    this.formLotTracked = mode === 'LOT';
+    if (!this.formLotTracked) this.formPickingPolicy = '';
   }
 
   submitForm(): void {
@@ -686,8 +698,17 @@ export class MerchantProductsPage {
       });
     } else {
       if (!this.canCreate()) return;
+      if (kind !== 'SERVICE' && this.formLotTracked && !this.formPickingPolicy) {
+        this.formError.set('Chọn cách xuất lô trước khi lưu.');
+        return;
+      }
       request = this.api.create(workspace, {
         ...common,
+        ...(kind !== 'SERVICE' && this.formLotTracked && this.formPickingPolicy ? {
+          trackInventory: true,
+          inventoryTrackingMode: 'LOT_TRACKED' as const,
+          pickingPolicy: this.formPickingPolicy,
+        } : {}),
         imageAction: imageActionFor(image, 'create') === 'ATTACH'
           ? 'ATTACH' : 'REMOVE',
         imagePublicId: image?.publicId ?? null,
@@ -1007,7 +1028,7 @@ export class MerchantProductsPage {
     this.formBaseUomCode = '';
     this.formVatCode = '';
     this.formKind = '';
-    this.formTrackInventory = true;
+    this.setNewInventoryMode('QUANTITY');
     this.imageValue.set(null);
     this.uploading.set(false);
     this.formError.set('');

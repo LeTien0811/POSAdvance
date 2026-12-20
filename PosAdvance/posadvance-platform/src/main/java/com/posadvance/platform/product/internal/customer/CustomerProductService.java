@@ -110,7 +110,8 @@ public class CustomerProductService {
             String productKind, boolean trackInventory, String imageUrl,
             String status, String sourceProductId, Long version,
             long conversionCount, LocalDateTime createdAt, LocalDateTime updatedAt,
-            String unitDisplayName, String sourceTemplateId) {
+            String unitDisplayName, String sourceTemplateId,
+            String inventoryTrackingMode, String pickingPolicy) {
     }
 
     public record PagedProducts(List<ProductView> content, long totalElements,
@@ -130,7 +131,7 @@ public class CustomerProductService {
             List<ProductUnitConversionDto> conversions,
             boolean hasTransaction, boolean baseUomLocked, boolean productKindLocked,
             BigDecimal stockOnHand, LocalDateTime createdAt,
-            LocalDateTime updatedAt) {
+            LocalDateTime updatedAt, String inventoryTrackingMode, String pickingPolicy) {
 
         static ProductDetailView from(ProductView v,
                 List<ProductUnitConversionDto> units, boolean hasTransaction,
@@ -143,7 +144,7 @@ public class CustomerProductService {
                     v.imageUrl(), v.status(), v.sourceProductId(),
                     v.sourceTemplateId(), v.version(), v.conversionCount(), units,
                     units, hasTransaction, hasTransaction, hasTransaction,
-                    stockOnHand, v.createdAt(), v.updatedAt());
+                    stockOnHand, v.createdAt(), v.updatedAt(), v.inventoryTrackingMode(), v.pickingPolicy());
         }
     }
 
@@ -427,6 +428,9 @@ public class CustomerProductService {
         ProductKind kind = resolveKind(ctx.merchantId(), request.productKind(),
                 request.trackInventory());
         boolean track = resolveTrack(kind, request.trackInventory());
+        String trackingMode = request.inventoryTrackingMode();
+        String pickingPolicy = request.pickingPolicy();
+        validateLotConfiguration(track, kind, trackingMode, pickingPolicy);
         String imageAction = normalizeImageAction(request.imageAction(), "REMOVE");
         if ("KEEP".equals(imageAction)) {
             throw err("PRODUCT_IMAGE_KEEP_NOT_ALLOWED_ON_CREATE", HttpStatus.BAD_REQUEST);
@@ -448,7 +452,7 @@ public class CustomerProductService {
         String imageUrl = attachImage(imageAction, imagePublicId, ctx, productId);
         Product saved = insertProduct(ctx, productId, name,
                 trimToNull(request.description()), imageUrl, baseUom, vatCode,
-                kind, sku, barcode, track, null, categoryId, "CREATE", reason);
+                kind, sku, barcode, track, null, categoryId, "CREATE", reason, trackingMode, pickingPolicy);
         createInitialPriceIfDeclared(ctx, saved.getProductId(), request.initialPrice(),
                 request.priceTaxBasis(), request.currencyCode());
         return toViews(ctx.merchantId(), List.of(saved.getProductId())).get(0);
@@ -516,17 +520,26 @@ public class CustomerProductService {
         };
         Product saved = insertProduct(ctx, productId, name, description, imageUrl,
                 baseUom, vatCode, kind, sku, barcode, track,
-                template.getProductId(), categoryId, "ADOPT", reason);
+                template.getProductId(), categoryId, "ADOPT", reason, null, null);
         // Adopt khong tu tao ton/giao dich; gia chi khi Merchant khai.
         createInitialPriceIfDeclared(ctx, saved.getProductId(), request.initialPrice(),
                 parsePriceBasis(request.priceTaxBasis()), request.currencyCode());
         return toViews(ctx.merchantId(), List.of(saved.getProductId())).get(0);
     }
 
+    static void validateLotConfiguration(boolean track, ProductKind kind, String mode, String policy) {
+        if (mode == null && policy == null) return;
+        if (!track || kind != ProductKind.GOODS || !"LOT_TRACKED".equals(mode)
+                || (!"FEFO".equals(policy) && !"FIFO".equals(policy))) {
+            throw new BusinessException("PRODUCT_LOT_CONFIGURATION_INVALID", HttpStatus.BAD_REQUEST);
+        }
+    }
+
     private Product insertProduct(Ctx ctx, String productId, String name,
             String description, String imageUrl, String baseUom, String vatCode,
             ProductKind kind, String sku, String barcode, boolean track,
-            String sourceProductId, String categoryId, String action, String reason) {
+            String sourceProductId, String categoryId, String action, String reason,
+            String inventoryTrackingMode, String pickingPolicy) {
         Product saved;
         try {
             saved = products.saveAndFlush(Product.builder()
@@ -544,6 +557,8 @@ public class CustomerProductService {
                     .merchantId(ctx.merchantId())
                     .productId(productId)
                     .trackInventory(track)
+                    .inventoryTrackingMode(inventoryTrackingMode)
+                    .pickingPolicy(pickingPolicy)
                     .sourceProductId(sourceProductId)
                     .sku(sku)
                     .createdBy(ctx.membershipId())
@@ -663,6 +678,9 @@ public class CustomerProductService {
                 .findByMerchantIdAndProductIdForUpdate(
                         ctx.merchantId(), product.getProductId())
                 .orElseThrow(() -> err("PRODUCT_NOT_FOUND", HttpStatus.NOT_FOUND));
+        if (assignment.getInventoryTrackingMode() != null && (!track || kind != ProductKind.GOODS)) {
+            throw err("PRODUCT_LOT_TRACKING_LOCKED", HttpStatus.CONFLICT);
+        }
         Product before = copyOf(product);
         String beforeSku = assignment.getSku();
         product.setName(name);
@@ -1428,6 +1446,7 @@ public class CustomerProductService {
                           AND bc.product_id = p.product_id AND bc.is_base) AS barcode,
                        p.base_uom_code, p.vat_classification_code, p.product_kind,
                        COALESCE(mpa.track_inventory, true) AS track_inventory,
+                       mpa.inventory_tracking_mode, mpa.picking_policy,
                        p.image_url, p.status, mpa.source_product_id, p.version,
                        (SELECT count(*) FROM product_schema.product_unit_conversions c
                         WHERE c.merchant_id = mpa.merchant_id
@@ -1448,6 +1467,8 @@ public class CustomerProductService {
             row.put("vatCode", rs.getString("vat_classification_code"));
             row.put("kind", rs.getString("product_kind"));
             row.put("track", rs.getBoolean("track_inventory"));
+            row.put("inventoryTrackingMode", rs.getString("inventory_tracking_mode"));
+            row.put("pickingPolicy", rs.getString("picking_policy"));
             row.put("imageUrl", rs.getString("image_url"));
             row.put("status", rs.getString("status"));
             row.put("source", rs.getString("source_product_id"));
@@ -1488,7 +1509,8 @@ public class CustomerProductService {
                     (Long) r.get("convCount"), (LocalDateTime) r.get("createdAt"),
                     (LocalDateTime) r.get("updatedAt"),
                     uom == null ? null : uom.displayName(),
-                    (String) r.get("source")));
+                    (String) r.get("source"),
+                    (String) r.get("inventoryTrackingMode"), (String) r.get("pickingPolicy")));
         }
         return views;
     }

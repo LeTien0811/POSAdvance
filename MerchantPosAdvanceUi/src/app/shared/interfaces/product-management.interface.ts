@@ -73,6 +73,8 @@ export interface StoreProductManagementItem {
   vatClassification?: string | null;
   productKind?: 'GOODS' | 'SERVICE' | null;
   trackInventory?: boolean;
+  inventoryTrackingMode?: 'UNTRACKED' | 'TRACKED' | 'BATCH' | 'LOT_TRACKED' | null;
+  pickingPolicy?: 'FEFO' | 'FIFO' | null;
   productStatus: string;
   productScope: ProductScope;
   creationSource?: string;

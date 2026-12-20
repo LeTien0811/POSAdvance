@@ -1,3 +1,4 @@
+import { allowsPosStorePicker } from '../../../../core/authorization/authorization.model';
 import { HasPermissionDirective } from '../../../../core/authorization/has-permission.directive';
 import { AuthorizationFacade } from '../../../../core/authorization/authorization.facade';
 import { PERMISSIONS, POS_ACCESS_POLICY } from '../../../../core/authorization/permissions';
@@ -321,13 +322,15 @@ export class DashboardNavComponent implements OnInit {
   }
 
   private syncRouteToActiveContext(currentUrl: string, targetContext: 'STORE' | 'MERCHANT'): void {
-    if (currentUrl.startsWith('/dashboard/') && policyForRoute(currentUrl, targetContext).unsupported) {
+    const posParent = targetContext === 'MERCHANT' && currentUrl.split(/[?#]/)[0].replace(/\/+$/, '') === '/dashboard/pos';
+    if (!posParent && currentUrl.startsWith('/dashboard/') && policyForRoute(currentUrl, targetContext).unsupported) {
       void this.router.navigateByUrl('/dashboard');
     }
     const loader = this.authorization.refresh?.() ?? this.authorization.ensureLoaded?.();
     loader?.subscribe((snapshot) => {
       if (!snapshot) return;
       const contextType = this.storeContext.contextType?.() ?? targetContext;
+      if (allowsPosStorePicker(this.router.url, contextType, snapshot.workingContext)) return;
       if (!this.authorization.canAccess(policyForRoute(this.router.url, contextType))) {
         const target = this.authorization.landingRoute();
         if (target && target !== '/forbidden') {

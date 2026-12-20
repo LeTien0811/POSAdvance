@@ -1,0 +1,142 @@
+@if (error(); as message) { <p class="pos-checkout-error" role="alert">{{ message }}</p> }
+
+@if (success(); as sale) {
+  <section class="pos-checkout-card" aria-labelledby="pos-done">
+    <h2 id="pos-done">Đã hoàn tất đơn</h2>
+    <p>Mã đơn: <strong>{{ sale.orderCode || sale.orderId }}</strong></p>
+    @if (sale.payments; as payments) {
+      @if (payments.length) {
+        <ul>
+          @for (payment of payments; track payment.method) {
+            <li>{{ payment.method === 'DEBT' ? 'Ghi nợ' : 'Đã thu · ' + label[payment.method] }}:
+              <strong>{{ amount(payment.amount) }}</strong></li>
+          }
+        </ul>
+      } @else { <p>Đơn bằng 0, không có khoản thu.</p> }
+    } @else {
+      <p>Đã xác minh đơn nhưng chưa đọc được chi tiết thanh toán. Không thu lại tiền.</p>
+    }
+    <button type="button" class="btn-md btn-primary" [disabled]="busy()" (click)="newSale.emit()">Bán đơn mới</button>
+  </section>
+} @else if (unknown()) {
+  <section class="pos-checkout-card" aria-labelledby="pos-check-pending">
+    <h2 id="pos-check-pending">Cần xác minh kết quả thanh toán</h2>
+    <p>Chưa xác nhận được giao dịch. Không thu lại tiền hoặc tạo đơn mới.</p>
+    <div class="pos-checkout-actions">
+      <button type="button" class="btn-md btn-primary" [disabled]="busy()" (click)="verify.emit()">Kiểm tra giao dịch</button>
+      @if (canReplay()) {
+        <button type="button" class="btn-md btn-secondary" [disabled]="busy()" (click)="replay.emit()">
+          Gửi lại đúng yêu cầu
+        </button>
+      }
+      @if (canReleaseUnknown()) {
+        <button type="button" class="btn-md btn-secondary" [disabled]="busy()" (click)="unfreeze.emit()">
+          Hủy chốt nếu chưa bán
+        </button>
+      }
+    </div>
+  </section>
+} @else if (cart(); as current) {
+  @if (frozen()) {
+    <form class="pos-checkout-card" (submit)="submit($event)" aria-labelledby="pos-pay">
+      <h2 id="pos-pay">Thanh toán</h2>
+      <p class="pos-checkout-subtle">Tổng đã chốt: <strong>{{ total() === undefined ? '—' : amount(total()!) }}</strong></p>
+      @if (current.customerId) { <p>Khách đã gắn: {{ customerName() || 'Đã xác minh trên giỏ' }}</p> }
+      @if (zero()) { <p>Đơn bằng 0. Xác nhận hoàn tất mà không ghi khoản thu.</p> }
+      <fieldset [disabled]="busy() || blocked()">
+        @for (row of rows(); track $index; let index = $index) {
+          <fieldset class="pos-payment-row">
+            <legend>Phần thanh toán {{ index + 1 }}</legend>
+            <label>Phương thức
+              <select [value]="row.method" (change)="editRow(index, 'method', $event)">
+                @for (method of methods; track method) {
+                  <option [value]="method" [selected]="method === row.method" [disabled]="method === 'DEBT' && !current.customerId">
+                    {{ label[method] }}
+                  </option>
+                }
+              </select>
+            </label>
+            <label>Số tiền (đồng)
+              <input inputmode="decimal" [value]="row.amount" (input)="editRow(index, 'amount', $event)" />
+            </label>
+            @if (row.method === 'MANUAL_TRANSFER') {
+              <label>Mã giao dịch (không bắt buộc)
+                <input maxlength="255" [value]="row.reference" (input)="editRow(index, 'reference', $event)" />
+              </label>
+            }
+            @if (rows().length > 1) {
+              <button type="button" class="btn-sm btn-tertiary" (click)="removeRow(index)">Bỏ phần {{ index + 1 }}</button>
+            }
+          </fieldset>
+        }
+        @if (rows().length === 1 && !zero()) {
+          <button type="button" class="btn-sm btn-secondary" (click)="addRow()">Thêm phương thức</button>
+        }
+        @if (hasCash() && !zero()) {
+          <div class="pos-cash-tender">
+            <label>Tiền mặt khách đưa (không bắt buộc)
+              <input inputmode="decimal" [value]="tender()" (input)="tender.set(text($event))" />
+            </label>
+            @if (change() !== null) { <p>Tiền thừa: {{ amount(change()!) }}</p> }
+            @if (tenderShort()) { <p>Kiểm tra số tiền mặt khách đưa.</p> }
+          </div>
+        }
+      </fieldset>
+      @if (paymentError(); as message) { <p class="pos-checkout-subtle">{{ message }}</p> }
+      @if (!remaining()) { <p role="status">Chưa xác minh được giỏ còn hạn. Không xác nhận thanh toán.</p> }
+      <div class="pos-checkout-actions">
+        <button type="button" class="btn-md btn-secondary" [disabled]="busy() || blocked()" (click)="unfreeze.emit()">
+          Hủy chốt
+        </button>
+        <button type="submit" class="btn-md btn-primary"
+          [disabled]="busy() || blocked() || !remaining() || !!paymentError() || tenderShort()">
+          {{ zero() ? 'Hoàn tất đơn' : 'Xác nhận đã thu / ghi nợ' }}
+        </button>
+      </div>
+    </form>
+  } @else if (current.status === 'ACTIVE' || current.status === 'PREPARED') {
+    <section class="pos-checkout-card" aria-labelledby="pos-customer">
+      <h2 id="pos-customer">Khách hàng</h2>
+      @if (current.customerId) {
+        <p>Đã gắn: <strong>{{ customerName() || 'Khách hàng của giỏ' }}</strong></p>
+        <button type="button" class="btn-sm btn-secondary" [disabled]="busy() || blocked()"
+          (click)="removeCustomer.emit()">Bỏ khách</button>
+      } @else {
+        <form class="pos-customer-form" (submit)="search($event)">
+          <label>Tên khách hàng <input maxlength="200" autocomplete="off" [value]="name()"
+            [disabled]="busy() || blocked()" (input)="setCustomer('name', text($event))" required /></label>
+          <label>Số điện thoại <input type="tel" maxlength="32" autocomplete="off" [value]="phone()"
+            [disabled]="busy() || blocked()" (input)="setCustomer('phone', text($event))" required /></label>
+          <button type="submit" class="btn-sm btn-secondary" [disabled]="busy() || blocked() || !name().trim() || !phone().trim()">
+            Tra cứu khách
+          </button>
+        </form>
+      }
+      @if (customerError(); as message) { <p class="pos-checkout-error" role="alert">{{ message }}</p> }
+      @if (!current.customerId && lookup(); as result) {
+        @switch (result.state) {
+          @case ('EXACT_MATCH') {
+            <p>Tìm thấy: <strong>{{ result.customers[0]?.name }}</strong></p>
+            <button type="button" class="btn-sm btn-secondary" [disabled]="busy() || blocked()"
+              (click)="attachExisting.emit()">Gắn khách này</button>
+          }
+          @case ('NOT_FOUND') {
+            <p>Chưa tìm thấy khách. Chỉ tạo nếu cần ghi nợ.</p>
+            <button type="button" class="btn-sm btn-secondary" [disabled]="busy() || blocked()"
+              (click)="createCustomer.emit()">Tạo &amp; gắn khách để ghi nợ</button>
+          }
+          @case ('PHONE_EXISTS_DIFFERENT_NAME') {
+            <p role="alert">Số này đã lưu với tên khác.
+              @for (candidate of result.customers; track candidate.id) { <strong>{{ candidate.name }} </strong> }
+              Kiểm tra lại tên; không tự động gắn khách.</p>
+          }
+          @case ('AMBIGUOUS_MATCH') {
+            <p role="alert">Có nhiều hồ sơ trùng tên và số. Kiểm tra danh sách khách trước khi ghi nợ.</p>
+          }
+        }
+      }
+      <button type="button" class="btn-md btn-primary" [disabled]="busy() || blocked() || !current.lines.length"
+        (click)="freeze.emit()">Chốt giỏ</button>
+    </section>
+  }
+}

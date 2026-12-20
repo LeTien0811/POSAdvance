@@ -106,7 +106,7 @@
             Sản phẩm
             <select
               class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm text-greyScale-900 focus:outline-none focus:border-primary-300"
-              [ngModel]="productId()" (ngModelChange)="productId.set($event)">
+              [ngModel]="productId()" (ngModelChange)="selectProduct($event)">
               <option value="">Chọn sản phẩm</option>
               @for (product of products(); track product.productId) {
               <option [value]="product.productId">{{ product.name }}</option>
@@ -115,7 +115,7 @@
           </label>
 
           <label class="sm:col-span-2 block text-xs font-semibold text-greyScale-700">
-            Số lượng
+            Số lượng @if (selectedProduct(); as product) { · {{ product.unitCode }} }
             <input type="number" min="0.0001" step="any"
               class="mt-1 block w-full rounded-lg border border-greyScale-300 bg-white px-3 py-2 text-sm font-mono text-greyScale-900 focus:outline-none focus:border-primary-300"
               [ngModel]="quantity()" (ngModelChange)="quantity.set($event)" />
@@ -128,10 +128,27 @@
               [ngModel]="unitCost()" (ngModelChange)="unitCost.set($event)" />
           </label>
 
-          <div class="sm:col-span-3">
+          @if (lotTracked()) {
+            <fieldset class="sm:col-span-12 grid gap-3 sm:grid-cols-3 p-3 rounded-lg border border-greyScale-200">
+              <legend class="px-1 text-xs font-semibold">Thông tin lô</legend>
+              <label class="block text-xs font-semibold">Mã lô *
+                <input class="mt-1 block w-full rounded-lg border border-greyScale-300 px-3 py-2 text-sm"
+                  [ngModel]="lotCode()" (ngModelChange)="lotCode.set($event)" required />
+              </label>
+              <label class="block text-xs font-semibold">Ngày sản xuất (nếu có)
+                <input type="datetime-local" class="mt-1 block w-full rounded-lg border border-greyScale-300 px-3 py-2 text-sm"
+                  [ngModel]="manufacturedAt()" (ngModelChange)="manufacturedAt.set($event)" />
+              </label>
+              <label class="block text-xs font-semibold">Hạn sử dụng {{ expiryRequired() ? '*' : '(nếu có)' }}
+                <input type="datetime-local" class="mt-1 block w-full rounded-lg border border-greyScale-300 px-3 py-2 text-sm"
+                  [ngModel]="expiryAt()" (ngModelChange)="expiryAt.set($event)" [required]="expiryRequired()" />
+              </label>
+            </fieldset>
+          }
+          <div class="sm:col-span-12 flex justify-end">
             <button type="button"
-              class="w-full px-3 py-2 rounded-lg border border-primary-200 bg-primary-50 hover:bg-primary-100 text-sm font-semibold text-primary-500 transition cursor-pointer"
-              [disabled]="busy()" (click)="addItem()">
+              class="px-3 py-2 rounded-lg border border-primary-200 bg-primary-50 hover:bg-primary-100 text-sm font-semibold text-primary-500 transition cursor-pointer"
+              [disabled]="busy() || !selectedProduct()" (click)="addItem()">
               + Thêm vào phiếu
             </button>
           </div>
@@ -144,12 +161,19 @@
           <span>Danh sách mặt hàng ({{ items().length }})</span>
         </div>
         <div class="divide-y divide-greyScale-100 max-h-56 overflow-y-auto">
-          @for (item of items(); track item.merchantProductId; let index = $index) {
+          @for (item of items(); track item.merchantProductId + ':' + (item.lotCode ?? ''); let index = $index) {
           <div class="px-4 py-2.5 flex items-center justify-between gap-3 text-sm hover:bg-greyScale-25">
-            <span class="font-medium text-greyScale-900 truncate">{{ item.name }}</span>
+            <div class="min-w-0">
+              <p class="font-medium text-greyScale-900 truncate">{{ item.name }}</p>
+              @if (item.lotCode) {
+                <p class="text-xs text-greyScale-700">Lô {{ item.lotCode }}
+                  @if (item.expiryAt) { · HSD {{ item.expiryAt | date:'dd/MM/yyyy HH:mm' }} }
+                </p>
+              }
+            </div>
             <div class="flex items-center gap-3 shrink-0">
               <span class="font-mono text-xs text-greyScale-700">
-                {{ item.quantityReceived }} × {{ item.unitCost }}
+                {{ item.quantityReceived }} {{ item.unitCode }} × {{ item.unitCost }}
               </span>
               <button type="button" (click)="removeItem(index)"
                 class="px-2 py-1 rounded text-xs font-medium text-alertError-200 hover:bg-red-50 transition cursor-pointer">
@@ -175,16 +199,19 @@
     </div>
     } @else {
     <div class="flex flex-wrap items-center gap-3 p-4 rounded-xl bg-greyScale-25 border border-greyScale-100">
+      @if (!canResume()) {
+        <p role="status">Quay lại điểm kinh doanh ban đầu để xác minh hoặc ghi sổ phiếu.</p>
+      }
       <button type="button"
         class="px-4 py-2 rounded-lg border border-greyScale-200 bg-white hover:bg-greyScale-50 text-sm font-medium text-greyScale-800 cursor-pointer transition"
-        [disabled]="busy()" (click)="inspect()">
+        [disabled]="busy() || !canResume()" (click)="inspect()">
         Kiểm tra phiếu
       </button>
       @if (receipt(); as result) {
       <span class="text-sm font-medium text-greyScale-700">Trạng thái: {{ result.status }}</span>
       <button type="button"
         class="px-4 py-2 rounded-lg bg-primary-300 hover:bg-primary-400 text-white text-sm font-semibold cursor-pointer transition"
-        [disabled]="busy()" (click)="post()">
+        [disabled]="busy() || !canResume()" (click)="post()">
         {{ result.status === 'POSTED' ? 'Hoàn tất' : 'Ghi sổ' }}
       </button>
       }

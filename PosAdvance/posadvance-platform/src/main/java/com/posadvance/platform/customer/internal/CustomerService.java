@@ -30,6 +30,17 @@ public class CustomerService implements CustomerApi {
         return new CustomerView(c.getId(),c.getMerchantId(),c.getName(),c.getPhone(),amb);
     }
     @Override @Transactional(readOnly=true)
+    public Map<UUID,String> displayNames(String merchantId, Collection<UUID> ids) {
+        if (merchantId == null || merchantId.isBlank() || ids == null || ids.isEmpty()) return Map.of();
+        var keys = new ArrayList<>(new LinkedHashSet<>(ids));
+        Map<UUID,String> names = new HashMap<>();
+        for (int start = 0; start < keys.size(); start += 500) {
+            repo.findNamesInMerchant(merchantId, keys.subList(start, Math.min(start + 500, keys.size())))
+                    .forEach(row -> names.put(row.getId(),row.getName()));
+        }
+        return Map.copyOf(names);
+    }
+    @Override @Transactional(readOnly=true)
     public LookupResult lookup(String merchantId,String name,String phone){
         String n=normalizeName(name), p=normalizePhone(phone);
         var exact=repo.findByMerchantIdAndNormalizedNameAndNormalizedPhone(merchantId,n,p);

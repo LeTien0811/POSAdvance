@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
-import { OrderReceiptService } from './order-receipt.service';
+import { OrderReceiptService, decodeManagerReceiptResponse } from './order-receipt.service';
 import { ApiService } from '../systems/api.service';
 import { TEST_RECEIPT } from '../../../shared/interfaces/order-receipt.fixture';
 
@@ -85,5 +85,32 @@ describe('Receipt HTTP snapshot contract', () => {
     TestBed.inject(OrderReceiptService).getOwnReceipt('order').subscribe({ error: (e) => (error = e) });
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toContain('INVALID_RECEIPT_SNAPSHOT');
+  });
+});
+
+describe('Canonical stored POS receipt allocations', () => {
+  const raw = { ...TEST_RECEIPT, totalAmount: '110000.0000', status: 'COMPLETED', currencyCode: 'VND',
+    payments: [{ method: 'CASH', amount: '60000.0000', reference: 'NEVER-IN-PRINT' },
+      { method: 'DEBT', amount: '50000.0000' }] };
+
+  it('preserves exact decimal amounts, omits provider reference and accepts canonical mixed receipt', () => {
+    const receipt = decodeManagerReceiptResponse(raw, raw.orderId);
+    expect(receipt.payments).toEqual([{ method: 'CASH', amount: '60000.0000' }, { method: 'DEBT', amount: '50000.0000' }]);
+    expect(JSON.stringify(receipt.payments)).not.toContain('NEVER-IN-PRINT');
+  });
+
+  it('rejects inconsistent sums, duplicated/unknown legs and JS money numbers', () => {
+    for (const payments of [
+      [{ method: 'CASH', amount: '60000' }],
+      [{ method: 'CASH', amount: 110000 }],
+      [{ method: 'CASH', amount: '60000' }, { method: 'CASH', amount: '50000' }],
+      [{ method: 'UNVERIFIED', amount: '110000' }],
+      [{ method: 'DEBT', amount: '-110000' }],
+    ]) expect(() => decodeManagerReceiptResponse({ ...raw, payments }, raw.orderId)).toThrow('INVALID_RECEIPT');
+  });
+
+  it('preserves legacy absence, and an explicitly empty paid-zero allocation without guessing any payment', () => {
+    expect(decodeManagerReceiptResponse(TEST_RECEIPT, TEST_RECEIPT.orderId).payments).toBeUndefined();
+    expect(decodeManagerReceiptResponse({ ...raw, totalAmount: '0.0000', payments: [] }, raw.orderId).payments).toEqual([]);
   });
 });

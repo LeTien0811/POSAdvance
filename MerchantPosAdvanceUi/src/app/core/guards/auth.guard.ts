@@ -1,5 +1,6 @@
 import { AuthService } from './../services/merchants/auth.service';
 import { AuthorizationFacade } from '../authorization/authorization.facade';
+import { allowsPosStorePicker } from '../authorization/authorization.model';
 import { AuthzContextService } from '../authorization/authz-context.service';
 import { policyForRoute } from '../../layouts/dashboard_layout/models/dashboard.navigation';
 import { CanActivateChildFn } from '@angular/router';
@@ -136,6 +137,9 @@ export const permissionGuard: CanActivateChildFn = (route, state) => {
       // route /forbidden không qua guard này nên không vòng lặp,
       // queryParams giữ lý do qua F5.
       const reason = authz.denyReason(policy);
+      // POS chỉ mở màn chọn Điểm ở ngữ cảnh cha đã xác minh; nghiệp vụ
+      // vẫn đòi Store và POS_OPERATION theo chính sách chính thức.
+      if (allowsPosStorePicker(path, contextType, snapshot.workingContext)) return of(true);
       return of(reason === null
         ? true
         : router.createUrlTree(['/forbidden'], { queryParams: { reason } }));

@@ -39,7 +39,7 @@ class ProductControllerTest {
     private ProductView view() {
         return new ProductView("p1", "merchant-1", "Ca phe", null, "CF1", null,
                 "cat-1", null, "PCS", "PCS", null, "VAT_8", "RATE_8", "GOODS",
-                true, null, "ACTIVE", null, 0L, 0, null, null, null, null);
+                true, null, "ACTIVE", null, 0L, 0, null, null, null, null, null, null);
     }
 
     @Test

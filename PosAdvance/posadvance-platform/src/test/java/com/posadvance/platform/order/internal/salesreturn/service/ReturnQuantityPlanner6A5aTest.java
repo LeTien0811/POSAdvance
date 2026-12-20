@@ -39,10 +39,14 @@ class ReturnQuantityPlanner6A5aTest {
                 new ReturnQuantityPlanner.LotPlan("LOT-A", bd("30"), bd("5000")),
                 new ReturnQuantityPlanner.LotPlan("LOT-B", bd("18"), bd("5200")));
         var plan = ReturnQuantityPlanner.planLots(
-                bd("24"), original, Map.of("LOT-A", bd("30")), null);
+                bd("18"), original, Map.of("LOT-A", bd("30")), null);
         assertThat(plan).hasSize(1);
         assertThat(plan.get(0).lotId()).isEqualTo("LOT-B");
-        assertThat(plan.get(0).baseQuantity()).isEqualByComparingTo("24");
+        assertThat(plan.get(0).baseQuantity()).isEqualByComparingTo("18");
+        assertThatThrownBy(() -> ReturnQuantityPlanner.planLots(
+                bd("24"), original, Map.of("LOT-A", bd("30")), null))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("RETURN_EXCEEDS_ORIGINAL_LOT_ALLOCATION");
     }
 
     @Test

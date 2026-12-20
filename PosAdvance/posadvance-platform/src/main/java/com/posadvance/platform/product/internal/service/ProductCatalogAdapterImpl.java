@@ -38,10 +38,7 @@ import java.util.UUID;
  * điều kiện kích hoạt tại Store; không có bảng StoreProductSetting đã xác
  * minh trong candidate nên không bịa cờ riêng theo Store.</p>
  *
- * <p>Tracking mode suy từ trackInventory: true → TRACKED, false →
- * UNTRACKED. Chế độ theo lô (BATCH/LOT_TRACKED) chưa có nguồn cấu hình
- * trong candidate nên không tự suy diễn; khi CORE-04 bổ sung nguồn lot,
- * adapter này là điểm nối duy nhất cần mở rộng.</p>
+ * <p>Merchant Product owns explicit lot configuration. Older rows keep the tracking flag.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -61,6 +58,7 @@ public class ProductCatalogAdapterImpl implements CatalogApi, ProductApi,
     }
 
     private InventoryTrackingMode modeOf(MerchantProductAssignment assignment) {
+        if ("LOT_TRACKED".equals(assignment.getInventoryTrackingMode())) return InventoryTrackingMode.LOT_TRACKED;
         return Boolean.TRUE.equals(assignment.getTrackInventory())
                 ? InventoryTrackingMode.TRACKED : InventoryTrackingMode.UNTRACKED;
     }
@@ -173,7 +171,7 @@ public class ProductCatalogAdapterImpl implements CatalogApi, ProductApi,
                         .productId(productId.trim())
                         .trackingMode(modeOf(assignment).name())
                         .unitCode(unitCode)
-                        .pickingPolicy(null)
+                        .pickingPolicy(assignment.getPickingPolicy())
                         .productKind(product.getProductKind())
                         .build());
         return toSnapshot(saved);

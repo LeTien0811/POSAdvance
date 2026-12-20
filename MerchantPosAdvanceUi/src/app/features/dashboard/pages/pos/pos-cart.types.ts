@@ -72,6 +72,12 @@ export interface PosCartView {
   totals: PosCartTotals | null;
   frozenExpiresAt: string | null;
   remainingSeconds: number | null;
+  preparationId?: string | null;
+  frozenOrderId?: string | null;
+  orderId?: string | null;
+  merchantId?: string;
+  membershipId?: string;
+  creatorId?: string;
 }
 
 export interface PosCurrentCart {
@@ -124,3 +130,40 @@ export function parseQuantityInput(raw: string): number | null {
     ? parsed
     : null;
 }
+
+export type PosPaymentMethod = 'CASH' | 'MANUAL_TRANSFER' | 'DEBT';
+
+export interface PosPayment {
+  readonly method: PosPaymentMethod;
+  readonly amount: number;
+  readonly reference?: string;
+}
+
+export interface PosCheckoutRequest {
+  readonly expectedVersion: number;
+  readonly preparationId: string;
+  readonly payments: readonly PosPayment[];
+}
+
+export interface PosCheckoutResult {
+  cart: PosCartView;
+  orderId: string;
+  orderCode: string;
+  payments: PosPayment[];
+}
+
+export interface PosFrozenCart {
+  preparation: { id: string; cartId: string; cartVersion: number; total: number; currencyCode: string };
+  frozenExpiresAt: string;
+  frozenOrderId: string;
+  reservationId: string | null;
+  remainingSeconds: number;
+}
+
+export interface PosCustomerDetails { readonly name: string; readonly phone: string }
+export interface PosCustomerCandidate extends PosCustomerDetails { id: string; merchantId: string }
+export interface PosCustomerLookup {
+  state: 'EXACT_MATCH' | 'PHONE_EXISTS_DIFFERENT_NAME' | 'NOT_FOUND' | 'AMBIGUOUS_MATCH';
+  customers: PosCustomerCandidate[];
+}
+export interface PosResolvedCustomer extends PosCustomerDetails { customerId: string; created: boolean }

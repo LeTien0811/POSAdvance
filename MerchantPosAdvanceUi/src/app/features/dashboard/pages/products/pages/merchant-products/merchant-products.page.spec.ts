@@ -488,6 +488,26 @@ describe('MerchantProductsPage three contexts and guards', () => {
     expect(page.formTrackInventory).toBe(false);
   });
 
+  it('creates lot-tracked goods with an explicitly selected picking policy only', () => {
+    const page = createPage('MERCHANT');
+    page.openCreate();
+    page.formName = 'Lô trà';
+    page.formSku = 'TRA-LO';
+    page.formCategoryId = 'c-1';
+    page.formBaseUomCode = 'LON';
+    page.formVatCode = 'VAT_10';
+    page.onKindChange('GOODS');
+    page.setNewInventoryMode('LOT');
+    page.submitForm();
+    expect(api.createCalls).toHaveLength(0);
+    expect(page.formError()).toContain('Chọn cách xuất lô');
+    page.formPickingPolicy = 'FEFO';
+    page.submitForm();
+    expect(api.createCalls[0]).toMatchObject({
+      trackInventory: true, inventoryTrackingMode: 'LOT_TRACKED', pickingPolicy: 'FEFO',
+    });
+  });
+
   it('uploading locks save; lazy load does not double-fire', () => {
     const page = createPage('MERCHANT');
     api.listRequests[0].next({ rows: [ITEM], total: 30 });

@@ -23,6 +23,12 @@ public final class StockReceiptPlanner {
     public record Plan(BigDecimal baseQuantity, BigDecimal baseUnitCost, boolean lotTracked) {
     }
 
+    static void requireLotExpiry(String pickingPolicy, LocalDateTime expiryAt) {
+        if ("FEFO".equals(pickingPolicy) && expiryAt == null) {
+            throw new BusinessException("RECEIPT_LOT_EXPIRY_REQUIRED", HttpStatus.BAD_REQUEST);
+        }
+    }
+
     public static Plan plan(InventoryTrackingMode trackingMode,
                             BigDecimal quantityReceived,
                             BigDecimal unitCost,

@@ -146,6 +146,7 @@ public class StockReceiptService {
                 throw new BusinessException("RECEIPT_UNIT_INVALID", HttpStatus.BAD_REQUEST);
             }
             var snapshot = pinned.get(itemReq.getMerchantProductId());
+            StockReceiptPlanner.requireLotExpiry(snapshot.pickingPolicy(), itemReq.getExpiryAt());
             var plan = StockReceiptPlanner.plan(snapshot.trackingMode(),
                     itemReq.getQuantityReceived(), itemReq.getUnitCost(), view.conversionFactor(),
                     itemReq.getLotCode(), itemReq.getManufacturedAt(), itemReq.getExpiryAt(),

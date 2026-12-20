@@ -1,23 +1,123 @@
-<div class="p-4 md:p-6 space-y-4">
-  <h1 class="title-h2">Đối soát thanh toán</h1>
-  <p>Payment SUCCESS chỉ xác nhận thanh toán. Chưa có sao kê xác thực để kết luận tiền đã quyết toán tại ngân hàng.</p>
-  @if (!auth.can(p.FINANCE.PAYMENT_RECONCILIATION)) { <p role="alert">Bạn chưa có quyền đối soát.</p> }
-  @if (error()) { <p role="alert">{{ error() }} <button type="button" (click)="reload()">Thử lại</button></p> }
-  @if (notice()) { <p role="status">{{ notice() }}</p> }
-  <form class="flex gap-3 flex-wrap items-end" (ngSubmit)="filter()">
-    <label>Từ ngày <input type="date" name="from" [(ngModel)]="fromDate" /></label>
-    <label>Đến ngày <input type="date" name="to" [(ngModel)]="toDate" /></label>
-    <label>Phương thức <select name="method" [(ngModel)]="method"><option value="">Tất cả</option><option>CASH</option><option>MANUAL_TRANSFER</option><option>PAYOS_QR</option></select></label>
-    <label>Payment <select name="status" [(ngModel)]="status"><option value="">Tất cả</option><option>SUCCESS</option><option>PENDING</option><option>UNKNOWN</option><option>FAILED</option></select></label>
-    <label>Tìm giao dịch <input name="search" [(ngModel)]="search" /></label>
-    <button class="btn-md border border-greyScale-600" [disabled]="loading()">Lọc</button>
-  </form>
-  <p>Phạm vi: cửa hàng đang chọn trong workspace; tổng {{ total() }} giao dịch.</p>
-  @if (auth.can('FINANCE_EXPORT')) { <button class="btn-md border border-greyScale-600" [disabled]="exporting() || loading()" (click)="export()">Tải CSV trang hiện tại</button> }
-  <p-table [value]="rows()" [lazy]="true" (onLazyLoad)="lazy($event)" [paginator]="true" [first]="page * size" [rows]="size" [rowsPerPageOptions]="[10,25,50]" [totalRecords]="total()" [loading]="loading()" [rowHover]="true" [scrollable]="true">
-    <ng-template pTemplate="header"><tr><th>Giao dịch</th><th>Đơn hàng</th><th>Tiền ghi nhận</th><th>Payment</th><th>Order/Payment</th><th>Ngân hàng</th><th>Chi tiết</th></tr></ng-template>
-    <ng-template pTemplate="body" let-row><tr><td>{{ row.paymentId }}</td><td>@if (row.orderId && auth.can(p.ORDER.DIRECTORY)) { <a [routerLink]="['/dashboard/orders/detail',row.orderId]">{{ row.orderCode ?? row.orderId }}</a> } @else { {{ row.orderCode ?? 'Thiếu evidence Order' }} }</td><td>{{ row.amount ?? 'Thiếu' }}</td><td>{{ row.paymentMethod }} / {{ row.paymentStatus }}</td><td>{{ row.matchStatus }}</td><td>{{ row.bankSettlementStatus }}</td><td><button (click)="selected.set(row)">Xem</button></td></tr></ng-template>
-    <ng-template pTemplate="emptymessage"><tr><td colspan="7">Không có giao dịch trong phạm vi và bộ lọc này.</td></tr></ng-template>
-  </p-table>
-  @if (selected(); as row) { <section class="p-4 border border-greyScale-200 bg-white" aria-label="Chi tiết đối soát"><h2 class="title-h3">Chi tiết {{ row.paymentId }}</h2><p>Store: {{ row.storeId }} · {{ row.occurredAt | date:'dd/MM/yyyy HH:mm' }}</p><p>Tiền Order: {{ row.orderAmount ?? 'Thiếu evidence' }} · Chênh lệch: {{ row.difference ?? 'Chưa xác định' }}</p><p>{{ row.evidenceNote }}</p><button (click)="selected.set(null)">Đóng</button></section> }
+<div class="recon">
+  <header class="recon-heading">
+    <div>
+      <span class="recon-eyebrow">Thanh toán và dòng tiền</span>
+      <h1 class="title-h2">Đối soát thanh toán</h1>
+      <p>Kiểm tra mỗi khoản đã thu với chứng từ đơn và phần thanh toán tương ứng.</p>
+    </div>
+    @if (auth.can('FINANCE_EXPORT')) {
+      <button class="btn-md btn-secondary" type="button" [disabled]="exporting() || loading() || !!error()" (click)="export()">
+        <i class="pi pi-download" aria-hidden="true"></i> {{ exporting() ? 'Đang xuất…' : 'Tải CSV trang này' }}
+      </button>
+    }
+  </header>
+
+  @if (!auth.can(p.FINANCE.PAYMENT_RECONCILIATION)) {
+    <p class="recon-message recon-message--error" role="alert">Bạn chưa có quyền đối soát trong phạm vi đang chọn.</p>
+  } @else {
+    <div class="recon-message" role="note">
+      <i class="pi pi-info-circle" aria-hidden="true"></i>
+      <span>Thanh toán thành công không đồng nghĩa ngân hàng đã quyết toán. Kết quả này không thay cho sao kê ngân hàng.</span>
+    </div>
+    @if (error()) { <p class="recon-message recon-message--error" role="alert">{{ error() }} <button type="button" class="btn-sm btn-secondary" (click)="filter()">Thử lại</button></p> }
+    @if (notice()) { <p class="recon-message" role="status">{{ notice() }}</p> }
+
+    <section class="recon-card" aria-label="Giao dịch theo phạm vi làm việc">
+      <form class="recon-filters" (ngSubmit)="filter()">
+        <label class="recon-field recon-field--search"><span>Tìm giao dịch</span>
+          <input type="search" name="search" [(ngModel)]="search" placeholder="Mã giao dịch hoặc mã đơn" maxlength="200" />
+        </label>
+        <label class="recon-field"><span>Từ ngày</span><input type="date" name="from" [(ngModel)]="fromDate" /></label>
+        <label class="recon-field"><span>Đến ngày</span><input type="date" name="to" [(ngModel)]="toDate" /></label>
+        <label class="recon-field"><span>Phương thức</span>
+          <select name="method" [(ngModel)]="method">
+            <option value="">Tất cả</option>
+            @for (option of methods; track option[0]) { <option [value]="option[0]">{{ option[1] }}</option> }
+          </select>
+        </label>
+        <label class="recon-field"><span>Trạng thái thanh toán</span>
+          <select name="status" [(ngModel)]="status">
+            <option value="">Tất cả</option>
+            @for (option of statuses; track option[0]) { <option [value]="option[0]">{{ option[1] }}</option> }
+          </select>
+        </label>
+        <div class="recon-actions">
+          <button class="btn-md btn-primary" type="submit" [disabled]="loading()"><i class="pi pi-filter" aria-hidden="true"></i> Lọc</button>
+          <button class="btn-md btn-secondary" type="button" (click)="resetFilters()">Đặt lại</button>
+        </div>
+      </form>
+      <div class="recon-table-heading">
+        <div><h2 class="title-h3">Giao dịch thanh toán</h2>
+          <p>{{ auth.context.currentStoreId() ? 'Điểm Kinh Doanh đang chọn' : 'Các Điểm Kinh Doanh được cấp quyền' }}</p></div>
+        <span class="recon-count">{{ total() }} giao dịch</span>
+      </div>
+      <p-table [value]="rows()" dataKey="paymentId" [lazy]="true" [lazyLoadOnInit]="false" (onLazyLoad)="lazy($event)"
+        [sortField]="sortField" [sortOrder]="sortOrder" [paginator]="true" [first]="page * size" [rows]="size"
+        [rowsPerPageOptions]="[10,25,50]" [totalRecords]="total()" [loading]="loading()" [rowHover]="true"
+        [scrollable]="true" [tableStyle]="{'min-width':'66rem'}">
+        <ng-template pTemplate="header">
+          <tr>
+            <th pSortableColumn="createdAt" scope="col">Thời gian <p-sortIcon field="createdAt" /></th>
+            <th pSortableColumn="id" scope="col">Giao dịch <p-sortIcon field="id" /></th>
+            <th scope="col">Đơn hàng</th>
+            <th pSortableColumn="paymentMethod" scope="col">Phương thức <p-sortIcon field="paymentMethod" /></th>
+            <th pSortableColumn="amount" scope="col" class="recon-number">Tiền giao dịch <p-sortIcon field="amount" /></th>
+            <th pSortableColumn="status" scope="col">Thanh toán <p-sortIcon field="status" /></th>
+            <th scope="col">Đối soát</th>
+            <th scope="col">Ngân hàng</th>
+            <th scope="col"><span class="sr-only">Chi tiết</span></th>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="body" let-row>
+          <tr>
+            <td class="recon-nowrap">{{ row.occurredAt | date:'dd/MM/yyyy HH:mm' }}</td>
+            <td><span class="recon-id" [title]="row.paymentId">{{ row.paymentId.slice(0,8) }}…{{ row.paymentId.slice(-4) }}</span></td>
+            <td>
+              @if (row.orderId && auth.can(p.ORDER.DIRECTORY)) {
+                <a [routerLink]="['/dashboard/orders/detail',row.orderId]">{{ row.orderCode ?? row.orderId }}</a>
+              } @else { {{ row.orderCode ?? 'Chưa xác định' }} }
+            </td>
+            <td>{{ methodLabel(row.paymentMethod) }}</td>
+            <td class="recon-number recon-money">{{ money(row.amount) }}</td>
+            <td><span class="recon-pill" [attr.data-tone]="tone(row.paymentStatus)">{{ paymentLabel(row.paymentStatus) }}</span></td>
+            <td><span class="recon-pill" [attr.data-tone]="tone(row.matchStatus)">{{ matchLabel(row.matchStatus) }}</span></td>
+            <td class="recon-muted">{{ bankLabel(row.bankSettlementStatus) }}</td>
+            <td><button type="button" class="btn-sm btn-tertiary" (click)="selected.set(row)">Chi tiết</button></td>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="emptymessage">
+          <tr><td colspan="9" class="recon-empty">{{ error() ? 'Chưa thể hiển thị dữ liệu đối soát.' : 'Không có giao dịch phù hợp.' }}</td></tr>
+        </ng-template>
+      </p-table>
+    </section>
+  }
+
+  <p-dialog header="Chi tiết đối soát" [visible]="!!selected()" [modal]="true" [draggable]="false" [resizable]="false"
+    [style]="{width:'min(38rem, 95vw)'}" (visibleChange)="$event ? null : selected.set(null)">
+    @if (selected(); as row) {
+      <div class="recon-detail">
+        <p class="recon-id recon-detail-id">{{ row.paymentId }}</p>
+        <div class="recon-summary">
+          <span class="recon-pill" [attr.data-tone]="tone(row.matchStatus)">{{ matchLabel(row.matchStatus) }}</span>
+          <span>{{ row.occurredAt | date:'dd/MM/yyyy HH:mm' }}</span>
+        </div>
+        <dl>
+          <div><dt>Đơn hàng</dt><dd>{{ row.orderCode ?? row.orderId ?? 'Chưa có chứng từ' }}</dd></div>
+          <div><dt>Mã Điểm Kinh Doanh</dt><dd class="recon-id">{{ row.storeId }}</dd></div>
+          <div><dt>Trạng thái đơn</dt><dd>{{ orderLabel(row.orderStatus) }}</dd></div>
+          <div><dt>Tổng giá trị đơn</dt><dd>{{ money(row.orderAmount) }}</dd></div>
+          <div><dt>Tiền giao dịch</dt><dd>{{ money(row.amount) }}</dd></div>
+          <div><dt>Số tiền cần đối chiếu</dt><dd>{{ money(row.expectedPaymentAmount) }}</dd></div>
+          <div><dt>Chênh lệch giao dịch</dt><dd>{{ money(row.difference) }}</dd></div>
+          @if (row.comparisonBasis === 'CHECKOUT_ALLOCATION') {
+            <div><dt>Tổng phân bổ của đơn</dt><dd>{{ money(row.orderAllocationTotal) }}</dd></div>
+            <div><dt>Ghi nợ theo phân bổ</dt><dd>{{ money(row.allocatedDebtAmount) }}</dd></div>
+          }
+          <div><dt>Ngân hàng</dt><dd>{{ bankLabel(row.bankSettlementStatus) }}</dd></div>
+        </dl>
+        <p class="recon-muted">{{ basisLabel(row.comparisonBasis) }}. Chênh lệch = tiền giao dịch trừ khoản cần đối chiếu.</p>
+        <p class="recon-muted">{{ row.evidenceNote }}</p>
+      </div>
+    }
+  </p-dialog>
 </div>

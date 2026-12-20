@@ -154,7 +154,10 @@ export interface StockReceiptDraftRequest {
   supplierInvoiceNumber?: string;
   supplierInvoiceDate?: string;
   notes?: string;
-  items: { merchantProductId: string; quantityReceived: number; unitCost: number }[];
+  items: {
+    merchantProductId: string; quantityReceived: number; unitCost: number;
+    unitCode?: string; lotCode?: string; manufacturedAt?: string; expiryAt?: string;
+  }[];
 }
 export interface StockReceiptResult {
   id: string;

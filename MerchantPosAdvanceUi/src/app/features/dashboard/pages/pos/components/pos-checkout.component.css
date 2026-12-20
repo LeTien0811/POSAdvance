@@ -1,0 +1,31 @@
+.pos-checkout-card {
+  display: grid;
+  gap: .65rem;
+  margin-top: .75rem;
+  padding: .8rem;
+  background: var(--surface-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+}
+.pos-checkout-card h2 { margin: 0; font-weight: 700; }
+.pos-checkout-card p, .pos-checkout-card ul { margin: 0; }
+.pos-checkout-card li + li { margin-top: .25rem; }
+.pos-checkout-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.pos-customer-form, .pos-checkout-card label, .pos-payment-row { display: grid; gap: .35rem; }
+.pos-payment-row {
+  min-width: 0; margin: .5rem 0; padding: .45rem;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-card);
+}
+.pos-payment-row legend { padding: 0 .25rem; font-weight: 600; }
+.pos-checkout-card input, .pos-checkout-card select {
+  width: 100%; min-height: 2rem; color: var(--text-primary);
+  margin-block: .15rem; padding: .3rem .45rem;
+  background: var(--surface-card); border: 1px solid var(--border-default); border-radius: .4rem;
+}
+.pos-checkout-subtle { color: var(--text-secondary); }
+.pos-checkout-error {
+  margin-top: .65rem; padding: .55rem .65rem; overflow-wrap: anywhere;
+  border: 1px solid var(--border-subtle); border-inline-start: .2rem solid var(--color-danger, currentColor);
+  border-radius: var(--radius-card);
+}

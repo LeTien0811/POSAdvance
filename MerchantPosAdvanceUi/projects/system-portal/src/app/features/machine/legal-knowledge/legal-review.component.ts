@@ -7,7 +7,7 @@ import { DialogModule } from 'primeng/dialog';
 import { finalize, Observable, Subscription } from 'rxjs';
 import {
   availableLegalDecisions, LegalChunkPage, LegalDecision, LegalDocRow, LegalReviewApi, LegalReviewFilter,
-  LegalRevision, LegalRevisionDetail, ListPage, safeLegalSourceUrl,
+  LegalRevision, LegalRevisionDetail, LegalTestAnswer, LEGAL_TEST_QUESTION_MAX, ListPage, safeLegalSourceUrl,
 } from './legal-review.api';
 
 @Component({
@@ -23,6 +23,8 @@ export class LegalReviewComponent {
   private readonly destroyRef = inject(DestroyRef);
   private read?: Subscription;
   private chunkRead?: Subscription;
+  private questionRequest?: Subscription;
+  private questionGeneration = 0;
   private visitedChunkIds = new Set<string>();
   private reviewedDigest = '';
 
@@ -39,6 +41,11 @@ export class LegalReviewComponent {
   readonly chunks = signal<LegalChunkPage | null>(null);
   readonly chunksLoading = signal(false);
   readonly chunksError = signal('');
+  readonly question = signal('');
+  readonly questionAnswer = signal<LegalTestAnswer | null>(null);
+  readonly questionBusy = signal(false);
+  readonly questionError = signal('');
+  readonly questionLimit = LEGAL_TEST_QUESTION_MAX;
   readonly allChunksViewed = signal(false);
   readonly acknowledged = signal(false);
   readonly pending = signal<LegalDecision | null>(null);
@@ -100,13 +107,19 @@ export class LegalReviewComponent {
     this.pending.set(null);
     this.load(this.api.revision(doc.documentId, revision.revisionId, this.canReview()), data => {
       this.detail.set(data);
-      if (this.canReview()) this.loadChunks();
+      if (this.canReadChunks(data)) this.loadChunks();
     });
   }
 
   canReview(): boolean {
     return this.session.views().some(view =>
       view.id === 'AI_KNOWLEDGE_REVIEW' && view.actions.includes('APPROVE_DOCUMENT'));
+  }
+
+  canReadChunks(revision: LegalRevisionDetail): boolean {
+    // Backend independently checks the System approver or the uploader with legal read.
+    return this.canReview() || (revision.isCurrentActorCreator === true && this.session.views().some(view =>
+      view.id === 'AI_KNOWLEDGE_REVIEW' && view.actions.includes('READ')));
   }
 
   reloadChunks(): void {
@@ -117,7 +130,7 @@ export class LegalReviewComponent {
 
   loadChunks(offset = 0): void {
     const doc = this.selectedDoc(), revision = this.detail();
-    if (!doc || !revision || !this.canReview() || this.saving()) return;
+    if (!doc || !revision || !this.canReadChunks(revision) || this.saving()) return;
     this.chunkRead?.unsubscribe();
     this.acknowledged.set(false);
     this.chunksError.set('');
@@ -127,9 +140,11 @@ export class LegalReviewComponent {
       finalize(() => this.chunksLoading.set(false)),
     ).subscribe({
       next: page => {
+        if (page.embeddingStatus !== 'READY' || page.qaQuestionEnabled !== true) this.resetQuestion();
         const digest = page.chunkDigest ?? '';
         if (digest !== this.reviewedDigest) {
           const changed = Boolean(this.reviewedDigest);
+          this.resetQuestion();
           this.visitedChunkIds.clear();
           this.reviewedDigest = digest;
           this.pending.set(null);
@@ -157,6 +172,7 @@ export class LegalReviewComponent {
   }
 
   private resetChunks(): void {
+    this.resetQuestion();
     this.chunkRead?.unsubscribe();
     this.visitedChunkIds.clear();
     this.reviewedDigest = '';
@@ -164,6 +180,63 @@ export class LegalReviewComponent {
     this.acknowledged.set(false);
     this.chunks.set(null);
     this.chunksError.set('');
+  }
+
+  canTestQuestion(): boolean {
+    const revision = this.detail();
+    return !!revision && revision.reviewStatus === 'APPROVED' && this.canReadChunks(revision)
+      && !this.saving() && !this.chunksLoading() && this.chunks()?.qaQuestionEnabled === true
+      && this.chunks()?.embeddingStatus === 'READY'
+      && /^[a-f0-9]{64}$/.test(this.reviewedDigest);
+  }
+
+  editQuestion(value: string): void {
+    this.question.set(value);
+    this.questionAnswer.set(null);
+    this.questionError.set('');
+  }
+
+  questionValid(): boolean {
+    const length = this.question().trim().length;
+    return length > 0 && length <= this.questionLimit;
+  }
+
+  testQuestion(): void {
+    const doc = this.selectedDoc(), revision = this.detail(), digest = this.reviewedDigest;
+    if (!doc || !revision || !this.canTestQuestion() || !this.questionValid() || this.questionBusy()) return;
+    const generation = ++this.questionGeneration;
+    this.questionBusy.set(true);
+    this.questionAnswer.set(null);
+    this.questionError.set('');
+    this.questionRequest = this.api.testQuestion(doc.documentId, revision.revisionId, this.question(), digest).pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => { if (generation === this.questionGeneration) this.questionBusy.set(false); }),
+    ).subscribe({
+      next: answer => {
+        if (generation !== this.questionGeneration || this.detail()?.revisionId !== revision.revisionId) return;
+        if (answer.chunkDigest !== digest || this.chunks()?.embeddingStatus !== 'READY'
+          || this.chunks()?.qaQuestionEnabled !== true) {
+          this.questionError.set('Kết quả không còn khớp với bộ đoạn đã duyệt. Hãy tải lại các đoạn và thử lại.');
+          return;
+        }
+        this.questionAnswer.set(answer);
+      },
+      error: (error: unknown) => {
+        if (generation !== this.questionGeneration) return;
+        this.questionError.set(describeMachineProblem(error, 'Không thử hỏi được tài liệu này. Vui lòng thử lại.'));
+      },
+    });
+  }
+
+  cancelQuestion(): void { this.resetQuestion(false); }
+
+  private resetQuestion(clearInput = true): void {
+    ++this.questionGeneration;
+    this.questionRequest?.unsubscribe();
+    if (clearInput) this.question.set('');
+    this.questionBusy.set(false);
+    this.questionAnswer.set(null);
+    this.questionError.set('');
   }
 
   ask(decision: LegalDecision): void {
@@ -181,6 +254,7 @@ export class LegalReviewComponent {
     const decision = this.pending();
     if (!doc || !revision || !decision || this.saving()
       || !this.decisions(revision).includes(decision) || !this.canSubmitDecision(decision)) return;
+    this.resetQuestion();
     this.saving.set(true);
     this.error.set('');
     this.api.decide(doc.documentId, revision.revisionId, decision, this.note,

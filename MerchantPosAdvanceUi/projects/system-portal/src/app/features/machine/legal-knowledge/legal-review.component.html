@@ -61,7 +61,7 @@
           @if (revision.isCurrentActorCreator) {
             <p class="hint">Người nạp không thể tự duyệt hoặc công bố bản của mình.</p>
           }
-          @if (canReview()) {
+          @if (canReadChunks(revision)) {
             <section class="review-chunks" aria-label="Các đoạn văn cần đối chiếu" [attr.aria-busy]="chunksLoading()">
               <div class="review-actions">
                 <h4>Các đoạn văn cần đối chiếu</h4>
@@ -104,6 +104,64 @@
                     [disabled]="chunksLoading() || saving() || !page.pagination.hasNext"
                     (click)="loadChunks(page.pagination.offset + page.pagination.limit)">Trang sau</button>
                 </nav>
+              }
+            </section>
+          }
+          @if (revision.reviewStatus === 'APPROVED' && canReadChunks(revision)) {
+            <section class="review-question" aria-labelledby="legal-review-question-heading" [attr.aria-busy]="questionBusy()">
+              <h4 id="legal-review-question-heading">Thử hỏi tài liệu này</h4>
+              <p class="hint">Chỉ dùng các đoạn đã duyệt của phiên bản này. Không lưu vào hội thoại và không công bố tài liệu.</p>
+              @if (canTestQuestion()) {
+                <form (ngSubmit)="testQuestion()">
+                  <label>Câu hỏi về tài liệu
+                    <textarea name="legal-test-question" rows="3" required [attr.maxlength]="questionLimit"
+                      [ngModel]="question()" (ngModelChange)="editQuestion($event)" [disabled]="questionBusy()"
+                      aria-describedby="legal-test-question-limit"></textarea>
+                  </label>
+                  <p class="hint" id="legal-test-question-limit">Tối đa {{ questionLimit }} ký tự.</p>
+                  <div class="review-actions">
+                    <button type="submit" class="btn-sm btn-primary" [disabled]="questionBusy() || !questionValid()">Thử hỏi</button>
+                    @if (questionBusy()) {
+                      <button type="button" class="btn-sm btn-secondary" (click)="cancelQuestion()">Hủy chờ</button>
+                    }
+                  </div>
+                </form>
+              } @else if (chunksLoading()) {
+                <p role="status">Đang kiểm tra phiên bản đã duyệt…</p>
+              } @else if (chunks() && chunks()?.qaQuestionEnabled !== true) {
+                <p class="hint">Môi trường này chưa bật hỏi thử.</p>
+              } @else if (chunks()?.embeddingStatus === 'PENDING') {
+                <p class="hint">Chưa đủ dữ liệu tìm kiếm. Tải lại các đoạn sau khi hệ thống tạo xong vector.</p>
+              } @else {
+                <p class="hint">Chỉ thử hỏi khi đọc được bộ đoạn đã duyệt và bộ đoạn đó đã có đủ vector.</p>
+              }
+              @if (questionBusy()) { <p role="status">Đang tìm câu trả lời trong tài liệu…</p> }
+              @if (questionError()) { <p class="review-error" role="alert">{{ questionError() }}</p> }
+              @if (questionAnswer(); as item) {
+                <section class="review-answer" aria-label="Kết quả thử hỏi" aria-live="polite">
+                  @if (item.outcome === 'ANSWERED') {
+                    <h5>Trả lời theo tài liệu</h5>
+                    <p class="review-answer-text">{{ item.answer }}</p>
+                  } @else {
+                    <h5>Chưa đủ căn cứ</h5>
+                    <p>Tài liệu này chưa có đoạn nào đủ căn cứ để trả lời câu hỏi.</p>
+                  }
+                  @if (item.citations.length) {
+                    <h5>Đoạn được trích dẫn</h5>
+                    <ol>
+                      @for (citation of item.citations; track citation.chunkId) {
+                        <li>
+                          <strong>Đoạn {{ citation.ordinal + 1 }}{{ citation.citationLabel ? ' · ' + citation.citationLabel : '' }}</strong>
+                          @if (citation.pageNumber !== null) { <span> · Trang {{ citation.pageNumber }}</span> }
+                          <blockquote>{{ citation.text }}</blockquote>
+                        </li>
+                      }
+                    </ol>
+                  }
+                  @if (sourceUrl(item.sourceUrl); as url) {
+                    <a [href]="url" target="_blank" rel="noopener noreferrer">Mở nguồn văn bản</a>
+                  }
+                </section>
               }
             </section>
           }

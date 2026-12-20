@@ -96,6 +96,7 @@ RERANKER_MODEL = os.environ.get("RERANKER_MODEL", "bge-reranker-v2-m3")
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "ollama")
 LLM_MODEL = os.environ.get("LLM_MODEL", "qwen3:4b")
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+LEGAL_QA_QUESTION_ENABLED = os.environ.get("LEGAL_QA_QUESTION_ENABLED", "false").lower() == "true"
 GPU_RUNTIME_URL = os.environ.get("GPU_RUNTIME_URL", "")
 CLOUD_LLM_BASE_URL = os.environ.get("CLOUD_LLM_BASE_URL", "")
 CLOUD_LLM_API_KEY = os.environ.get("CLOUD_LLM_API_KEY", "")

@@ -52,3 +52,9 @@ class RevisionReviewPreviewTests(SimpleTestCase):
 
     def test_regular_system_read_does_not_include_review_preview(self):
         self.assertNotIn("preview", self.payload(True, "system-reader", preview=False))
+
+    def test_system_uploader_can_find_their_own_chunks_without_approval_preview(self):
+        payload = self.payload(True, "uploader", preview=False)
+        self.assertTrue(payload["isCurrentActorCreator"])
+        self.assertNotIn("preview", payload)
+        self.assertNotIn("sourceUrl", payload)

@@ -50,6 +50,17 @@ describe('LegalReviewApi', () => {
       chunkDigest: 'a'.repeat(64), embeddingStatus: 'PENDING', sourceUrl: '' } });
   });
 
+  it('posts a trimmed question and expected digest to the exact revision over System same-origin', () => {
+    const expectedChunkDigest = 'a'.repeat(64);
+    api.testQuestion('document-1', 'revision-1', '  Hỏi thử  ', expectedChunkDigest).subscribe();
+    const req = http.expectOne({ method: 'POST', url: '/api/v1/legal-documents/document-1/revisions/revision-1/test-question' });
+    expect(req.request.withCredentials).toBe(true);
+    expect(req.request.headers.get('X-Membership-Domain')).toBe('SYSTEM');
+    expect(req.request.body).toEqual({ question: 'Hỏi thử', expectedChunkDigest });
+    req.flush({ data: { outcome: 'INSUFFICIENT_EVIDENCE', answer: null, citations: [],
+      chunkDigest: expectedChunkDigest, sourceUrl: '' } });
+  });
+
   it('sends only one requested review decision, with no automatic publish', () => {
     api.decide('document-1', 'revision-1', 'APPROVE', ' checked ', 'a'.repeat(64)).subscribe();
     const req = http.expectOne({ method: 'POST', url: '/api/v1/legal-documents/document-1/revisions/revision-1/reviews' });

@@ -46,8 +46,19 @@ export interface LegalReviewChunk {
 }
 export interface LegalChunkPage extends ListPage<LegalReviewChunk> {
   readonly chunkDigest: string | null;
+  readonly qaQuestionEnabled?: boolean;
   readonly embeddingStatus: 'NOT_APPROVED' | 'PENDING' | 'READY';
   readonly sourceUrl: string;
+}
+
+export const LEGAL_TEST_QUESTION_MAX = 1000;
+
+export interface LegalTestAnswer {
+  readonly outcome: 'ANSWERED' | 'INSUFFICIENT_EVIDENCE';
+  readonly answer: string | null;
+  readonly citations: readonly Pick<LegalReviewChunk, 'chunkId' | 'ordinal' | 'text' | 'citationLabel' | 'pageNumber'>[];
+  readonly sourceUrl: string;
+  readonly chunkDigest: string;
 }
 
 interface Envelope<T> { readonly data: T; }
@@ -95,6 +106,14 @@ export class LegalReviewApi {
   chunks(docId: string, revisionId: string, offset = 0): Observable<LegalChunkPage> {
     return this.get(`${this.revisionPath(docId)}/${encodeURIComponent(revisionId)}/chunks`,
       new HttpParams().set('offset', offset).set('limit', 15));
+  }
+
+  testQuestion(docId: string, revisionId: string, question: string, expectedChunkDigest: string): Observable<LegalTestAnswer> {
+    if (!this.enabled) return this.unavailable();
+    return this.http.post<Envelope<LegalTestAnswer>>(
+      `${this.revisionPath(docId)}/${encodeURIComponent(revisionId)}/test-question`,
+      { question: question.trim(), expectedChunkDigest },
+    ).pipe(map(response => response.data));
   }
 
   decide(docId: string, revisionId: string, decision: LegalDecision, note: string, expectedChunkDigest?: string): Observable<LegalRevision> {

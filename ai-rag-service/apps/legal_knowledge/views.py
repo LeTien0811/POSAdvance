@@ -10,6 +10,7 @@ ngoài scope trả 404 che tenant. APPROVE != PUBLISH.
 """
 from datetime import date
 
+from django.conf import settings
 from django.db import models
 from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
@@ -25,6 +26,7 @@ from apps.common.responses import (data_response, paginate_queryset,
 from .corpus_review import review_embedding_status, revision_chunk_digest
 from .models import (KnowledgeUnit, LegalDocument, LegalDocumentRevision,
                      LegalIndexRelease, LegalRelation)
+from .qa_question import QA_MAX_QUESTION_CHARS, test_revision_question
 from .services import (activate_index_release, build_index_release,
                        create_knowledge_unit, create_legal_document,
                        create_legal_revision, create_relation,
@@ -39,6 +41,19 @@ class ReviewLegalRevisionRequestDTO(serializers.Serializer):
         choices=["APPROVE", "PUBLISH", "REJECT", "RETRACT"])
     note = serializers.CharField(required=False, allow_blank=True, default="")
     expectedChunkDigest = serializers.RegexField(r"^[a-f0-9]{64}$", required=False, max_length=64)
+
+
+class LegalRevisionQuestionDTO(serializers.Serializer):
+    question = serializers.CharField(max_length=QA_MAX_QUESTION_CHARS)
+    expectedChunkDigest = serializers.RegexField(r"\A[a-f0-9]{64}\Z", max_length=64)
+
+
+class _RevisionQuestionThrottle(SimpleRateThrottle):
+    scope = "legal_revision_qa"
+    rate = "6/min"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": view.verified_subject}
 
 
 class CreateRelationRequestDTO(serializers.Serializer):
@@ -338,13 +353,14 @@ class LegalRevisionDetailView(APIView):
             raise not_found("Không tìm thấy revision văn bản.")
         payload = _revision_payload(revision)
         sections = list(revision.sections.all())
+        if context.is_system_actor:
+            payload["isCurrentActorCreator"] = revision.created_by_subject == context.subject
         if context.is_system_actor and request.query_params.get("preview") == "review":
             reviewer = require_permission(request, "machine.legal.approve",
                                           "legal_document", str(document_id))
             if not reviewer.is_system_actor or reviewer.subject != context.subject:
                 raise MachineServiceError("FORBIDDEN", "Không có quyền xem nội dung để duyệt.", http_status=403)
             payload["sourceUrl"] = revision.source_url
-            payload["isCurrentActorCreator"] = revision.created_by_subject == context.subject
             # Bound preview size and do not expose unpublished text to merchant readers.
             if sections:
                 preview = sections[0].verbatim_text
@@ -361,22 +377,26 @@ class LegalRevisionDetailView(APIView):
         return data_response(payload)
 
 
+def _system_review_revision(request, document_id, revision_id):
+    context = require_permission(request, "machine.legal.search", "legal_document", str(document_id))
+    if not context.is_system_actor:
+        raise not_found("Không tìm thấy revision văn bản.")
+    _get_visible_document(context, document_id)
+    revision = LegalDocumentRevision.objects.filter(id=revision_id, document_id=document_id).first()
+    if revision is None:
+        raise not_found("Không tìm thấy revision văn bản.")
+    if revision.created_by_subject != context.subject:
+        reviewer = require_permission(request, "machine.legal.approve", "legal_document", str(document_id))
+        if not reviewer.is_system_actor or reviewer.subject != context.subject:
+            raise MachineServiceError("FORBIDDEN", "Không có quyền xem các đoạn để duyệt.", http_status=403)
+    return context, revision
+
+
 class LegalRevisionChunkListView(APIView):
     """Đọc đoạn nguyên văn đã chuẩn bị; không tạo embedding từ endpoint đọc."""
 
     def get(self, request, document_id, revision_id):
-        context = require_permission(request, "machine.legal.search", "legal_document", str(document_id))
-        if not context.is_system_actor:
-            raise not_found("Không tìm thấy revision văn bản.")
-        _get_visible_document(context, document_id)
-        revision = LegalDocumentRevision.objects.filter(id=revision_id, document_id=document_id).first()
-        if revision is None:
-            raise not_found("Không tìm thấy revision văn bản.")
-        if revision.created_by_subject != context.subject:
-            reviewer = require_permission(request, "machine.legal.approve", "legal_document", str(document_id))
-            if not reviewer.is_system_actor or reviewer.subject != context.subject:
-                raise MachineServiceError("FORBIDDEN", "Không có quyền xem các đoạn để duyệt.", http_status=403)
-
+        _, revision = _system_review_revision(request, document_id, revision_id)
         digest = revision_chunk_digest(revision)
         payload = _paginate(
             request, revision.chunks.select_related("section").order_by("ordinal", "id"),
@@ -387,8 +407,28 @@ class LegalRevisionChunkListView(APIView):
                 "pageNumber": chunk.section.page_number if chunk.section else None,
             })
         payload.update(chunkDigest=digest, embeddingStatus=review_embedding_status(revision, digest),
-                       sourceUrl=revision.source_url, sourceSha256=revision.source_sha256)
+                       sourceUrl=revision.source_url, sourceSha256=revision.source_sha256,
+                       qaQuestionEnabled=settings.LEGAL_QA_QUESTION_ENABLED)
         return data_response(payload)
+
+
+class LegalRevisionTestQuestionView(APIView):
+    """POST without writes, limited to the approved revision visible to the verified System actor."""
+    parser_classes = [JSONParser]
+
+    def post(self, request, document_id, revision_id):
+        context, revision = _system_review_revision(request, document_id, revision_id)
+        serializer = LegalRevisionQuestionDTO(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.verified_subject = context.subject
+        throttle = _RevisionQuestionThrottle()
+        if not throttle.allow_request(request, self):
+            self.throttled(request, throttle.wait())
+        payload = test_revision_question(
+            revision, serializer.validated_data["expectedChunkDigest"], serializer.validated_data["question"])
+        response = data_response(payload)
+        response["Cache-Control"] = "no-store"
+        return response
 
 
 class LegalRevisionReviewView(APIView):

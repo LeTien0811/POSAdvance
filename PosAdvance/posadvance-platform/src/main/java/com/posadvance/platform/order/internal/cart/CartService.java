@@ -128,7 +128,7 @@ class CartService implements CartApi {
                         Instant.now(), PageRequest.of(page, size))
                 .map(c -> new Summary(c.getId(), c.getStoreId(), c.getStatus(), c.getVersion(), c.getCustomerId(),
                         c.getUpdatedAt(), c.getFrozenExpiresAt(),
-                        CartContracts.remainingSeconds(c.getFrozenExpiresAt(), Instant.now())));
+                        CartContracts.calculateRemainingSeconds(c.getFrozenExpiresAt(), Instant.now())));
     }
 
     /**
@@ -393,7 +393,7 @@ class CartService implements CartApi {
                 if (expected == c.getVersion() || expected == c.getVersion() - 1)
                     return new Frozen(preparation(c), c.getFrozenExpiresAt(),
                             c.getReservationId(), c.getFrozenOrderId(),
-                            CartContracts.remainingSeconds(c.getFrozenExpiresAt(), Instant.now()));
+                            CartContracts.calculateRemainingSeconds(c.getFrozenExpiresAt(), Instant.now()));
                 version(c, expected);
             }
             open(c);
@@ -473,7 +473,7 @@ class CartService implements CartApi {
                     throw error("RESERVATION_STATE_CHANGED", HttpStatus.CONFLICT);
             }
             return new Frozen(value, expiresAt, reservationId, frozenOrderId,
-                    CartContracts.remainingSeconds(expiresAt, Instant.now()));
+                    CartContracts.calculateRemainingSeconds(expiresAt, Instant.now()));
         });
     }
 
@@ -944,7 +944,7 @@ class CartService implements CartApi {
                 c.getVersion(), c.getCreatedAt(), c.getUpdatedAt(), c.getExpiresAt(),
                 c.getPreparationId(), c.getOrderId(), result, totals,
                 c.getFrozenExpiresAt(), c.getReservationId(), c.getFrozenOrderId(),
-                CartContracts.remainingSeconds(c.getFrozenExpiresAt(), Instant.now()));
+                CartContracts.calculateRemainingSeconds(c.getFrozenExpiresAt(), Instant.now()));
     }
 
     private static Totals totalsOf(Collection<LineCalculation> lines, String currency) {

@@ -36,9 +36,9 @@ class PosBackendContract6B1BeTest {
     @Test
     void remainingSecondsClampedAndNullWithoutExpiry() {
         Instant now = Instant.parse("2026-12-20T07:00:00Z");
-        assertEquals(900L, CartContracts.remainingSeconds(now.plusSeconds(900), now));
-        assertEquals(0L, CartContracts.remainingSeconds(now.minusSeconds(5), now));
-        assertNull(CartContracts.remainingSeconds(null, now));
+        assertEquals(900L, CartContracts.calculateRemainingSeconds(now.plusSeconds(900), now));
+        assertEquals(0L, CartContracts.calculateRemainingSeconds(now.minusSeconds(5), now));
+        assertNull(CartContracts.calculateRemainingSeconds(null, now));
     }
 
     @Test

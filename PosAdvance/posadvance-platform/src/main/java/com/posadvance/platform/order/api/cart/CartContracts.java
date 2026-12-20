@@ -86,11 +86,11 @@ public final class CartContracts {
                          Long remainingSeconds) {
         public Frozen(Preparation preparation,Instant frozenExpiresAt,UUID reservationId,UUID frozenOrderId){
             this(preparation,frozenExpiresAt,reservationId,frozenOrderId,
-                    remainingSeconds(frozenExpiresAt,Instant.now()));
+                    calculateRemainingSeconds(frozenExpiresAt,Instant.now()));
         }
     }
     /** Giay con lai toi han giu gio chot; null khi khong co han, khong am. */
-    public static Long remainingSeconds(Instant frozenExpiresAt,Instant now){
+    public static Long calculateRemainingSeconds(Instant frozenExpiresAt,Instant now){
         if(frozenExpiresAt==null||now==null) return null;
         return Math.max(0L,java.time.Duration.between(now,frozenExpiresAt).getSeconds());
     }
@@ -112,7 +112,7 @@ public final class CartContracts {
                        Instant frozenExpiresAt,UUID reservationId,UUID frozenOrderId){
             this(id,merchantId,storeId,membershipId,membershipDomain,creatorId,customerId,status,version,createdAt,updatedAt,expiresAt,
                 preparationId,orderId,lines,totals,frozenExpiresAt,reservationId,frozenOrderId,
-                remainingSeconds(frozenExpiresAt,Instant.now()));
+                calculateRemainingSeconds(frozenExpiresAt,Instant.now()));
         }
         public View(UUID id,String merchantId,String storeId,String membershipId,String membershipDomain,String creatorId,
                        String customerId,String status,long version,Instant createdAt,Instant updatedAt,Instant expiresAt,

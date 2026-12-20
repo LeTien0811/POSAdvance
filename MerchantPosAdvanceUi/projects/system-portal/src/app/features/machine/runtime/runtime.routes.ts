@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { SystemFieldDefinition } from '../../../shared/section-page.component';
 import { section } from '../../../shared/section-route';
+import { MachineRuntimePage } from './runtime.page';
 
 /** Route của feature, tách khỏi app.routes.ts để sửa độc lập. */
 const AVAILABILITY_FIELDS: readonly SystemFieldDefinition[] = [
@@ -34,7 +35,7 @@ const GPU_QUEUE_FIELDS: readonly SystemFieldDefinition[] = [
   { key: 'asOf', label: 'Thời điểm' },
 ];
 export const machineRuntimeRoutes: Routes = [
-  section('', {
+  { ...section('', {
         title: 'Inference Runtime CPU/GPU',
         description: 'Instance suy luận và hàng đợi GPU theo contract Machine Service.',
         panels: [
@@ -47,5 +48,5 @@ export const machineRuntimeRoutes: Routes = [
           },
           { title: 'Hàng đợi GPU', loader: 'gpuQueueSummary', fields: GPU_QUEUE_FIELDS },
         ],
-      }),
+      }), component: MachineRuntimePage },
 ];

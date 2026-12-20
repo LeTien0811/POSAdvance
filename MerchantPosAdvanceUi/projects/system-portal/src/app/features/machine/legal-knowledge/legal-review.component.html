@@ -1,0 +1,119 @@
+<button class="btn-sm btn-secondary" type="button" (click)="open()">
+  <i class="pi pi-list-check" aria-hidden="true"></i><span>Duyệt văn bản</span>
+</button>
+<p-dialog appendTo="body" header="Duyệt và công bố văn bản"
+  [visible]="opened()" (visibleChange)="!$event && close()" [modal]="true"
+  [closable]="!saving()" [closeOnEscape]="!saving()"
+  [style]="{ width: '95vw', maxWidth: '920px' }">
+  <div class="legal-review">
+    <p class="hint">Đối chiếu từng phiên bản với văn bản gốc. Duyệt không đồng nghĩa với công bố;
+      công bố không kích hoạt chỉ mục RAG.</p>
+    @if (notice()) { <p role="status">{{ notice() }}</p> }
+    @if (error()) { <p role="alert" class="review-error">{{ error() }}</p> }
+    @if (loading()) { <p role="status">Đang tải dữ liệu…</p> }
+
+    @if (selectedDoc(); as doc) {
+      <div class="review-actions">
+        <button class="btn-sm btn-secondary" type="button" (click)="loadDocuments()" [disabled]="saving()">Quay lại danh sách</button>
+        <h3>{{ doc.title }}</h3>
+      </div>
+      @if (revisions(); as page) {
+        @if (!page.items.length) { <p>Không có phiên bản văn bản.</p> }
+        <div class="review-items">
+          @for (revision of page.items; track revision.revisionId) {
+            <button class="btn-sm btn-secondary" type="button" (click)="loadDetail(doc, revision)" [disabled]="saving()">
+              Phiên bản {{ revision.revisionNo }} · {{ statusLabel(revision.reviewStatus) }}
+            </button>
+          }
+        </div>
+        <nav class="review-actions" aria-label="Trang phiên bản">
+          <button class="btn-sm btn-secondary" type="button" [disabled]="!page.pagination.offset || saving()"
+            (click)="loadRevisions(doc, page.pagination.offset - page.pagination.limit)">Trước</button>
+          <button class="btn-sm btn-secondary" type="button" [disabled]="!page.pagination.hasNext || saving()"
+            (click)="loadRevisions(doc, page.pagination.offset + page.pagination.limit)">Sau</button>
+        </nav>
+      }
+      @if (detail(); as revision) {
+        <section class="review-details" aria-label="Thông tin phiên bản">
+          <h4>Phiên bản {{ revision.revisionNo }} · {{ statusLabel(revision.reviewStatus) }}</h4>
+          <p>Hiệu lực: {{ revision.effectiveFrom || 'Chưa ghi ngày bắt đầu' }}
+            đến {{ revision.effectiveTo || 'Chưa ghi ngày kết thúc' }}</p>
+          @if (sourceUrl(revision.sourceUrl); as url) {
+            <a [href]="url" target="_blank" rel="noopener noreferrer">Mở đường dẫn nguồn</a>
+          } @else {
+            <p class="hint">Không có đường dẫn nguồn hợp lệ. Hãy đối chiếu tệp gốc trước khi duyệt.</p>
+          }
+          @if (revision.preview; as preview) {
+            <details open>
+              <summary>Nội dung trích xuất{{ revision.previewMayBePartial ? ' (xem trước)' : '' }}</summary>
+              @if (revision.previewMayBePartial) {
+                <p class="hint">Chỉ hiển thị một phần. Hãy đối chiếu toàn văn trước khi duyệt.</p>
+              }
+              <pre>{{ preview }}</pre>
+            </details>
+          }
+          <details>
+            <summary>Cấu trúc trích xuất ({{ revision.sections.length }} mục)</summary>
+            <ol>@for (section of revision.sections; track section.sectionId) {
+              <li>{{ section.citationLabel }}{{ section.heading ? ' — ' + section.heading : '' }}</li>
+            }</ol>
+          </details>
+          @if (revision.isCurrentActorCreator) {
+            <p class="hint">Người nạp không thể tự duyệt hoặc công bố bản của mình.</p>
+          }
+          <div class="review-actions">
+            @for (decision of decisions(revision); track decision) {
+              <button class="btn-sm btn-secondary" type="button" (click)="ask(decision)" [disabled]="saving()">
+                {{ decisionLabels[decision] }}
+              </button>
+            }
+          </div>
+          @if (pending(); as decision) {
+            <form (ngSubmit)="confirm()">
+              <p><strong>Xác nhận: {{ decisionLabels[decision] }}</strong> cho phiên bản {{ revision.revisionNo }}.</p>
+              <label>Ghi chú
+                <textarea name="review-note" [(ngModel)]="note" [disabled]="saving()" rows="2"></textarea>
+              </label>
+              <div class="review-actions">
+                <button class="btn-sm btn-secondary" type="button" (click)="pending.set(null)" [disabled]="saving()">Quay lại</button>
+                <button class="btn-sm btn-primary" type="submit" [disabled]="saving()">
+                  {{ saving() ? 'Đang lưu…' : 'Xác nhận ' + decisionLabels[decision].toLowerCase() }}
+                </button>
+              </div>
+            </form>
+          }
+        </section>
+      }
+    } @else {
+      <form class="review-filters" (ngSubmit)="loadDocuments()">
+        <label>Trạng thái
+          <select name="review-status" [(ngModel)]="filter">
+            <option value="PENDING_REVIEW">Chờ duyệt</option>
+            <option value="APPROVED">Đã duyệt</option>
+            <option value="ALL">Tất cả</option>
+          </select>
+        </label>
+        <label>Tìm theo tiêu đề hoặc số hiệu
+          <input name="review-query" [(ngModel)]="query" />
+        </label>
+        <button class="btn-sm btn-primary" type="submit">Lọc văn bản</button>
+      </form>
+      @if (documents(); as page) {
+        @if (!page.items.length) { <p>Không có văn bản theo bộ lọc.</p> }
+        <div class="review-items">
+          @for (doc of page.items; track doc.documentId) {
+            <button class="btn-sm btn-secondary" type="button" (click)="loadRevisions(doc)">
+              {{ doc.title }}{{ doc.documentNumber ? ' · ' + doc.documentNumber : '' }}
+            </button>
+          }
+        </div>
+        <nav class="review-actions" aria-label="Trang văn bản">
+          <button class="btn-sm btn-secondary" type="button" [disabled]="!page.pagination.offset"
+            (click)="loadDocuments(page.pagination.offset - page.pagination.limit)">Trước</button>
+          <button class="btn-sm btn-secondary" type="button" [disabled]="!page.pagination.hasNext"
+            (click)="loadDocuments(page.pagination.offset + page.pagination.limit)">Sau</button>
+        </nav>
+      }
+    }
+  </div>
+</p-dialog>

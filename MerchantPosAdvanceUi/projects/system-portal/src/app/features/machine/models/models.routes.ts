@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 import { SystemFieldDefinition } from '../../../shared/section-page.component';
-import { section } from '../../../shared/section-route';
+import { catalogRoute } from './catalog-inspector.page';
 
 /** Route của feature, tách khỏi app.routes.ts để sửa độc lập. */
 const MODEL_FIELDS: readonly SystemFieldDefinition[] = [
@@ -10,9 +10,9 @@ const MODEL_FIELDS: readonly SystemFieldDefinition[] = [
   { key: 'modelArtifactId', label: 'Mã artifact' },
 ];
 export const machineModelsRoutes: Routes = [
-  section('', {
+  catalogRoute({
         title: 'Model Lifecycle',
-        description: 'Registry và vòng đời model, baseline BGE-M3/Qwen3-4B/Gemma 3 4B QAT.',
+        description: 'Danh sách mô hình đã đăng ký, phiên bản và giấy phép. Cấu hình phát hành không thực hiện từ màn này.',
         panels: [{ title: 'Model artifact', loader: 'listModels', fields: MODEL_FIELDS }],
-      }),
+      }, ['models']),
 ];

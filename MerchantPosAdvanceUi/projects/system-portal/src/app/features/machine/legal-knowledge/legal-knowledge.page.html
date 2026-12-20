@@ -1,8 +1,18 @@
 <app-system-section-page>
-  <button section-header-actions class="btn-sm btn-primary" type="button" (click)="open()">
-    <i class="pi pi-upload" aria-hidden="true"></i>
-    <span>Nạp văn bản</span>
-  </button>
+  <div section-header-actions>
+    @if (can('CREATE')) {
+      <button class="btn-sm btn-primary" type="button" (click)="open()">
+        <i class="pi pi-upload" aria-hidden="true"></i>
+        <span>Nạp văn bản</span>
+      </button>
+    }
+    @if (can('READ')) {
+      <app-legal-review (changed)="refreshAfterReview()" />
+    }
+    @if (can('INDEX_READ')) {
+      <app-legal-index-releases />
+    }
+  </div>
   @if (notice()) {
     <p section-notice class="upload-notice" role="status">{{ notice() }}</p>
   }

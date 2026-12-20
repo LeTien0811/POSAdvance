@@ -5,6 +5,6 @@ import { section } from '../../../shared/section-route';
 export const machineMembershipProjectionRoutes: Routes = [
   section('', {
         title: 'Membership Projection Reconciliation',
-        description: 'Đối soát projection; projection không phải nguồn cấp quyền.',
+        description: 'Chưa có giao diện đối soát. Dịch vụ chỉ cung cấp endpoint nội bộ; không dùng projection để cấp quyền người dùng.',
       }),
 ];

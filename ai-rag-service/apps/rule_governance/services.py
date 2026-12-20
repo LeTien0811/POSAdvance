@@ -63,10 +63,10 @@ def update_rule_revision(actor_subject: str, rule_id, revision_no: int,
     """Sửa quy tắc (MCS-02): DRAFT sửa tại chỗ có kiểm soát; bản đã duyệt thì
     fork revision DRAFT kế tiếp, không ghi đè bản đang phục vụ runtime."""
     _validate_content(content)
-    definition = RuleDefinition.objects.filter(id=rule_id).first()
+    definition = RuleDefinition.objects.select_for_update().filter(id=rule_id).first()
     if definition is None:
         raise not_found("Không tìm thấy quy tắc.")
-    base = definition.revisions.filter(revision_no=revision_no).first()
+    base = definition.revisions.select_for_update().filter(revision_no=revision_no).first()
     if base is None:
         raise not_found("Không tìm thấy revision quy tắc.")
     if base.status == RuleRevision.Status.PENDING_APPROVAL:

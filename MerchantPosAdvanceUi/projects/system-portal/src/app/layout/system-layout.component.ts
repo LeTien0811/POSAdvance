@@ -21,15 +21,15 @@ const SYSTEM_NAVIGATION: readonly SystemNavItem[] = [
   { path: '/system-units', group: 'SYSTEM', viewId: 'SYSTEM_UOM', label: 'Đơn vị tính hệ thống' },
   { path: '/system-vat-classifications', group: 'SYSTEM', viewId: 'SYSTEM_VAT', label: 'Phân loại thuế GTGT' },
   { path: '/system-audit', group: 'SYSTEM', viewId: 'SYSTEM_AUDIT', label: 'System Audit' },
-  { path: '/machine/rules', group: 'AI', viewId: 'AI_RULE_GOVERNANCE', label: 'AI Rule Governance' },
-  { path: '/machine/legal-knowledge', group: 'AI', viewId: 'AI_KNOWLEDGE_REVIEW', label: 'Legal Knowledge & Review' },
-  { path: '/machine/models', group: 'AI', viewId: 'AI_MODELS', label: 'Model Lifecycle' },
-  { path: '/machine/model-evaluation', group: 'AI', viewId: 'AI_MODELS', label: 'Model Evaluation' },
-  { path: '/machine/fine-tuning', group: 'AI', viewId: 'AI_MODELS', label: 'Fine-tuning & Quantization' },
-  { path: '/machine/runtime', group: 'AI', viewId: 'AI_RUNTIME', label: 'Inference Runtime CPU/GPU' },
-  { path: '/machine/jobs', group: 'AI', viewId: 'AI_JOBS', label: 'Job Management & DLQ' },
-  { path: '/machine/data-governance', group: 'AI', viewId: 'AI_DATA_GOVERNANCE', label: 'Data Governance & Retention' },
-  { path: '/machine/membership-projection', group: 'AI', viewId: 'AI_MEMBERSHIP_RECONCILIATION', label: 'Membership Projection' },
+  { path: '/machine/rules', group: 'AI', viewId: 'AI_RULE_GOVERNANCE', label: 'Quy tắc AI' },
+  { path: '/machine/legal-knowledge', group: 'AI', viewId: 'AI_KNOWLEDGE_REVIEW', label: 'Tri thức pháp lý và duyệt' },
+  { path: '/machine/models', group: 'AI', viewId: 'AI_MODELS', label: 'Vòng đời mô hình' },
+  { path: '/machine/model-evaluation', group: 'AI', viewId: 'AI_MODELS', label: 'Đánh giá mô hình' },
+  { path: '/machine/fine-tuning', group: 'AI', viewId: 'AI_MODELS', label: 'Tinh chỉnh và nén mô hình' },
+  { path: '/machine/runtime', group: 'AI', viewId: 'AI_RUNTIME', label: 'Vận hành CPU/GPU' },
+  { path: '/machine/jobs', group: 'AI', viewId: 'AI_JOBS', label: 'Tác vụ và hàng đợi lỗi' },
+  { path: '/machine/data-governance', group: 'AI', viewId: 'AI_DATA_GOVERNANCE', label: 'Quản trị và lưu giữ dữ liệu' },
+  { path: '/machine/membership-projection', group: 'AI', viewId: 'AI_MEMBERSHIP_RECONCILIATION', label: 'Đồng bộ thành viên' },
 ];
 
 /**
@@ -98,7 +98,7 @@ const SYSTEM_NAVIGATION: readonly SystemNavItem[] = [
 
           @if (aiNav().length) {
             <div class="system-shell__group">
-              <p class="system-shell__group-label">AI &amp; Machine Operations</p>
+              <p class="system-shell__group-label">Vận hành AI</p>
               @for (item of aiNav(); track item.path) {
                 <a
                   [routerLink]="item.path"

@@ -54,13 +54,26 @@ public final class ViewActionCatalogue {
         SYSTEM_VIEWS.put("SYSTEM_GROUP_MANAGEMENT", new String[] { "SYSTEM_GROUPS", "MANAGE" });
         SYSTEM_VIEWS.put("SYSTEM_MERCHANT_MANAGEMENT", new String[] { "SYSTEM_MERCHANTS", "MANAGE" });
         SYSTEM_VIEWS.put("machine.rule.manage", new String[] { "AI_RULE_GOVERNANCE", "MANAGE" });
+        // Ánh xạ chính xác quyền các Django API; chỉ công bố thao tác UI, không cấp quyền.
+        SYSTEM_VIEWS.put("machine.rule.read", new String[] { "AI_RULE_GOVERNANCE", "READ" });
+        SYSTEM_VIEWS.put("machine.rule.create", new String[] { "AI_RULE_GOVERNANCE", "CREATE" });
+        SYSTEM_VIEWS.put("machine.rule.update", new String[] { "AI_RULE_GOVERNANCE", "UPDATE" });
+        SYSTEM_VIEWS.put("machine.rule.approve", new String[] { "AI_RULE_GOVERNANCE", "APPROVE" });
         SYSTEM_VIEWS.put("machine.knowledge.review", new String[] { "AI_KNOWLEDGE_REVIEW", "REVIEW" });
         SYSTEM_VIEWS.put("machine.knowledge.publish", new String[] { "AI_KNOWLEDGE_REVIEW", "PUBLISH" });
+        SYSTEM_VIEWS.put("machine.legal.search", new String[] { "AI_KNOWLEDGE_REVIEW", "READ" });
+        SYSTEM_VIEWS.put("machine.legal.create", new String[] { "AI_KNOWLEDGE_REVIEW", "CREATE" });
+        SYSTEM_VIEWS.put("machine.legal.approve", new String[] { "AI_KNOWLEDGE_REVIEW", "APPROVE_DOCUMENT" });
+        SYSTEM_VIEWS.put("machine.legal.index.release", new String[] { "AI_KNOWLEDGE_REVIEW", "INDEX_READ" });
+        SYSTEM_VIEWS.put("machine.legal.index.release", new String[] { "AI_KNOWLEDGE_REVIEW", "INDEX_READ" });
         SYSTEM_VIEWS.put("machine.model.manage", new String[] { "AI_MODELS", "MANAGE" });
         SYSTEM_VIEWS.put("machine.model.evaluate", new String[] { "AI_MODELS", "EVALUATE" });
         SYSTEM_VIEWS.put("machine.runtime.read", new String[] { "AI_RUNTIME", "READ" });
         SYSTEM_VIEWS.put("machine.job.monitor", new String[] { "AI_JOBS", "MONITOR" });
         SYSTEM_VIEWS.put("machine.job.manage", new String[] { "AI_JOBS", "MANAGE" });
+        SYSTEM_VIEWS.put("machine.job.retry", new String[] { "AI_JOBS", "RETRY" });
+        SYSTEM_VIEWS.put("machine.job.cancel", new String[] { "AI_JOBS", "CANCEL" });
+        SYSTEM_VIEWS.put("machine.job.replay.admin", new String[] { "AI_JOBS", "READ_DLQ" });
         SYSTEM_VIEWS.put("machine.data_policy.manage", new String[] { "AI_DATA_GOVERNANCE", "MANAGE" });
         SYSTEM_VIEWS.put("machine.membership.reconcile", new String[] { "AI_MEMBERSHIP_RECONCILIATION", "RECONCILE" });
     }

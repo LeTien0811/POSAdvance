@@ -1,0 +1,11 @@
+.legal-review, .review-items, .review-details, .legal-review label { display: grid; gap: .65rem; }
+.review-actions, .review-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; }
+.review-details { padding: .85rem; border: 1px solid var(--color-border-subtle); border-radius: .5rem; }
+.legal-review h3, .legal-review h4, .legal-review p { margin: 0; }
+.legal-review input, .legal-review select, .legal-review textarea {
+  min-width: 0; max-width: 100%; padding: .5rem; border: 1px solid var(--color-border-subtle); border-radius: .4rem;
+}
+.review-items button { text-align: left; width: fit-content; max-width: 100%; white-space: normal; }
+.hint { color: var(--text-muted, var(--color-text-secondary)); }
+.review-error { color: var(--color-error, #a12622); }
+.review-details pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 15rem; overflow-y: auto; }

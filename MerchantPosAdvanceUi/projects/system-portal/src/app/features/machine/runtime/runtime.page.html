@@ -1,0 +1,35 @@
+<app-system-section-page>
+  @if (workerIds().length) {
+    <div section-notice class="worker-lookup">
+      <label for="runtime-worker">Tiến trình AI</label>
+      <select #worker id="runtime-worker" [value]="selected()" (change)="selected.set(worker.value)">
+        <option value="">Chọn tiến trình</option>
+        @for (id of workerIds(); track id) { <option [value]="id">{{ id }}</option> }
+      </select>
+      <button type="button" class="btn-sm btn-secondary" [disabled]="!workerIds().includes(selected())" (click)="show(selected())">
+        Xem chi tiết
+      </button>
+    </div>
+  }
+</app-system-section-page>
+<p-dialog header="Chi tiết tiến trình AI" [modal]="true" [visible]="open()" (visibleChange)="!$event && close()" [style]="{ width: 'min(95vw, 660px)' }">
+  @if (loading()) { <p role="status">Đang tải thông tin…</p> }
+  @if (error()) { <p role="alert">{{ error() }}</p> }
+  @if (detail(); as worker) {
+    <dl class="worker-details">
+      <dt>Định danh</dt><dd>{{ worker.workerSubject }}</dd>
+      <dt>Loại</dt><dd>{{ worker.kind }}</dd>
+      <dt>Trạng thái thực tế</dt><dd>{{ worker.label }} ({{ worker.status }})</dd>
+      <dt>Trạng thái đã đặt</dt><dd>{{ worker.desiredState }}{{ worker.desiredReason ? ' · ' + worker.desiredReason : '' }}</dd>
+      <dt>Lý do trạng thái</dt><dd>{{ worker.reason }}{{ worker.degradedReason ? ' · ' + worker.degradedReason : '' }}</dd>
+      <dt>Tín hiệu gần nhất</dt><dd>{{ (worker.lastHeartbeatAt | date:'dd/MM/yyyy HH:mm:ss') ?? 'Chưa nhận' }} @if (worker.heartbeatAgeSeconds !== null) { ({{ worker.heartbeatAgeSeconds | number:'1.0-0' }} giây trước) }</dd>
+      <dt>Sức khỏe tiến trình</dt><dd>{{ worker.workerHealth }}</dd>
+      <dt>Mô hình</dt><dd>{{ worker.modelReadiness }} · {{ worker.modelRevision ?? 'Chưa báo phiên bản' }}</dd>
+      <dt>Loại yêu cầu hỗ trợ</dt><dd>{{ worker.supportedTasks.join(', ') || 'Chưa báo' }}</dd>
+      <dt>Suất đang sử dụng</dt><dd>{{ worker.capacityInUse }} / {{ worker.capacityTotal }}</dd>
+      <dt>CPU / GPU (%)</dt><dd>{{ worker.cpuPercent ?? '—' }} / {{ worker.gpuPercent ?? '—' }}</dd>
+      <dt>VRAM (MB)</dt><dd>{{ worker.vramUsedMb ?? '—' }} / {{ worker.vramTotalMb ?? '—' }}</dd>
+    </dl>
+    <button type="button" class="btn-sm btn-secondary" (click)="show(worker.workerSubject)">Tải lại thông tin</button>
+  }
+</p-dialog>

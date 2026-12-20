@@ -1,3 +1,5 @@
+import { signal } from '@angular/core';
+import { SystemSessionService } from '../../../core/system-session.service';
 import { HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -92,6 +94,9 @@ describe('LegalKnowledgePage: modal nạp văn bản', () => {
         { provide: ActivatedRoute, useValue: { snapshot: { data: machineLegalKnowledgeRoutes[0].data } } },
         { provide: SystemApiService, useValue: { listLegalDocuments: list } },
         { provide: LegalKnowledgeApi, useValue: { upload } },
+        { provide: SystemSessionService, useValue: {
+          views: signal([{ id: 'AI_KNOWLEDGE_REVIEW', actions: ['CREATE'] }]),
+        } },
       ],
     });
     fixture = TestBed.createComponent(LegalKnowledgePage);
@@ -106,7 +111,7 @@ describe('LegalKnowledgePage: modal nạp văn bản', () => {
   it('mở từ nút thật, chặn gửi trùng và chỉ tải lại danh sách sau receipt', () => {
     const pending = new Subject<LegalDocumentUploadReceipt>();
     upload.mockReturnValue(pending);
-    const button = fixture.nativeElement.querySelector('[section-header-actions]') as HTMLButtonElement;
+    const button = fixture.nativeElement.querySelector('[section-header-actions] button') as HTMLButtonElement;
     expect(button.textContent).toContain('Nạp văn bản');
     button.click();
     expect(page.opened()).toBe(true);
@@ -196,7 +201,7 @@ describe('LegalKnowledgePage: modal nạp văn bản', () => {
     expect(page.saving()).toBe(false);
     expect(page.form.controls.title.value).toBe('QA');
     expect(page.file()).toBe(FILE);
-    expect(page.error()).toContain('Không được phép');
+    expect(page.error()).toContain('Bạn không có quyền');
     expect(page.notice()).toBe('');
     expect(list).toHaveBeenCalledOnce();
   });

@@ -169,6 +169,7 @@ class RuleRevisionView(APIView):
         if revision is None:
             raise not_found("Không tìm thấy revision quy tắc.")
         payload = _revision_payload(revision)
+        payload["isCurrentActorCreator"] = revision.created_by_subject == context.subject
         payload["content"] = revision.content
         return data_response(payload)
 
@@ -250,6 +251,7 @@ class RuleBundleDetailView(APIView):
         if bundle is None:
             raise not_found("Không tìm thấy rule bundle.")
         payload = _bundle_payload(bundle)
+        payload["isCurrentActorCreator"] = bundle.created_by_subject == context.subject
         payload["items"] = [
             {"ruleKey": item.revision.definition.rule_key,
              "revisionNo": item.revision.revision_no}

@@ -1,3 +1,4 @@
+import { SystemSessionService } from '../../../core/system-session.service';
 import { Component, DestroyRef, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -5,15 +6,22 @@ import { DialogModule } from 'primeng/dialog';
 import { finalize } from 'rxjs';
 import { SystemSectionPageComponent } from '../../../shared/section-page.component';
 import { describeLegalUploadError, LegalKnowledgeApi } from './legal-knowledge.api';
+import { LegalIndexReleasesComponent } from './legal-index-releases.component';
+import { LegalReviewComponent } from './legal-review.component';
 
 @Component({
   selector: 'app-system-legal-knowledge-page',
   standalone: true,
-  imports: [SystemSectionPageComponent, DialogModule, ReactiveFormsModule],
+  imports: [SystemSectionPageComponent, DialogModule, ReactiveFormsModule, LegalReviewComponent, LegalIndexReleasesComponent],
   templateUrl: './legal-knowledge.page.html',
   styleUrl: './legal-knowledge.page.css',
 })
 export class LegalKnowledgePage {
+  private readonly session = inject(SystemSessionService);
+  can(action: 'READ' | 'CREATE' | 'INDEX_READ'): boolean {
+    return this.session.views().some(view => view.id === 'AI_KNOWLEDGE_REVIEW' && view.actions.includes(action));
+  }
+
   private readonly api = inject(LegalKnowledgeApi);
   private readonly destroyRef = inject(DestroyRef);
   private readonly section = viewChild(SystemSectionPageComponent);
@@ -35,13 +43,17 @@ export class LegalKnowledgePage {
   readonly notice = signal('');
 
   open(): void {
-    if (this.saving()) return;
+    if (!this.can('CREATE') || this.saving()) return;
     this.form.reset();
     this.file.set(null);
     this.fileInputVersion.update(value => value + 1);
     this.error.set('');
     this.notice.set('');
     this.opened.set(true);
+  }
+
+  refreshAfterReview(): void {
+    this.section()?.reloadAll();
   }
 
   close(): void {
@@ -55,7 +67,7 @@ export class LegalKnowledgePage {
   }
 
   submit(): void {
-    if (!this.opened() || this.saving()) return;
+    if (!this.can('CREATE') || !this.opened() || this.saving()) return;
     const fields = this.form.getRawValue();
     const file = this.file();
     const problem = this.validate(fields, file);

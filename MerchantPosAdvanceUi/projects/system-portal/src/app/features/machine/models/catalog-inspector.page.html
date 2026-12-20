@@ -1,0 +1,27 @@
+<app-system-section-page>
+  <div section-notice>
+    @for (group of sections(); track group.kind) {
+      @if (group.ids.length) {
+        <div class="catalog-controls">
+          <label [for]="'ai-detail-' + group.kind">{{ group.name }}</label>
+          <select #selection [id]="'ai-detail-' + group.kind">
+            @for (id of group.ids; track id) { <option [value]="id">{{ id }}</option> }
+          </select>
+          <button type="button" class="btn-sm btn-secondary" (click)="show(group.kind, selection.value)">Xem chi tiết</button>
+        </div>
+      }
+    }
+  </div>
+</app-system-section-page>
+<p-dialog [header]="current()?.name ?? 'Chi tiết'" [modal]="true" [visible]="open()" (visibleChange)="!$event && close()" [style]="{ width: 'min(95vw, 660px)' }">
+  @if (loading()) { <p role="status">Đang tải chi tiết…</p> }
+  @if (error()) { <p role="alert">{{ error() }}</p> }
+  @if (detail(); as dto) {
+    <dl class="catalog-data">
+      @for (field of current()?.fields ?? []; track field.key) {
+        <dt>{{ field.label }}</dt>
+        <dd>{{ display(dto, field.key) }}</dd>
+      }
+    </dl>
+  }
+</p-dialog>

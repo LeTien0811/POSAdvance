@@ -1,0 +1,35 @@
+<button type="button" class="btn-sm btn-secondary" (click)="open()">Chỉ mục tra cứu</button>
+<p-dialog appendTo="body" header="Phiên bản chỉ mục pháp lý" [visible]="opened()"
+  (visibleChange)="opened.set($event)" [modal]="true" [style]="{ width: '94vw', maxWidth: '760px' }"
+  [contentStyle]="{ maxHeight: '75vh', overflow: 'auto' }">
+  <p>Văn bản đã công bố chỉ được tra cứu khi có mặt trong chỉ mục đang sử dụng và đúng thời gian hiệu lực.</p>
+  @if (busy()) { <p role="status">Đang tải chỉ mục…</p> }
+  @if (error()) {
+    <p role="alert">{{ error() }}</p>
+    <button type="button" class="btn-sm btn-secondary" [disabled]="busy()" (click)="list(result()?.pagination?.offset ?? 0)">Thử lại</button>
+  }
+  @if (result(); as page) {
+    @if (page.items.length) {
+      <div class="table-scroll">
+        <table class="index-list">
+          <thead><tr><th scope="col">Trạng thái</th><th scope="col">Mô hình embedding</th><th scope="col">Đoạn văn</th><th scope="col">Kích hoạt lúc</th></tr></thead>
+          <tbody>
+            @for (row of page.items; track row.releaseId) {
+              <tr>
+                <td>{{ label(row.status) }}</td><td>{{ row.embeddingModel }}</td>
+                <td [class.no-chunks]="row.chunkCount === 0">{{ row.chunkCount | number }}{{ row.chunkCount === 0 ? ' · Chưa sẵn sàng' : '' }}</td>
+                <td>{{ row.activatedAt ? (row.activatedAt | date:'short') : 'Chưa kích hoạt' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else { <p>Chưa có phiên bản chỉ mục.</p> }
+    <nav aria-label="Trang phiên bản chỉ mục">
+      <button class="btn-sm btn-secondary" type="button" [disabled]="busy() || page.pagination.offset === 0"
+        (click)="list(page.pagination.offset - page.pagination.limit)">Trang trước</button>
+      <button class="btn-sm btn-secondary" type="button" [disabled]="busy() || !page.pagination.hasNext"
+        (click)="list(page.pagination.offset + page.pagination.limit)">Trang sau</button>
+    </nav>
+  }
+</p-dialog>

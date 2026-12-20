@@ -1,0 +1,159 @@
+<main [attr.aria-busy]="busy()">
+  <header>
+    <h1>Quản lý quy tắc AI</h1>
+    <p>Tạo bản nháp, gửi duyệt và quản lý bộ quy tắc đang áp dụng. Duyệt một quy tắc không tự động đưa quy tắc đó vào vận hành.</p>
+  </header>
+  @if (!can('READ')) {
+    <p role="status">Bạn chưa có quyền xem quy tắc AI.</p>
+  } @else {
+  <nav aria-label="Quản lý quy tắc AI">
+    <button type="button" [attr.aria-pressed]="mode() === 'rules'" [disabled]="busy()" (click)="show('rules')">Quy tắc</button>
+    <button type="button" [attr.aria-pressed]="mode() === 'bundles'" [disabled]="busy()" (click)="show('bundles')">Bộ quy tắc</button>
+  </nav>
+  @if (busy()) { <p role="status">Đang xử lý…</p> }
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (notice()) { <p class="success" role="status">{{ notice() }}</p> }
+  @if (mode() === 'rules') {
+    <div class="columns">
+      <section>
+        <h2>Danh sách quy tắc</h2>
+        <form class="actions" (ngSubmit)="list()">
+          <label>Mã quy tắc <input name="query" [(ngModel)]="query"></label>
+          <button [disabled]="busy()">Tìm</button>
+          @if (can('CREATE')) { <button type="button" class="primary" [disabled]="busy()" (click)="startForm()">Tạo quy tắc</button> }
+        </form>
+        @if (ruleRows(); as page) {
+          <ul>
+            @for (row of page.items; track row.ruleId) {
+              <li><button type="button" [disabled]="busy()" (click)="selectRule(row)">{{ row.name }}</button> <small>{{ row.ruleKey }} · {{ row.ruleType }}</small></li>
+            } @empty { <li>Chưa tìm thấy quy tắc nào.</li> }
+          </ul>
+          @if (page.pagination.offset > 0 || page.pagination.hasNext) {
+            <div class="actions">
+              <button type="button" [disabled]="busy() || page.pagination.offset === 0" (click)="list(page.pagination.offset - page.pagination.limit)">Trang trước</button>
+              <button type="button" [disabled]="busy() || !page.pagination.hasNext" (click)="list(page.pagination.offset + page.pagination.limit)">Trang sau</button>
+            </div>
+          }
+        }
+      </section>
+      <section>
+        @if (currentRule(); as row) {
+          <h2>{{ row.name }}</h2>
+          @if (versions(); as page) {
+            <ul>
+              @for (item of page.items; track item.revisionNo) {
+                <li><button type="button" [disabled]="busy()" (click)="selectRevision(item)">Phiên bản {{ item.revisionNo }}</button> <span>{{ label(item.status) }}</span></li>
+              } @empty { <li>Chưa có phiên bản.</li> }
+            </ul>
+            @if (page.pagination.offset > 0 || page.pagination.hasNext) {
+              <div class="actions">
+                <button type="button" [disabled]="busy() || page.pagination.offset === 0" (click)="selectRule(row, page.pagination.offset - page.pagination.limit)">Phiên bản mới hơn</button>
+                <button type="button" [disabled]="busy() || !page.pagination.hasNext" (click)="selectRule(row, page.pagination.offset + page.pagination.limit)">Phiên bản cũ hơn</button>
+              </div>
+            }
+          }
+        } @else { <h2>Phiên bản</h2><p>Chọn một quy tắc để xem các phiên bản.</p> }
+        @if (revision(); as item) {
+          <h3>Phiên bản {{ item.revisionNo }} · {{ label(item.status) }}</h3>
+          <p>Độ ưu tiên: {{ item.priority }}</p>
+          <pre>{{ item.content | json }}</pre>
+          @if (item.status === 'PENDING_APPROVAL' && item.isCurrentActorCreator) {
+            <p>Một quản trị viên khác cần duyệt phiên bản này.</p>
+          }
+          <div class="actions">
+            @if (item.status !== 'PENDING_APPROVAL' && can('UPDATE')) {
+              <button type="button" [disabled]="busy()" (click)="startForm(item)">{{ item.status === 'DRAFT' ? 'Sửa bản nháp' : 'Tạo bản nháp từ phiên bản này' }}</button>
+            }
+            @for (action of ruleActions(item); track action) {
+              <button type="button" [disabled]="busy()" (click)="confirm(action)">{{ label(action) }}</button>
+            }
+          </div>
+        }
+      </section>
+    </div>
+    @if (edit(); as form) {
+      <section>
+        <h2>{{ form === 'new' ? 'Tạo quy tắc nháp' : 'Sửa bản nháp' }}</h2>
+        <form (ngSubmit)="save()">
+          @if (form === 'new') {
+            <div class="inputs">
+              <label>Tên quy tắc <input required maxlength="256" name="title" [(ngModel)]="title"></label>
+              <label>Mã quy tắc <input required maxlength="128" name="key" [(ngModel)]="key"></label>
+              <label>Loại quy tắc <input required maxlength="64" name="type" [(ngModel)]="type"></label>
+            </div>
+          }
+          <label>Nội dung quy tắc (JSON) <textarea required name="content" rows="7" [(ngModel)]="content"></textarea></label>
+          <div class="inputs">
+            <label>Độ ưu tiên <input required type="number" step="1" name="priority" [(ngModel)]="priority"></label>
+            <label>Lý do thay đổi (không bắt buộc) <input name="reason" [(ngModel)]="reason"></label>
+          </div>
+          <div class="actions"><button [disabled]="busy()" class="primary">Lưu bản nháp</button><button type="button" [disabled]="busy()" (click)="edit.set(null)">Đóng</button></div>
+        </form>
+      </section>
+    }
+  } @else {
+    <div class="columns">
+      <section>
+        <h2>Danh sách bộ quy tắc</h2>
+        <form class="actions" (ngSubmit)="listBundles()">
+          <label>Lọc theo mã nghiệp vụ <input name="capability" maxlength="64" [(ngModel)]="capability"></label>
+          <button [disabled]="busy()">Tìm</button>
+        </form>
+        @if (can('APPROVE')) {
+        <form class="actions" (ngSubmit)="build()">
+          <label>Mã nghiệp vụ cho bộ mới <input required maxlength="64" name="buildCapability" [(ngModel)]="buildCapability"></label>
+          <button class="primary" [disabled]="busy()">Tạo bộ nháp</button>
+        </form>
+        }
+        @if (bundles(); as page) {
+          <ul>
+            @for (item of page.items; track item.bundleId) {
+              <li><button type="button" [disabled]="busy()" (click)="selectBundle(item)">{{ item.capability }} · v{{ item.version }}</button> <small>{{ label(item.status) }}</small></li>
+            } @empty { <li>Chưa tìm thấy bộ quy tắc nào.</li> }
+          </ul>
+          @if (page.pagination.offset > 0 || page.pagination.hasNext) {
+            <div class="actions">
+              <button type="button" [disabled]="busy() || page.pagination.offset === 0" (click)="listBundles(page.pagination.offset - page.pagination.limit)">Trang trước</button>
+              <button type="button" [disabled]="busy() || !page.pagination.hasNext" (click)="listBundles(page.pagination.offset + page.pagination.limit)">Trang sau</button>
+            </div>
+          }
+        }
+      </section>
+      <section>
+        <h2>Chi tiết bộ quy tắc</h2>
+        @if (bundle(); as item) {
+          <p>{{ item.capability }} · v{{ item.version }} · {{ label(item.status) }} · {{ item.itemCount }} quy tắc</p>
+          @if (item.items; as revisions) {
+            <ul>
+              @for (revision of revisions; track revision.ruleKey + '/' + revision.revisionNo) {
+                <li>{{ revision.ruleKey }} · Phiên bản {{ revision.revisionNo }}</li>
+              }
+            </ul>
+          }
+          @if (item.status === 'DRAFT' && item.isCurrentActorCreator) {
+            <p>Một quản trị viên khác cần kích hoạt bộ này.</p>
+          }
+          <div class="actions">
+            @if (canActivate(item)) { <button type="button" [disabled]="busy()" (click)="confirm('activate')">Kích hoạt</button> }
+            @if (canRollback(item)) { <button type="button" [disabled]="busy()" (click)="confirm('rollback')">Quay về bộ trước</button> }
+          </div>
+        } @else { <p>Chọn một bộ quy tắc để xem chi tiết và thao tác.</p> }
+      </section>
+    </div>
+  }
+  @if (pending(); as action) {
+    <section class="confirmation" aria-labelledby="rule-confirm-heading">
+      <h2 id="rule-confirm-heading">Xác nhận: {{ label(action) }}</h2>
+      @if (action === 'activate' || action === 'rollback') {
+        <p>Thao tác này thay đổi bộ quy tắc mà hệ thống đang sử dụng cho {{ bundle()?.capability }}.</p>
+      } @else {
+        <p>Thao tác áp dụng cho phiên bản {{ revision()?.revisionNo }} của {{ currentRule()?.name }}.</p>
+        @if (action === 'APPROVE' || action === 'REJECT') {
+          <label>Ghi chú duyệt (không bắt buộc) <textarea rows="3" [(ngModel)]="comment"></textarea></label>
+        }
+      }
+      <div class="actions"><button type="button" class="primary" [disabled]="busy()" (click)="apply()">Xác nhận</button><button type="button" [disabled]="busy()" (click)="pending.set(null)">Hủy</button></div>
+    </section>
+  }
+  }
+</main>

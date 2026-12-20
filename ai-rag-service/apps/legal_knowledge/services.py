@@ -177,7 +177,7 @@ def review_legal_revision(actor_subject: str, document_id, revision_id,
     PUBLISH chỉ công bố nội dung; index ACTIVE là bước MCS-32 riêng, nên
     revision vừa publish chưa tự vào retrieval cho tới khi index kích hoạt.
     """
-    revision = LegalDocumentRevision.objects.filter(
+    revision = LegalDocumentRevision.objects.select_for_update().filter(
         id=revision_id, document_id=document_id).first()
     if revision is None:
         raise not_found("Không tìm thấy revision văn bản.")

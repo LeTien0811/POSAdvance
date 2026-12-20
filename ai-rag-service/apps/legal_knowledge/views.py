@@ -335,6 +335,19 @@ class LegalRevisionDetailView(APIView):
         if revision is None:
             raise not_found("Không tìm thấy revision văn bản.")
         payload = _revision_payload(revision)
+        sections = list(revision.sections.all())
+        if context.is_system_actor and request.query_params.get("preview") == "review":
+            reviewer = require_permission(request, "machine.legal.approve",
+                                          "legal_document", str(document_id))
+            if not reviewer.is_system_actor or reviewer.subject != context.subject:
+                raise MachineServiceError("FORBIDDEN", "Không có quyền xem nội dung để duyệt.", http_status=403)
+            payload["sourceUrl"] = revision.source_url
+            payload["isCurrentActorCreator"] = revision.created_by_subject == context.subject
+            # Bound preview size and do not expose unpublished text to merchant readers.
+            if sections:
+                preview = sections[0].verbatim_text
+                payload["preview"] = preview[:4000]
+                payload["previewMayBePartial"] = len(preview) > 4000 or len(sections) > 1
         payload["sections"] = [{
             "sectionId": str(section.id), "sectionKind": section.section_kind,
             "citationLabel": section.citation_label,
@@ -342,7 +355,7 @@ class LegalRevisionDetailView(APIView):
             "parentSectionId": str(section.parent_id)
             if section.parent_id else None,
             "charStart": section.char_start, "charEnd": section.char_end,
-        } for section in revision.sections.all()]
+        } for section in sections]
         return data_response(payload)
 
 

@@ -1,0 +1,92 @@
+<header class="ops-header"><div><h1>Công việc AI</h1><p>Theo dõi tiến độ, xem lần thử và xử lý công việc thất bại.</p></div>
+  <button type="button" class="btn-md btn-secondary" (click)="loadJobs()" [disabled]="jobsLoading()">Tải lại</button>
+</header>
+<section class="pos-surface ops-card" aria-label="Công việc nền">
+  <label>Trạng thái
+    <select [ngModel]="status()" (ngModelChange)="status.set($event); loadJobs()">
+      <option value="">Tất cả</option>
+      @for (value of statuses; track value) { <option [value]="value">{{ statusLabel(value) }}</option> }
+    </select>
+  </label>
+  @if (jobsLoading()) { <p role="status">Đang tải công việc…</p> }
+  @else if (jobsError()) { <p role="alert">{{ jobsError() }}</p> }
+  @else if (!jobs().length) { <p>Không có công việc phù hợp.</p> }
+  @else {
+    @if (total() !== null && (total() ?? 0) > jobs().length) { <p>Hiển thị {{ jobs().length }} công việc gần nhất trong {{ total() }} công việc. Lọc trạng thái để thu hẹp kết quả.</p> }
+    <div class="table-scroll"><table><thead><tr><th>Loại công việc</th><th>Trạng thái</th><th>Lần thử</th><th>Tiến độ</th><th>Cập nhật</th><th>Thao tác</th></tr></thead>
+      <tbody>@for (row of jobs(); track row.jobId) {
+        <tr><td>{{ row.jobType }}</td><td>{{ statusLabel(row.status) }}</td><td>{{ row.attemptNo }}</td><td>{{ row.progressPercent }}%</td><td>{{ row.updatedAt | date:'dd/MM/yyyy HH:mm:ss' }}</td>
+          <td><button class="btn-sm btn-secondary" type="button" (click)="openJob(row.jobId)" [attr.aria-label]="'Xem công việc ' + row.jobId">Chi tiết</button></td></tr>
+      }</tbody></table></div>
+  }
+</section>
+@if (canReadDlq()) {
+<section class="pos-surface ops-card" aria-label="Hàng chờ lỗi">
+  <header class="ops-header"><div><h2>Hàng chờ lỗi</h2><p>Sự kiện chưa xử lý thành công. Phát lại không khả dụng từ màn này.</p></div>
+    <button class="btn-sm btn-secondary" type="button" (click)="loadDeadLetters()" [disabled]="deadLetterLoading()">Tải hàng chờ lỗi</button>
+  </header>
+  @if (deadLetterLoading()) { <p role="status">Đang tải sự kiện…</p> }
+  @else if (deadLetterError()) { <p role="alert">{{ deadLetterError() }}</p> }
+  @else if (deadLetterLoaded() && !deadLetters().length) { <p>Không có sự kiện lỗi chưa xử lý.</p> }
+  @else if (deadLetters().length) {
+    @if (deadLetterTotal() !== null && (deadLetterTotal() ?? 0) > deadLetters().length) { <p>Hiển thị {{ deadLetters().length }} trong {{ deadLetterTotal() }} sự kiện.</p> }
+    <div class="table-scroll"><table><thead><tr><th>Sự kiện</th><th>Chủ đề</th><th>Mã lỗi</th><th>Thời điểm</th><th>Công việc</th></tr></thead>
+      <tbody>@for (row of deadLetters(); track row.deadLetterId) {
+        <tr><td>{{ row.eventId }}</td><td>{{ row.topic }}</td><td>{{ row.errorCode }}</td><td>{{ row.createdAt | date:'dd/MM/yyyy HH:mm:ss' }}</td>
+          <td>@if (row.jobId; as reference) { <button type="button" class="btn-sm btn-secondary" (click)="openJob(reference)">Chi tiết</button> } @else { Không có }</td></tr>
+      }</tbody></table></div>
+  }
+</section>
+}
+<p-dialog header="Chi tiết công việc" [modal]="true" [visible]="!!selectedId()" (visibleChange)="!$event && closeDetail()"
+  [closable]="!submitting() && !action()" [closeOnEscape]="!submitting() && !action()" [style]="{ width: 'min(95vw, 680px)' }">
+  @if (detailLoading()) { <p role="status">Đang tải chi tiết…</p> }
+  @if (detailError()) { <p role="alert">{{ detailError() }}</p> }
+  @if (message()) { <p role="status">{{ message() }}</p> }
+  @if (job(); as selected) {
+    <dl class="ops-details">
+      <dt>Mã công việc</dt><dd>{{ selected.jobId }}</dd>
+      <dt>Loại</dt><dd>{{ selected.jobType }}</dd>
+      <dt>Phân hệ</dt><dd>{{ selected.ownerModule }}</dd>
+      <dt>Trạng thái</dt><dd>{{ statusLabel(selected.status) }}</dd>
+      <dt>Lần thử</dt><dd>{{ selected.attemptNo }} / {{ selected.maxAttempts ?? '—' }}</dd>
+      <dt>Tiến độ</dt><dd>{{ selected.progressPercent }}%</dd>
+      @if (selected.leaseExpiresAt) { <dt>Giữ tác vụ đến</dt><dd>{{ selected.leaseExpiresAt | date:'dd/MM/yyyy HH:mm:ss' }}</dd> }
+      @if (selected.errorCode) { <dt>Mã lỗi</dt><dd>{{ selected.errorCode }}</dd> }
+    </dl>
+    @if (attemptsLoading()) { <p role="status">Đang tải lịch sử lần thử…</p> }
+    @else if (attemptsError()) { <p role="alert">{{ attemptsError() }}</p> }
+    @else if (attempts().length) {
+      <h3>Lịch sử lần thử</h3><ul>
+        @for (attempt of attempts(); track attempt.attemptNo) {
+          <li>Lần {{ attempt.attemptNo }}: {{ statusLabel(attempt.status) }}{{ attempt.errorCode ? ' · ' + attempt.errorCode : '' }}
+            @if (attempt.nextRetryAt) { <br> Thử lại dự kiến: {{ attempt.nextRetryAt | date:'dd/MM/yyyy HH:mm:ss' }} }
+          </li>
+        }
+      </ul>
+    }
+    @if (!attemptsLoading() && !attemptsError() && !attempts().length) { <p>Chưa ghi nhận lần thử.</p> }
+    <div class="ops-actions">
+      <button type="button" class="btn-sm btn-secondary" (click)="openJob(selected.jobId)">Tải lại trạng thái</button>
+      @for (choice of actions(); track choice) {
+        <button type="button" class="btn-sm btn-secondary" (click)="confirm(choice)">{{ choice === 'retry' ? 'Thử lại' : 'Hủy công việc' }}</button>
+      }
+    </div>
+  }
+</p-dialog>
+<p-dialog header="Xác nhận thao tác" [modal]="true" [visible]="!!action()" (visibleChange)="!$event && dismiss()"
+  [closable]="!submitting()" [closeOnEscape]="!submitting()" [style]="{ width: 'min(95vw, 500px)' }">
+  <form (ngSubmit)="submit()">
+    <p>{{ action() === 'retry' ? 'Đưa công việc đã chọn trở lại hàng đợi.' : 'Yêu cầu hủy công việc đã chọn.' }}</p>
+    <label for="job-reason">Lý do (bắt buộc)</label>
+    <textarea id="job-reason" name="reason" rows="3" maxlength="200" [ngModel]="reason()" (ngModelChange)="reason.set($event)" [disabled]="submitting()"></textarea>
+    @if (commandError()) { <p role="alert">{{ commandError() }}</p> }
+    <div class="ops-actions">
+      <button type="button" class="btn-sm btn-secondary" [disabled]="submitting()" (click)="dismiss()">Quay lại</button>
+      @if (commandError()) { <button type="button" class="btn-sm btn-secondary" (click)="reviewLatest()">Tải lại trạng thái</button> }
+      <button type="submit" class="btn-sm btn-primary" [disabled]="!reason().trim() || submitting() || !!commandError()">
+        {{ submitting() ? 'Đang gửi…' : 'Xác nhận' }}
+      </button>
+    </div>
+  </form>
+</p-dialog>

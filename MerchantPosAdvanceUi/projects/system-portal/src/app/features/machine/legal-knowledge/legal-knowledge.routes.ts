@@ -1,18 +1,24 @@
 import { Routes } from '@angular/router';
-import { SystemFieldDefinition } from '../../../shared/section-page.component';
-import { section } from '../../../shared/section-route';
+import { SystemSectionData } from '../../../shared/section-page.component';
+import { LegalKnowledgePage } from './legal-knowledge.page';
 
-/** Route của feature, tách khỏi app.routes.ts để sửa độc lập. */
-const LEGAL_FIELDS: readonly SystemFieldDefinition[] = [
-  { key: 'title', label: 'Tiêu đề' }, { key: 'documentType', label: 'Loại' },
-  { key: 'documentNumber', label: 'Số văn bản' },
-  { key: 'issuingAuthority', label: 'Cơ quan ban hành' },
-  { key: 'knowledgeKind', label: 'Loại tri thức' },
-];
+const LEGAL_SECTION: SystemSectionData = {
+  title: 'Tri thức pháp lý',
+  description: 'Nạp văn bản nguồn và theo dõi trạng thái duyệt. Văn bản mới chưa được công bố.',
+  panels: [{
+    title: 'Văn bản pháp lý',
+    loader: 'listLegalDocuments',
+    fields: [
+      { key: 'title', label: 'Tiêu đề' },
+      { key: 'documentType', label: 'Loại' },
+      { key: 'documentNumber', label: 'Số văn bản' },
+      { key: 'issuingAuthority', label: 'Cơ quan ban hành' },
+      { key: 'knowledgeKind', label: 'Loại tri thức' },
+      { key: 'latestReviewStatus', label: 'Trạng thái duyệt' },
+    ],
+  }],
+};
+
 export const machineLegalKnowledgeRoutes: Routes = [
-  section('', {
-        title: 'Legal Knowledge, Review & Approval',
-        description: 'Tri thức pháp lý KR-01/KR-02 theo contract v1.1.',
-        panels: [{ title: 'Văn bản pháp lý', loader: 'listLegalDocuments', fields: LEGAL_FIELDS }],
-      }),
+  { path: '', component: LegalKnowledgePage, data: { ...LEGAL_SECTION } },
 ];

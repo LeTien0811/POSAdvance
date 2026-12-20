@@ -1,0 +1,63 @@
+<app-system-section-page>
+  <button section-header-actions class="btn-sm btn-primary" type="button" (click)="open()">
+    <i class="pi pi-upload" aria-hidden="true"></i>
+    <span>Nạp văn bản</span>
+  </button>
+  @if (notice()) {
+    <p section-notice class="upload-notice" role="status">{{ notice() }}</p>
+  }
+</app-system-section-page>
+
+<p-dialog
+  appendTo="body"
+  header="Nạp văn bản pháp lý"
+  [visible]="opened()"
+  (visibleChange)="!$event && close()"
+  [modal]="true"
+  [closable]="!saving()"
+  [closeOnEscape]="!saving()"
+  [style]="{ width: '95vw', maxWidth: '640px' }"
+  [contentStyle]="{ maxHeight: '75vh', overflow: 'auto' }"
+>
+  <form class="upload-form" [formGroup]="form" (ngSubmit)="submit()" [attr.aria-busy]="saving()">
+    <p class="upload-hint">Văn bản mới ở trạng thái Chờ duyệt và chưa được công bố.</p>
+    <fieldset [disabled]="saving()">
+      <label>Tiêu đề <span aria-hidden="true">*</span>
+        <input formControlName="title" required maxlength="512" />
+      </label>
+      <label>Tệp văn bản gốc <span aria-hidden="true">*</span>
+        @for (version of [fileInputVersion()]; track version) {
+          <input type="file" accept=".txt,.md,.markdown,.pdf" (change)="selectFile($event)"
+            aria-describedby="legal-upload-file-hint" />
+        }
+        <small id="legal-upload-file-hint" class="upload-hint">TXT hoặc Markdown UTF-8; PDF cần có lớp văn bản và máy chủ hỗ trợ trích xuất.</small>
+      </label>
+      <div class="upload-grid">
+        <label>Số hiệu văn bản
+          <input formControlName="documentNumber" maxlength="128" />
+        </label>
+        <label>Cơ quan ban hành
+          <input formControlName="issuingAuthority" maxlength="256" />
+        </label>
+        <label>Ngày hiệu lực
+          <input type="date" formControlName="effectiveFrom" />
+        </label>
+        <label>Ngày hết hiệu lực
+          <input type="date" formControlName="effectiveTo" />
+        </label>
+      </div>
+      <label>Đường dẫn nguồn
+        <input type="url" formControlName="sourceUrl" maxlength="1024" placeholder="https://..." />
+      </label>
+    </fieldset>
+    @if (error()) {
+      <p class="upload-error" role="alert">{{ error() }}</p>
+    }
+    <div class="upload-actions">
+      <button type="button" class="btn-md btn-secondary" (click)="close()" [disabled]="saving()">Hủy</button>
+      <button type="submit" class="btn-md btn-primary" [disabled]="saving()">
+        {{ saving() ? 'Đang nạp…' : 'Nạp để chờ duyệt' }}
+      </button>
+    </div>
+  </form>
+</p-dialog>

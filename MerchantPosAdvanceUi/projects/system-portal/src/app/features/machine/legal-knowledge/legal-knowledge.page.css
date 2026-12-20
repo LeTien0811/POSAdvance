@@ -1,0 +1,13 @@
+.upload-form, .upload-form fieldset, .upload-form label { display: grid; gap: .5rem; }
+.upload-form, .upload-form fieldset { gap: 1rem; }
+.upload-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.upload-form input { width: 100%; min-width: 0; padding: .5rem; border: 1px solid var(--color-border-subtle); border-radius: .5rem; }
+.upload-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.upload-hint { color: var(--text-muted, var(--color-text-secondary)); margin: 0; }
+.upload-notice, .upload-error { margin: .75rem 0; }
+.upload-notice { color: var(--color-success, #346449); }
+.upload-error { color: var(--color-error, #a12622); }
+.upload-actions { display: flex; justify-content: flex-end; gap: .5rem; }
+@media (max-width: 520px) {
+  .upload-grid { grid-template-columns: minmax(0, 1fr); }
+}

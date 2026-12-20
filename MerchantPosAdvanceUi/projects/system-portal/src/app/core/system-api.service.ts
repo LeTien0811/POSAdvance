@@ -47,11 +47,11 @@ export class SystemApiService {
 
   // ---- Machine Service: Contract v1, permission machine.* do service kiểm tra ----
 
-  private machineGet(path: string): Observable<unknown> {
+  private machineGet(path: string, params?: HttpParams): Observable<unknown> {
     if (!environment.machineServiceConfigured) {
       return throwError(() => new MachineServiceNotConfiguredError());
     }
-    return this.http.get(`${environment.machineServiceUrl}/api/v1/${path}`);
+    return this.http.get(`${environment.machineServiceUrl}/api/v1/${path}`, { params });
   }
 
   listModels(): Observable<unknown> { return this.machineGet('models'); }
@@ -69,7 +69,10 @@ export class SystemApiService {
   /** Chi tiết worker cho System: GPU/CPU/VRAM, heartbeat, desired state. */
   listWorkers(): Observable<unknown> { return this.machineGet('runtime/workers'); }
   listRules(): Observable<unknown> { return this.machineGet('rules'); }
-  listLegalDocuments(): Observable<unknown> { return this.machineGet('legal-documents'); }
+  listLegalDocuments(offset = 0, limit = 20): Observable<unknown> {
+    const params = new HttpParams().set('offset', offset).set('limit', limit);
+    return this.machineGet('legal-documents', params);
+  }
   listEvaluations(): Observable<unknown> { return this.machineGet('evaluations'); }
   listFineTuneRuns(): Observable<unknown> { return this.machineGet('fine-tune-runs'); }
   listQuantizationRuns(): Observable<unknown> { return this.machineGet('quantization-runs'); }

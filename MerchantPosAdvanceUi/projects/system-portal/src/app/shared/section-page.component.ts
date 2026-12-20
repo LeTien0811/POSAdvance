@@ -1,5 +1,7 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { PortalStateComponent, toDisplayErrorMessage } from '@pos-advance/shared';
 import { MachineServiceNotConfiguredError, SystemApiService } from '../core/system-api.service';
 
@@ -46,6 +48,12 @@ export interface SystemSectionData {
   readonly panels?: readonly SystemSectionPanel[];
 }
 
+interface MachineListPage {
+  readonly limit: number;
+  readonly offset: number;
+  readonly hasNext: boolean;
+}
+
 type PanelState = 'loading' | 'blocked' | 'denied' | 'error' | 'empty' | 'ready';
 
 /** Trạng thái hiển thị của một khối dữ liệu sau khi tải. */
@@ -55,6 +63,7 @@ interface PanelView {
   readonly errorMessage: string;
   /** Hàng dữ liệu đã lọc theo whitelist; khối tổng hợp là một hàng duy nhất. */
   readonly rows: readonly Readonly<Record<string, string>>[];
+  readonly page?: MachineListPage;
 }
 
 /** Kiểm tra một giá trị có phải object thường hay không. */
@@ -74,10 +83,21 @@ function unwrapPayload(payload: unknown): unknown {
     return payload;
   }
   const data = 'data' in payload ? payload['data'] : payload;
-  if (isRecord(data) && Array.isArray(data['content'])) {
-    return data['content'];
+  if (isRecord(data)) {
+    if (Array.isArray(data['items'])) return data['items'];
+    if (Array.isArray(data['content'])) return data['content'];
   }
   return data;
+}
+
+function machineListPage(payload: unknown): MachineListPage | undefined {
+  const data = isRecord(payload) ? payload['data'] : null;
+  const page = isRecord(data) ? data['pagination'] : null;
+  if (!isRecord(page)) return undefined;
+  const { limit, offset, hasNext } = page;
+  return typeof limit === 'number' && Number.isInteger(limit) && limit > 0
+    && typeof offset === 'number' && Number.isInteger(offset) && offset >= 0
+    && typeof hasNext === 'boolean' ? { limit, offset, hasNext } : undefined;
 }
 
 /** Định dạng một giá trị vô hướng để hiển thị; giá trị phức tạp bị bỏ qua. */
@@ -140,7 +160,7 @@ const NUMERIC_FIELD_KEYS: ReadonlySet<string> = new Set([
   'revisionNo',
 ]);
 
-const STATUS_FIELD_KEYS: ReadonlySet<string> = new Set(['status', 'state', 'latestStatus']);
+const STATUS_FIELD_KEYS: ReadonlySet<string> = new Set(['status', 'state', 'latestStatus', 'latestReviewStatus']);
 
 /** Trả về class ngữ nghĩa cho nhãn trạng thái (luôn kèm văn bản, không chỉ màu sắc). */
 function statusClassForValue(value: string | undefined): string {
@@ -148,7 +168,7 @@ function statusClassForValue(value: string | undefined): string {
   if (['ACTIVE', 'READY', 'ONLINE', 'RUNNING', 'COMPLETED', 'APPROVED', 'HEALTHY', 'PUBLISHED'].includes(normalized)) {
     return 'pos-status pos-status--success';
   }
-  if (['PENDING', 'QUEUED', 'BUSY', 'SLEEPING', 'DEGRADED', 'DRAFT', 'MAINTENANCE'].includes(normalized)) {
+  if (['PENDING', 'PENDING_REVIEW', 'QUEUED', 'BUSY', 'SLEEPING', 'DEGRADED', 'DRAFT', 'MAINTENANCE'].includes(normalized)) {
     return 'pos-status pos-status--warning';
   }
   if (['FAILED', 'ERROR', 'OFFLINE', 'REVOKED', 'CANCELLED', 'REJECTED', 'INACTIVE'].includes(normalized)) {
@@ -174,12 +194,16 @@ function statusClassForValue(value: string | undefined): string {
         <p class="section-header__description">{{ section.description }}</p>
       </div>
       @if (section.panels?.length) {
-        <button type="button" class="btn-sm btn-secondary" (click)="reloadAll()">
-          <i class="pi pi-refresh" aria-hidden="true"></i>
-          <span>Tải lại dữ liệu</span>
-        </button>
+        <div class="section-header__actions">
+          <ng-content select="[section-header-actions]" />
+          <button type="button" class="btn-sm btn-secondary" (click)="reloadAll()">
+            <i class="pi pi-refresh" aria-hidden="true"></i>
+            <span>Tải lại dữ liệu</span>
+          </button>
+        </div>
       }
     </header>
+    <ng-content select="[section-notice]" />
 
     @if (!section.panels?.length) {
       <div class="section-panel">
@@ -268,7 +292,7 @@ function statusClassForValue(value: string | undefined): string {
                           @for (field of view.panel.fields; track field.key) {
                             <td [class.is-numeric]="isNumericField(field.key)">
                               @if (isStatusField(field.key) && row[field.key]) {
-                                <span [class]="statusClass(row[field.key])">{{ row[field.key] }}</span>
+                                <span [class]="statusClass(row[field.key])">{{ row[field.key] === 'PENDING_REVIEW' ? 'Chờ duyệt' : row[field.key] }}</span>
                               } @else {
                                 {{ row[field.key] ?? '-' }}
                               }
@@ -280,6 +304,17 @@ function statusClassForValue(value: string | undefined): string {
                   </table>
                 </div>
               }
+            }
+          }
+          @if (view.page; as page) {
+            @if (page.offset > 0 || page.hasNext) {
+              <nav class="section-header__actions section-panel__pagination" aria-label="Phân trang văn bản pháp lý">
+                <button class="btn-sm btn-secondary" type="button" [disabled]="page.offset === 0"
+                  (click)="loadLegalPage(i, page.offset - page.limit)">Trang trước</button>
+                <span>Trang {{ page.offset / page.limit + 1 }}</span>
+                <button class="btn-sm btn-secondary" type="button" [disabled]="!page.hasNext"
+                  (click)="loadLegalPage(i, page.offset + page.limit)">Trang sau</button>
+              </nav>
             }
           }
         </div>
@@ -296,6 +331,8 @@ function statusClassForValue(value: string | undefined): string {
       padding-bottom: 1.25rem;
       border-bottom: 1px solid var(--border-subtle, var(--color-border-subtle));
     }
+    .section-header__actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .section-panel__pagination { align-items: center; margin-top: .75rem; }
     .section-header__title {
       margin: 0;
       font-size: var(--text-h2, 1.5rem);
@@ -421,6 +458,8 @@ function statusClassForValue(value: string | undefined): string {
 export class SystemSectionPageComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(SystemApiService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly pendingLoads = new Map<number, Subscription>();
 
   readonly section = this.route.snapshot.data as SystemSectionData;
   readonly panelViews = signal<readonly PanelView[]>([]);
@@ -443,8 +482,16 @@ export class SystemSectionPageComponent implements OnInit {
     const panels = this.section.panels ?? [];
     const panel = panels[index];
     if (!panel) return;
+    const offset = this.panelViews()[index]?.page?.offset ?? 0;
     this.updatePanel(index, { panel, state: 'loading', errorMessage: '', rows: [] });
-    this.loadPanel(panel, index);
+    this.loadPanel(panel, index, offset);
+  }
+
+  loadLegalPage(index: number, offset: number): void {
+    const panel = this.section.panels?.[index];
+    if (panel?.loader !== 'listLegalDocuments' || offset < 0) return;
+    this.updatePanel(index, { panel, state: 'loading', errorMessage: '', rows: [] });
+    this.loadPanel(panel, index, offset);
   }
 
   isSummaryPanel(view: PanelView): boolean {
@@ -464,8 +511,11 @@ export class SystemSectionPageComponent implements OnInit {
   }
 
   /** Tải một panel độc lập; lỗi một panel không che dữ liệu panel khác. */
-  private loadPanel(panel: SystemSectionPanel, index: number): void {
-    this.api[panel.loader]().subscribe({
+  private loadPanel(panel: SystemSectionPanel, index: number, offset = 0): void {
+    this.pendingLoads.get(index)?.unsubscribe();
+    const legal = panel.loader === 'listLegalDocuments';
+    const source = legal ? this.api.listLegalDocuments(offset) : this.api[panel.loader]();
+    this.pendingLoads.set(index, source.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (data) => {
         const rows = toWhitelistedRows(data, panel.fields);
         this.updatePanel(index, {
@@ -473,6 +523,7 @@ export class SystemSectionPageComponent implements OnInit {
           state: rows.length === 0 ? 'empty' : 'ready',
           errorMessage: '',
           rows,
+          page: legal ? machineListPage(data) : undefined,
         });
       },
       error: (error: unknown) => {
@@ -485,7 +536,7 @@ export class SystemSectionPageComponent implements OnInit {
           rows: [],
         });
       },
-    });
+    }));
   }
 
   /** Cập nhật trạng thái một panel theo vị trí khai báo. */

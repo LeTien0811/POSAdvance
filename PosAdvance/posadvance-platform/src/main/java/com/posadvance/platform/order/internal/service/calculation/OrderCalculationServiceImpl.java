@@ -211,6 +211,12 @@ public class OrderCalculationServiceImpl implements OrderCalculationService {
         if (requestedOrderDiscount.compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("Chiết khấu toàn đơn không thể là số âm");
         }
+        // Đợt 6 (quyết định Owner Mục 7.3): chưa mở giảm giá thủ công
+        // tại quầy, chỉ Promotion tự động theo dòng. Chặn tại lõi tính
+        // tiền để mọi đường checkout không lách qua UI.
+        if (requestedOrderDiscount.compareTo(BigDecimal.ZERO) > 0) {
+            throw new BusinessException("MANUAL_DISCOUNT_NOT_SUPPORTED", HttpStatus.BAD_REQUEST);
+        }
 
         List<DiscountableLineAdapter> discountableLines = new ArrayList<>();
         int lineIndex = 0;

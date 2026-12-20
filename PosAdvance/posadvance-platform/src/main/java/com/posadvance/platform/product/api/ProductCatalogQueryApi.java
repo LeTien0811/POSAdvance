@@ -234,6 +234,39 @@ public interface ProductCatalogQueryApi {
     PageResult<StoreSellableItem> searchStoreSellableCatalog(StoreCatalogQuery query);
 
     /**
+     * Một sản phẩm catalog tại Điểm theo productId (6A-3, cho quét
+     * barcode trả đủ đơn vị/giá từng đơn vị). Chỉ trả khi Product
+     * ACTIVE thuộc đúng Chuỗi và được bán + hiển thị POS tại Điểm;
+     * ngoài phạm vi trả empty, không lộ tenant khác.
+     */
+    default Optional<StoreSellableItem> findStoreSellableItem(
+            String merchantId, String storeId, String productId) {
+        throw new UnsupportedOperationException(
+                "findStoreSellableItem chưa được cài đặt");
+    }
+
+    /** Cài đặt bán tại Điểm của một Product; không có dòng setting = được bán + hiển thị POS. */
+    record StoreSellableSetting(
+            String productId,
+            boolean sellingEnabled,
+            boolean posVisible,
+            Integer displayOrder) {
+    }
+
+    /**
+     * Cài đặt bán tại Điểm theo lô cho cart/POS (6A-3): một query cho
+     * cả danh sách, khóa theo productId, Product không có dòng setting
+     * trả sellingEnabled=true, posVisible=true. Input rỗng trả Map.of().
+     * Caller đã xác minh WorkingContext/tenant; merchantId/storeId ở
+     * đây là phạm vi đã xác minh.
+     */
+    default Map<String, StoreSellableSetting> findStoreSellableSettings(
+            String merchantId, String storeId, Collection<String> productIds) {
+        throw new UnsupportedOperationException(
+                "findStoreSellableSettings chưa được cài đặt");
+    }
+
+    /**
      * Xác minh + khóa FOR SHARE dòng quy đổi cho giao dịch của caller
      * (caller gọi trong transaction ghi của mình, thứ tự khóa Product
      * tăng dần rồi dòng quy đổi). Input rỗng trả Map.of().

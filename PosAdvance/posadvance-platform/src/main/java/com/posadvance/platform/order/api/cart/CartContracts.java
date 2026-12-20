@@ -10,21 +10,58 @@ public final class CartContracts {
     private CartContracts() {}
     public record Create(@NotBlank String storeId,@NotBlank @Size(max=120) String requestKey,String customerId) {}
     public record Version(@Min(1) long expectedVersion) {}
-    public record Add(@Min(1) long expectedVersion,@NotBlank @Size(max=120) String requestKey,@NotBlank String productId,@NotNull BigDecimal quantity) {}
-    public record Quantity(@Min(1) long expectedVersion,@NotNull BigDecimal quantity) {}
+    /** unitCode là đơn vị bán đã chọn; bỏ trống dùng đơn vị cơ sở (caller cũ). */
+    public record Add(@Min(1) long expectedVersion,@NotBlank @Size(max=120) String requestKey,@NotBlank String productId,@NotNull BigDecimal quantity,@Size(max=32) String unitCode) {
+        public Add(long expectedVersion,String requestKey,String productId,BigDecimal quantity){this(expectedVersion,requestKey,productId,quantity,null);}
+    }
+    /** unitCode khác dòng hiện tại nghĩa là đổi đơn vị, quantity là số theo đơn vị mới. */
+    public record Quantity(@Min(1) long expectedVersion,@NotNull BigDecimal quantity,@Size(max=32) String unitCode) {
+        public Quantity(long expectedVersion,BigDecimal quantity){this(expectedVersion,quantity,null);}
+    }
+    /**
+     * Tính tiền một dòng giỏ do Backend tính (6A-3): giá bốn tầng đúng
+     * đơn vị -> khuyến mãi đúng đơn vị/số lượng -> VAT động sau
+     * khuyến mãi qua TaxCalculationFacade. Tiền BigDecimal scale 2.
+     * sellableQuantity null = không giới hạn tồn (SERVICE/không theo
+     * dõi tồn); sufficientStock chỉ cảnh báo ở giỏ, chặn cứng thiếu
+     * tồn tại Freeze (6A-4).
+     */
+    public record LineCalculation(String productId,String unitCode,BigDecimal quantity,
+            BigDecimal conversionRate,String baseUnitCode,BigDecimal baseQuantity,
+            BigDecimal unitPrice,String priceTier,String priceRuleId,String currencyCode,
+            String promotionId,String promotionName,BigDecimal nominalUnitDiscount,
+            BigDecimal appliedUnitDiscount,Boolean cappedByLegalLimit,Boolean concentratedProgram,
+            BigDecimal unitPriceAfterDiscount,BigDecimal lineSubtotal,BigDecimal lineDiscountTotal,
+            BigDecimal lineNetTotal,String vatClassificationCode,String vatTaxTreatment,
+            BigDecimal vatRatePercent,BigDecimal vatRateFraction,String vatEinvoiceTaxCode,
+            String taxCategory,String taxRateCode,BigDecimal taxableBase,BigDecimal vatAmount,
+            BigDecimal linePayable,BigDecimal sellableQuantity,boolean sufficientStock) {}
+    /** Tổng giỏ khớp tổng dòng; payable gồm VAT theo chính sách giá của Chuỗi. */
+    public record Totals(BigDecimal subtotal,BigDecimal promotionDiscountTotal,BigDecimal netTotal,
+            BigDecimal taxableBase,BigDecimal vatTotal,BigDecimal payableTotal,String currencyCode) {}
     public record Customer(@Min(1) long expectedVersion,String customerId) {}
     public record Consume(@Min(1) long expectedVersion,@NotNull UUID preparationId) {}
     public record Line(UUID id,String productId,BigDecimal quantity,String status,long version,long quantityRevision,
-                       String snapshotId,String evaluationId,PriceQuoteResponse quote,UUID configurationId) {
-        public Line(UUID id,String productId,BigDecimal quantity,String status,long version,long quantityRevision,String snapshotId,String evaluationId,PriceQuoteResponse quote){this(id,productId,quantity,status,version,quantityRevision,snapshotId,evaluationId,quote,null);}
+                       String snapshotId,String evaluationId,PriceQuoteResponse quote,UUID configurationId,
+                       String unitCode,BigDecimal conversionRate,String baseUnitCode,BigDecimal baseQuantity,
+                       LineCalculation calculation) {
+        public Line(UUID id,String productId,BigDecimal quantity,String status,long version,long quantityRevision,String snapshotId,String evaluationId,PriceQuoteResponse quote){this(id,productId,quantity,status,version,quantityRevision,snapshotId,evaluationId,quote,null,null,null,null,null,null);}
+        public Line(UUID id,String productId,BigDecimal quantity,String status,long version,long quantityRevision,String snapshotId,String evaluationId,PriceQuoteResponse quote,UUID configurationId){this(id,productId,quantity,status,version,quantityRevision,snapshotId,evaluationId,quote,configurationId,null,null,null,null,null);}
     }
     public record View(UUID id,String merchantId,String storeId,String membershipId,String membershipDomain,String creatorId,
                        String customerId,String status,long version,Instant createdAt,Instant updatedAt,Instant expiresAt,
-                       UUID preparationId,UUID orderId,List<Line> lines) { public View { lines=List.copyOf(lines); } }
+                       UUID preparationId,UUID orderId,List<Line> lines,Totals totals) {
+        public View { lines=List.copyOf(lines); }
+        public View(UUID id,String merchantId,String storeId,String membershipId,String membershipDomain,String creatorId,
+                       String customerId,String status,long version,Instant createdAt,Instant updatedAt,Instant expiresAt,
+                       UUID preparationId,UUID orderId,List<Line> lines){this(id,merchantId,storeId,membershipId,membershipDomain,creatorId,customerId,status,version,createdAt,updatedAt,expiresAt,preparationId,orderId,lines,null);}
+    }
     public record Summary(UUID id,String storeId,String status,long version,String customerId,Instant updatedAt) {}
     public record PreparedLine(UUID lineId,String productId,BigDecimal quantity,String snapshotId,String evaluationId,
-                               long quantityRevision,String quoteJson,UUID configurationId) {
-        public PreparedLine(UUID lineId,String productId,BigDecimal quantity,String snapshotId,String evaluationId,long quantityRevision,String quoteJson){this(lineId,productId,quantity,snapshotId,evaluationId,quantityRevision,quoteJson,null);}
+                               long quantityRevision,String quoteJson,UUID configurationId,String unitCode,
+                               LineCalculation calculation) {
+        public PreparedLine(UUID lineId,String productId,BigDecimal quantity,String snapshotId,String evaluationId,long quantityRevision,String quoteJson){this(lineId,productId,quantity,snapshotId,evaluationId,quantityRevision,quoteJson,null,null,null);}
+        public PreparedLine(UUID lineId,String productId,BigDecimal quantity,String snapshotId,String evaluationId,long quantityRevision,String quoteJson,UUID configurationId){this(lineId,productId,quantity,snapshotId,evaluationId,quantityRevision,quoteJson,configurationId,null,null);}
     }
     public record Preparation(UUID id,UUID cartId,long cartVersion,String currencyCode,BigDecimal total,
                               Instant preparedAt,List<PreparedLine> lines) { public Preparation { lines=List.copyOf(lines); } }

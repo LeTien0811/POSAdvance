@@ -21,7 +21,7 @@ public final class TaxPriceCalculator {
                             VatClassification classification, PriceTaxBasis basis) {}
 
     public static Breakdown fromGross(BigDecimal gross, VatClassification classification) {
-        requirePositive(gross);
+        requireNonNegative(gross);
         Objects.requireNonNull(classification, "classification");
         BigDecimal g = gross.setScale(0, RoundingMode.HALF_UP);
         if (!classification.isTaxableRate()) {
@@ -33,7 +33,7 @@ public final class TaxPriceCalculator {
     }
 
     public static Breakdown fromNet(BigDecimal net, VatClassification classification) {
-        requirePositive(net);
+        requireNonNegative(net);
         Objects.requireNonNull(classification, "classification");
         BigDecimal n = net.setScale(0, RoundingMode.HALF_UP);
         if (!classification.isTaxableRate()) {
@@ -51,9 +51,12 @@ public final class TaxPriceCalculator {
                 ? fromNet(price, classification) : fromGross(price, classification);
     }
 
-    private static void requirePositive(BigDecimal value) {
-        if (value == null || value.signum() <= 0) {
-            throw new IllegalArgumentException("PRICE_INVALID: giá phải lớn hơn 0");
+    // Giá 0 đã cấu hình là giá hợp lệ (ADR-PRICING-004); chỉ chặn
+    // null/âm. Chưa cấu hình giá là trạng thái riêng ở PricingQueryApi,
+    // không đi qua calculator này với giá bịa 0.
+    private static void requireNonNegative(BigDecimal value) {
+        if (value == null || value.signum() < 0) {
+            throw new IllegalArgumentException("PRICE_INVALID: giá không được âm");
         }
     }
 }

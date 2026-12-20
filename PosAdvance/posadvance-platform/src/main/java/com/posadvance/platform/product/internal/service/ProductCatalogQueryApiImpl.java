@@ -329,6 +329,49 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
         if (rows.isEmpty()) {
             return new PageResult<>(List.of(), total == null ? 0L : total, page, size);
         }
+        List<StoreSellableItem> items = buildStoreItems(merchant, store, rows);
+        return new PageResult<>(items, total == null ? 0L : total, page, size);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<StoreSellableItem> findStoreSellableItem(
+            String merchantId, String storeId, String productId) {
+        if (storeId == null || storeId.isBlank()
+                || productId == null || productId.isBlank()) {
+            return Optional.empty();
+        }
+        String merchant = uomQuery.requireMerchantId(merchantId);
+        String store = storeId.trim();
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT %s,
+                       coalesce(s.selling_enabled, true) AS selling_enabled,
+                       coalesce(s.pos_visible, true) AS pos_visible,
+                       s.display_order
+                FROM product_schema.products p
+                JOIN product_schema.merchant_product_assignment mpa
+                  ON mpa.product_id = p.product_id AND mpa.merchant_id = ?
+                LEFT JOIN product_schema.product_unit_conversions base
+                  ON base.merchant_id = mpa.merchant_id
+                 AND base.product_id = p.product_id AND base.is_base
+                LEFT JOIN catalog_schema.store_product_selling_settings s
+                  ON s.merchant_id = mpa.merchant_id AND s.store_id = ?
+                 AND s.product_id = p.product_id
+                WHERE p.product_id = ? AND p.initial_product = false
+                  AND p.status = 'ACTIVE'
+                  AND coalesce(s.selling_enabled, true)
+                  AND coalesce(s.pos_visible, true)
+                """.formatted(ProductUomQueryApiImpl.PRODUCT_COLUMNS),
+                merchant, store, productId.trim());
+        if (rows.isEmpty()) {
+            return Optional.empty();
+        }
+        return buildStoreItems(merchant, store, rows).stream().findFirst();
+    }
+
+    /** Dựng item catalog Điểm từ các dòng Product đã lọc trước phân trang. */
+    private List<StoreSellableItem> buildStoreItems(
+            String merchant, String store, List<Map<String, Object>> rows) {
         List<String> productIds = rows.stream().map(r -> uomQuery.str(r, "product_id")).toList();
         Map<String, ProductSummaryView> summaries = uomQuery.enrichSummaries(merchant, rows);
         Map<String, List<ProductUomLine>> linesByProduct = new HashMap<>();
@@ -392,7 +435,47 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
                     priceConfigured ? null : PRICE_NOT_CONFIGURED,
                     unitPrices));
         }
-        return new PageResult<>(List.copyOf(items), total == null ? 0L : total, page, size);
+        return List.copyOf(items);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, StoreSellableSetting> findStoreSellableSettings(
+            String merchantId, String storeId, Collection<String> productIds) {
+        if (productIds == null || productIds.isEmpty()
+                || storeId == null || storeId.isBlank()) {
+            return Map.of();
+        }
+        String merchant = uomQuery.requireMerchantId(merchantId);
+        List<String> ids = productIds.stream()
+                .filter(id -> id != null && !id.isBlank())
+                .map(String::trim).distinct().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, StoreSellableSetting> result = new HashMap<>();
+        for (String id : ids) {
+            result.put(id, new StoreSellableSetting(id, true, true, null));
+        }
+        List<Object> params = new ArrayList<>();
+        params.add(merchant);
+        params.add(storeId.trim());
+        params.addAll(ids);
+        String sql = """
+                SELECT product_id, selling_enabled, pos_visible, display_order
+                FROM catalog_schema.store_product_selling_settings
+                WHERE merchant_id = ? AND store_id = ?
+                  AND product_id IN (%s)
+                """.formatted(uomQuery.placeholders(ids.size()));
+        for (Map<String, Object> row : jdbc.queryForList(sql, params.toArray())) {
+            String productId = uomQuery.str(row, "product_id");
+            result.put(productId, new StoreSellableSetting(
+                    productId,
+                    uomQuery.bool(row, "selling_enabled", true),
+                    uomQuery.bool(row, "pos_visible", true),
+                    uomQuery.intVal(row, "display_order")));
+        }
+        return Map.copyOf(result);
     }
 
     @Override

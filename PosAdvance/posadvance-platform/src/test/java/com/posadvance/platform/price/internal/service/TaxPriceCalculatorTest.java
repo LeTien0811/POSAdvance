@@ -28,6 +28,16 @@ class TaxPriceCalculatorTest {
         var b = TaxPriceCalculator.fromNet(new BigDecimal("100000"), VatClassification.RATE_5);
         assertEquals(new BigDecimal("105000"), b.gross());
     }
+    @Test void configuredZeroPriceIsValid() {
+        var gross = TaxPriceCalculator.fromGross(BigDecimal.ZERO, VatClassification.RATE_10);
+        assertEquals(0, gross.gross().compareTo(BigDecimal.ZERO));
+        assertEquals(0, gross.net().compareTo(BigDecimal.ZERO));
+        assertEquals(0, gross.tax().compareTo(BigDecimal.ZERO));
+        var net = TaxPriceCalculator.fromNet(BigDecimal.ZERO, VatClassification.RATE_8);
+        assertEquals(0, net.gross().compareTo(BigDecimal.ZERO));
+        assertThrows(IllegalArgumentException.class, () ->
+                TaxPriceCalculator.fromGross(new BigDecimal("-1"), VatClassification.RATE_10));
+    }
     @Test void buyXGetY() {
         // Mua 2 tặng 1, giỏ 3: trả 2/3 giá đơn vị.
         assertEquals(new BigDecimal("66666.67"), PromotionMath.apply(

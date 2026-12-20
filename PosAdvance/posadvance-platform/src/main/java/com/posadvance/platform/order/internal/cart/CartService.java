@@ -4,7 +4,6 @@ import com.posadvance.platform.common.exception.BusinessException;
 
 import com.posadvance.platform.order.api.cart.*;
 import com.posadvance.platform.order.api.cart.CartContracts.*;
-import com.posadvance.platform.catalog.api.cart.CartPriceSnapshotApi;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.order.internal.service.checkout.OrderCheckoutTransactionService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -29,37 +28,13 @@ class CartService implements CartApi {
     private final OrderCartPreparationRepository preparations;
     private final OrderCartEventRepository events;
     private final CartAccess access;
-    private final CartPriceSnapshotApi pricing;
-    private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.product.api.ProductApi> productsProvider;
+    private final CartCalculationService calculation;
     private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.product.api.ProductConfigurationApi> configurationsProvider;
 
     /**
-     * Lấy bean ProductApi thật do module sở hữu cung cấp.
-     *
-     * <p>BLOCKED_DECISION: contract này chưa có implementation đã chốt nguồn
-     * dữ liệu/tenant scope, nên consumer chỉ giữ ObjectProvider để Spring
-     * context khởi động được. Thiếu bean (hoặc có nhiều bean) thì dừng ngay
-     * tại điểm dùng với lỗi 503 PRODUCT_PROVIDER_UNAVAILABLE: không trả dữ liệu giả, không bỏ qua
-     * kiểm tra tenant/permission và không để NullPointerException che lỗi.
-     * Khi module sở hữu có implementation thật, helper này tự nhận bean đó.</p>
-     */
-    private com.posadvance.platform.product.api.ProductApi products() {
-        com.posadvance.platform.product.api.ProductApi provider = productsProvider == null ? null : productsProvider.getIfUnique();
-        if (provider == null) {
-            throw new BusinessException("PRODUCT_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
-        }
-        return provider;
-    }
-
-    /**
      * Lấy bean ProductConfigurationApi thật do module sở hữu cung cấp.
-     *
-     * <p>BLOCKED_DECISION: contract này chưa có implementation đã chốt nguồn
-     * dữ liệu/tenant scope, nên consumer chỉ giữ ObjectProvider để Spring
-     * context khởi động được. Thiếu bean (hoặc có nhiều bean) thì dừng ngay
-     * tại điểm dùng với lỗi 503 PRODUCT_CONFIGURATION_PROVIDER_UNAVAILABLE: không trả dữ liệu giả, không bỏ qua
-     * kiểm tra tenant/permission và không để NullPointerException che lỗi.
-     * Khi module sở hữu có implementation thật, helper này tự nhận bean đó.</p>
+     * Thiếu bean (hoặc có nhiều bean) thì dừng ngay tại điểm dùng với
+     * lỗi 503: không trả dữ liệu giả, không bỏ qua kiểm tra cấu hình.
      */
     private com.posadvance.platform.product.api.ProductConfigurationApi configurations() {
         com.posadvance.platform.product.api.ProductConfigurationApi provider = configurationsProvider == null ? null : configurationsProvider.getIfUnique();
@@ -128,41 +103,84 @@ class CartService implements CartApi {
         if (command == null || badKey(command.requestKey()) || blank(command.productId()))
             throw error("CART_INVALID_ITEM", HttpStatus.BAD_REQUEST);
         var qty = quantity(command.quantity());
+        String requestedUnit = normalizeUnit(command.unitCode());
         return access.locked(id, (c, a) -> {
             open(c);
             var current = lockedLines(c);
             var prior = lines.findByCartIdAndRequestKey(id, command.requestKey());
             if (prior.isPresent()) {
                 var l = prior.get();
-                if (!l.getProductId().equals(command.productId()) || l.getInitialQuantity().compareTo(qty) != 0)
+                if (!l.getProductId().equals(command.productId())
+                        || l.getInitialQuantity().compareTo(qty) != 0
+                        || (requestedUnit != null && l.getUnitCode() != null
+                                && !requestedUnit.equals(l.getUnitCode())))
                     throw error("CART_IDEMPOTENCY_CONFLICT", HttpStatus.CONFLICT);
                 return view(c);
             }
             version(c, command.expectedVersion());
-            if (current.stream().filter(l -> "ACTIVE".equals(l.getStatus())).count() >= 100)
+            // Tính thử một dòng để chuẩn hóa đơn vị (trống = cơ sở) và
+            // chặn ngay sản phẩm không bán tại Điểm/chưa có giá/VAT.
+            var probe = calculation.calculate(c.getMerchantId(), c.getStoreId(),
+                    List.of(new CartCalculationService.Input(
+                            UUID.randomUUID(), command.productId(), requestedUnit, qty)));
+            String unit = probe.lines().values().iterator().next().unitCode();
+            var active = current.stream().filter(l -> "ACTIVE".equals(l.getStatus())).toList();
+            var existing = active.stream()
+                    .filter(l -> l.getProductId().equals(command.productId())
+                            && unit.equals(l.getUnitCode()))
+                    .findFirst().orElse(null);
+            if (existing == null && active.size() >= 100)
                 throw error("CART_LINE_LIMIT", HttpStatus.BAD_REQUEST);
-            product(c, command.productId());
+
+            // Tính lại cả giỏ với số lượng sau gộp để khuyến mãi theo
+            // ngưỡng số lượng và tổng tiền đúng một nguồn Backend.
+            List<CartCalculationService.Input> inputs = new ArrayList<>();
+            for (var l : active) {
+                BigDecimal lineQty = l == existing
+                        ? quantity(l.getQuantity().add(qty)) : l.getQuantity();
+                inputs.add(new CartCalculationService.Input(
+                        l.getId(), l.getProductId(), l.getUnitCode(), lineQty));
+            }
+            UUID newLineId = existing == null ? UUID.randomUUID() : null;
+            if (existing == null) {
+                inputs.add(new CartCalculationService.Input(
+                        newLineId, command.productId(), unit, qty));
+            }
+            var result = calculation.calculate(c.getMerchantId(), c.getStoreId(), inputs);
+
             invalidate(c);
             carts.flush();
-            var l = new OrderCartLine();
-            l.setId(UUID.randomUUID());
-            l.setCartId(c.getId());
-            l.setRequestKey(command.requestKey());
-            l.setProductId(command.productId());
-            l.setQuantity(qty);
-            l.setInitialQuantity(qty);
-            l.setStatus("ACTIVE");
-            l.setQuantityRevision(1);
-            l.setConfigurationId(configurations().pinCurrent(c.getMerchantId(), c.getStoreId(), l.getProductId()).id());
-            lines.saveAndFlush(l);
-            var frozen = pricing.freeze(priceLine(c, l));
-            l.setSnapshotId(frozen.snapshotId());
-            lines.flush();
-            var evaluation = pricing.evaluate(priceLine(c, l), l.getQuantityRevision());
-            link(l, evaluation);
+            if (existing != null) {
+                // Gộp cùng (productId, unitCode) thành một dòng; khóa
+                // idempotency chuyển sang lần thêm gần nhất để retry
+                // lần thêm này không cộng số lượng hai lần.
+                existing.setQuantity(quantity(existing.getQuantity().add(qty)));
+                existing.setInitialQuantity(qty);
+                existing.setRequestKey(command.requestKey());
+                existing.setQuantityRevision(Math.addExact(existing.getQuantityRevision(), 1));
+                applySnapshot(existing, result.lines().get(existing.getId()));
+            } else {
+                var l = new OrderCartLine();
+                l.setId(newLineId);
+                l.setCartId(c.getId());
+                l.setRequestKey(command.requestKey());
+                l.setProductId(command.productId());
+                l.setQuantity(qty);
+                l.setInitialQuantity(qty);
+                l.setStatus("ACTIVE");
+                l.setQuantityRevision(1);
+                l.setConfigurationId(configurations()
+                        .pinCurrent(c.getMerchantId(), c.getStoreId(), l.getProductId()).id());
+                applySnapshot(l, result.lines().get(newLineId));
+                lines.saveAndFlush(l);
+            }
+            for (var l : active) {
+                if (l != existing)
+                    applySnapshot(l, result.lines().get(l.getId()));
+            }
             lines.flush();
             changed(c, a, "ADD_ITEM");
-            return view(c);
+            return view(c, result);
         });
     }
 
@@ -170,23 +188,44 @@ class CartService implements CartApi {
         if (command == null)
             throw error("CART_INVALID_ITEM", HttpStatus.BAD_REQUEST);
         var qty = quantity(command.quantity());
+        String requestedUnit = normalizeUnit(command.unitCode());
         return access.locked(id, (c, a) -> {
             open(c);
             version(c, command.expectedVersion());
-            var l = activeLine(c, lineId);
-            if (l.getQuantity().compareTo(qty) == 0)
+            var all = lockedLines(c);
+            var l = all.stream()
+                    .filter(x -> x.getId().equals(lineId) && "ACTIVE".equals(x.getStatus()))
+                    .findFirst()
+                    .orElseThrow(() -> error("CART_LINE_UNAVAILABLE", HttpStatus.CONFLICT));
+            String unit = requestedUnit != null ? requestedUnit : l.getUnitCode();
+            if (l.getQuantity().compareTo(qty) == 0
+                    && (unit == null || unit.equals(l.getUnitCode())))
                 return view(c);
-            product(c, l.getProductId());
+            if (unit != null && all.stream().anyMatch(x -> x != l
+                    && "ACTIVE".equals(x.getStatus())
+                    && x.getProductId().equals(l.getProductId())
+                    && unit.equals(x.getUnitCode())))
+                throw error("CART_LINE_UNIT_CONFLICT", HttpStatus.CONFLICT);
+            // Đổi đơn vị: quantity là số theo đơn vị mới, không tự quy
+            // đổi ngược; giá/khuyến mãi/VAT/tồn tính lại cả giỏ.
+            var active = all.stream().filter(x -> "ACTIVE".equals(x.getStatus())).toList();
+            List<CartCalculationService.Input> inputs = new ArrayList<>();
+            for (var x : active) {
+                inputs.add(x == l
+                        ? new CartCalculationService.Input(x.getId(), x.getProductId(), unit, qty)
+                        : new CartCalculationService.Input(
+                                x.getId(), x.getProductId(), x.getUnitCode(), x.getQuantity()));
+            }
+            var result = calculation.calculate(c.getMerchantId(), c.getStoreId(), inputs);
             invalidate(c);
             l.setQuantity(qty);
             l.setQuantityRevision(Math.addExact(l.getQuantityRevision(), 1));
+            for (var x : active)
+                applySnapshot(x, result.lines().get(x.getId()));
             carts.flush();
             lines.flush();
-            var evaluation = pricing.evaluate(priceLine(c, l), l.getQuantityRevision());
-            link(l, evaluation);
-            lines.flush();
             changed(c, a, "UPDATE_QUANTITY");
-            return view(c);
+            return view(c, result);
         });
     }
 
@@ -243,24 +282,27 @@ class CartService implements CartApi {
             if (active.isEmpty())
                 throw error("CART_EMPTY", HttpStatus.CONFLICT);
             customer(a, c.getStoreId(), c.getCustomerId());
-            List<PreparedLine> evidence = new ArrayList<>();
-            BigDecimal total = BigDecimal.ZERO;
             for (var l : active.stream().sorted(Comparator.comparing(OrderCartLine::getProductId)).toList())
                 configurations().requirePinned(c.getMerchantId(), c.getStoreId(), l.getProductId(),
                         l.getConfigurationId());
+            // Evidence chốt theo calculation Backend tại thời điểm
+            // prepare: đơn vị, giá, khuyến mãi, VAT, tồn cảnh báo.
+            var result = calculation.calculate(c.getMerchantId(), c.getStoreId(), inputs(active));
+            List<PreparedLine> evidence = new ArrayList<>();
             for (var l : active) {
-                product(c, l.getProductId());
-                var e = pricing.requireCheckoutEvaluation(priceLine(c, l), l.getQuantityRevision());
-                requireLink(l, e);
-                evidence.add(new PreparedLine(l.getId(), l.getProductId(), l.getQuantity(), e.snapshotId(), e.id(),
-                        l.getQuantityRevision(), json(e.quote()), l.getConfigurationId()));
-                total = total.add(e.quote().getLineTotal());
+                var line = result.lines().get(l.getId());
+                applySnapshot(l, line);
+                evidence.add(new PreparedLine(l.getId(), l.getProductId(), l.getQuantity(),
+                        l.getSnapshotId(), l.getEvaluationId(), l.getQuantityRevision(),
+                        json(line), l.getConfigurationId(), line.unitCode(), line));
             }
+            lines.flush();
             c.setPreparationId(UUID.randomUUID());
             c.setStatus("PREPARED");
             changed(c, a, "PREPARE_CHECKOUT");
-            var value = new Preparation(c.getPreparationId(), id, c.getVersion(), "VND", total, Instant.now(),
-                    evidence);
+            var value = new Preparation(c.getPreparationId(), id, c.getVersion(),
+                    result.totals().currencyCode(), result.totals().payableTotal(),
+                    Instant.now(), evidence);
             var row = new OrderCartPreparation();
             row.setId(value.id());
             row.setCartId(id);
@@ -295,20 +337,35 @@ class CartService implements CartApi {
             for (var l : active.stream().sorted(Comparator.comparing(OrderCartLine::getProductId)).toList())
                 configurations().requirePinned(c.getMerchantId(), c.getStoreId(), l.getProductId(),
                         l.getConfigurationId());
+            // Tính lại và đối chiếu evidence: giá/khuyến mãi/VAT/đơn
+            // vị đổi sau prepare thì chặn, không bán theo số cũ.
+            var result = calculation.calculate(c.getMerchantId(), c.getStoreId(), inputs(active));
+            if (result.totals().payableTotal().compareTo(evidence.total()) != 0)
+                throw error("CART_PREPARATION_CHANGED", HttpStatus.CONFLICT);
             for (var l : active) {
-                product(c, l.getProductId());
-                var e = pricing.requireCheckoutEvaluation(priceLine(c, l), l.getQuantityRevision());
-                requireLink(l, e);
-                if (evidence.lines().stream()
-                        .noneMatch(p -> p.lineId().equals(l.getId()) && p.evaluationId().equals(e.id())
-                                && p.snapshotId().equals(e.snapshotId())
+                var line = result.lines().get(l.getId());
+                boolean matches = evidence.lines().stream().anyMatch(p ->
+                        p.lineId().equals(l.getId())
+                                && p.productId().equals(l.getProductId())
+                                && p.quantity().compareTo(l.getQuantity()) == 0
                                 && p.quantityRevision() == l.getQuantityRevision()
-                                && p.quantity().compareTo(l.getQuantity()) == 0 && p.quoteJson().equals(json(e.quote()))
-                                && Objects.equals(p.configurationId(), l.getConfigurationId())))
+                                && Objects.equals(p.configurationId(), l.getConfigurationId())
+                                && p.calculation() != null
+                                && line.unitCode().equals(p.unitCode())
+                                && sameMoney(line.unitPrice(), p.calculation().unitPrice())
+                                && sameMoney(line.lineDiscountTotal(),
+                                        p.calculation().lineDiscountTotal())
+                                && sameMoney(line.linePayable(), p.calculation().linePayable())
+                                && Objects.equals(line.promotionId(),
+                                        p.calculation().promotionId())
+                                && Objects.equals(line.vatClassificationCode(),
+                                        p.calculation().vatClassificationCode()));
+                if (!matches)
                     throw error("CART_PREPARATION_CHANGED", HttpStatus.CONFLICT);
             }
-            // All source/Cart/Pricing reads precede Inventory. No provider call is made.
-            // Local failure rolls back both Order and Cart.
+            // Freeze giữ tồn/khuyến mãi + thanh toán kết hợp là 6A-4;
+            // consume hiện tại vẫn qua lõi checkout chung và truyền
+            // đúng sellingUnitCode của từng dòng.
             var order = checkout.prepareFrozenCashOrder(new PreparedCartCheckout(c, evidence));
             if (!a.keycloakUserId().equals(order.getCashierKeycloakUserId())
                     || !c.getMerchantId().equals(order.getMerchantId()) || !c.getStoreId().equals(order.getStoreId())
@@ -331,16 +388,6 @@ class CartService implements CartApi {
         if (providers.size() != 1)
             throw error("CART_CUSTOMER_AUTHORITY_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
         providers.getFirst().requireCustomer(a.merchantId(), store, id);
-    }
-
-    private void product(OrderCart c, String id) {
-        var p = products().getProductSummaryById(id)
-                .orElseThrow(() -> error("CART_PRODUCT_UNAVAILABLE", HttpStatus.CONFLICT));
-        var enabled = products().checkProductsEnabledAtStore(c.getStoreId(), List.of(id));
-        if (!c.getMerchantId().equals(p.merchantId()) || !id.equals(p.productId()) || !p.isActive()
-                || (p.storeId() != null && !c.getStoreId().equals(p.storeId())) || blank(p.unitCode())
-                || enabled == null || !Boolean.TRUE.equals(enabled.get(id)))
-            throw error("CART_PRODUCT_UNAVAILABLE", HttpStatus.CONFLICT);
     }
 
     private List<OrderCartLine> lockedLines(OrderCart c) {
@@ -391,23 +438,31 @@ class CartService implements CartApi {
         events.saveAndFlush(e);
     }
 
-    private CartPriceSnapshotApi.Line priceLine(OrderCart c, OrderCartLine l) {
-        return new CartPriceSnapshotApi.Line(c.getId().toString(), l.getId().toString(), c.getMerchantId(),
-                c.getStoreId(), l.getProductId(), l.getQuantity(), c.getVersion());
+    private static String normalizeUnit(String unitCode) {
+        return unitCode == null || unitCode.isBlank()
+                ? null : unitCode.trim().toUpperCase(Locale.ROOT);
     }
 
-    private void requireLink(OrderCartLine l, CartPriceSnapshotApi.Evaluation e) {
-        if (!Objects.equals(l.getSnapshotId(), e.snapshotId()) || !Objects.equals(l.getEvaluationId(), e.id())
-                || l.getEvaluationRevision() != l.getQuantityRevision()
-                || e.quantityRevision() != l.getQuantityRevision())
-            throw error("CART_PRICE_LINK_CHANGED", HttpStatus.CONFLICT);
+    private static List<CartCalculationService.Input> inputs(List<OrderCartLine> active) {
+        return active.stream()
+                .map(l -> new CartCalculationService.Input(
+                        l.getId(), l.getProductId(), l.getUnitCode(), l.getQuantity()))
+                .toList();
     }
 
-    private void link(OrderCartLine l, CartPriceSnapshotApi.Evaluation e) {
-        if (!Objects.equals(l.getSnapshotId(), e.snapshotId()))
-            throw error("CART_PRICE_LINK_CHANGED", HttpStatus.CONFLICT);
-        l.setEvaluationId(e.id());
-        l.setEvaluationRevision(e.quantityRevision());
+    /** Ghi snapshot đơn vị V5_149 từ calculation Backend. */
+    private static void applySnapshot(OrderCartLine l, LineCalculation line) {
+        if (line == null)
+            throw error("CART_CALCULATION_UNAVAILABLE", HttpStatus.CONFLICT);
+        l.setUnitCode(line.unitCode());
+        l.setConversionRate(line.conversionRate());
+        l.setBaseUnitCode(line.baseUnitCode());
+        l.setBaseQuantity(line.baseQuantity());
+    }
+
+    private static boolean sameMoney(BigDecimal left, BigDecimal right) {
+        return left == null ? right == null
+                : right != null && left.compareTo(right) == 0;
     }
 
     private Preparation preparation(OrderCart c) {
@@ -430,23 +485,80 @@ class CartService implements CartApi {
     }
 
     private View view(OrderCart c) {
+        return view(c, null);
+    }
+
+    private View view(OrderCart c, CartCalculationService.Result calculated) {
         var all = lockedLines(c);
-        List<Line> result = new ArrayList<>();
+        var active = all.stream().filter(l -> "ACTIVE".equals(l.getStatus())).toList();
         boolean readable = Set.of("ACTIVE", "PREPARED").contains(c.getStatus())
                 && (c.getExpiresAt() == null || c.getExpiresAt().isAfter(Instant.now()));
-        for (var l : all) {
-            com.posadvance.platform.catalog.api.dto.PriceQuoteResponse quote = null;
-            if (readable && "ACTIVE".equals(l.getStatus())) {
-                var e = pricing.requireEvaluation(priceLine(c, l), l.getQuantityRevision());
-                requireLink(l, e);
-                quote = e.quote();
+        Map<UUID, LineCalculation> calculations = Map.of();
+        Totals totals = null;
+        if (readable && !active.isEmpty()) {
+            if (calculated != null) {
+                calculations = calculated.lines();
+                totals = calculated.totals();
+            } else if ("PREPARED".equals(c.getStatus())) {
+                // Giỏ đã chốt hiện evidence đã lưu, không tính lại live
+                // làm lệch preparation.
+                try {
+                    var evidence = preparation(c);
+                    Map<UUID, LineCalculation> byLine = new HashMap<>();
+                    for (var p : evidence.lines())
+                        if (p.calculation() != null)
+                            byLine.put(p.lineId(), p.calculation());
+                    calculations = byLine;
+                    totals = totalsOf(byLine.values(), evidence.currency());
+                } catch (BusinessException ignored) {
+                    calculations = Map.of();
+                }
+            } else {
+                try {
+                    var result = calculation.calculate(
+                            c.getMerchantId(), c.getStoreId(), inputs(active));
+                    calculations = result.lines();
+                    totals = result.totals();
+                } catch (BusinessException ex) {
+                    // Đọc giỏ không khóa đường xóa dòng/hủy giỏ khi giá
+                    // hoặc cấu hình vừa đổi; add/prepare vẫn chặn cứng
+                    // với mã lỗi rõ ràng, view chỉ thiếu calculation.
+                    calculations = Map.of();
+                    totals = null;
+                }
             }
-            result.add(new Line(l.getId(), l.getProductId(), l.getQuantity(), l.getStatus(),
-                    l.getVersion() == null ? 0 : l.getVersion(), l.getQuantityRevision(), l.getSnapshotId(),
-                    l.getEvaluationId(), quote, l.getConfigurationId()));
         }
-        return new View(c.getId(), c.getMerchantId(), c.getStoreId(), c.getMembershipId(), c.getMembershipDomain(),
-                c.getCreatorId(), c.getCustomerId(), c.getStatus(), c.getVersion(), c.getCreatedAt(), c.getUpdatedAt(),
-                c.getExpiresAt(), c.getPreparationId(), c.getOrderId(), result);
+        List<Line> result = new ArrayList<>();
+        for (var l : all) {
+            result.add(new Line(l.getId(), l.getProductId(), l.getQuantity(), l.getStatus(),
+                    l.getVersion() == null ? 0 : l.getVersion(), l.getQuantityRevision(),
+                    l.getSnapshotId(), l.getEvaluationId(), null, l.getConfigurationId(),
+                    l.getUnitCode(), l.getConversionRate(), l.getBaseUnitCode(),
+                    l.getBaseQuantity(), calculations.get(l.getId())));
+        }
+        return new View(c.getId(), c.getMerchantId(), c.getStoreId(), c.getMembershipId(),
+                c.getMembershipDomain(), c.getCreatorId(), c.getCustomerId(), c.getStatus(),
+                c.getVersion(), c.getCreatedAt(), c.getUpdatedAt(), c.getExpiresAt(),
+                c.getPreparationId(), c.getOrderId(), result, totals);
+    }
+
+    private static Totals totalsOf(Collection<LineCalculation> lines, String currency) {
+        if (lines.isEmpty())
+            return null;
+        BigDecimal subtotal = BigDecimal.ZERO, discount = BigDecimal.ZERO,
+                net = BigDecimal.ZERO, taxable = BigDecimal.ZERO,
+                vat = BigDecimal.ZERO, payable = BigDecimal.ZERO;
+        for (var line : lines) {
+            subtotal = subtotal.add(line.lineSubtotal());
+            discount = discount.add(line.lineDiscountTotal());
+            net = net.add(line.lineNetTotal());
+            taxable = taxable.add(line.taxableBase() == null
+                    ? BigDecimal.ZERO : line.taxableBase());
+            vat = vat.add(line.vatAmount() == null ? BigDecimal.ZERO : line.vatAmount());
+            payable = payable.add(line.linePayable() == null
+                    ? BigDecimal.ZERO : line.linePayable());
+        }
+        return new Totals(subtotal, discount, net, taxable, vat, payable,
+                currency == null ? "VND" : currency);
     }
 }

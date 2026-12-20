@@ -20,5 +20,5 @@ public final class PreparedCartCheckout {
     public String merchantId(){return cart.getMerchantId();}
     public String storeId(){return cart.getStoreId();}
     public CreateOrderRequest request(){return CreateOrderRequest.builder().storeId(cart.getStoreId()).customerId(cart.getCustomerId()).paymentMethod("CASH")
-        .items(preparation.lines().stream().map(l->new CreateOrderItemRequest(l.productId(),l.quantity())).toList()).build();}
+        .items(preparation.lines().stream().map(l->new CreateOrderItemRequest(l.productId(),l.quantity(),null,l.unitCode())).toList()).build();}
 }

@@ -93,21 +93,105 @@ public class CreditMethodTaxStrategy implements TaxCalculationStrategy {
             }
             BigDecimal lineAmount = lineReq.getLineAmount().setScale(SCALE, ROUNDING_MODE);
 
-            TaxRuleDto rule = resolver.resolveRule(
+            // Phân loại VAT động của Product (6A-3) là nguồn phân loại
+            // đã xác minh ở module sở hữu; Tax Core vẫn quyết định
+            // phương pháp/chính sách giá theo hồ sơ Chuỗi và tính tiền.
+            // Không có phân loại động thì giữ đường rule theo product.
+            boolean dynamicVat = lineReq.getVatClassificationCode() != null
+                    && !lineReq.getVatClassificationCode().isBlank();
+            TaxRuleDto rule = dynamicVat ? null : resolver.resolveRule(
                     request.getMerchantId(),
                     lineReq.getMerchantProductId(),
                     taxPoint,
                     request.getPolicyVersion()
             );
 
-            TaxCategory category = rule.getTaxCategory();
-            if (category == null || (category == TaxCategory.TAXABLE_RATE &&
-                    (rule.getVatRate() == null || rule.getVatRate().signum() <= 0 ||
-                            rule.getVatRate().compareTo(BigDecimal.ONE) > 0))) {
-                throw new TaxResolutionException("TAX_RULE_INVALID", request.getMerchantId(),
-                        "Tax category and a positive fractional taxable rate are required; zero rate needs explicit classification");
+            TaxCategory category;
+            BigDecimal vatRate;
+            String taxRateCode;
+            String ruleId;
+            String ruleVersion;
+            String legalReference;
+            List<String> legalProvisionRefs;
+            Instant ruleEffectiveFrom;
+            Instant ruleEffectiveTo;
+            Boolean ruleInclusive;
+            if (dynamicVat) {
+                String treatment = lineReq.getVatTaxTreatment() == null ? ""
+                        : lineReq.getVatTaxTreatment().trim().toUpperCase(Locale.ROOT);
+                BigDecimal ratePercent = lineReq.getVatRatePercent();
+                BigDecimal rateFraction = lineReq.getVatRateFraction();
+                switch (treatment) {
+                    case "TAXABLE" -> {
+                        if (ratePercent == null || rateFraction == null
+                                || ratePercent.signum() < 0
+                                || ratePercent.compareTo(new BigDecimal("100")) > 0
+                                || rateFraction.compareTo(ratePercent.movePointLeft(2)) != 0) {
+                            throw new TaxResolutionException("TAX_CLASSIFICATION_INVALID",
+                                    request.getMerchantId(),
+                                    "TAXABLE classification needs a consistent ratePercent/rateFraction");
+                        }
+                        category = ratePercent.signum() == 0
+                                ? TaxCategory.ZERO_RATE : TaxCategory.TAXABLE_RATE;
+                        vatRate = rateFraction;
+                    }
+                    case "EXEMPT" -> {
+                        if (ratePercent != null || rateFraction != null) {
+                            throw new TaxResolutionException("TAX_CLASSIFICATION_INVALID",
+                                    request.getMerchantId(),
+                                    "EXEMPT classification must not carry a rate");
+                        }
+                        category = TaxCategory.NON_TAXABLE;
+                        vatRate = BigDecimal.ZERO;
+                    }
+                    case "NOT_DECLARED" -> {
+                        if (ratePercent != null || rateFraction != null) {
+                            throw new TaxResolutionException("TAX_CLASSIFICATION_INVALID",
+                                    request.getMerchantId(),
+                                    "NOT_DECLARED classification must not carry a rate");
+                        }
+                        category = TaxCategory.OUT_OF_SCOPE;
+                        vatRate = BigDecimal.ZERO;
+                    }
+                    default -> throw new TaxResolutionException("TAX_CLASSIFICATION_INVALID",
+                            request.getMerchantId(),
+                            "Unknown VAT tax treatment: " + treatment);
+                }
+                if (lineReq.getTaxCategory() != null
+                        && lineReq.getTaxCategory() != category) {
+                    throw new TaxResolutionException("TAX_CLASSIFICATION_MISMATCH",
+                            request.getMerchantId(),
+                            "Line taxCategory conflicts with the Product VAT classification");
+                }
+                taxRateCode = lineReq.getVatEinvoiceTaxCode() != null
+                        && !lineReq.getVatEinvoiceTaxCode().isBlank()
+                        ? lineReq.getVatEinvoiceTaxCode().trim()
+                        : lineReq.getVatClassificationCode().trim();
+                ruleId = lineReq.getVatClassificationCode().trim();
+                ruleVersion = null;
+                legalReference = null;
+                legalProvisionRefs = List.of();
+                ruleEffectiveFrom = null;
+                ruleEffectiveTo = null;
+                ruleInclusive = null;
+            } else {
+                category = rule.getTaxCategory();
+                if (category == null || (category == TaxCategory.TAXABLE_RATE &&
+                        (rule.getVatRate() == null || rule.getVatRate().signum() <= 0 ||
+                                rule.getVatRate().compareTo(BigDecimal.ONE) > 0))) {
+                    throw new TaxResolutionException("TAX_RULE_INVALID", request.getMerchantId(),
+                            "Tax category and a positive fractional taxable rate are required; zero rate needs explicit classification");
+                }
+                vatRate = rule.getVatRate() != null ? rule.getVatRate() : BigDecimal.ZERO;
+                taxRateCode = rule.getTaxRateCode();
+                ruleId = rule.getRuleId();
+                ruleVersion = rule.getRuleVersion();
+                legalReference = rule.getLegalReference();
+                legalProvisionRefs = rule.getLegalProvisionRefs();
+                ruleEffectiveFrom = rule.getEffectiveFrom();
+                ruleEffectiveTo = rule.getEffectiveTo();
+                ruleInclusive = rule.getIsTaxInclusive();
             }
-            BigDecimal vatRate = rule.getVatRate() != null ? rule.getVatRate() : BigDecimal.ZERO;
 
             Boolean merchantInclusive = profile.getDefaultVatPricePolicy() == null ? null
                     : profile.getDefaultVatPricePolicy() == VatPricePolicy.INCLUSIVE;
@@ -118,7 +202,7 @@ public class CreditMethodTaxStrategy implements TaxCalculationStrategy {
             }
             boolean isInclusive = merchantInclusive != null ? merchantInclusive : (lineReq.getIsTaxInclusive() != null
                     ? lineReq.getIsTaxInclusive()
-                    : (rule.getIsTaxInclusive() != null ? rule.getIsTaxInclusive() : true));
+                    : (ruleInclusive != null ? ruleInclusive : true));
 
             BigDecimal taxableBase;
             BigDecimal vatAmount;
@@ -181,7 +265,7 @@ public class CreditMethodTaxStrategy implements TaxCalculationStrategy {
                     .merchantProductId(lineReq.getMerchantProductId())
                     .lineAmount(lineAmount)
                     .taxCategory(category)
-                    .taxRateCode(rule.getTaxRateCode())
+                    .taxRateCode(taxRateCode)
                     .vatRate(vatRate)
                     .taxableBase(taxableBase)
                     .vatAmount(vatAmount)
@@ -189,12 +273,12 @@ public class CreditMethodTaxStrategy implements TaxCalculationStrategy {
                     .outsideScopeAmount(outsideScopeAmount)
                     .isTaxInclusive(isInclusive)
                     .linePayable(linePayable)
-                    .ruleId(rule.getRuleId())
-                    .ruleVersion(rule.getRuleVersion())
-                    .legalReference(rule.getLegalReference())
-                    .legalProvisionRefs(rule.getLegalProvisionRefs())
-                    .effectiveFrom(rule.getEffectiveFrom())
-                    .effectiveTo(rule.getEffectiveTo())
+                    .ruleId(ruleId)
+                    .ruleVersion(ruleVersion)
+                    .legalReference(legalReference)
+                    .legalProvisionRefs(legalProvisionRefs)
+                    .effectiveFrom(ruleEffectiveFrom)
+                    .effectiveTo(ruleEffectiveTo)
                     .quoteAt(request.getQuoteTimestamp() != null ? request.getQuoteTimestamp() : now)
                     .taxPointAt(taxPoint)
                     .roundingEvidence(roundingDetail)

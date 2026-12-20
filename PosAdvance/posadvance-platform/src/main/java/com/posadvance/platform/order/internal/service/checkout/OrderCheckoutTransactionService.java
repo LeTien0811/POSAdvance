@@ -738,6 +738,278 @@ public class OrderCheckoutTransactionService {
         return saved;
     }
 
+
+    private com.posadvance.platform.order.internal.repository.OrderPaymentAllocationRepository paymentAllocations;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void paymentAllocationContract(
+            com.posadvance.platform.order.internal.repository.OrderPaymentAllocationRepository paymentAllocations) {
+        this.paymentAllocations = paymentAllocations;
+    }
+
+    /** Phan bo thanh toan da ghi cua don (replay checkout 6A-4b + bien nhan). */
+    @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
+    public List<CartContracts.Payment> readPayments(UUID orderId) {
+        if (orderId == null || paymentAllocations == null)
+            return List.of();
+        return paymentAllocations.findByOrderIdOrderBySequenceNoAsc(orderId).stream()
+                .map(a -> new CartContracts.Payment(a.getPaymentMethod().name(), a.getAmount(), a.getReference()))
+                .toList();
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
+    public String orderCode(UUID orderId) {
+        if (orderId == null)
+            return null;
+        return orderRepository.findById(orderId).map(Order::getOrderCode).orElse(null);
+    }
+
+    /**
+     * 6A-4b confirm/fulfill gio FROZEN: dung don tu evidence da chot o
+     * Freeze (gia/khuyen mai/VAT/don vi snapshot, khong tinh lai theo
+     * cau hinh song), orderId = frozenOrderId de claim khuyen mai da
+     * chot o Freeze gan dung don, commit hold ton da giu (movement SALE
+     * + COGS + phan bo lo tu Inventory), ghi allocation thanh toan ket
+     * hop toi da 2 phuong thuc va ghi no phan DEBT qua CustomerDebtApi
+     * trong cung transaction. Loi bat ky rollback toan bo: gio van
+     * FROZEN, hold/claim con nguyen de thu lai hoac unfreeze.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
+    public Order confirmFrozenCheckout(com.posadvance.platform.order.internal.cart.PreparedCartCheckout source,
+            List<CartContracts.Payment> payments) {
+        if (source == null || cartEntityManager == null)
+            throw new IllegalStateException("CART_CHECKOUT_SOURCE_REQUIRED");
+        var evidence = source.requireFrozenLocked(cartEntityManager);
+        String merchantId = source.merchantId();
+        String storeId = source.storeId();
+        if (operationalShifts != null)
+            operationalShifts.fence(merchantId, storeId);
+        if (evidence.lines().isEmpty() || evidence.lines().size() > 100
+                || !"VND".equals(evidence.currencyCode()) || evidence.frozenOrderId() == null)
+            throw new IllegalStateException("CART_CHECKOUT_EVIDENCE_INVALID");
+        var existing = orderRepository.findById(evidence.frozenOrderId());
+        if (existing.isPresent()) {
+            var o = existing.get();
+            if (!merchantId.equals(o.getMerchantId()) || !storeId.equals(o.getStoreId())
+                    || o.getTotalAmount().compareTo(evidence.total()) != 0)
+                throw new IllegalStateException("CART_ORDER_RESULT_MISMATCH");
+            return o;
+        }
+        BigDecimal cash = BigDecimal.ZERO, transfer = BigDecimal.ZERO, debt = BigDecimal.ZERO;
+        for (var p : payments) {
+            switch (p.method()) {
+                case "CASH" -> cash = cash.add(p.amount());
+                case "MANUAL_TRANSFER" -> transfer = transfer.add(p.amount());
+                case "DEBT" -> debt = debt.add(p.amount());
+                default -> throw new BusinessException("CART_PAYMENT_METHOD_INVALID", HttpStatus.BAD_REQUEST);
+            }
+        }
+        if (cash.add(transfer).add(debt).compareTo(evidence.total()) != 0)
+            throw new BusinessException("CART_PAYMENT_TOTAL_MISMATCH", HttpStatus.BAD_REQUEST);
+        if (debt.signum() > 0 && (source.customerId() == null || source.customerId().isBlank()))
+            throw new BusinessException("CART_DEBT_CUSTOMER_REQUIRED", HttpStatus.BAD_REQUEST);
+        if (!payments.isEmpty() && paymentAllocations == null)
+            throw new BusinessException("PAYMENT_ALLOCATION_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+        if (evidence.reservationId() != null && holds == null)
+            throw new BusinessException("RESERVATION_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+
+        List<OrderItem> items = new ArrayList<>();
+        BigDecimal taxable = BigDecimal.ZERO, vat = BigDecimal.ZERO, discount = BigDecimal.ZERO;
+        for (var line : evidence.lines()) {
+            var c = line.calculation();
+            if (c == null || c.productName() == null)
+                throw new IllegalStateException("CART_CHECKOUT_EVIDENCE_INVALID");
+            boolean tracked = Boolean.TRUE.equals(c.trackInventory());
+            var item = OrderItem.builder()
+                    .id(line.lineId())
+                    .merchantProductId(line.productId())
+                    .sku(c.sku() != null ? c.sku() : line.productId())
+                    .productName(c.productName())
+                    .baseUnit(c.baseUnitCode())
+                    .sellingUnit(c.unitCode())
+                    .sellingQuantity(line.quantity())
+                    .conversionFactor(c.conversionRate())
+                    .baseQuantity(c.baseQuantity())
+                    .productKind(c.productKind())
+                    .configurationId(line.configurationId())
+                    .inventoryTrackingMode(tracked ? "TRACKED" : "UNTRACKED")
+                    .costEvidenceStatus(tracked ? "PENDING_PHYSICAL_COMMIT" : "UNTRACKED_COST_CONTRACT_REQUIRED")
+                    .quantity(line.quantity())
+                    .unitPrice(c.unitPriceAfterDiscount())
+                    .baseUnitPrice(c.unitPrice())
+                    .lineDiscountTotal(c.lineDiscountTotal())
+                    .promotionSnapshot(promotionSnapshotJson(c))
+                    .promotionUnitCode(c.promotionId() == null ? null : c.unitCode())
+                    .promotionNominalDiscount(c.promotionId() == null ? null
+                            : c.nominalUnitDiscount().multiply(line.quantity()).setScale(2, java.math.RoundingMode.HALF_UP))
+                    .promotionAppliedDiscount(c.lineDiscountTotal())
+                    .promotionCappedByLegalLimit(c.cappedByLegalLimit())
+                    .promotionConcentratedProgram(c.concentratedProgram())
+                    .lineTotal(c.linePayable())
+                    .batchDeductionMetadata("[]")
+                    .taxCategory(c.taxCategory())
+                    .taxRateCode(c.taxRateCode())
+                    .vatRate(c.vatRateFraction())
+                    .taxableBase(c.taxableBase())
+                    .vatAmount(c.vatAmount())
+                    .vatClassificationCode(c.vatClassificationCode())
+                    .vatTaxTreatment(c.vatTaxTreatment())
+                    .vatRatePercent(c.vatRatePercent())
+                    .vatEinvoiceTaxCode(c.vatEinvoiceTaxCode())
+                    .build();
+            items.add(item);
+            taxable = taxable.add(c.taxableBase() == null ? BigDecimal.ZERO : c.taxableBase());
+            vat = vat.add(c.vatAmount() == null ? BigDecimal.ZERO : c.vatAmount());
+            discount = discount.add(c.lineDiscountTotal() == null ? BigDecimal.ZERO : c.lineDiscountTotal());
+        }
+        PaymentMethod primary = payments.isEmpty() ? PaymentMethod.CASH
+                : PaymentMethod.valueOf(payments.get(0).method());
+        Order order = Order.builder()
+                .id(evidence.frozenOrderId())
+                .inventoryFulfillmentMode("RESERVATION")
+                .reservationId(evidence.reservationId())
+                .inventoryFulfillmentStatus(evidence.reservationId() == null
+                        ? "NO_PHYSICAL_STOCK_REQUIRED" : "HELD")
+                .storeId(storeId)
+                .merchantId(merchantId)
+                .customerId(source.customerId())
+                .cashierKeycloakUserId(com.posadvance.platform.common.security.SecurityUtils.getCurrentKeycloakUserId())
+                .currencyCode(evidence.currencyCode())
+                .orderCode(orderCodeGenerator.nextOrderCode())
+                .paymentMethod(primary)
+                .totalAmount(evidence.total())
+                .totalTaxableBase(taxable)
+                .totalVatAmount(vat)
+                .totalOrderDiscount(discount)
+                .taxCalculationStatus("CALCULATED")
+                .snapshotVersion("6A-4B")
+                .taxPointAt(java.time.Instant.now())
+                .status(OrderStatus.COMPLETED)
+                .build();
+        for (var item : items)
+            order.addItem(item);
+        order.setTaxQuoteSnapshot(taxSnapshotJson(order, evidence));
+        Order saved = orderRepository.saveAndFlush(order);
+
+        int sequence = 1;
+        for (var p : payments) {
+            paymentAllocations.saveAndFlush(com.posadvance.platform.order.internal.entity.OrderPaymentAllocation.builder()
+                    .order(saved)
+                    .merchantId(merchantId)
+                    .storeId(storeId)
+                    .paymentMethod(PaymentMethod.valueOf(p.method()))
+                    .amount(p.amount())
+                    .sequenceNo(sequence++)
+                    .reference(p.reference())
+                    .build());
+        }
+
+        if (evidence.reservationId() != null) {
+            var committed = holds.commitOwned(new com.posadvance.platform.inventory.api.InventoryHoldApi.Transition(
+                    evidence.reservationId(), 1, "CART_COMMIT:" + evidence.id(), saved.getId()));
+            if (!"COMMITTED".equals(committed.state().status()))
+                throw new IllegalStateException("RESERVATION_STATE_CHANGED");
+            applyFrozenCosts(saved, committed);
+            saved.setInventoryFulfillmentStatus("COMMITTED");
+            orderRepository.saveAndFlush(saved);
+        }
+
+        if (debt.signum() > 0) {
+            if (customerDebt == null)
+                throw new BusinessException("CUSTOMER_DEBT_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+            customerDebt.chargeForOrder(UUID.fromString(merchantId), UUID.fromString(source.customerId()),
+                    saved.getId(), debt, "Ghi nợ đơn " + saved.getOrderCode());
+        }
+        if (salesPosting != null && evidence.total().signum() > 0) {
+            BigDecimal cogs = BigDecimal.ZERO;
+            boolean cogsKnown = true;
+            for (OrderItem i : saved.getItems()) {
+                if (i.getLineCogs() != null)
+                    cogs = cogs.add(i.getLineCogs());
+                else if (!"SERVICE".equals(i.getProductKind())) { cogsKnown = false; break; }
+            }
+            salesPosting.postSplitSale(merchantId, storeId, saved.getId().toString(),
+                    saved.getTotalAmount(), saved.getTotalTaxableBase(), saved.getTotalVatAmount(),
+                    cash, transfer, debt,
+                    saved.getCashierKeycloakUserId(),
+                    java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")),
+                    cogsKnown ? cogs : null, source.customerId());
+        }
+        log.info("Checkout frozen thanh cong: orderId={}, orderCode={}, total={}, payments={}",
+                saved.getId(), saved.getOrderCode(), saved.getTotalAmount(), payments.size());
+        return saved;
+    }
+
+    private void applyFrozenCosts(Order saved,
+            com.posadvance.platform.inventory.api.InventoryHoldApi.CommitResult committed) {
+        Map<UUID, OrderItem> byId = new HashMap<>();
+        for (var item : saved.getItems())
+            byId.put(item.getId(), item);
+        for (var cost : committed.costs()) {
+            var item = byId.get(cost.sourceLineId());
+            if (item == null)
+                continue;
+            item.setLineCogs(cost.lineCogs());
+            item.setBaseCogs(cost.unitCost());
+            item.setCostEvidenceStatus(cost.lineCogs() == null
+                    ? "MISSING_COST_EVIDENCE" : "RESERVATION_COMMIT_SNAPSHOT");
+            if (cost.movementId() != null) {
+                try {
+                    item.setBatchDeductionMetadata(objectMapper.writeValueAsString(List.of(cost.movementId())));
+                } catch (Exception ex) {
+                    log.warn("Khong serialize movement metadata: {}", ex.getMessage());
+                }
+            }
+            if (orderLotAllocationRepository != null) {
+                for (var lot : cost.lots()) {
+                    orderLotAllocationRepository.saveAndFlush(
+                            com.posadvance.platform.order.internal.entity.OrderLotAllocation.builder()
+                                    .orderId(saved.getId())
+                                    .orderItemId(item.getId())
+                                    .merchantId(saved.getMerchantId())
+                                    .storeId(saved.getStoreId())
+                                    .merchantProductId(item.getMerchantProductId())
+                                    .lotId(lot.lotId())
+                                    .allocatedQty(lot.quantity())
+                                    .unitCost(cost.unitCost())
+                                    .pickingPolicy(lot.pickingPolicy() != null ? lot.pickingPolicy() : "FEFO")
+                                    .certaintyLevel("RESERVATION_COMMIT")
+                                    .build());
+                }
+            }
+        }
+    }
+
+    private String promotionSnapshotJson(CartContracts.LineCalculation c) {
+        if (c.promotionId() == null)
+            return null;
+        try {
+            return objectMapper.writeValueAsString(List.of(Map.ofEntries(
+                    Map.entry("promotionId", c.promotionId()),
+                    Map.entry("promotionName", c.promotionName() == null ? "" : c.promotionName()),
+                    Map.entry("unitCode", c.unitCode()),
+                    Map.entry("nominalUnitDiscount", c.nominalUnitDiscount()),
+                    Map.entry("appliedUnitDiscount", c.appliedUnitDiscount()),
+                    Map.entry("cappedByLegalLimit", Boolean.TRUE.equals(c.cappedByLegalLimit())),
+                    Map.entry("concentratedProgram", Boolean.TRUE.equals(c.concentratedProgram())))));
+        } catch (Exception e) {
+            throw new IllegalStateException("PROMOTION_SNAPSHOT_SERIALIZE_FAILED", e);
+        }
+    }
+
+    private String taxSnapshotJson(Order order, CartContracts.Preparation evidence) {
+        try {
+            return objectMapper.writeValueAsString(Map.of(
+                    "orderId", order.getId().toString(),
+                    "merchantId", order.getMerchantId(),
+                    "storeId", order.getStoreId(),
+                    "currency", evidence.currencyCode(),
+                    "snapshotVersion", "6A-4B",
+                    "preparationId", evidence.id().toString()));
+        } catch (Exception e) {
+            throw new IllegalStateException("TAX_SNAPSHOT_SERIALIZE_FAILED", e);
+        }
+    }
+
     /**
      * Explicit provider rejection only, never an unknown network outcome.
      * Lock, stock compensation and FAILED must commit or roll back together.

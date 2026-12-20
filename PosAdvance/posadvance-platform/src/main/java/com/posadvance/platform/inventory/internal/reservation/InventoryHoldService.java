@@ -134,7 +134,10 @@ class InventoryHoldService implements InventoryHoldApi {
             if(!existingTransitions.isEmpty())throw error("RESERVATION_PARTIAL_TRANSITIONS_EXIST",HttpStatus.CONFLICT);
             var requested=view(h).lines();
             boolean cartRelease=!commit && "CART".equals(h.getReferenceType()) && command.orderId()==null;
-            if(!cartRelease && (!"ORDER".equals(h.getReferenceType()) || !h.getReferenceId().equals(command.orderId())))
+            // 6A-4b: commit hold CART frozen vao don frozenOrderId; fence
+            // nguon da chung minh gio FROZEN + allocation du tong don.
+            boolean cartCommit=commit && "CART".equals(h.getReferenceType()) && command.orderId()!=null;
+            if(!cartRelease && !cartCommit && (!"ORDER".equals(h.getReferenceType()) || !h.getReferenceId().equals(command.orderId())))
                 throw error("RESERVATION_LEGACY_BOOKKEEPING_RECONCILIATION_REQUIRED",HttpStatus.CONFLICT);
             var locked=balanceLocks(h.getMerchantId(),h.getStoreId(),requested.stream().map(Line::productId).toList());
             if(commit)consumeOwned(h,requested,locked,command.orderId());

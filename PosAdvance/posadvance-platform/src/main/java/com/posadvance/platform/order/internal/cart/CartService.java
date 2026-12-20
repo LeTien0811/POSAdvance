@@ -644,6 +644,108 @@ class CartService implements CartApi {
         });
     }
 
+    /**
+     * 6A-4b checkout confirm/fulfill: chi tren gio FROZEN con han, dung
+     * evidence da chot o Freeze (khong tinh lai gia/khuyen mai/VAT),
+     * commit hold + claim da giu, thanh toan ket hop toi da 2 phuong
+     * thuc CASH/MANUAL_TRANSFER/DEBT tong bang tong evidence. Ban no
+     * bat buoc khach. Retry tren gio CONSUMED cung preparation tra
+     * cung don, khong tru ton/ghi no hai lan.
+     */
+    public CheckoutResult checkout(UUID id, Checkout command) {
+        if (command == null || command.preparationId() == null)
+            throw error("CART_INVALID_CHECKOUT", HttpStatus.BAD_REQUEST);
+        return access.locked(id, (c, a) -> {
+            if ("CONSUMED".equals(c.getStatus())) {
+                if (!command.preparationId().equals(c.getPreparationId())
+                        || !(c.getVersion() == command.expectedVersion()
+                                || Objects.equals(c.getTerminalFromVersion(), command.expectedVersion())))
+                    throw error("CART_ALREADY_CONSUMED", HttpStatus.CONFLICT);
+                var paid = checkout.readPayments(c.getOrderId());
+                if (!samePayments(paid, command.payments()))
+                    throw error("CART_CHECKOUT_IDEMPOTENCY_CONFLICT", HttpStatus.CONFLICT);
+                return new CheckoutResult(view(c), c.getOrderId(),
+                        checkout.orderCode(c.getOrderId()), paid, false);
+            }
+            if (!"FROZEN".equals(c.getStatus()))
+                throw error("CART_NOT_FROZEN", HttpStatus.CONFLICT);
+            if (expireIfDue(c, a))
+                throw error("CART_FROZEN_EXPIRED", HttpStatus.CONFLICT);
+            version(c, command.expectedVersion());
+            if (!command.preparationId().equals(c.getPreparationId()))
+                throw error("CART_PREPARATION_CHANGED", HttpStatus.CONFLICT);
+            var evidence = preparation(c);
+            var payments = validatePayments(command.payments(), evidence.total(), c.getCustomerId());
+            customer(a, c.getStoreId(), c.getCustomerId());
+            var order = checkout.confirmFrozenCheckout(new PreparedCartCheckout(c, evidence), payments);
+            if (!a.keycloakUserId().equals(order.getCashierKeycloakUserId())
+                    || !c.getMerchantId().equals(order.getMerchantId())
+                    || !c.getStoreId().equals(order.getStoreId())
+                    || order.getTotalAmount().compareTo(evidence.total()) != 0
+                    || !evidence.frozenOrderId().equals(order.getId()))
+                throw error("CART_ORDER_RESULT_MISMATCH", HttpStatus.CONFLICT);
+            c.setTerminalFromVersion(c.getVersion());
+            c.setOrderId(order.getId());
+            c.setStatus("CONSUMED");
+            changed(c, a, "CHECKOUT");
+            return new CheckoutResult(view(c), order.getId(), order.getOrderCode(), payments, false);
+        });
+    }
+
+    /**
+     * Chuan hoa + kiem tra thanh toan ket hop: 1-2 phan, phuong thuc
+     * khac nhau thuoc CASH/MANUAL_TRANSFER/DEBT, so tien duong scale 2,
+     * tong bang tong don; tong 0 duoc phep khong phan thanh toan.
+     * Phan DEBT bat buoc co khach hang tren gio.
+     */
+    static List<Payment> validatePayments(List<Payment> payments, BigDecimal total, String customerId) {
+        if (total == null || total.signum() < 0)
+            throw error("CART_INVALID_CHECKOUT_TOTAL", HttpStatus.CONFLICT);
+        var list = payments == null ? List.<Payment>of() : payments;
+        if (total.signum() == 0) {
+            if (!list.isEmpty())
+                throw error("CART_PAYMENT_TOTAL_MISMATCH", HttpStatus.BAD_REQUEST);
+            return List.of();
+        }
+        if (list.isEmpty() || list.size() > 2)
+            throw error("CART_PAYMENT_COUNT_INVALID", HttpStatus.BAD_REQUEST);
+        Set<String> methods = new HashSet<>();
+        List<Payment> normalized = new ArrayList<>();
+        BigDecimal sum = BigDecimal.ZERO;
+        for (var p : list) {
+            if (p == null || p.method() == null || p.amount() == null)
+                throw error("CART_PAYMENT_INVALID", HttpStatus.BAD_REQUEST);
+            String method = p.method().trim().toUpperCase(Locale.ROOT);
+            if (!Set.of("CASH", "MANUAL_TRANSFER", "DEBT").contains(method) || !methods.add(method))
+                throw error("CART_PAYMENT_METHOD_INVALID", HttpStatus.BAD_REQUEST);
+            if (p.amount().signum() <= 0 || p.amount().stripTrailingZeros().scale() > 2)
+                throw error("CART_PAYMENT_AMOUNT_INVALID", HttpStatus.BAD_REQUEST);
+            if ("DEBT".equals(method) && (customerId == null || customerId.isBlank()))
+                throw error("CART_DEBT_CUSTOMER_REQUIRED", HttpStatus.BAD_REQUEST);
+            var amount = p.amount().setScale(2, RoundingMode.UNNECESSARY);
+            sum = sum.add(amount);
+            normalized.add(new Payment(method, amount,
+                    p.reference() == null || p.reference().isBlank() ? null : p.reference().trim()));
+        }
+        if (sum.compareTo(total) != 0)
+            throw error("CART_PAYMENT_TOTAL_MISMATCH", HttpStatus.BAD_REQUEST);
+        return List.copyOf(normalized);
+    }
+
+    private static boolean samePayments(List<Payment> recorded, List<Payment> requested) {
+        if (recorded == null || requested == null || recorded.size() != requested.size())
+            return false;
+        for (int i = 0; i < recorded.size(); i++) {
+            var r = recorded.get(i);
+            var q = requested.get(i);
+            if (q == null || q.method() == null || q.amount() == null
+                    || !r.method().equalsIgnoreCase(q.method().trim())
+                    || r.amount().compareTo(q.amount()) != 0)
+                return false;
+        }
+        return true;
+    }
+
     private void customer(CurrentActorContext a, String store, String id) {
         if (id == null)
             return;

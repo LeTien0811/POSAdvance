@@ -23,6 +23,12 @@ public class OrderReceiptService {
     private final OrderRepository repository;
     private final MerchantQueryApi merchants;
     private final ObjectMapper mapper;
+    private com.posadvance.platform.order.internal.repository.OrderPaymentAllocationRepository paymentAllocations;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void paymentAllocationContract(
+            com.posadvance.platform.order.internal.repository.OrderPaymentAllocationRepository paymentAllocations) {
+        this.paymentAllocations = paymentAllocations;
+    }
 
     @Transactional(readOnly = true)
     public OrderReceiptResponse read(UUID id, String merchantId) {
@@ -54,8 +60,10 @@ public class OrderReceiptService {
                     (allowed(authorization.authorize("ORDER_READ_OWN", "ORDER", id.toString(), merchantId, store), actor)
                     || allowed(authorization.authorize("ORDER_READ", "ORDER", id.toString(), merchantId, store), actor));
             if (!broad && !legacyReceipt && !own) throw receiptDenied();
-            if (!broad && !legacyReceipt && (order.getStatus() != com.posadvance.platform.order.internal.enums.OrderStatus.PAID
-                    || order.getPaymentMethod() != com.posadvance.platform.order.internal.enums.PaymentMethod.CASH))
+            // 6A-4b: thu ngan in lai don cua minh da PAID/COMPLETED ke
+            // ca thanh toan ket hop/ghi no; allocation nam tren bien nhan.
+            if (!broad && !legacyReceipt && order.getStatus() != com.posadvance.platform.order.internal.enums.OrderStatus.PAID
+                    && order.getStatus() != com.posadvance.platform.order.internal.enums.OrderStatus.COMPLETED)
                 throw new BusinessException("OWN_RECEIPT_REQUIRES_PAID_CASH_ORDER", HttpStatus.CONFLICT);
         }
         return renderSnapshot(order, merchantId);
@@ -91,9 +99,12 @@ public class OrderReceiptService {
             if (item.getId() == null || item.getProductName() == null || item.getQuantity() == null ||
                     item.getQuantity().signum() <= 0 || item.getUnitPrice() == null || item.getLineTotal() == null ||
                     item.getUnitPrice().signum() < 0 || item.getLineTotal().signum() < 0) throw incomplete();
-            return new OrderReceiptResponse.Line(item.getId(),item.getProductName(),item.getSku(),item.getBaseUnit(),
-                    decimal(item.getQuantity()),decimal(item.getUnitPrice()),decimal(item.getLineTotal()),
-                    decimal(item.getAllocatedOrderDiscount()),recordedTax ? decimal(item.getVatAmount()) : null,
+            return new OrderReceiptResponse.Line(item.getId(),item.getProductName(),item.getSku(),
+                    item.getSellingUnit() != null ? item.getSellingUnit() : item.getBaseUnit(),
+                    decimal(item.getSellingQuantity() != null ? item.getSellingQuantity() : item.getQuantity()),
+                    decimal(item.getUnitPrice()),decimal(item.getLineTotal()),
+                    decimal(item.getAllocatedOrderDiscount()),
+                    recordedTax || item.getVatClassificationCode() != null ? decimal(item.getVatAmount()) : null,
                     decimal(item.getBaseUnitPrice()),decimal(item.getLineDiscountTotal()));
         }).toList();
         var warnings = new ArrayList<String>();
@@ -121,7 +132,16 @@ public class OrderReceiptService {
                 order.getStatus().name(),order.getPaymentMethod() == null ? null : order.getPaymentMethod().name(),currency,
                 decimal(order.getTotalAmount()),decimal(order.getTotalOrderDiscount()),
                 recordedTax ? decimal(order.getTotalVatAmount()) : null,recordedTax ? "RECORDED_SNAPSHOT" : "NOT_VERIFIED",
-                lines,java.util.List.copyOf(warnings));
+                lines,java.util.List.copyOf(warnings),paymentsOf(order));
+    }
+    private java.util.List<OrderReceiptResponse.Payment> paymentsOf(
+            com.posadvance.platform.order.internal.entity.Order order) {
+        if (paymentAllocations == null)
+            return java.util.List.of();
+        return paymentAllocations.findByOrderIdOrderBySequenceNoAsc(order.getId()).stream()
+                .map(a -> new OrderReceiptResponse.Payment(
+                        a.getPaymentMethod().name(), decimal(a.getAmount()), a.getReference()))
+                .toList();
     }
     private static String decimal(BigDecimal value) { return value == null ? null : value.toPlainString(); }
     private static BusinessException incomplete() {

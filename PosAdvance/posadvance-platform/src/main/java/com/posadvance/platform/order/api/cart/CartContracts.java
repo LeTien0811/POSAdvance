@@ -3,6 +3,7 @@ package com.posadvance.platform.order.api.cart;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import com.posadvance.platform.catalog.api.dto.PriceQuoteResponse;
 
@@ -60,6 +61,17 @@ public final class CartContracts {
             BigDecimal taxableBase,BigDecimal vatTotal,BigDecimal payableTotal,String currencyCode) {}
     public record Customer(@Min(1) long expectedVersion,String customerId) {}
     public record Consume(@Min(1) long expectedVersion,@NotNull UUID preparationId) {}
+    /** Mot phan thanh toan 6A-4b: chi CASH/MANUAL_TRANSFER/DEBT, toi da 2 phan. */
+    public record Payment(@NotBlank @Size(max=32) String method,@NotNull BigDecimal amount,@Size(max=255) String reference) {}
+    /** Checkout confirm/fulfill tren gio FROZEN: tong payments = tong evidence. */
+    public record Checkout(@Min(1) long expectedVersion,@NotNull UUID preparationId,
+                           @NotNull @Size(max=2) List<@Valid Payment> payments) {
+        public Checkout { payments=payments==null?List.of():List.copyOf(payments); }
+    }
+    public record CheckoutResult(View cart,UUID orderId,String orderCode,List<Payment> payments,
+                                 boolean debtLimitWarning) {
+        public CheckoutResult { payments=payments==null?List.of():List.copyOf(payments); }
+    }
     /** Freeze (6A-4a): chot evidence + claim khuyen mai + giu ton TTL 15 phut. */
     public record Freeze(@Min(1) long expectedVersion) {}
     /** Unfreeze: nha ton + suat khuyen mai ngay, gio quay ve ACTIVE. */

@@ -118,6 +118,38 @@ class OrderReservationIntegrationFence implements ReservationIntegrationFence {
                     CartAccess.version(cart, revision);
                     matchCart(cart, lines);
                     tracked(merchant, store, lines);
+                } else if (operation == Operation.COMMIT && cart.getOrderId() == null) {
+                    // 6A-4b: commit hold CART trong transaction checkout
+                    // frozen. Gio con FROZEN con han, orderId dung
+                    // frozenOrderId (claim da chot o Freeze), dong hold
+                    // khop snapshot gio, don da ghi allocation du tong
+                    // trong cung transaction thi moi cho tru ton.
+                    if (!"FROZEN".equals(cart.getStatus())
+                            || cart.getFrozenExpiresAt() == null
+                            || !cart.getFrozenExpiresAt().isAfter(java.time.Instant.now())
+                            || orderId == null || !orderId.equals(cart.getFrozenOrderId()))
+                        throw CartAccess.error("RESERVATION_REFERENCE_NOT_SAFE", HttpStatus.CONFLICT);
+                    matchCart(cart, lines);
+                    tracked(merchant, store, lines);
+                    var order = orders.findByIdWithLock(orderId).orElseThrow(CartAccess::denied);
+                    em.refresh(order, LockModeType.PESSIMISTIC_WRITE);
+                    if (!merchant.equals(order.getMerchantId()) || !store.equals(order.getStoreId())
+                            || !actor.keycloakUserId().equals(order.getCashierKeycloakUserId())
+                            || order.getStatus() != com.posadvance.platform.order.internal.enums.OrderStatus.COMPLETED)
+                        throw CartAccess.denied();
+                    var allocations = em.createQuery(
+                            "select a from OrderPaymentAllocation a where a.order.id = :orderId",
+                            com.posadvance.platform.order.internal.entity.OrderPaymentAllocation.class)
+                            .setParameter("orderId", orderId).getResultList();
+                    java.math.BigDecimal paid = java.math.BigDecimal.ZERO;
+                    for (var a : allocations) {
+                        paid = paid.add(a.getAmount());
+                        if (a.getPaymentMethod() == com.posadvance.platform.order.internal.enums.PaymentMethod.DEBT
+                                && (order.getCustomerId() == null || order.getCustomerId().isBlank()))
+                            throw CartAccess.error("CART_DEBT_CUSTOMER_REQUIRED", HttpStatus.CONFLICT);
+                    }
+                    if (paid.compareTo(order.getTotalAmount()) != 0)
+                        throw CartAccess.error("CART_PAYMENT_TOTAL_MISMATCH", HttpStatus.CONFLICT);
                 } else if (cart.getOrderId() == null) {
                     if (operation != Operation.RELEASE
                             || !Set.of("ACTIVE", "PREPARED", "FROZEN", "CANCELLED").contains(cart.getStatus()) || orderId != null)

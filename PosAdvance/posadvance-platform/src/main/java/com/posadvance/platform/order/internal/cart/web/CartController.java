@@ -76,6 +76,11 @@ class CartController {
         return carts.unfreeze(id, command.expectedVersion());
     }
 
+    @PostMapping("/{id}/checkout")
+    public CheckoutResult checkout(@PathVariable UUID id, @Valid @RequestBody Checkout command) {
+        return carts.checkout(id, command);
+    }
+
     @PostMapping("/{id}/consume")
     public View consume(@PathVariable UUID id, @Valid @RequestBody Consume command) {
         return carts.consume(id, command);

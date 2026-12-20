@@ -91,5 +91,33 @@ public interface SalesPostingApi {
         throw new UnsupportedOperationException("RETURN_POSTING_NOT_IMPLEMENTED");
     }
 
+    /**
+     * 6A-4b ban thanh toan ket hop: phan da thu (tien mat/chuyen khoan)
+     * va phan ghi no phai ghi so tach bach, khong ghi toan bo vao mot kenh.
+     * Mac dinh chi xu ly duoc don mot kenh; don ket hop that can module
+     * Accounting ghi de phuong thuc nay, chua ghi de thi fail-closed de
+     * khong ghi sai phai thu/tien.
+     */
+    default void postSplitSale(String merchantId, String storeId, String orderId,
+                      BigDecimal totalAmount, BigDecimal taxableBase, BigDecimal vatAmount,
+                      BigDecimal cashAmount, BigDecimal transferAmount, BigDecimal debtAmount,
+                      String actorId, LocalDate recognitionDate,
+                      BigDecimal cogsAmount, String customerId) {
+        boolean paid = (cashAmount != null && cashAmount.signum() > 0)
+                || (transferAmount != null && transferAmount.signum() > 0);
+        boolean debt = debtAmount != null && debtAmount.signum() > 0;
+        if (paid && debt)
+            throw new UnsupportedOperationException("SPLIT_SALE_POSTING_NOT_IMPLEMENTED");
+        if (debt) {
+            postReceivableSale(merchantId, storeId, orderId, totalAmount, taxableBase,
+                    vatAmount, actorId, recognitionDate, cogsAmount, customerId);
+        } else if (paid) {
+            postPaidSale(merchantId, storeId, orderId, totalAmount, taxableBase, vatAmount,
+                    cashAmount != null && cashAmount.signum() > 0
+                            && (transferAmount == null || transferAmount.signum() == 0),
+                    actorId, recognitionDate, cogsAmount);
+        }
+    }
+
     String retryObligation(String merchantId, java.util.UUID obligationId, String actorId);
 }

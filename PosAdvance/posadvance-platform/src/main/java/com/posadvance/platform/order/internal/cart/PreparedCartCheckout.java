@@ -17,6 +17,19 @@ public final class PreparedCartCheckout {
             || !cart.getId().equals(preparation.cartId()) || !cart.getCreatorId().equals(SecurityUtils.getCurrentKeycloakUserId()))throw CartAccess.error("CART_CHECKOUT_PROOF_INVALID",HttpStatus.CONFLICT);
         CartAccess.open(cart);return preparation;
     }
+    /** 6A-4b: chung minh gio FROZEN con han, dung evidence/version/creator trong cung transaction. */
+    public Preparation requireFrozenLocked(EntityManager em){
+        if(!TransactionSynchronizationManager.isActualTransactionActive() || TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+            || !em.contains(cart) || em.getLockMode(cart)!=LockModeType.PESSIMISTIC_WRITE || !"FROZEN".equals(cart.getStatus())
+            || cart.getFrozenExpiresAt()==null || !cart.getFrozenExpiresAt().isAfter(java.time.Instant.now())
+            || !preparation.id().equals(cart.getPreparationId()) || preparation.cartVersion()!=cart.getVersion()
+            || !cart.getId().equals(preparation.cartId()) || !cart.getCreatorId().equals(SecurityUtils.getCurrentKeycloakUserId())
+            || preparation.frozenOrderId()==null || !preparation.frozenOrderId().equals(cart.getFrozenOrderId())
+            || !java.util.Objects.equals(preparation.reservationId(),cart.getReservationId()))
+            throw CartAccess.error("CART_FROZEN_CHECKOUT_PROOF_INVALID",HttpStatus.CONFLICT);
+        CartAccess.open(cart);return preparation;
+    }
+    public String customerId(){return cart.getCustomerId();}
     public String merchantId(){return cart.getMerchantId();}
     public String storeId(){return cart.getStoreId();}
     public CreateOrderRequest request(){return CreateOrderRequest.builder().storeId(cart.getStoreId()).customerId(cart.getCustomerId()).paymentMethod("CASH")

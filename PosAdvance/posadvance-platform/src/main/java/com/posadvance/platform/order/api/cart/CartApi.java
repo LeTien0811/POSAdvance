@@ -19,4 +19,6 @@ public interface CartApi {
     View unfreeze(UUID cartId,long expectedVersion);
     /** Atomic local CASH Order creation + consumption. Does not confirm payment or call a provider. */
     View consume(UUID cartId,Consume command);
+    /** 6A-4b: confirm/fulfill gio FROZEN, thanh toan ket hop toi da 2 phuong thuc. */
+    CheckoutResult checkout(UUID cartId,Checkout command);
 }

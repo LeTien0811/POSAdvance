@@ -19,7 +19,7 @@ public class TaxpayerProfileVersion {
     @Column(name="merchant_id", nullable=false, length=50) private String merchantId;
     @Column(name="version_number", nullable=false, length=64) private String versionNumber;
     @Column(name="taxpayer_id", nullable=false, length=64) private String taxpayerId;
-    @Column(name="tax_code", nullable=false, length=50) private String taxCode;
+    @Column(name="tax_code", length=50) private String taxCode; // nullable từ V5_160: mã số thuế không còn bắt buộc khi lưu cấu hình
     @Column(name="legal_name", nullable=false) private String legalName;
     @Enumerated(EnumType.STRING) @Column(name="taxpayer_type", nullable=false) private TaxpayerType taxpayerType;
     @Enumerated(EnumType.STRING) @Column(name="calculation_method", nullable=false) private TaxCalculationMethod calculationMethod;
@@ -43,7 +43,8 @@ public class TaxpayerProfileVersion {
     @PrePersist
     public void validate() {
         if (blank(profileVersionId) || blank(merchantId) || blank(versionNumber) || blank(taxpayerId) ||
-                blank(taxCode) || blank(legalName) || blank(changedBy) || blank(changeReason) || createdAt == null ||
+                (taxCode != null && taxCode.isBlank()) || blank(legalName) || blank(changedBy) ||
+                blank(changeReason) || createdAt == null ||
                 taxpayerType == null || calculationMethod == null || approvalStatus == null || vatRegistered == null ||
                 roundingPolicy == null || vatPricePolicy == null || effectiveFrom == null ||
                 (effectiveTo != null && effectiveTo.isBefore(effectiveFrom)) ||

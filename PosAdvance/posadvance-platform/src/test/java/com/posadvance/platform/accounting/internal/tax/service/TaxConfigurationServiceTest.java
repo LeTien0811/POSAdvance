@@ -111,10 +111,13 @@ class TaxConfigurationServiceTest {
         var response = result.response();
         assertTrue(response.configured());
         assertEquals(TaxFilingPeriod.QUARTERLY, response.filingPeriod());
-        assertEquals("0312345678", response.taxCode());
+        // API không nhận taxCode từ client và không lấy từ tóm tắt Chuỗi
+        // (summary có taxCode thì phiên bản mới vẫn null).
+        assertNull(response.taxCode());
         // legalName mặc định = displayName của Chuỗi (summary không có legalName riêng).
         assertEquals("Công ty ABC", response.legalName());
-        assertEquals("0312345678", response.taxpayerId());
+        // taxpayerId luôn tự gán merchantId (định danh nội bộ), không bịa MST.
+        assertEquals(MERCHANT, response.taxpayerId());
         assertEquals(TaxpayerType.ENTERPRISE, response.taxpayerType());
         assertEquals(Boolean.TRUE, response.vatRegistered());
         assertEquals(VatPricePolicy.INCLUSIVE, response.defaultVatPricePolicy());
@@ -172,7 +175,7 @@ class TaxConfigurationServiceTest {
     }
 
     @Test
-    void containingEntryCutAndIdentityInherited() {
+    void containingEntryCutAndLegalNameInheritedButTaxIdentityNotInherited() {
         Instant past = Instant.parse("2026-01-01T00:00:00Z");
         when(store.timeline(MERCHANT)).thenReturn(List.of(new TaxTimelineEntry("v-old", past, null, "e-old")));
         when(versions.findByProfileVersionIdAndMerchantId("v-old", MERCHANT))
@@ -182,8 +185,11 @@ class TaxConfigurationServiceTest {
                 raw("{\"calculationMethod\":\"CREDIT_METHOD\",\"filingPeriod\":\"QUARTERLY\"}"),
                 UUID.randomUUID());
 
-        // Kế thừa định danh từ phiên bản gần nhất, không hỏi summary.
-        assertEquals("0999999999", result.response().taxCode());
+        // legalName kế thừa từ phiên bản gần nhất, không hỏi summary; nhưng
+        // taxCode/taxpayerId KHÔNG kế thừa ngầm: bản cũ có cả hai là
+        // "0999999999" mà bản mới vẫn taxCode null, taxpayerId = merchantId.
+        assertNull(result.response().taxCode());
+        assertEquals(MERCHANT, result.response().taxpayerId());
         assertEquals("Tên pháp lý cũ", result.response().legalName());
         var event = ArgumentCaptor.forClass(TaxDecisionResponse.class);
         verify(store).append(event.capture(), any());
@@ -212,13 +218,53 @@ class TaxConfigurationServiceTest {
     }
 
     @Test
-    void identityMissing422() {
+    void savesWithoutTaxCodeWhenMerchantHasNone() {
+        // Chuỗi chưa có mã số thuế: vẫn lưu được, legalName mặc định displayName.
         when(merchants.getMerchantSummary(MERCHANT)).thenReturn(Optional.of(
                 new MerchantSummaryDto(MERCHANT, "Công ty ABC", null, null)));
+        var result = service.configure(
+                raw("{\"calculationMethod\":\"CREDIT_METHOD\",\"filingPeriod\":\"MONTHLY\"}"),
+                UUID.randomUUID());
+
+        assertTrue(result.response().configured());
+        assertNull(result.response().taxCode());
+        assertEquals("Công ty ABC", result.response().legalName());
+        assertEquals(MERCHANT, result.response().taxpayerId());
+        assertTrue(result.response().posSellingEnabled());
+
+        var version = ArgumentCaptor.forClass(TaxpayerProfileVersion.class);
+        verify(versions).saveAndFlush(version.capture());
+        assertNull(version.getValue().getTaxCode());
+        assertEquals(TaxProfileApprovalStatus.CONFIGURED, version.getValue().getApprovalStatus());
+        var event = ArgumentCaptor.forClass(TaxDecisionResponse.class);
+        verify(store).append(event.capture(), any());
+        assertEquals(TaxDecisionAction.CONFIGURE, event.getValue().action());
+    }
+
+    @Test
+    void explicitLegalNameSavedWithoutTaxCode() {
+        // legalName sửa tay được; lưu không cần taxCode (API không nhận trường này).
+        var result = service.configure(raw("{\"calculationMethod\":\"CREDIT_METHOD\","
+                + "\"filingPeriod\":\"QUARTERLY\",\"legalName\":\"Công ty TNHH ABC\"}"),
+                UUID.randomUUID());
+        assertTrue(result.response().configured());
+        assertEquals("Công ty TNHH ABC", result.response().legalName());
+        assertNull(result.response().taxCode());
+        assertEquals(MERCHANT, result.response().taxpayerId());
+    }
+
+    @Test
+    void identityMissing422() {
+        // Thiếu legalName cuối cùng (displayName cũng trống) vẫn lỗi identity,
+        // kể cả khi Chuỗi có mã số thuế.
+        when(merchants.getMerchantSummary(MERCHANT)).thenReturn(Optional.of(
+                new MerchantSummaryDto(MERCHANT, null, "0312345678", null)));
         var ex = assertThrows(TaxResolutionException.class, () -> service.configure(
                 raw("{\"calculationMethod\":\"CREDIT_METHOD\",\"filingPeriod\":\"MONTHLY\"}"),
                 UUID.randomUUID()));
         assertEquals("TAX_CONFIGURATION_IDENTITY_REQUIRED", ex.getErrorCode());
+        verify(versions, never()).saveAndFlush(any());
+        verify(store, never()).append(any(), any());
     }
 
     @Test
@@ -260,6 +306,17 @@ class TaxConfigurationServiceTest {
         var missing = assertThrows(BusinessException.class, () -> service.configure(
                 raw("{\"calculationMethod\":\"CREDIT_METHOD\"}"), UUID.randomUUID()));
         assertEquals(HttpStatus.BAD_REQUEST, missing.getStatus());
+
+        // taxpayerId/taxCode không còn là field của API cấu hình: gửi kèm là
+        // field lạ, bị từ chối 400 thay vì âm thầm nhận từ client.
+        var withTaxCode = assertThrows(BusinessException.class, () -> service.configure(
+                raw("{\"calculationMethod\":\"CREDIT_METHOD\",\"filingPeriod\":\"MONTHLY\","
+                        + "\"taxCode\":\"0312345678\"}"), UUID.randomUUID()));
+        assertEquals(HttpStatus.BAD_REQUEST, withTaxCode.getStatus());
+        var withTaxpayerId = assertThrows(BusinessException.class, () -> service.configure(
+                raw("{\"calculationMethod\":\"CREDIT_METHOD\",\"filingPeriod\":\"MONTHLY\","
+                        + "\"taxpayerId\":\"0312345678\"}"), UUID.randomUUID()));
+        assertEquals(HttpStatus.BAD_REQUEST, withTaxpayerId.getStatus());
     }
 
     @Test

@@ -12,7 +12,7 @@ export type TaxVatPricePolicy = 'INCLUSIVE' | 'EXCLUSIVE';
 
 /**
  * Yêu cầu lưu cấu hình. Chỉ hai lựa chọn cốt lõi là bắt buộc;
- * thông tin định danh bỏ trống thì không gửi để Backend lấy từ
+ * legalName bỏ trống thì không gửi để Backend lấy tên mặc định từ
  * Chuỗi Kinh Doanh hoặc trả TAX_CONFIGURATION_IDENTITY_REQUIRED.
  * effectiveFrom = null nghĩa là áp dụng ngay theo giờ máy chủ;
  * chuỗi ISO ở tương lai nghĩa là hẹn áp dụng. Không gửi effectiveTo.
@@ -20,8 +20,6 @@ export type TaxVatPricePolicy = 'INCLUSIVE' | 'EXCLUSIVE';
 export interface TaxConfigurationRequest {
   calculationMethod: TaxCalculationMethod;
   filingPeriod: TaxFilingPeriod;
-  taxpayerId?: string;
-  taxCode?: string;
   legalName?: string;
   taxpayerType?: TaxpayerType;
   /** Bắt buộc khi DIRECT_METHOD; không gửi khi CREDIT_METHOD. */
@@ -39,8 +37,6 @@ export interface TaxConfiguration {
   merchantId?: string;
   calculationMethod: TaxCalculationMethod;
   filingPeriod: TaxFilingPeriod | null;
-  taxpayerId?: string | null;
-  taxCode?: string | null;
   legalName?: string | null;
   taxpayerType?: TaxpayerType | null;
   directTaxBasis?: TaxDirectBasis | null;
@@ -66,8 +62,6 @@ export interface TaxCurrentConfiguration {
 export interface TaxProfileVersion {
   versionId: string;
   merchantId: string;
-  taxpayerId: string;
-  taxCode: string;
   legalName: string;
   taxpayerType: TaxpayerType;
   calculationMethod: TaxCalculationMethod;

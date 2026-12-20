@@ -44,14 +44,12 @@ import {
 } from '../../../../../../shared/interfaces/tax-profile.interface';
 
 type ApplyMode = 'NOW' | 'FUTURE';
-type TaxField = 'taxpayerType'|'calculationMethod'|'filingPeriod'|'directTaxBasis'|'vatRegistered'|'taxCode'|'legalName'|'futureAt';
+type TaxField = 'taxpayerType'|'calculationMethod'|'filingPeriod'|'directTaxBasis'|'vatRegistered'|'legalName'|'futureAt';
 
 interface TaxForm {
   calculationMethod: TaxCalculationMethod | '';
   filingPeriod: TaxFilingPeriod | '';
   directTaxBasis: TaxDirectBasis | null;
-  taxpayerId: string;
-  taxCode: string;
   legalName: string;
   taxpayerType: TaxpayerType;
   vatRegistered: boolean;
@@ -207,8 +205,6 @@ export class TaxProfilesPage {
       calculationMethod: '',
       filingPeriod: '',
       directTaxBasis: null,
-      taxpayerId: '',
-      taxCode: '',
       legalName: '',
       taxpayerType: 'ENTERPRISE',
       vatRegistered: true,
@@ -237,8 +233,6 @@ export class TaxProfilesPage {
       calculationMethod: configuration.calculationMethod,
       filingPeriod: configuration.filingPeriod ?? '',
       directTaxBasis: configuration.directTaxBasis ?? null,
-      taxpayerId: configuration.taxpayerId ?? '',
-      taxCode: configuration.taxCode ?? '',
       legalName: configuration.legalName ?? '',
       taxpayerType: configuration.taxpayerType ?? 'ENTERPRISE',
       vatRegistered: configuration.vatRegistered ?? true,
@@ -388,12 +382,8 @@ export class TaxProfilesPage {
     } else {
       request.vatRegistered = form.vatRegistered;
     }
-    const taxpayerId = form.taxpayerId.trim();
-    const taxCode = form.taxCode.trim();
     const legalName = form.legalName.trim();
     const changeReason = form.changeReason.trim();
-    if (taxpayerId) request.taxpayerId = taxpayerId;
-    if (taxCode) request.taxCode = taxCode;
     if (legalName) request.legalName = legalName;
     if (changeReason) request.changeReason = changeReason;
     return request;
@@ -407,15 +397,15 @@ export class TaxProfilesPage {
   private mapBackendFieldError(error: unknown): void {
     const code=errorCodeOf(error); const errors: Partial<Record<TaxField,string>>={};
     if (code==='TAX_CONFIGURATION_IDENTITY_REQUIRED') {
-      const message=knownErrorMessage(code)?.detail ?? 'Bổ sung mã số thuế và tên pháp lý.';
-      if (!this.form.taxCode.trim()) errors.taxCode=message;
+      const message=knownErrorMessage(code)?.detail ?? 'Bổ sung tên pháp lý.';
       if (!this.form.legalName.trim()) errors.legalName=message;
     } else if (code==='TAX_EFFECTIVE_FROM_IN_PAST' || code==='TAX_FUTURE_SCHEDULE_CONFLICT') {
       errors.futureAt=knownErrorMessage(code)?.detail ?? 'Kiểm tra lại thời điểm hẹn áp dụng.';
     } else if (code==='TAX_DIRECT_BASIS_REQUIRED') {
       errors.directTaxBasis=knownErrorMessage(code)?.detail ?? 'Chọn cơ sở tính thuế trực tiếp.';
     }
-    if (Object.keys(errors).length) { this.fieldErrors.set(errors); this.focusFirstFieldError(errors); }
+    // Luôn ghi đè để lỗi trường cũ (vd tên pháp lý đã bổ sung) không còn treo.
+    this.fieldErrors.set(errors); this.focusFirstFieldError(errors);
   }
 
   private loadErrorMessage(error: unknown): string {

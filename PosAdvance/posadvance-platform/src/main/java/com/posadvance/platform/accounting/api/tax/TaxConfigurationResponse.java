@@ -9,6 +9,7 @@ import java.time.Instant;
  * hỏi chưa có cấu hình hiệu lực; các trường cấu hình khi đó null và
  * {@code posSellingBlockedReason} là {@code PROFILE_MISSING} (chưa cấu hình)
  * hoặc {@code TAX_CONFIGURATION_NOT_YET_EFFECTIVE} (đã hẹn lịch tương lai).
+ * {@code taxCode} có thể null (mã số thuế không bắt buộc khi lưu cấu hình).
  * {@code posSellingEnabled} chỉ true khi khấu trừ đang hiệu lực tại thời
  * điểm tham chiếu của response; trực tiếp luôn false với
  * {@code DIRECT_METHOD_NOT_YET_ENABLED} ở đợt này.

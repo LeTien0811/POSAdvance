@@ -103,7 +103,7 @@ const ERROR_MESSAGES: Readonly<Record<string, UserErrorMessage>> = {
   TAX_CONFIGURATION_IDENTITY_REQUIRED: {
     summary: 'Thiếu thông tin Chuỗi Kinh Doanh',
     detail:
-      'Thiếu mã số thuế hoặc tên pháp lý của Chuỗi Kinh Doanh. Bổ sung thông tin Chuỗi rồi lưu lại.',
+      'Thiếu tên pháp lý của Chuỗi Kinh Doanh. Bổ sung tên pháp lý rồi lưu lại.',
     life: 6000,
   },
   WORKSPACE_CONTEXT_INVALID: {

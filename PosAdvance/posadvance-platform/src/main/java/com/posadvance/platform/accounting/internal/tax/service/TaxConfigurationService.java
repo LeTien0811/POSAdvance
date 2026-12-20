@@ -225,11 +225,14 @@ public class TaxConfigurationService {
             VatPricePolicy vatPricePolicy, String changeReason) { }
 
     /**
-     * Mặc định wizard: kế thừa phiên bản gần nhất; lần đầu taxCode từ tóm tắt
-     * Chuỗi và legalName mặc định là displayName của Chuỗi (MerchantSummaryDto
-     * không có legalName riêng — dùng displayName để wizard lưu được, người
-     * dùng sửa lại trên form khi cần tên pháp lý đầy đủ). Thiếu taxCode hoặc
-     * legalName sau mặc định vẫn 422, không bịa mã số thuế. Khấu trừ mặc định
+     * Mặc định wizard: kế thừa phiên bản gần nhất; lần đầu legalName mặc định
+     * là displayName của Chuỗi (MerchantSummaryDto không có legalName riêng —
+     * dùng displayName để wizard lưu được, người dùng sửa lại trên form khi
+     * cần tên pháp lý đầy đủ). API cấu hình không nhận taxpayerId/taxCode từ
+     * client: phiên bản mới qua POST /configuration luôn có taxCode null
+     * (tax_code NULL, V5_160) — không kế thừa ngầm từ phiên bản cũ, không lấy
+     * từ tóm tắt Chuỗi — và taxpayerId luôn tự gán merchantId (định danh nội
+     * bộ, cột DB NOT NULL). Chỉ thiếu legalName sau mặc định mới 422. Khấu trừ mặc định
      * ENTERPRISE/vatRegistered=true/INCLUSIVE/PER_LINE; trực tiếp thiếu căn cứ
      * 422, không đoán.
      */
@@ -239,17 +242,18 @@ public class TaxConfigurationService {
             throw invalid("TAX_CONFIGURATION_INVALID", "CREDIT_METHOD does not accept directTaxBasis");
         var summary = inherit == null ? merchants.getMerchantSummary(merchantId).orElse(null) : null;
 
-        String taxCode = firstNonBlank(r.taxCode(),
-                inherit == null ? null : inherit.getTaxCode(),
-                summary == null ? null : summary.taxCode());
+        // Không nhận taxCode từ client và không kế thừa ngầm từ phiên bản cũ
+        // hay tóm tắt Chuỗi: phiên bản mới qua API này luôn taxCode null.
+        String taxCode = null;
         String legalName = firstNonBlank(r.legalName(),
                 inherit == null ? null : inherit.getLegalName(),
                 summary == null ? null : summary.displayName());
-        if (taxCode == null || legalName == null)
+        if (legalName == null)
             throw invalid("TAX_CONFIGURATION_IDENTITY_REQUIRED",
-                    "Merchant tax code and legal name are required before tax configuration");
-        String taxpayerId = firstNonBlank(r.taxpayerId(),
-                inherit == null ? null : inherit.getTaxpayerId(), taxCode);
+                    "Merchant legal name is required before tax configuration");
+        // taxpayer_id vẫn NOT NULL ở DB: luôn tự gán merchantId làm định danh
+        // nội bộ (không nhận từ client, không kế thừa phiên bản cũ, không bịa MST).
+        String taxpayerId = merchantId;
 
         DirectTaxBasis basis = null;
         if (!credit) {
@@ -353,7 +357,7 @@ public class TaxConfigurationService {
         if (rawBody == null || rawBody.length == 0)
             throw new BusinessException("TAX_CONFIGURATION_INVALID", HttpStatus.BAD_REQUEST);
         try {
-            // Field lạ (gồm effectiveTo) bị reject thay vì ignore.
+            // Field lạ (gồm effectiveTo, taxpayerId, taxCode) bị reject thay vì ignore.
             return json.readerFor(TaxConfigurationRequest.class)
                     .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                     .readValue(rawBody);
@@ -364,7 +368,7 @@ public class TaxConfigurationService {
 
     private static void validate(TaxConfigurationRequest r, UUID key) {
         if (key == null || r == null || r.calculationMethod() == null || r.filingPeriod() == null
-                || tooLong(r.taxpayerId(), 64) || tooLong(r.taxCode(), 50) || tooLong(r.legalName(), 255)
+                || tooLong(r.legalName(), 255)
                 || tooLong(r.changeReason(), 1000)
                 || (r.effectiveFrom() != null && r.effectiveFrom().getNano() % 1000 != 0))
             throw new BusinessException("TAX_CONFIGURATION_INVALID", HttpStatus.BAD_REQUEST);

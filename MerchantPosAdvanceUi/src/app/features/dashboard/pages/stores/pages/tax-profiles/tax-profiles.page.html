@@ -33,8 +33,8 @@
           {{ filingLabel(config.filingPeriod) }} · áp dụng từ
           {{ formatDateTime(config.effectiveFrom) }}
         </p>
-        @if (config.legalName || config.taxCode) {
-          <p>{{ config.legalName }} · Mã số thuế {{ config.taxCode }}</p>
+        @if (config.legalName) {
+          <p>{{ config.legalName }}</p>
         }
         @if (config.calculationMethod === 'DIRECT_METHOD') {
           <p class="tax-alert tax-alert--warn" role="alert">
@@ -187,20 +187,8 @@
         <h3 class="title-h3">Thông tin người nộp thuế</h3>
         <div class="grid gap-3 md:grid-cols-2">
           <label>
-            Mã số thuế <span class="required" aria-label="bắt buộc có giá trị cuối cùng">*</span>
-            <small>Bắt buộc có giá trị cuối cùng. Để trống để dùng mã số thuế của Chuỗi@if(currentConfiguration()?.taxCode){: {{currentConfiguration()?.taxCode}}}; nếu Chuỗi chưa có, phải nhập tại đây.</small>
-            <input data-tax-field="taxCode"
-              name="taxCode"
-              [(ngModel)]="form.taxCode"
-              (ngModelChange)="onFormEdit()"
-              maxlength="50"
-              placeholder="Để trống để lấy từ thông tin Chuỗi"
-            />
-            @if(fieldErrors().taxCode){<span class="field-error">{{fieldErrors().taxCode}}</span>}
-          </label>
-          <label>
             Tên pháp lý <span class="required" aria-label="bắt buộc có giá trị cuối cùng">*</span>
-            <small>Bắt buộc có giá trị cuối cùng. Để trống để dùng tên mặc định của Chuỗi@if(currentConfiguration()?.legalName){: {{currentConfiguration()?.legalName}}}; có thể sửa tay tại đây.</small>
+            <small>Bắt buộc có giá trị cuối cùng. Mặc định lấy theo tên hiển thị của Chuỗi; có thể sửa tay tại đây. Để trống để dùng tên mặc định của Chuỗi@if(currentConfiguration()?.legalName){: {{currentConfiguration()?.legalName}}}.</small>
             <input data-tax-field="legalName"
               name="legalName"
               [(ngModel)]="form.legalName"
@@ -209,17 +197,6 @@
               placeholder="Để trống để lấy từ thông tin Chuỗi"
             />
             @if(fieldErrors().legalName){<span class="field-error">{{fieldErrors().legalName}}</span>}
-          </label>
-          <label>
-            Định danh người nộp thuế (Không bắt buộc)
-            <small>Bỏ trống nếu trùng mã số thuế.</small>
-            <input
-              name="taxpayerId"
-              [(ngModel)]="form.taxpayerId"
-              (ngModelChange)="onFormEdit()"
-              maxlength="64"
-              placeholder="Để trống nếu trùng mã số thuế"
-            />
           </label>
           @if (!directSelected()) {
             <label>
@@ -311,7 +288,7 @@
             }
           </td>
           <td>
-            {{ r.legalName }} · {{ r.taxCode }}<br />
+            {{ r.legalName }}<br />
             {{ taxpayerTypeLabel(r.taxpayerType) }}
           </td>
           <td>{{ pricePolicyLabel(r.defaultVatPricePolicy) }}</td>

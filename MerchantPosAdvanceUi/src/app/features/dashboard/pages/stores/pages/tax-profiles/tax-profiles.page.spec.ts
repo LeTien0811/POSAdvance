@@ -83,7 +83,10 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
     expect(identityAt).toBeGreaterThan(filingAt);
     expect(text.indexOf('Loại người nộp thuế')).toBeLessThan(methodAt);
     expect(text).toContain('Trường có dấu');
-    expect(text).toContain('Định danh người nộp thuế (Không bắt buộc)');
+    expect(text).not.toContain('Mã số thuế');
+    expect(fixture.nativeElement.querySelector('[data-tax-field="taxCode"]')).toBeNull();
+    expect(text).toContain('Tên pháp lý');
+    expect(text).not.toContain('Định danh người nộp thuế');
     expect(text).toContain('Lý do thay đổi (Không bắt buộc)');
     expect(text).toContain('Cài đặt nâng cao');
     expect(text).toContain('Mặc định: Giá đã gồm thuế · Làm tròn từng dòng');
@@ -123,7 +126,7 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
     expect(page.form.directTaxBasis).toBe('TURNOVER');
   });
 
-  it('áp dụng ngay gửi effectiveFrom null, không effectiveTo, bỏ trường định danh trống', () => {
+  it('áp dụng ngay gửi effectiveFrom null, không effectiveTo, bỏ trường tên pháp lý trống', () => {
     const page = create().componentInstance;
     fillCore(page);
     page.save();
@@ -134,6 +137,8 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
     expect(body.effectiveFrom).toBeNull();
     expect(body).not.toHaveProperty('effectiveTo');
     expect(body).not.toHaveProperty('taxCode');
+    expect(body).not.toHaveProperty('taxpayerId');
+    expect(body).not.toHaveProperty('legalName');
     expect(body).not.toHaveProperty('directTaxBasis');
     expect(typeof key).toBe('string');
     expect(page.notice()).toContain('Đã lưu cấu hình thuế');
@@ -199,7 +204,8 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
     const page = create().componentInstance;
     fillCore(page);
     page.save();
-    expect(page.error()).toContain('Thiếu mã số thuế');
+    expect(page.error()).toContain('Thiếu tên pháp lý');
+    expect(page.error()).not.toContain('mã số thuế');
     expect(page.error()).not.toContain('TAX_CONFIGURATION_IDENTITY_REQUIRED');
     page.save();
     expect(api['saveConfiguration'].mock.calls[1][1]).not.toBe(
@@ -218,7 +224,7 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
     fillCore(page);
     page.save();
     const firstKey = api['saveConfiguration'].mock.calls[0][1];
-    page.form.taxCode = '0312345678';
+    page.form.legalName = 'Công ty ABC';
     page.onFormEdit();
     page.save();
     const secondKey = api['saveConfiguration'].mock.calls[1][1];
@@ -259,11 +265,36 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
     expect(fixture.nativeElement.textContent).toContain('Chọn phương pháp tính thuế');
   });
 
-  it('lỗi thiếu định danh chỉ gắn vào ô đang trống', () => {
+  it('lỗi thiếu tên pháp lý chỉ gắn vào ô tên pháp lý khi đang trống', () => {
     api['saveConfiguration'].mockReturnValue(throwError(()=>({status:422,error:{status:'TAX_CONFIGURATION_IDENTITY_REQUIRED'}})));
-    const page=create().componentInstance; fillCore(page); page.form.taxCode='0312345678'; page.save();
-    expect(page.fieldErrors().taxCode).toBeUndefined();
+    const page=create().componentInstance; fillCore(page); page.save();
+    expect(page.fieldErrors()).not.toHaveProperty('taxCode');
     expect(page.fieldErrors().legalName).toBeTruthy();
+    page.form.legalName='Công ty ABC'; page.onFormEdit(); page.save();
+    expect(page.fieldErrors().legalName).toBeUndefined();
+    expect(api['saveConfiguration'].mock.calls[1][0].legalName).toBe('Công ty ABC');
+    expect(api['saveConfiguration'].mock.calls[1][0]).not.toHaveProperty('taxCode');
+    expect(api['saveConfiguration'].mock.calls[1][0]).not.toHaveProperty('taxpayerId');
+  });
+
+  it('legalName đã lưu được điền sẵn và sửa tay được', () => {
+    api['current'].mockReturnValue(
+      of({ configured: true, configuration: { ...SAVED, legalName: 'Công ty XYZ' } }),
+    );
+    const page = create().componentInstance;
+    expect(page.form.legalName).toBe('Công ty XYZ');
+    page.form.legalName = 'Công ty ABC TNHH';
+    page.onFormEdit();
+    page.save();
+    const body = api['saveConfiguration'].mock.calls[0][0];
+    expect(body.legalName).toBe('Công ty ABC TNHH');
+    expect(body).not.toHaveProperty('taxpayerId');
+    expect(body).not.toHaveProperty('taxCode');
+  });
+
+  it('chưa cấu hình thì tên pháp lý trống, không tự điền mặc định', () => {
+    const page = create().componentInstance;
+    expect(page.form.legalName).toBe('');
   });
 
   it('lỗi hẹn tương lai từ Backend gắn dưới ô thời điểm', () => {

@@ -7,12 +7,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Tim khach hien huu cho POS ban no (6B-1-BE): chi doc, quyen
- * POS_OPERATION tai dung Diem Kinh Doanh qua {@link CartAccess}
- * (WorkingContext + fence + ca lam viec nhu catalog/gio), Chuoi
- * Kinh Doanh lay tu actor da xac minh. Khong tao nhanh khach tai
- * quay o Dot 6B theo Owner decision: endpoint nay khong goi
- * resolveOrCreate duoi bat ky hinh thuc nao.
+ * Khach ghi no tai quay POS (6B-1-BE tim chi doc; 6B-1C-BE tra cuu
+ * ten + SDT va tao/gan khach khi bam Tao & gan khach de ghi no):
+ * quyen POS_OPERATION tai dung Diem Kinh Doanh qua {@link CartAccess}
+ * (WorkingContext + fence + ca lam viec nhu catalog/gio), Chuoi Kinh
+ * Doanh lay tu actor da xac minh, giao dien khong gui ma Chuoi.
+ * Tra cuu tuyet doi khong tao khach; chi resolve-for-debt moi tao,
+ * theo dung contract POS rieng, khong dung resolveOrCreate quan tri.
  */
 @Service
 @RequiredArgsConstructor
@@ -29,5 +30,21 @@ public class PosCustomerService {
         }
         return access.store(storeId, (actor, store) ->
                 customers.searchExisting(actor.merchantId(), keyword, page, size));
+    }
+
+    /** Tra cứu tên + SĐT chỉ đọc; NOT_FOUND là trạng thái bình thường. */
+    public CustomerApi.PosLookupResult lookup(String storeId, String name, String phone) {
+        return access.store(storeId, (actor, store) ->
+                customers.lookupForPosDebt(actor.merchantId(), name, phone));
+    }
+
+    /**
+     * Tạo/lấy khách khi thu ngân bấm Tạo & gắn khách để ghi nợ, lúc giỏ
+     * chưa chốt. Sau đó giao diện gắn khách vào giỏ bằng lệnh giỏ hiện
+     * hữu kèm expectedVersion; nợ chỉ phát sinh khi checkout thành công.
+     */
+    public CustomerApi.PosResolveResult resolveForDebt(String storeId, String name, String phone) {
+        return access.store(storeId, (actor, store) ->
+                customers.resolveForPosDebt(actor.merchantId(), name, phone));
     }
 }

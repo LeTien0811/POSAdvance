@@ -233,6 +233,28 @@ public interface ProductCatalogQueryApi {
      */
     PageResult<StoreSellableItem> searchStoreSellableCatalog(StoreCatalogQuery query);
 
+    /** Danh mục POS còn ACTIVE và có ít nhất một sản phẩm bán được tại Điểm (6B-1-BE). */
+    record PosCategoryView(
+            String categoryId,
+            String code,
+            String name,
+            Integer sortOrder,
+            long productCount) {
+    }
+
+    /**
+     * Danh mục cho thanh lọc POS tại Điểm: chỉ danh mục ACTIVE thuộc
+     * phạm vi Chuỗi (SYSTEM dùng chung + riêng của Chuỗi) và có sản
+     * phẩm ACTIVE được bán + hiển thị POS tại Điểm đó. Caller (Order)
+     * đã cưỡng chế POS_OPERATION + WorkingContext; merchantId/storeId
+     * ở đây là phạm vi đã xác minh, không nhận từ client.
+     */
+    default List<PosCategoryView> listStorePosCategories(
+            String merchantId, String storeId) {
+        throw new UnsupportedOperationException(
+                "listStorePosCategories chưa được cài đặt");
+    }
+
     /**
      * Một sản phẩm catalog tại Điểm theo productId (6A-3, cho quét
      * barcode trả đủ đơn vị/giá từng đơn vị). Chỉ trả khi Product

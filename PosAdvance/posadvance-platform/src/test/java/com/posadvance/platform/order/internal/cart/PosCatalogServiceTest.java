@@ -86,14 +86,30 @@ class PosCatalogServiceTest {
     }
 
     @Test
-    void inactiveCategoryProductHiddenFromPosGrid() {
+    void inactiveCategoryFilteredBeforePaginationNotAfter() {
+        // 6B-1-BE: loc danh muc ngung nam o tang query Product truoc
+        // phan trang; catalog tra trang rong + total 0 thi POS giu
+        // nguyen, khong loc lai sau phan trang lam sai total/trang.
         when(catalog.searchStoreSellableCatalog(any())).thenReturn(
-                new ProductCatalogQueryApi.PageResult<>(
-                        List.of(item("INACTIVE")), 1L, 0, 50));
+                new ProductCatalogQueryApi.PageResult<>(List.of(), 0L, 0, 50));
 
-        var page = service.search(STORE, null, null, 0, 50);
+        var page = service.search(STORE, null, "category-inactive", 0, 50);
 
         assertTrue(page.content().isEmpty());
+        assertEquals(0L, page.totalElements());
+    }
+
+    @Test
+    void categoriesOnlyActiveWithSellableProductsAtStore() {
+        when(catalog.listStorePosCategories(MERCHANT, STORE)).thenReturn(List.of(
+                new ProductCatalogQueryApi.PosCategoryView(
+                        "category-1", "DM01", "Đồ uống", 1, 12L)));
+
+        var categories = service.categories(STORE);
+
+        assertEquals(1, categories.size());
+        assertEquals("category-1", categories.get(0).categoryId());
+        assertEquals(12L, categories.get(0).productCount());
     }
 
     @Test

@@ -127,7 +127,28 @@ class CartService implements CartApi {
                 .active(a.merchantId(), store, a.membershipDomain().name(), a.membershipId(), a.keycloakUserId(),
                         Instant.now(), PageRequest.of(page, size))
                 .map(c -> new Summary(c.getId(), c.getStoreId(), c.getStatus(), c.getVersion(), c.getCustomerId(),
-                        c.getUpdatedAt()));
+                        c.getUpdatedAt(), c.getFrozenExpiresAt(),
+                        CartContracts.remainingSeconds(c.getFrozenExpiresAt(), Instant.now())));
+    }
+
+    /**
+     * Gio hien hanh duy nhat cua thu ngan tai Diem (6B-1-BE) de FE
+     * phuc hoi khi mo POS/F5/doi Diem: FROZEN con han truoc ACTIVE
+     * truoc PREPARED. Doc qua get() de khoa dong, fence WorkingContext
+     * va don gio FROZEN vua het han giua luc chon va luc doc; khong co
+     * gio dang mo thi cart=null. Doi Diem chi doc gio cua Diem moi,
+     * tuyet doi khong Unfreeze ngam gio Diem cu.
+     */
+    public CurrentCart current(String store) {
+        if (blank(store))
+            throw error("CART_INVALID_STORE", HttpStatus.BAD_REQUEST);
+        var a = access.actor(store);
+        var candidates = carts.currentCandidates(a.merchantId(), store,
+                a.membershipDomain().name(), a.membershipId(), a.keycloakUserId(),
+                Instant.now(), PageRequest.of(0, 1));
+        if (candidates.isEmpty())
+            return new CurrentCart(null);
+        return new CurrentCart(get(candidates.get(0).getId()));
     }
 
     public View add(UUID id, Add command) {
@@ -371,7 +392,8 @@ class CartService implements CartApi {
                     throw error("CART_FROZEN_EXPIRED", HttpStatus.CONFLICT);
                 if (expected == c.getVersion() || expected == c.getVersion() - 1)
                     return new Frozen(preparation(c), c.getFrozenExpiresAt(),
-                            c.getReservationId(), c.getFrozenOrderId());
+                            c.getReservationId(), c.getFrozenOrderId(),
+                            CartContracts.remainingSeconds(c.getFrozenExpiresAt(), Instant.now()));
                 version(c, expected);
             }
             open(c);
@@ -450,7 +472,8 @@ class CartService implements CartApi {
                 if (!reservationId.equals(held.id()) || !"HELD".equals(held.status()))
                     throw error("RESERVATION_STATE_CHANGED", HttpStatus.CONFLICT);
             }
-            return new Frozen(value, expiresAt, reservationId, frozenOrderId);
+            return new Frozen(value, expiresAt, reservationId, frozenOrderId,
+                    CartContracts.remainingSeconds(expiresAt, Instant.now()));
         });
     }
 
@@ -920,7 +943,8 @@ class CartService implements CartApi {
                 c.getMembershipDomain(), c.getCreatorId(), c.getCustomerId(), c.getStatus(),
                 c.getVersion(), c.getCreatedAt(), c.getUpdatedAt(), c.getExpiresAt(),
                 c.getPreparationId(), c.getOrderId(), result, totals,
-                c.getFrozenExpiresAt(), c.getReservationId(), c.getFrozenOrderId());
+                c.getFrozenExpiresAt(), c.getReservationId(), c.getFrozenOrderId(),
+                CartContracts.remainingSeconds(c.getFrozenExpiresAt(), Instant.now()));
     }
 
     private static Totals totalsOf(Collection<LineCalculation> lines, String currency) {

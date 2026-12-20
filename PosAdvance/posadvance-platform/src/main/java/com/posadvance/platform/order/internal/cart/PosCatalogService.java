@@ -1,6 +1,7 @@
 package com.posadvance.platform.order.internal.cart;
 
 import com.posadvance.platform.inventory.api.InventoryHoldApi;
+import com.posadvance.platform.order.api.pos.PosCatalogContracts.Category;
 import com.posadvance.platform.order.api.pos.PosCatalogContracts.Item;
 import com.posadvance.platform.order.api.pos.PosCatalogContracts.Page;
 import com.posadvance.platform.order.api.pos.PosCatalogContracts.ScanResult;
@@ -52,9 +53,11 @@ public class PosCatalogService {
         return access.store(storeId, (actor, store) -> {
             var result = catalog.searchStoreSellableCatalog(new StoreCatalogQuery(
                     actor.merchantId(), store, keyword, categoryId, page, size));
+            // Danh mục ngưng đã bị lọc TRƯỚC phân trang ở tầng query
+            // Product (6B-1-BE) nên totalElements/trang khớp nội dung;
+            // không lọc lại sau phân trang ở đây.
             List<StoreSellableItem> sellable = result.content().stream()
-                    .filter(item -> item.product() != null
-                            && categoryActive(item.product()))
+                    .filter(item -> item.product() != null)
                     .toList();
             Map<String, InventoryHoldApi.UnitAvailability> stock =
                     availability(actor.merchantId(), store, sellable);
@@ -62,6 +65,15 @@ public class PosCatalogService {
                     .map(item -> toItem(item, stock)).toList();
             return new Page(items, result.totalElements(), result.page(), result.size());
         });
+    }
+
+    /** Danh mục lọc POS dưới POS_OPERATION tại đúng Điểm (6B-1-BE). */
+    public List<Category> categories(String storeId) {
+        return access.store(storeId, (actor, store) ->
+                catalog.listStorePosCategories(actor.merchantId(), store).stream()
+                        .map(c -> new Category(c.categoryId(), c.code(), c.name(),
+                                c.sortOrder(), c.productCount()))
+                        .toList());
     }
 
     public ScanResult scan(String storeId, String code) {

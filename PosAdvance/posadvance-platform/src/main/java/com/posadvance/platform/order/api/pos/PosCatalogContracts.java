@@ -57,6 +57,15 @@ public final class PosCatalogContracts {
         }
     }
 
+    /** Danh mục lọc POS: chỉ ACTIVE, có sản phẩm bán được tại Điểm. */
+    public record Category(
+            String categoryId,
+            String code,
+            String name,
+            Integer sortOrder,
+            long productCount) {
+    }
+
     /** Trang catalog POS (phân trang server-side). */
     public record Page(
             List<Item> content,

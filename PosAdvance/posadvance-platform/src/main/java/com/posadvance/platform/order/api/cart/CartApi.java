@@ -7,6 +7,8 @@ public interface CartApi {
     View create(Create command);
     View get(UUID cartId);
     Page<Summary> active(String storeId,int page,int size);
+    /** Gio hien hanh duy nhat theo (Diem, thu ngan), FROZEN truoc ACTIVE (6B-1-BE). */
+    CurrentCart current(String storeId);
     View add(UUID cartId,Add command);
     View quantity(UUID cartId,UUID lineId,Quantity command);
     View remove(UUID cartId,UUID lineId,long expectedVersion);

@@ -34,6 +34,34 @@ public class CustomerService implements CustomerApi {
         return new LookupResult(exact.stream().map(c->view(c,amb)).toList(),
                                 samePhone.stream().map(c->view(c,true)).toList());
     }
+    /**
+     * Tim khach hien huu chi doc 6B-1-BE: tu khoa mot phan theo ten
+     * (chuan hoa nhu lookup) hoac SDT (chi lay chu so, +84/84 dau
+     * chuyen ve 0). Khong tao khach, khong gop theo SDT; cung SDT
+     * khac ten van la cac dong rieng de thu ngan chon dung nguoi.
+     */
+    @Override @Transactional(readOnly=true)
+    public SearchPage searchExisting(String merchantId,String keyword,int page,int size){
+        if(merchantId==null||merchantId.isBlank())
+            throw new BusinessException("CUSTOMER_MERCHANT_REQUIRED",HttpStatus.BAD_REQUEST);
+        if(page<0||size<1||size>100)
+            throw new BusinessException("CUSTOMER_SEARCH_INVALID_PAGE",HttpStatus.BAD_REQUEST);
+        String raw=keyword==null?"":keyword.trim();
+        if(raw.length()>100)
+            throw new BusinessException("CUSTOMER_SEARCH_KEYWORD_TOO_LONG",HttpStatus.BAD_REQUEST);
+        String nameKeyword=raw.isEmpty()?"":Normalizer.normalize(
+            raw.replaceAll("\\s+"," "),Normalizer.Form.NFC)
+            .toLowerCase(Locale.ROOT).replaceAll("[%_\\\\]","");
+        String digits=raw.replaceAll("[^0-9]","");
+        String phoneKeyword=digits.startsWith("84")&&digits.length()>2
+            ? "0"+digits.substring(2) : digits;
+        // Tu khoa toan chu: khong loc theo SDT (digits rong hoac qua ngan).
+        if(phoneKeyword.length()<3) phoneKeyword="";
+        var result=repo.searchExisting(merchantId,nameKeyword,phoneKeyword,
+            org.springframework.data.domain.PageRequest.of(page,size));
+        return new SearchPage(result.getContent().stream().map(c->view(c,false)).toList(),
+            result.getTotalElements(),result.getNumber(),result.getSize());
+    }
     @Override @Transactional(readOnly=true)
     public boolean existsForMerchant(String merchantId,UUID customerId){
         return merchantId!=null && customerId!=null && repo.existsByIdAndMerchantId(customerId,merchantId);

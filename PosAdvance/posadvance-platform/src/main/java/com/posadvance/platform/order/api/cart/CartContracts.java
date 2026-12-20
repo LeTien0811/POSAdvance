@@ -76,8 +76,24 @@ public final class CartContracts {
     public record Freeze(@Min(1) long expectedVersion) {}
     /** Unfreeze: nha ton + suat khuyen mai ngay, gio quay ve ACTIVE. */
     public record Unfreeze(@Min(1) long expectedVersion) {}
-    /** Ket qua freeze: evidence bat bien kem han giu va dinh danh giu ton/claim. */
-    public record Frozen(Preparation preparation,Instant frozenExpiresAt,UUID reservationId,UUID frozenOrderId) {}
+    /**
+     * Ket qua freeze: evidence bat bien kem han giu va dinh danh giu
+     * ton/claim. remainingSeconds tinh tu gio server tai thoi diem
+     * tra response, kep >= 0 (6B-1-BE): FE dem nguoc tu moc nay,
+     * khong lay dong ho may tram so truc tiep voi frozenExpiresAt.
+     */
+    public record Frozen(Preparation preparation,Instant frozenExpiresAt,UUID reservationId,UUID frozenOrderId,
+                         Long remainingSeconds) {
+        public Frozen(Preparation preparation,Instant frozenExpiresAt,UUID reservationId,UUID frozenOrderId){
+            this(preparation,frozenExpiresAt,reservationId,frozenOrderId,
+                    remainingSeconds(frozenExpiresAt,Instant.now()));
+        }
+    }
+    /** Giay con lai toi han giu gio chot; null khi khong co han, khong am. */
+    public static Long remainingSeconds(Instant frozenExpiresAt,Instant now){
+        if(frozenExpiresAt==null||now==null) return null;
+        return Math.max(0L,java.time.Duration.between(now,frozenExpiresAt).getSeconds());
+    }
     public record Line(UUID id,String productId,BigDecimal quantity,String status,long version,long quantityRevision,
                        String snapshotId,String evaluationId,PriceQuoteResponse quote,UUID configurationId,
                        String unitCode,BigDecimal conversionRate,String baseUnitCode,BigDecimal baseQuantity,
@@ -88,8 +104,16 @@ public final class CartContracts {
     public record View(UUID id,String merchantId,String storeId,String membershipId,String membershipDomain,String creatorId,
                        String customerId,String status,long version,Instant createdAt,Instant updatedAt,Instant expiresAt,
                        UUID preparationId,UUID orderId,List<Line> lines,Totals totals,
-                       Instant frozenExpiresAt,UUID reservationId,UUID frozenOrderId) {
+                       Instant frozenExpiresAt,UUID reservationId,UUID frozenOrderId,Long remainingSeconds) {
         public View { lines=List.copyOf(lines); }
+        public View(UUID id,String merchantId,String storeId,String membershipId,String membershipDomain,String creatorId,
+                       String customerId,String status,long version,Instant createdAt,Instant updatedAt,Instant expiresAt,
+                       UUID preparationId,UUID orderId,List<Line> lines,Totals totals,
+                       Instant frozenExpiresAt,UUID reservationId,UUID frozenOrderId){
+            this(id,merchantId,storeId,membershipId,membershipDomain,creatorId,customerId,status,version,createdAt,updatedAt,expiresAt,
+                preparationId,orderId,lines,totals,frozenExpiresAt,reservationId,frozenOrderId,
+                remainingSeconds(frozenExpiresAt,Instant.now()));
+        }
         public View(UUID id,String merchantId,String storeId,String membershipId,String membershipDomain,String creatorId,
                        String customerId,String status,long version,Instant createdAt,Instant updatedAt,Instant expiresAt,
                        UUID preparationId,UUID orderId,List<Line> lines,Totals totals){
@@ -100,7 +124,19 @@ public final class CartContracts {
                        String customerId,String status,long version,Instant createdAt,Instant updatedAt,Instant expiresAt,
                        UUID preparationId,UUID orderId,List<Line> lines){this(id,merchantId,storeId,membershipId,membershipDomain,creatorId,customerId,status,version,createdAt,updatedAt,expiresAt,preparationId,orderId,lines,null);}
     }
-    public record Summary(UUID id,String storeId,String status,long version,String customerId,Instant updatedAt) {}
+    public record Summary(UUID id,String storeId,String status,long version,String customerId,Instant updatedAt,
+                          Instant frozenExpiresAt,Long remainingSeconds) {
+        public Summary(UUID id,String storeId,String status,long version,String customerId,Instant updatedAt){
+            this(id,storeId,status,version,customerId,updatedAt,null,null);
+        }
+    }
+    /**
+     * Gio hien hanh duy nhat cua thu ngan tai Diem (6B-1-BE): uu tien
+     * FROZEN con han truoc ACTIVE/PREPARED, moi nhat trong cung muc
+     * uu tien. cart=null khi chua co gio nao dang mo; FE tao gio moi
+     * bang POST /api/v1/carts nhu cu, khong tu suy tu danh sach active.
+     */
+    public record CurrentCart(View cart) {}
     public record PreparedLine(UUID lineId,String productId,BigDecimal quantity,String snapshotId,String evaluationId,
                                long quantityRevision,String quoteJson,UUID configurationId,String unitCode,
                                LineCalculation calculation) {

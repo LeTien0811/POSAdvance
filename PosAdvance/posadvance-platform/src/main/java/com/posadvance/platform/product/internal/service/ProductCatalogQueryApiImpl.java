@@ -269,6 +269,31 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
         String categoryId = query.categoryId() == null || query.categoryId().isBlank()
                 ? null : query.categoryId().trim();
 
+        // 6B-1-BE: danh muc ngung loc TRUOC phan trang o tang query.
+        // Tap danh muc ACTIVE lay qua API module Category so huu
+        // (SYSTEM dung chung + rieng cua dung Chuoi), khong query
+        // trang thai category_schema tu Product. San pham gan danh
+        // muc ngoai tap ACTIVE bi loai ngay trong SQL count + trang
+        // nen totalElements khong dem thua, trang khong bi ngan.
+        List<String> activeCategoryIds = categoryQueryApi
+                .findActiveCatalogCategoriesForMerchant(merchant).stream()
+                .map(CategorySummaryView::categoryId).toList();
+        if (categoryId != null && !activeCategoryIds.contains(categoryId)) {
+            return new PageResult<>(List.of(), 0L, page, size);
+        }
+        String inactiveCategoryFilter = activeCategoryIds.isEmpty()
+                ? """
+                  AND NOT EXISTS (
+                        SELECT 1 FROM category_schema.merchant_categories_assignment a2
+                        WHERE a2.product_id = p.product_id)
+                  """
+                : """
+                  AND NOT EXISTS (
+                        SELECT 1 FROM category_schema.merchant_categories_assignment a2
+                        WHERE a2.product_id = p.product_id
+                          AND a2.category_id NOT IN (%s))
+                  """.formatted(uomQuery.placeholders(activeCategoryIds.size()));
+
         // Loc Merchant/ACTIVE/store setting/keyword/category TRUOC
         // phan trang trong SQL; keyword literal position() khong LIKE.
         String fromWhere = """
@@ -298,13 +323,14 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
                         SELECT 1 FROM category_schema.merchant_categories_assignment a
                         WHERE a.product_id = p.product_id
                           AND a.category_id = cast(? as varchar)))
-                """;
+                """ + inactiveCategoryFilter;
         List<Object> filterParams = new ArrayList<>(List.of(
                 merchant, store,
                 keyword == null ? "" : keyword, keyword == null ? "" : keyword,
                 keyword == null ? "" : keyword, keyword == null ? "" : keyword,
                 categoryId == null ? "" : categoryId,
                 categoryId == null ? "" : categoryId));
+        filterParams.addAll(activeCategoryIds);
         // cast(? as varchar) is null khong dung duoc voi param rong:
         // dung sentinel rong + dieu kien = '' thay null de PostgreSQL
         // suy duoc kieu tham so (bai hoc VAT legacy null DB_500).
@@ -331,6 +357,55 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
         }
         List<StoreSellableItem> items = buildStoreItems(merchant, store, rows);
         return new PageResult<>(items, total == null ? 0L : total, page, size);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PosCategoryView> listStorePosCategories(
+            String merchantId, String storeId) {
+        if (storeId == null || storeId.isBlank()) {
+            throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
+        }
+        String merchant = uomQuery.requireMerchantId(merchantId);
+        String store = storeId.trim();
+        List<CategorySummaryView> active = categoryQueryApi
+                .findActiveCatalogCategoriesForMerchant(merchant);
+        if (active.isEmpty()) {
+            return List.of();
+        }
+        List<String> activeIds = active.stream()
+                .map(CategorySummaryView::categoryId).toList();
+        // Dem san pham ban duoc tai Diem theo danh muc: cung dieu kien
+        // ACTIVE + selling_enabled + pos_visible nhu catalog POS, mot
+        // query gom nhom cho ca danh sach, khong N+1.
+        String sql = """
+                SELECT a.category_id, count(DISTINCT p.product_id) AS product_count
+                FROM product_schema.products p
+                JOIN product_schema.merchant_product_assignment mpa
+                  ON mpa.product_id = p.product_id AND mpa.merchant_id = ?
+                LEFT JOIN catalog_schema.store_product_selling_settings s
+                  ON s.merchant_id = mpa.merchant_id AND s.store_id = ?
+                 AND s.product_id = p.product_id
+                JOIN category_schema.merchant_categories_assignment a
+                  ON a.product_id = p.product_id
+                WHERE p.initial_product = false AND p.status = 'ACTIVE'
+                  AND coalesce(s.selling_enabled, true)
+                  AND coalesce(s.pos_visible, true)
+                  AND a.category_id IN (%s)
+                GROUP BY a.category_id
+                """.formatted(uomQuery.placeholders(activeIds.size()));
+        List<Object> params = new ArrayList<>(List.of(merchant, store));
+        params.addAll(activeIds);
+        Map<String, Long> counts = new HashMap<>();
+        for (Map<String, Object> row : jdbc.queryForList(sql, params.toArray())) {
+            counts.put(uomQuery.str(row, "category_id"),
+                    uomQuery.longVal(row, "product_count"));
+        }
+        return active.stream()
+                .filter(c -> counts.getOrDefault(c.categoryId(), 0L) > 0)
+                .map(c -> new PosCategoryView(c.categoryId(), c.code(), c.name(),
+                        c.sortOrder(), counts.get(c.categoryId())))
+                .toList();
     }
 
     @Override

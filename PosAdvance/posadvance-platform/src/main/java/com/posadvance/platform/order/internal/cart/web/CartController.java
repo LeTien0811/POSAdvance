@@ -36,6 +36,11 @@ class CartController {
         return carts.active(storeId, page, size);
     }
 
+    @GetMapping("/current")
+    public CurrentCart current(@RequestParam String storeId) {
+        return carts.current(storeId);
+    }
+
     @PostMapping("/{id}/items")
     public View add(@PathVariable UUID id, @Valid @RequestBody Add command) {
         return carts.add(id, command);

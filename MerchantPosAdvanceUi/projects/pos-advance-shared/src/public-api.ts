@@ -12,3 +12,4 @@ export * from './media/image-uploader.component';
 export * from './media/product-image-thumbnail';
 // Goi y ma danh muc + ma nganh mau dung chung hai portal.
 export * from './category/category-form-suggestions';
+export * from './http/machine-problem';

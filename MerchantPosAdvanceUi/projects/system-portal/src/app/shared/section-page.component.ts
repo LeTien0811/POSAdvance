@@ -2,7 +2,7 @@ import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import { Subscription } from 'rxjs';
-import { PortalStateComponent, toDisplayErrorMessage } from '@pos-advance/shared';
+import { describeMachineProblem, PortalStateComponent, toDisplayErrorMessage } from '@pos-advance/shared';
 import { MachineServiceNotConfiguredError, SystemApiService } from '../core/system-api.service';
 
 /**
@@ -532,7 +532,8 @@ export class SystemSectionPageComponent implements OnInit {
         this.updatePanel(index, {
           panel,
           state: blocked ? 'blocked' : status === 401 || status === 403 ? 'denied' : 'error',
-          errorMessage: blocked ? '' : toDisplayErrorMessage(error),
+          errorMessage: blocked ? '' : panel.loader === 'listPermissions'
+            ? toDisplayErrorMessage(error) : describeMachineProblem(error),
           rows: [],
         });
       },

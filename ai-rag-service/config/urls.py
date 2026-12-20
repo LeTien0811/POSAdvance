@@ -14,3 +14,9 @@ urlpatterns = [
     path("api/v1/", include("apps.conversation.urls")),
     path("api/v1/", include("apps.data_governance.urls")),
 ]
+
+# Lỗi phát sinh trước khi vào DRF (routing/middleware) cũng trả đúng envelope.
+handler400 = "apps.common.errors.machine_bad_request"
+handler403 = "apps.common.errors.machine_permission_denied"
+handler404 = "apps.common.errors.machine_page_not_found"
+handler500 = "apps.common.errors.machine_server_error"

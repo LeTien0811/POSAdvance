@@ -108,7 +108,7 @@ class HybridChat:
 
     def generate(self, prompt):
         result = self.post(self.ollama + "/api/chat", {
-            "model": self.model, "stream": False, "think": "low", "keep_alive": "60s",
+            "model": self.model, "stream": False, "keep_alive": "60s",
             "options": {"num_ctx": 1024, "num_predict": 192},
             "messages": [
                 {"role": "system", "content": "Trả lời bằng tiếng Việt. Đây là CHAT tổng quát, "

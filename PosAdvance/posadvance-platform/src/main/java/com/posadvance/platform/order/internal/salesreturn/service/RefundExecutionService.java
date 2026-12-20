@@ -254,7 +254,10 @@ public class RefundExecutionService {
             if (i.getDisposition() == com.posadvance.platform.order.internal.salesreturn.enums.ReturnDisposition.RESTOCK
                     && i.getReceivedQty() != null && i.getReceivedQty().signum() > 0
                     && i.getUnitCost() != null) {
-                cogs = cogs.add(i.getReceivedQty().multiply(i.getUnitCost())
+                BigDecimal receivedBaseQty = i.getReceivedBaseQty() != null
+                        ? i.getReceivedBaseQty() : i.getRequestedBaseQty();
+                cogs = cogs.add((receivedBaseQty == null ? BigDecimal.ZERO : receivedBaseQty)
+                        .multiply(i.getUnitCost())
                         .setScale(4, java.math.RoundingMode.HALF_UP));
             }
         }

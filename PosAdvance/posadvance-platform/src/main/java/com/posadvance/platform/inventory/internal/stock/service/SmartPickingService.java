@@ -190,6 +190,31 @@ public class SmartPickingService {
         return !lotRepository.findByStoreIdAndMerchantProductId(storeId, merchantProductId).isEmpty();
     }
 
+    /** Hoan lo co kiem scope Chuoi/Diem/san pham; thieu bang chung thi loi,
+     *  khong im lang bo qua (6A-5a). */
+    @Transactional
+    public void restoreLot(String merchantId, String storeId, String merchantProductId,
+                           String lotId, BigDecimal quantity) {
+        if (lotId == null || quantity == null || quantity.signum() <= 0) {
+            throw new BusinessException("RETURN_LOT_ALLOCATION_INVALID", HttpStatus.BAD_REQUEST);
+        }
+        StockLot lot = lotRepository.findById(lotId)
+                .orElseThrow(() -> new BusinessException("RETURN_LOT_NOT_FOUND", HttpStatus.CONFLICT));
+        if (!merchantId.equals(lot.getMerchantId()) || !storeId.equals(lot.getStoreId())
+                || !merchantProductId.equals(lot.getMerchantProductId())) {
+            throw new BusinessException("RETURN_LOT_SCOPE_MISMATCH", HttpStatus.FORBIDDEN);
+        }
+        LotBalance balance = lotBalanceRepository.findByLotIdWithLock(lotId)
+                .orElseThrow(() -> new BusinessException("RETURN_LOT_BALANCE_MISSING", HttpStatus.CONFLICT));
+        if (!merchantId.equals(balance.getMerchantId()) || !storeId.equals(balance.getStoreId())
+                || !merchantProductId.equals(balance.getMerchantProductId())) {
+            throw new BusinessException("RETURN_LOT_SCOPE_MISMATCH", HttpStatus.FORBIDDEN);
+        }
+        BigDecimal current = balance.getOnHandQty() != null ? balance.getOnHandQty() : BigDecimal.ZERO;
+        balance.setOnHandQty(current.add(quantity));
+        lotBalanceRepository.saveAndFlush(balance);
+    }
+
     @Transactional
     public void restoreLot(String lotId, BigDecimal quantity) {
         if (lotId == null || quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0) {

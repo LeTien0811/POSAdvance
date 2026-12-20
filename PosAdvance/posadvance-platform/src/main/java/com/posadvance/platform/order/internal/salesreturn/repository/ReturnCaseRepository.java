@@ -28,6 +28,9 @@ public interface ReturnCaseRepository extends JpaRepository<ReturnCase, UUID> {
 
     Optional<ReturnCase> findByReturnNo(String returnNo);
 
+    Optional<ReturnCase> findByMerchantIdAndStoreIdAndRequestedByAndClientRequestId(
+            String merchantId, String storeId, String requestedBy, String clientRequestId);
+
     Optional<ReturnCase> findByIdAndMerchantId(UUID id, String merchantId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

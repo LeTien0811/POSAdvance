@@ -20,6 +20,9 @@ public class CreateReturnCaseRequest {
 
     private String reason;
 
+    /** Ma yeu cau idempotent cua client; gui lai cung payload tra cung case. */
+    private String clientRequestId;
+
     private Boolean refundRequested;
 
     @NotEmpty(message = "Danh sách sản phẩm trả không được để trống")

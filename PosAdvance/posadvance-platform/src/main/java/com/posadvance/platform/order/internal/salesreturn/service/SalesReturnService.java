@@ -25,12 +25,14 @@ import com.posadvance.platform.order.internal.salesreturn.dto.response.ReturnCas
 import com.posadvance.platform.order.internal.salesreturn.dto.response.ReturnInspectionResponse;
 import com.posadvance.platform.order.internal.salesreturn.entity.ReturnCase;
 import com.posadvance.platform.order.internal.salesreturn.entity.ReturnCaseItem;
+import com.posadvance.platform.order.internal.salesreturn.entity.ReturnCaseItemLotAllocation;
 import com.posadvance.platform.order.internal.salesreturn.entity.ReturnInspection;
 import com.posadvance.platform.order.internal.salesreturn.enums.FaultAttribution;
 import com.posadvance.platform.order.internal.salesreturn.enums.ItemCondition;
 import com.posadvance.platform.order.internal.salesreturn.enums.RefundStatus;
 import com.posadvance.platform.order.internal.salesreturn.enums.ReturnDisposition;
 import com.posadvance.platform.order.internal.salesreturn.enums.ReturnStatus;
+import com.posadvance.platform.order.internal.salesreturn.repository.ReturnCaseItemLotAllocationRepository;
 import com.posadvance.platform.order.internal.salesreturn.repository.ReturnCaseItemRepository;
 import com.posadvance.platform.order.internal.salesreturn.repository.ReturnCaseRepository;
 import com.posadvance.platform.order.internal.salesreturn.repository.ReturnEvidenceRepository;
@@ -68,6 +70,8 @@ public class SalesReturnService {
     private final OrderItemRepository orderItemRepository;
     private final OrderLotAllocationRepository orderLotAllocationRepository;
     private final InventoryReservationApi inventoryReservationApi;
+    private final ReturnCaseItemLotAllocationRepository lotAllocationRepository;
+    private final com.posadvance.platform.order.internal.repository.OrderPaymentAllocationRepository paymentAllocationRepository;
 
     @Transactional
     public ReturnCaseResponse createReturnCase(CreateReturnCaseRequest request) {
@@ -80,16 +84,31 @@ public class SalesReturnService {
                 .orElseThrow(() -> ReturnAccessPolicy.denied());
 
         access.require(order.getMerchantId(), order.getStoreId(), order.getId().toString(), "ORDER_RETURN_REQUEST");
+        requireOwnOrManager(order, actor, request.getReason());
         if (request.getItems() == null || request.getItems().isEmpty())
             throw bad("RETURN_ITEMS_REQUIRED");
+        String clientRequestId = request.getClientRequestId() == null
+                || request.getClientRequestId().isBlank() ? null : request.getClientRequestId().trim();
+        if (clientRequestId != null && clientRequestId.length() > 128)
+            throw bad("RETURN_CLIENT_REQUEST_ID_INVALID");
+        String payloadHash = clientRequestId == null ? null : payloadHash(request);
+        if (clientRequestId != null) {
+            var existing = returnCaseRepository
+                    .findByMerchantIdAndStoreIdAndRequestedByAndClientRequestId(
+                            order.getMerchantId(), order.getStoreId(), actorId, clientRequestId);
+            if (existing.isPresent()) {
+                if (!payloadHash.equals(existing.get().getRequestPayloadHash()))
+                    throw conflict("RETURN_IDEMPOTENCY_CONFLICT");
+                return mapToResponse(existing.get());
+            }
+        }
         if (request.getEvidences() != null && !request.getEvidences().isEmpty())
             throw bad("USE_AUTHORIZED_EVIDENCE_UPLOAD_AFTER_CREATE");
         Set<UUID> uniqueLines = new HashSet<>();
 
         // BCR-03: đơn ghi nợ chưa thu đủ (AWAITING_PAYMENT + DEBT) cũng trả được;
         // quyết toán bằng giảm phải thu thay vì chi tiền mặt.
-        boolean debtOrder = order.getStatus() == OrderStatus.AWAITING_PAYMENT
-                && order.getPaymentMethod() != null && "DEBT".equals(order.getPaymentMethod().name());
+        boolean debtOrder = order.getStatus() == OrderStatus.AWAITING_PAYMENT && hasDebtPart(order);
         if (order.getStatus() != OrderStatus.PAID && order.getStatus() != OrderStatus.COMPLETED && !debtOrder) {
             throw new BusinessException(
                     "Chỉ có thể tạo yêu cầu trả hàng cho đơn hàng đã thanh toán (PAID). Trạng thái hiện tại: "
@@ -129,6 +148,25 @@ public class SalesReturnService {
                                 + orderItem.getProductName(),
                         HttpStatus.BAD_REQUEST);
             }
+            // 6A-5a: requestedQty la so don vi ban; ton/lo/COGS dung baseQty.
+            var unitSnapshot = ReturnQuantityPlanner.snapshot(
+                    orderItem.getSellingUnit(), orderItem.getSellingQuantity(),
+                    orderItem.getConversionFactor(), orderItem.getBaseUnit(),
+                    orderItem.getBaseQuantity(), orderItem.getQuantity());
+            BigDecimal requestedBaseQty = ReturnQuantityPlanner.baseQuantity(
+                    itemReq.getRequestedQty(), unitSnapshot.conversionRate());
+            var priorItems = returnCaseItemRepository.findByOrderItemId(orderItem.getId());
+            BigDecimal priorBaseQty = priorItems.stream()
+                    .map(i -> i.getRequestedBaseQty() != null ? i.getRequestedBaseQty()
+                            : ReturnQuantityPlanner.baseQuantity(i.getRequestedQty(),
+                                    unitSnapshot.conversionRate()))
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal originalBaseQty = orderItem.getBaseQuantity() != null
+                    ? orderItem.getBaseQuantity()
+                    : ReturnQuantityPlanner.baseQuantity(orderItem.getQuantity(),
+                            unitSnapshot.conversionRate());
+            if (priorBaseQty.add(requestedBaseQty).compareTo(originalBaseQty) > 0)
+                throw bad("RETURN_EXCEEDS_ORIGINAL_BASE_QUANTITY");
 
             BigDecimal lineDiscountPerUnit = BigDecimal.ZERO;
             if (orderItem.getAllocatedOrderDiscount() != null
@@ -141,21 +179,45 @@ public class SalesReturnService {
                     RoundingMode.HALF_UP);
             totalRequestedAmount = totalRequestedAmount.add(lineTotal);
 
-            String lotId = null;
-            BigDecimal unitCost = orderItem.getBaseCogs();
-            if (unitCost == null || unitCost.signum() < 0)
-                throw conflict("ORIGINAL_COST_EVIDENCE_MISSING");
-            var allocations = orderLotAllocationRepository.findByOrderItemId(orderItem.getId());
-            if (allocations.size() > 1)
-                throw conflict("MULTI_LOT_RETURN_REQUIRES_STOCK_RECEIPT_CONTRACT");
-            if (!allocations.isEmpty()) {
-                var original = allocations.get(0);
-                lotId = original.getLotId();
-                if (itemReq.getRequestedQty().compareTo(original.getAllocatedQty()) > 0)
-                    throw bad("RETURN_EXCEEDS_ORIGINAL_LOT_ALLOCATION");
+            // Thieu chung cu gia von khong chan tra hang: unitCost NULL +
+            // canh bao MISSING_COST_EVIDENCE, khong ep ve 0 (Owner 7.10).
+            boolean service = "SERVICE".equals(orderItem.getProductKind());
+            BigDecimal unitCost = service || orderItem.getBaseCogs() == null
+                    || orderItem.getBaseCogs().signum() < 0 ? null : orderItem.getBaseCogs();
+            String costEvidenceStatus = service ? "NOT_APPLICABLE"
+                    : unitCost == null ? "MISSING_COST_EVIDENCE" : "VERIFIED";
+            var allocations = orderLotAllocationRepository.findByOrderItemId(orderItem.getId()).stream()
+                    .sorted(Comparator
+                            .comparing(com.posadvance.platform.order.internal.entity.OrderLotAllocation::getCreatedAt,
+                                    Comparator.nullsLast(Comparator.naturalOrder()))
+                            .thenComparing(com.posadvance.platform.order.internal.entity.OrderLotAllocation::getAllocationId))
+                    .toList();
+            Map<String, BigDecimal> priorByLot = new HashMap<>();
+            if (!priorItems.isEmpty()) {
+                var priorIds = priorItems.stream().map(ReturnCaseItem::getId).toList();
+                var priorLotPlans = lotAllocationRepository
+                        .findByReturnCaseItemIdInOrderByLotIdAsc(priorIds);
+                Set<UUID> withLotPlan = new HashSet<>();
+                for (var priorLot : priorLotPlans) {
+                    priorByLot.merge(priorLot.getLotId(), priorLot.getBaseQuantity(), BigDecimal::add);
+                    withLotPlan.add(priorLot.getReturnCaseItem().getId());
+                }
+                // Dong cu chua co bang phan bo lo: lotId + requestedBaseQty
+                // (fallback requestedQty vi duong cu coi no la so co so).
+                for (var prior : priorItems) {
+                    if (prior.getLotId() != null && !withLotPlan.contains(prior.getId())) {
+                        priorByLot.merge(prior.getLotId(),
+                                prior.getRequestedBaseQty() != null
+                                        ? prior.getRequestedBaseQty() : prior.getRequestedQty(),
+                                BigDecimal::add);
+                    }
+                }
             }
-            if (itemReq.getLotId() != null && !itemReq.getLotId().equals(lotId))
-                throw bad("LOT_NOT_IN_ORIGINAL_SALE");
+            var lotPlans = ReturnQuantityPlanner.planLots(requestedBaseQty,
+                    allocations.stream().map(a -> new ReturnQuantityPlanner.LotPlan(
+                            a.getLotId(), a.getAllocatedQty(), a.getUnitCost())).toList(),
+                    priorByLot, itemReq.getLotId());
+            String lotId = lotPlans.size() == 1 ? lotPlans.get(0).lotId() : null;
 
             ReturnCaseItem caseItem = ReturnCaseItem.builder()
                     .id(UUID.randomUUID())
@@ -166,9 +228,20 @@ public class SalesReturnService {
                     .receivedQty(BigDecimal.ZERO)
                     .unitPrice(orderItem.getUnitPrice())
                     .unitCost(unitCost)
+                    .soldUnitCode(unitSnapshot.soldUnitCode())
+                    .conversionRate(unitSnapshot.conversionRate())
+                    .baseUnitCode(unitSnapshot.baseUnitCode())
+                    .requestedBaseQty(requestedBaseQty)
+                    .receivedBaseQty(BigDecimal.ZERO)
+                    .costEvidenceStatus(costEvidenceStatus)
                     .lineTotal(lineTotal)
                     .disposition(ReturnDisposition.PENDING)
                     .build();
+            caseItem.setLotAllocations(new ArrayList<>(lotPlans.stream().map(plan ->
+                    ReturnCaseItemLotAllocation.builder()
+                            .id(UUID.randomUUID()).returnCaseItem(caseItem)
+                            .lotId(plan.lotId()).baseQuantity(plan.baseQuantity())
+                            .unitCost(plan.unitCost()).build()).toList()));
 
             caseItems.add(caseItem);
         }
@@ -186,6 +259,8 @@ public class SalesReturnService {
                 .approvedRefundAmount(BigDecimal.ZERO)
                 .actualRefundedAmount(BigDecimal.ZERO)
                 .requestedBy(actorId)
+                .clientRequestId(clientRequestId)
+                .requestPayloadHash(payloadHash)
                 .reason(request.getReason())
                 .requestedAt(LocalDateTime.now())
                 .build();
@@ -228,25 +303,8 @@ public class SalesReturnService {
 
         ReturnDisposition disposition = request.getSuggestedDisposition();
 
-        // BCR-03 COGS theo sự kiện thực nhận: chỉ RESTOCK đã nhập kho thật mới
-        // hoàn giá vốn, idempotent theo case+item, cùng transaction inspect.
-        if (disposition == ReturnDisposition.RESTOCK && item.getUnitCost() != null
-                && item.getUnitCost().signum() > 0) {
-            if (salesPosting == null) {
-                throw conflict("RETURN_POSTING_UNAVAILABLE");
-            }
-
-            salesPosting.postSalesReturnCogsReversal(
-                    c.getMerchantId(),
-                    c.getStoreId(),
-                    c.getId().toString(),
-                    item.getId().toString(),
-                    c.getOrderId().toString(),
-                    item.getRequestedQty().multiply(item.getUnitCost())
-                            .setScale(4, RoundingMode.HALF_UP),
-                    actor.membershipId(),
-                    LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")));
-        }
+        // BCR-03: so bo chi la de xuat, chua thuc nhan vao kho nen chua
+        // ghi hoan COGS. Ghi nhan COGS o inspect cuoi khi RESTOCK posted.
         ReturnInspection inspection = inspection(item, actor.membershipId(), request.getCondition(),
                 request.getFaultType(), request.getNotes());
         item.setInspection(inspection);
@@ -272,7 +330,7 @@ public class SalesReturnService {
                 || !original.getStoreId().equals(c.getStoreId()))
             throw ReturnAccessPolicy.denied();
         boolean debtOriginal = original.getStatus() == OrderStatus.AWAITING_PAYMENT
-                && original.getPaymentMethod() != null && "DEBT".equals(original.getPaymentMethod().name());
+                && hasDebtPart(original);
         if (original.getStatus() != OrderStatus.PAID && original.getStatus() != OrderStatus.COMPLETED && !debtOriginal)
             throw conflict("ORIGINAL_ORDER_NOT_PAID");
         var actor = access.require(c.getMerchantId(), c.getStoreId(), caseId.toString(), "ORDER_RETURN_INSPECTION");
@@ -310,8 +368,6 @@ public class SalesReturnService {
         if (originalLines.isEmpty()
                 || originalLines.stream().anyMatch(l -> l.getQuantity() == null || l.getQuantity().signum() <= 0))
             throw conflict("ORIGINAL_ORDER_LINES_MISSING");
-        BigDecimal purchased = originalLines.stream().map(OrderItem::getQuantity).reduce(BigDecimal.ZERO,
-                BigDecimal::add);
         if (disposition == ReturnDisposition.RESTOCK) {
             ProductRestockPolicyApi.Decision decision;
             try {
@@ -327,21 +383,49 @@ public class SalesReturnService {
                     || decision.policyVersion() == null || decision.policyVersion().isBlank())
                 throw conflict("PRODUCT_RESTOCK_POLICY_UNVERIFIED");
             item.setRestockPolicyVersion(decision.policyVersion());
-            // Existing revertSale restores lot allocations even on a replay; do NOT use it
-            // for LOT returns
-            // until Stock-owned partial return-receipt and allocation finality are
-            // verified.
-            if (item.getLotId() != null)
-                throw conflict("LOT_RESTOCK_REQUIRES_VERIFIED_STOCK_RETURN_RECEIPT");
+            // 6A-5a: hoan kho theo baseQty + phan bo tung lo goc; revertSale
+            // idempotent theo case+item va chi hoan lo khi plan con hieu luc.
+            BigDecimal receivedBaseQty = receivedBaseQty(item);
+            var lotPlans = item.getLotAllocations() == null ? List.<ReturnCaseItemLotAllocation>of()
+                    : item.getLotAllocations();
+            if (item.getUnitCost() != null && item.getUnitCost().signum() > 0
+                    && salesPosting == null)
+                throw conflict("RETURN_POSTING_UNAVAILABLE");
             var result = inventoryReservationApi.revertSale(PosSaleRevertRequest.builder()
                     .orderId(c.getOrderId().toString()).merchantId(c.getMerchantId()).storeId(c.getStoreId())
                     .idempotencyKey("RETURN_RESTOCK_" + c.getId() + "_" + item.getId())
                     .items(List.of(PosSaleDeductItemRequest.builder().orderItemId(item.getOrderItemId().toString())
-                            .merchantProductId(item.getMerchantProductId()).quantity(item.getRequestedQty())
-                            .unitCost(item.getUnitCost()).build()))
+                            .merchantProductId(item.getMerchantProductId()).quantity(receivedBaseQty)
+                            .unitCost(item.getUnitCost())
+                            .unitCode(item.getSoldUnitCode())
+                            .transactionQuantity(item.getRequestedQty())
+                            .conversionRate(item.getConversionRate())
+                            .baseUnitCode(item.getBaseUnitCode())
+                            .build()))
+                    .lotAllocations(lotPlans.stream().map(plan ->
+                            com.posadvance.platform.inventory.api.dto.LotAllocationResultDto.builder()
+                                    .lotId(plan.getLotId())
+                                    .merchantProductId(item.getMerchantProductId())
+                                    .orderItemId(item.getOrderItemId().toString())
+                                    .allocatedQty(plan.getBaseQuantity())
+                                    .unitCost(plan.getUnitCost())
+                                    .build()).toList())
                     .build());
-            if (result == null || !List.of("SUCCESS", "BYPASS_UNTRACKED").contains(result.getStatus()))
+            if (result == null || !List.of("SUCCESS", "BYPASS_UNTRACKED", "IDEMPOTENT_SKIPPED")
+                    .contains(result.getStatus()))
                 throw conflict("STOCK_RETURN_NOT_CONFIRMED");
+            // COGS chi ghi khi hang RESTOCK thuc nhan; thieu chung cu thi
+            // giu NULL + canh bao tren item, khong ghi so 0 gia.
+            if ("SUCCESS".equals(result.getStatus())
+                    && item.getUnitCost() != null && item.getUnitCost().signum() > 0) {
+                salesPosting.postSalesReturnCogsReversal(
+                        c.getMerchantId(), c.getStoreId(), c.getId().toString(),
+                        item.getId().toString(), c.getOrderId().toString(),
+                        receivedBaseQty.multiply(item.getUnitCost())
+                                .setScale(4, RoundingMode.HALF_UP),
+                        actor.membershipId(),
+                        LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")));
+            }
         }
         ReturnInspection inspection = inspection(item, actor.membershipId(), request.getCondition(),
                 request.getFaultType(), request.getNotes());
@@ -353,14 +437,73 @@ public class SalesReturnService {
         item.setDispositionConfirmedAt(LocalDateTime.now());
         item.setDispositionNotes(request.getNotes());
         item.setReceivedQty(item.getRequestedQty());
+        item.setReceivedBaseQty(receivedBaseQty(item));
         returnCaseItemRepository.saveAndFlush(item);
-        BigDecimal received = returnCaseItemRepository.sumReceivedQtyByOrderId(original.getId());
-        if (received == null || received.signum() <= 0 || received.compareTo(purchased) > 0)
+        // Trang thai tra theo tung dong don vi ban, khong cong Lon voi Thung.
+        boolean anyReceived = false;
+        boolean allReceived = true;
+        for (var line : originalLines) {
+            BigDecimal lineReceived = returnCaseItemRepository
+                    .sumReceivedQtyByOrderItemId(line.getId());
+            if (lineReceived != null && lineReceived.signum() > 0) anyReceived = true;
+            if (lineReceived == null || lineReceived.compareTo(line.getQuantity()) < 0)
+                allReceived = false;
+            if (lineReceived != null && lineReceived.compareTo(line.getQuantity()) > 0)
+                throw conflict("RETURN_RECEIPT_QUANTITY_UNVERIFIED");
+        }
+        if (!anyReceived)
             throw conflict("RETURN_RECEIPT_QUANTITY_UNVERIFIED");
-        original.setReturnStatus(received.compareTo(purchased) == 0 ? "FULLY_RETURNED" : "PARTIALLY_RETURNED");
+        original.setReturnStatus(allReceived ? "FULLY_RETURNED" : "PARTIALLY_RETURNED");
         orderRepository.save(original); // payment lifecycle/status is intentionally unchanged
         ReturnWorkflow.refresh(c);
         return mapToResponse(returnCaseRepository.save(c));
+    }
+
+    private void requireOwnOrManager(Order order,
+                                     com.posadvance.platform.common.context.CurrentActorContext actor,
+                                     String reason) {
+        if (actor.keycloakUserId().equals(order.getCashierKeycloakUserId())) return;
+        // Quan ly xu ly don cua thu ngan khac: quyen store-wide + ly do + audit
+        // (requestedBy/reason tren case). Thu ngan khong co quyen nay bi chan.
+        access.requireAction(order.getMerchantId(), order.getStoreId(),
+                order.getStoreId(), "ORDER_READ_STORE", "STORE");
+        if (reason == null || reason.isBlank())
+            throw bad("RETURN_MANAGER_REASON_REQUIRED");
+    }
+
+    private boolean hasDebtPart(Order order) {
+        if (order.getPaymentMethod() != null && "DEBT".equals(order.getPaymentMethod().name()))
+            return true;
+        return paymentAllocationRepository.findByOrderIdOrderBySequenceNoAsc(order.getId())
+                .stream().anyMatch(a -> a.getPaymentMethod() != null
+                        && "DEBT".equals(a.getPaymentMethod().name()));
+    }
+
+    private BigDecimal receivedBaseQty(ReturnCaseItem item) {
+        if (item.getRequestedBaseQty() != null) return item.getRequestedBaseQty();
+        if (item.getConversionRate() != null)
+            return ReturnQuantityPlanner.baseQuantity(item.getRequestedQty(), item.getConversionRate());
+        return item.getRequestedQty();
+    }
+
+    private static String payloadHash(CreateReturnCaseRequest request) {
+        var items = request.getItems() == null ? List.<CreateReturnItemRequest>of()
+                : request.getItems().stream()
+                        .sorted(Comparator.comparing(i -> String.valueOf(i.getOrderItemId())))
+                        .toList();
+        String canonical = request.getOrderId() + "|" + request.getReason() + "|"
+                + Boolean.TRUE.equals(request.getRefundRequested()) + "|"
+                + items.stream().map(i -> i.getOrderItemId() + ":"
+                        + (i.getRequestedQty() == null ? "null"
+                                : i.getRequestedQty().stripTrailingZeros().toPlainString())
+                        + ":" + i.getLotId()).reduce("", (a, b) -> a + ";" + b);
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest
+                    .getInstance("SHA-256")
+                    .digest(canonical.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     private ReturnInspection inspection(ReturnCaseItem item, String actor, ItemCondition condition,
@@ -462,6 +605,17 @@ public class SalesReturnService {
                     .receivedQty(it.getReceivedQty())
                     .unitPrice(it.getUnitPrice())
                     .unitCost(it.getUnitCost())
+                    .soldUnitCode(it.getSoldUnitCode())
+                    .conversionRate(it.getConversionRate())
+                    .baseUnitCode(it.getBaseUnitCode())
+                    .requestedBaseQty(it.getRequestedBaseQty())
+                    .receivedBaseQty(it.getReceivedBaseQty())
+                    .costEvidenceStatus(it.getCostEvidenceStatus())
+                    .lotAllocations(it.getLotAllocations() == null ? List.of()
+                            : it.getLotAllocations().stream()
+                                    .map(a -> new ReturnCaseItemResponse.LotAllocation(
+                                            a.getLotId(), a.getBaseQuantity(), a.getUnitCost()))
+                                    .toList())
                     .lineTotal(it.getLineTotal())
                     .disposition(it.getDisposition().name())
                     .dispositionStatus(it.getDispositionStatus()).restockPolicyVersion(it.getRestockPolicyVersion())
@@ -487,6 +641,7 @@ public class SalesReturnService {
                         rc.getDebtAdjustedAmount() == null ? java.math.BigDecimal.ZERO : rc.getDebtAdjustedAmount())
                 .remainingRefundAmount(remainingRefund(rc))
                 .requestedBy(rc.getRequestedBy())
+                .clientRequestId(rc.getClientRequestId())
                 .approvedBy(rc.getApprovedBy()).approvalNotes(rc.getApprovalNotes()).rejectedAt(rc.getRejectedAt())
                 .disbursedBy(rc.getDisbursedBy()).disbursedAt(rc.getDisbursedAt())
                 .refundTransactionId(rc.getRefundTransactionId()).refundShiftId(rc.getRefundShiftId())

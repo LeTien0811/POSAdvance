@@ -29,6 +29,7 @@ public class ReturnCaseResponse {
     private BigDecimal debtAdjustedAmount;
     private BigDecimal remainingRefundAmount;
     private String requestedBy;
+    private String clientRequestId;
     private String approvedBy;
     private String approvalNotes;
     private LocalDateTime rejectedAt;

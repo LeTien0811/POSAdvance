@@ -20,6 +20,16 @@ public class ReturnCaseItemResponse {
     private BigDecimal receivedQty;
     private BigDecimal unitPrice;
     private BigDecimal unitCost;
+    private String soldUnitCode;
+    private BigDecimal conversionRate;
+    private String baseUnitCode;
+    private BigDecimal requestedBaseQty;
+    private BigDecimal receivedBaseQty;
+    private String costEvidenceStatus;
+    private java.util.List<LotAllocation> lotAllocations;
+
+    public record LotAllocation(String lotId, BigDecimal baseQuantity, BigDecimal unitCost) {
+    }
     private BigDecimal lineTotal;
     private String disposition;
     private String dispositionStatus;

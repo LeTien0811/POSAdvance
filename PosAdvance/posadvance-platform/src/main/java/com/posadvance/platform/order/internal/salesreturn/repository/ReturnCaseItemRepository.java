@@ -35,4 +35,7 @@ public interface ReturnCaseItemRepository extends JpaRepository<ReturnCaseItem, 
     @Query("SELECT COALESCE(SUM(i.receivedQty), 0) FROM ReturnCaseItem i WHERE i.returnCase.orderId = :orderId")
     BigDecimal sumReceivedQtyByOrderId(@Param("orderId") UUID orderId);
 
+    @Query("SELECT COALESCE(SUM(i.receivedQty), 0) FROM ReturnCaseItem i WHERE i.orderItemId = :orderItemId")
+    BigDecimal sumReceivedQtyByOrderItemId(@Param("orderItemId") UUID orderItemId);
+
 }

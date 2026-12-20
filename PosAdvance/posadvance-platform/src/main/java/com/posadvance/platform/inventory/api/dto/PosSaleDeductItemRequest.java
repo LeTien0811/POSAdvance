@@ -24,4 +24,10 @@ public class PosSaleDeductItemRequest {
     private BigDecimal quantity;
 
     private BigDecimal unitCost;
+
+    /** Snapshot don vi ban cua dong tra hang (6A-5a); quantity la so co so. */
+    private String unitCode;
+    private BigDecimal transactionQuantity;
+    private BigDecimal conversionRate;
+    private String baseUnitCode;
 }

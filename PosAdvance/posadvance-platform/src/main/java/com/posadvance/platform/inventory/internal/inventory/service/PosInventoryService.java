@@ -313,6 +313,42 @@ public class PosInventoryService {
         allOrderMovements = movementRepository.findBySourceTypeAndSourceId("POS_SALE", orderId);
         validateMovementScope(allOrderMovements, merchantId, storeId);
         var plan = SaleReversalLedger.plan(lockedSales, allOrderMovements, request);
+        // Phan bo lo phai khop tung dong plan; replay plan rong khong hoan lo lai.
+        var lotAllocations = request.getLotAllocations() == null
+                ? List.<com.posadvance.platform.inventory.api.dto.LotAllocationResultDto>of()
+                : request.getLotAllocations();
+        if (!plan.isEmpty() && !lotAllocations.isEmpty()) {
+            var seenLots = new java.util.HashSet<String>();
+            for (var alloc : lotAllocations) {
+                if (alloc.getLotId() == null || alloc.getAllocatedQty() == null
+                        || alloc.getAllocatedQty().signum() <= 0
+                        || !seenLots.add(alloc.getOrderItemId() + ":" + alloc.getLotId())) {
+                    throw new BusinessException("RETURN_LOT_ALLOCATION_INVALID", HttpStatus.BAD_REQUEST);
+                }
+            }
+            for (var entry : plan) {
+                var entryLots = lotAllocations.stream()
+                        .filter(a -> entry.sale().getSourceLineId() != null
+                                && entry.sale().getSourceLineId().equals(a.getOrderItemId())
+                                && entry.sale().getMerchantProductId().equals(a.getMerchantProductId()))
+                        .toList();
+                if (!entryLots.isEmpty()) {
+                    BigDecimal lotTotal = entryLots.stream()
+                            .map(com.posadvance.platform.inventory.api.dto.LotAllocationResultDto::getAllocatedQty)
+                            .reduce(BigDecimal.ZERO, BigDecimal::add);
+                    if (lotTotal.compareTo(entry.quantity()) != 0) {
+                        throw new BusinessException("RETURN_LOT_ALLOCATION_MISMATCH", HttpStatus.CONFLICT);
+                    }
+                }
+            }
+            boolean unmatched = lotAllocations.stream().anyMatch(a -> plan.stream().noneMatch(e ->
+                    e.sale().getSourceLineId() != null
+                            && e.sale().getSourceLineId().equals(a.getOrderItemId())
+                            && e.sale().getMerchantProductId().equals(a.getMerchantProductId())));
+            if (unmatched) {
+                throw new BusinessException("RETURN_LOT_ALLOCATION_MISMATCH", HttpStatus.CONFLICT);
+            }
+        }
         List<String> createdMovementIds = new ArrayList<>();
         for (var entry : plan) {
             var sale = entry.sale();
@@ -325,9 +361,22 @@ public class PosInventoryService {
                     entry.quantity(), sale.getUnitCost()) != 1) {
                 throw new IllegalStateException("Inventory return update did not affect exactly one balance");
             }
+            var requestItem = request.getItems() == null ? null : request.getItems().stream()
+                    .filter(i -> sale.getSourceLineId() != null
+                            && sale.getSourceLineId().equals(i.getOrderItemId()))
+                    .findFirst().orElse(null);
+            var entryLots = lotAllocations.stream()
+                    .filter(a -> sale.getSourceLineId() != null
+                            && sale.getSourceLineId().equals(a.getOrderItemId()))
+                    .toList();
             var saved = movementRepository.saveAndFlush(InventoryMovement.builder()
                     .merchantId(merchantId).storeId(storeId).merchantProductId(sale.getMerchantProductId())
                     .movementType(MovementType.SALE_RETURN).quantityDelta(entry.quantity())
+                    .unitCode(requestItem == null ? null : requestItem.getUnitCode())
+                    .transactionQuantity(requestItem == null ? null : requestItem.getTransactionQuantity())
+                    .conversionRate(requestItem == null ? null : requestItem.getConversionRate())
+                    .baseUnitCode(requestItem == null ? null : requestItem.getBaseUnitCode())
+                    .lotId(entryLots.size() == 1 ? entryLots.get(0).getLotId() : null)
                     .sourceType("POS_SALE").sourceId(orderId).sourceLineId(sale.getSourceLineId())
                     .unitCost(sale.getUnitCost()).reversalOfMovementId(sale.getId())
                     .configurationId(sale.getConfigurationId()).reservationId(sale.getReservationId())
@@ -337,10 +386,14 @@ public class PosInventoryService {
             createdMovementIds.add(saved.getId());
         }
 
-        // Restore LOT balances if any
-        if (smartPickingService != null && request.getLotAllocations() != null && !request.getLotAllocations().isEmpty()) {
-            for (var alloc : request.getLotAllocations()) {
-                smartPickingService.restoreLot(alloc.getLotId(), alloc.getAllocatedQty());
+        // Chi hoan lo khi plan thuc thi lan dau; replay khong cong ton lo lan hai.
+        if (!plan.isEmpty() && !lotAllocations.isEmpty()) {
+            if (smartPickingService == null) {
+                throw new IllegalStateException("RETURN_LOT_RESTORE_UNAVAILABLE");
+            }
+            for (var alloc : lotAllocations) {
+                smartPickingService.restoreLot(merchantId, storeId, alloc.getMerchantProductId(),
+                        alloc.getLotId(), alloc.getAllocatedQty());
             }
         }
 

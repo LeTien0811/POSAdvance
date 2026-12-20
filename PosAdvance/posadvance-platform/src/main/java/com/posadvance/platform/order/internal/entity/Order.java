@@ -98,6 +98,15 @@ public class Order implements Persistable<UUID> {
     @Column(name = "return_status", nullable = false)
     private String returnStatus = "NOT_RETURNED";
 
+    @Column(name = "cancelled_by_membership_id")
+    private String cancelledByMembershipId;
+
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
+
+    @Column(name = "cancellation_reason", columnDefinition = "TEXT")
+    private String cancellationReason;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

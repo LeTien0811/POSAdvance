@@ -772,13 +772,39 @@ public class OrderServiceImpl implements OrderService {
             operationalShifts.fence(merchantId, order.getStoreId());
         }
 
+        // 6A-5a: thu ngan chi huy don cua minh; don cua nguoi khac can
+        // bang chung quan ly (ORDER_READ_STORE / doc toan Chuoi) + ly do.
+        boolean ownOrder = keycloakUserId.equals(order.getCashierKeycloakUserId());
+        if (!ownOrder) {
+            boolean manager = allowsSelectedStoreRead("ORDER_READ_STORE", merchantId, order.getStoreId())
+                    || hasMerchantWideReadScope(merchantId);
+            if (!manager) {
+                throw new StoreAccessDeniedException("ORDER_CANCEL_MANAGER_REQUIRED");
+            }
+            if (request == null || request.getReason() == null || request.getReason().isBlank()) {
+                throw new com.posadvance.platform.common.exception.BusinessException(
+                        "ORDER_CANCEL_MANAGER_REASON_REQUIRED",
+                        org.springframework.http.HttpStatus.BAD_REQUEST);
+            }
+        }
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            // Retry huy don da huy: idempotent, khong bu tru/giai phong lai.
+            return mapToResponse(order);
+        }
+        if (order.getStatus() == OrderStatus.COMPLETED) {
+            // Owner dot 6: COMPLETED khong Void, di duong tra hang day du.
+            throw new com.posadvance.platform.common.exception.BusinessException(
+                    "ORDER_COMPLETED_REQUIRES_FULL_RETURN",
+                    org.springframework.http.HttpStatus.CONFLICT);
+        }
         if (order.getStatus().isTerminal()) {
             throw new OrderInvalidStateException(
                     "Không thể hủy đơn hàng đã ở trạng thái kết thúc: " + order.getStatus());
         }
         if (order.getStatus().isFinanciallyFinalized()) {
-            throw new OrderInvalidStateException(
-                    "Không thể trực tiếp hủy đơn hàng đã thanh toán (PAID). Vui lòng thực hiện hoàn tiền.");
+            throw new com.posadvance.platform.common.exception.BusinessException(
+                    "ORDER_PAID_REQUIRES_RETURN_REFUND",
+                    org.springframework.http.HttpStatus.CONFLICT);
         }
 
         boolean safe = false;
@@ -803,6 +829,10 @@ public class OrderServiceImpl implements OrderService {
         }else if("LEGACY_IMMEDIATE".equals(order.getInventoryFulfillmentMode())){
             compensateStock(order);order.setStatus(OrderStatus.CANCELLED);
         }else throw new OrderInvalidStateException("ORDER_FULFILLMENT_CLASSIFICATION_REQUIRED");
+        var cancelActor = actors == null ? null : actors.current();
+        order.setCancelledByMembershipId(cancelActor == null ? null : cancelActor.membershipId());
+        order.setCancelledAt(java.time.LocalDateTime.now());
+        order.setCancellationReason(request == null ? null : request.getReason());
         // Hoàn ngân sách promotion nguyên tử cùng transaction hủy; release idempotent.
         releasePromotionClaims(order);
         return mapToResponse(orderRepository.save(order));

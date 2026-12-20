@@ -101,6 +101,13 @@ public class ReturnCase implements Persistable<UUID> {
     @Column(name = "requested_by", nullable = false)
     private String requestedBy;
 
+    /** Idempotency tao case theo ma yeu cau cua client (6A-5a). */
+    @Column(name = "client_request_id", length = 128, updatable = false)
+    private String clientRequestId;
+
+    @Column(name = "request_payload_hash", length = 64, updatable = false)
+    private String requestPayloadHash;
+
     @Column(name = "approval_notes", columnDefinition = "TEXT")
     private String approvalNotes;
 

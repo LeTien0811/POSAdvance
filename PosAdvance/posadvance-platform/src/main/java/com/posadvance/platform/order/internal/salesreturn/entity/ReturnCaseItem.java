@@ -69,9 +69,28 @@ public class ReturnCaseItem implements Persistable<UUID> {
     @Column(name = "unit_price", nullable = false, precision = 19, scale = 4)
     private BigDecimal unitPrice;
 
-    @Column(name = "unit_cost", nullable = false, precision = 19, scale = 4)
-    @Builder.Default
-    private BigDecimal unitCost = BigDecimal.ZERO;
+    /** Gia von theo don vi co so; NULL = thieu chung cu, khong ep 0. */
+    @Column(name = "unit_cost", precision = 19, scale = 4)
+    private BigDecimal unitCost;
+
+    @Column(name = "sold_unit_code", length = 32, updatable = false)
+    private String soldUnitCode;
+
+    @Column(name = "conversion_rate", precision = 19, scale = 6, updatable = false)
+    private BigDecimal conversionRate;
+
+    @Column(name = "base_unit_code", length = 32, updatable = false)
+    private String baseUnitCode;
+
+    @Column(name = "requested_base_qty", precision = 19, scale = 4, updatable = false)
+    private BigDecimal requestedBaseQty;
+
+    @Column(name = "received_base_qty", precision = 19, scale = 4)
+    private BigDecimal receivedBaseQty;
+
+    /** VERIFIED / MISSING_COST_EVIDENCE / NOT_APPLICABLE (SERVICE). */
+    @Column(name = "cost_evidence_status", length = 32)
+    private String costEvidenceStatus;
 
     @Column(name = "line_total", nullable = false, precision = 19, scale = 4)
     private BigDecimal lineTotal;
@@ -103,4 +122,9 @@ public class ReturnCaseItem implements Persistable<UUID> {
 
     @OneToOne(mappedBy = "returnCaseItem", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private ReturnInspection inspection;
+
+    @OneToMany(mappedBy = "returnCaseItem", cascade = CascadeType.ALL, orphanRemoval = true,
+            fetch = FetchType.LAZY)
+    @Builder.Default
+    private java.util.List<ReturnCaseItemLotAllocation> lotAllocations = new java.util.ArrayList<>();
 }

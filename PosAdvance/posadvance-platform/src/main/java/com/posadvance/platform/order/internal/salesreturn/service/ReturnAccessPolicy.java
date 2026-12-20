@@ -28,12 +28,19 @@ public class ReturnAccessPolicy {
         } catch (RuntimeException ex) { throw denied(); }
     }
     public CurrentActorContext require(String merchant, String store, String id, String action) {
+        return requireAction(merchant, store, id, action,
+                FinancePermissions.REFUND_DISBURSEMENT.equals(action) ? "SALES_REFUND" : "SALES_RETURN");
+    }
+    /** Kiem quyen tuong minh theo resourceType (vd ORDER_READ_STORE/ORDERS
+     *  cho quan ly xu ly don cua thu ngan khac trong cung Diem). */
+    public CurrentActorContext requireAction(String merchant, String store, String id,
+                                             String action, String resourceType) {
         var a = actor();
         if (!a.merchantId().equals(merchant) || blank(store)
                 || (("STORE".equals(a.membershipScope()) || a.nativeStore()) && !store.equals(a.storeId()))) throw denied();
         try {
             verify(authorization.checkStoreAccess(a.keycloakUserId(), store), a);
-            verify(authorization.authorize(action, FinancePermissions.REFUND_DISBURSEMENT.equals(action) ? "SALES_REFUND" : "SALES_RETURN", id, merchant, store), a);
+            verify(authorization.authorize(action, resourceType, id, merchant, store), a);
             return a;
         } catch (BusinessException ex) {
             if ("OPERATIONAL_SHIFT_REQUIRED".equals(ex.getMessage())) throw ex;

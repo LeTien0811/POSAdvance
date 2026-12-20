@@ -631,6 +631,7 @@ class InventoryHoldService implements InventoryHoldApi {
             var unit=issue.unitCost();var costingMethod=method.name()+(issue.provisional()?"_PROVISIONAL":"");
             var m=new com.posadvance.platform.inventory.internal.inventory.entity.InventoryMovement();m.setMerchantId(h.getMerchantId());m.setStoreId(h.getStoreId());m.setMerchantProductId(line.productId());m.setMovementType(com.posadvance.platform.inventory.internal.inventory.enums.MovementType.SALE);
             m.setQuantityDelta(line.quantity().negate());m.setUnitCost(unit);m.setLineCogs(issue.lineCogs());m.setCostingMethod(costingMethod);m.setConfigurationId(line.configurationId());m.setReservationId(h.getId());
+            m.setUnitCode(line.unitCode());m.setTransactionQuantity(line.transactionQuantity()==null?null:line.transactionQuantity().negate());m.setConversionRate(line.conversionRate());m.setBaseUnitCode(line.baseUnitCode());m.setLotId(lineAllocations.size()==1?lineAllocations.getFirst().getLotId():null);
             m.setSourceType("POS_SALE");m.setSourceId(order.toString());m.setSourceLineId(line.sourceLineId().toString());m.setIdempotencyKey("RSV_SALE_"+h.getId()+"_"+line.sourceLineId());m.setOccurredAt(now);movements.save(m);b.setOnHandQty(b.getOnHandQty().subtract(line.quantity()));
         }em.flush();
     }

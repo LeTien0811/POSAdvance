@@ -7,6 +7,7 @@ import jakarta.validation.constraints.PositiveOrZero;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Getter
 @Setter
@@ -27,4 +28,14 @@ public class StockReceiptItemRequest {
     private BigDecimal unitCost;
 
     private String notes;
+
+    // Don vi giao dich (6A-6a): trong = don vi co so cua san pham.
+    // quantityReceived/unitCost tinh theo don vi nay; Backend quy doi baseQty.
+    private String unitCode;
+
+    // Thong tin lo (6A-6a): bat buoc lotCode voi hang BATCH/LOT_TRACKED,
+    // khong duoc khai voi hang TRACKED thuong.
+    private String lotCode;
+    private LocalDateTime manufacturedAt;
+    private LocalDateTime expiryAt;
 }

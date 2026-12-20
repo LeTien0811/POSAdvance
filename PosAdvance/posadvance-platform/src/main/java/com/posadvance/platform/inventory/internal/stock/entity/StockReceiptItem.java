@@ -57,5 +57,10 @@ public class StockReceiptItem {
     @Column(name = "conversion_rate", precision = 19, scale = 6, updatable = false) private BigDecimal conversionRate;
     @Column(name = "base_unit_code", length = 32, updatable = false) private String baseUnitCode;
     @Column(name = "base_quantity", precision = 19, scale = 4, updatable = false) private BigDecimal baseQuantity;
-    @Column(name = "lot_id", length = 255, updatable = false) private String lotId;
+    // lot_id ghi tai post (lo duoc tao/doi chieu khi ghi so) nen khong updatable=false.
+    @Column(name = "lot_id", length = 255) private String lotId;
+    // Thong tin lo khai tren phieu (V5_154, 6A-6a): bat buoc voi hang theo lo.
+    @Column(name = "lot_code", length = 64, updatable = false) private String lotCode;
+    @Column(name = "manufactured_at", updatable = false) private LocalDateTime manufacturedAt;
+    @Column(name = "expiry_at", updatable = false) private LocalDateTime expiryAt;
 }

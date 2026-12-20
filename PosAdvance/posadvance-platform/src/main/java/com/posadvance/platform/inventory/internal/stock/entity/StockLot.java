@@ -55,10 +55,10 @@ public class StockLot {
     @Column(name = "expiry_at", updatable = false)
     private LocalDateTime expiryAt;
 
-    @Column(name = "initial_qty", nullable = false, precision = 15, scale = 4, updatable = false)
+    @Column(name = "initial_qty", nullable = false, precision = 19, scale = 4, updatable = false)
     private BigDecimal initialQty;
 
-    @Column(name = "unit_cost", nullable = false, precision = 15, scale = 4, updatable = false)
+    @Column(name = "unit_cost", nullable = false, precision = 19, scale = 4, updatable = false)
     private BigDecimal unitCost;
 
     @Column(name = "status", nullable = false, length = 20)

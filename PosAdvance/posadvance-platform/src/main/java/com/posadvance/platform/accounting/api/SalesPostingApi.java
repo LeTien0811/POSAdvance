@@ -78,6 +78,23 @@ public interface SalesPostingApi {
         throw new UnsupportedOperationException("RETURN_POSTING_NOT_IMPLEMENTED");
     }
 
+    /**
+     * 6A-5b quyet toan hoan tien ket hop: phan tien mat va phan chuyen khoan
+     * phai ghi so tach kenh, khong ghi toan bo vao mot kenh. Mac dinh chi xu
+     * ly duoc mot kenh; ca hai kenh cung co tien can Accounting ghi de,
+     * chua ghi de thi fail-closed.
+     */
+    default void postSalesReturnSettlementSplit(String merchantId, String storeId, String returnCaseId,
+                      BigDecimal cashAmount, BigDecimal transferAmount, String actorId,
+                      LocalDate recognitionDate) {
+        boolean cash = cashAmount != null && cashAmount.signum() > 0;
+        boolean transfer = transferAmount != null && transferAmount.signum() > 0;
+        if (cash && transfer)
+            throw new UnsupportedOperationException("SPLIT_RETURN_SETTLEMENT_NOT_IMPLEMENTED");
+        if (cash) postSalesReturnSettlement(merchantId, storeId, returnCaseId, cashAmount, true, actorId, recognitionDate);
+        else if (transfer) postSalesReturnSettlement(merchantId, storeId, returnCaseId, transferAmount, false, actorId, recognitionDate);
+    }
+
     /** BCR-03 COGS theo sự kiện thực nhận RESTOCK (inspect), không chờ duyệt hoàn tiền:
      *  Dr tồn kho / Cr giá vốn, idempotent RETURN:{case}:COGS:{item}. */
     default void postSalesReturnCogsReversal(String merchantId, String storeId, String returnCaseId,

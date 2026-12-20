@@ -48,6 +48,7 @@ public class ReturnCaseResponse {
     private LocalDateTime requestedAt;
     private LocalDateTime approvedAt;
     private LocalDateTime completedAt;
+    private List<ReturnRefundAllocationResponse> refundAllocations;
     private List<ReturnCaseItemResponse> items;
     private List<ReturnEvidenceResponse> evidences;
 }

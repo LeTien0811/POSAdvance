@@ -255,6 +255,13 @@ public class CashShiftStore {
                 java.math.BigDecimal.class, payment);
     }
 
+    /** 6A-5b: tong tien mat da hoan cua mot don qua moi case (tran tong don). */
+    public java.math.BigDecimal refundedForOrder(String order, String merchant, String store) {
+        return jdbc.queryForObject(
+                "select coalesce(sum(amount),0) from finance_schema.cash_refund_transactions where order_id=? and merchant_id=? and store_id=?",
+                java.math.BigDecimal.class, order, merchant, store);
+    }
+
     public Optional<Refund> refund(UUID caseId, String merchant, String store) {
         return jdbc.query(
                 "select * from finance_schema.cash_refund_transactions where return_case_id=? and merchant_id=? and store_id=?",

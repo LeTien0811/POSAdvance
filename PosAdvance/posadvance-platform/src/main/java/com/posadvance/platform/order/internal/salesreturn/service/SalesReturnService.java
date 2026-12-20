@@ -22,6 +22,7 @@ import com.posadvance.platform.order.internal.salesreturn.dto.request.CreateRetu
 import com.posadvance.platform.order.internal.salesreturn.dto.request.InspectReturnItemRequest;
 import com.posadvance.platform.order.internal.salesreturn.dto.response.ReturnCaseItemResponse;
 import com.posadvance.platform.order.internal.salesreturn.dto.response.ReturnCaseResponse;
+import com.posadvance.platform.order.internal.salesreturn.dto.response.ReturnRefundAllocationResponse;
 import com.posadvance.platform.order.internal.salesreturn.dto.response.ReturnInspectionResponse;
 import com.posadvance.platform.order.internal.salesreturn.entity.ReturnCase;
 import com.posadvance.platform.order.internal.salesreturn.entity.ReturnCaseItem;
@@ -72,6 +73,15 @@ public class SalesReturnService {
     private final InventoryReservationApi inventoryReservationApi;
     private final ReturnCaseItemLotAllocationRepository lotAllocationRepository;
     private final com.posadvance.platform.order.internal.repository.OrderPaymentAllocationRepository paymentAllocationRepository;
+
+    // 6A-5b: setter injection de khong doi constructor hien huu/test dung tay.
+    private com.posadvance.platform.order.internal.salesreturn.repository.ReturnRefundAllocationRepository refundAllocationRepository;
+
+    @Autowired(required = false)
+    void refundAllocationContract(
+            com.posadvance.platform.order.internal.salesreturn.repository.ReturnRefundAllocationRepository refundAllocationRepository) {
+        this.refundAllocationRepository = refundAllocationRepository;
+    }
 
     @Transactional
     public ReturnCaseResponse createReturnCase(CreateReturnCaseRequest request) {
@@ -664,6 +674,9 @@ public class SalesReturnService {
                                 .fileSize(e.getFileSize()).contentType(e.getContentType()).fileHash(e.getFileHash())
                                 .uploadedBy(e.getUploadedBy()).uploadedAt(e.getUploadedAt()).build())
                         .toList())
+                .refundAllocations(refundAllocationRepository == null ? List.of()
+                        : refundAllocationRepository.findByReturnCaseIdOrderBySequenceNoAsc(rc.getId())
+                                .stream().map(ReturnRefundAllocationResponse::from).toList())
                 .items(itemResponses)
                 .build();
     }

@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { signal } from '@angular/core';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthorizationFacade } from '../../../../core/authorization/authorization.facade';
 import { StoreContextService } from '../../../../core/services/merchants/store-context.service';
@@ -307,11 +307,15 @@ describe('Màn bán hàng mới 6B-1b (nối giỏ)', () => {
 
   it('lệnh giỏ gặp 409 thì xả lệnh xếp sau và nạp lại giỏ', async () => {
     page.cart.set(cartView(5));
-    cartApi.add.mockReturnValueOnce(
-      throwError(() => ({ status: 409, error: { status: 'CART_LINE_UNIT_CONFLICT' } })),
-    );
+    // Lệnh đầu tiên phải đang chờ thật (HTTP bất đồng bộ) thì lệnh thứ hai
+    // mới nằm trong hàng đợi concatMap với epoch cũ và bị xả khi lỗi về.
+    const pendingAdd = new Subject<PosCartView>();
+    cartApi.add.mockReturnValueOnce(pendingAdd.asObservable());
     page.onUnitSelect({ item: ITEM, unit: ITEM.units[0] });
     page.onUnitSelect({ item: ITEM, unit: ITEM.units[1] });
+    pendingAdd.error({
+      status: 409, error: { status: 'CART_LINE_UNIT_CONFLICT' },
+    });
     await vi.waitFor(() => expect(cartApi.current).toHaveBeenCalled());
     // Lệnh thứ hai xếp sau điểm lỗi bị queueEpoch xả, không gọi add nữa.
     expect(cartApi.add).toHaveBeenCalledTimes(1);
@@ -320,11 +324,13 @@ describe('Màn bán hàng mới 6B-1b (nối giỏ)', () => {
   it('thêm giỏ bị chặn PROFILE_MISSING: banner + liên hệ quản lý khi không có quyền thuế, xả lệnh xếp sau, không nạp lại giỏ', async () => {
     await vi.waitFor(() => expect(page.items().length).toBe(1));
     const currentCallsBefore = cartApi.current.mock.calls.length;
-    cartApi.add.mockReturnValueOnce(
-      throwError(() => ({ status: 409, error: { status: 'PROFILE_MISSING' } })),
-    );
+    // Giữ lệnh đầu tiên đang chờ để lệnh thứ hai thật sự xếp hàng; lỗi
+    // đồng bộ sẽ làm lệnh thứ hai thành lệnh mới và xóa banner thuế.
+    const pendingAdd = new Subject<PosCartView>();
+    cartApi.add.mockReturnValueOnce(pendingAdd.asObservable());
     page.onUnitSelect({ item: ITEM, unit: ITEM.units[0] });
     page.onUnitSelect({ item: ITEM, unit: ITEM.units[1] });
+    pendingAdd.error({ status: 409, error: { status: 'PROFILE_MISSING' } });
     await vi.waitFor(() => expect(page.taxBlocked()).not.toBeNull());
     expect(page.taxBlocked()?.code).toBe('PROFILE_MISSING');
     expect(page.taxBlocked()?.message).toContain('chưa cấu hình thuế');

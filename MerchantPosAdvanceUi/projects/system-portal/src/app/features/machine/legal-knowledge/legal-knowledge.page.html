@@ -30,7 +30,7 @@
   [contentStyle]="{ maxHeight: '75vh', overflow: 'auto' }"
 >
   <form class="upload-form" [formGroup]="form" (ngSubmit)="submit()" [attr.aria-busy]="saving()">
-    <p class="upload-hint">Văn bản mới ở trạng thái Chờ duyệt và chưa được công bố.</p>
+    <p class="upload-hint">Hệ thống tách văn bản thành các đoạn để người duyệt đối chiếu. Chỉ tạo dữ liệu tìm kiếm sau khi duyệt; công bố là bước riêng.</p>
     <fieldset [disabled]="saving()">
       <label>Tiêu đề <span aria-hidden="true">*</span>
         <input formControlName="title" required maxlength="512" />

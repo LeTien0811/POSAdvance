@@ -80,7 +80,7 @@ export class LegalKnowledgePage {
       .subscribe({
         next: () => {
           this.opened.set(false);
-          this.notice.set('Đã nạp văn bản. Trạng thái: Chờ duyệt. Văn bản chưa được công bố.');
+          this.notice.set('Đã nạp văn bản. Trạng thái: Chờ duyệt các đoạn đã tách. Văn bản chưa được công bố.');
           this.section()?.reloadAll();
         },
         error: (error: unknown) => this.error.set(describeLegalUploadError(error)),

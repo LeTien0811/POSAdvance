@@ -9,3 +9,9 @@
 .hint { color: var(--text-muted, var(--color-text-secondary)); }
 .review-error { color: var(--color-error, #a12622); }
 .review-details pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 15rem; overflow-y: auto; }
+
+.review-chunks, .review-chunk { display: grid; gap: .5rem; }
+.review-chunk { padding: .65rem; border: 1px solid var(--color-border-subtle); border-radius: .4rem; }
+.review-chunk h5 { margin: 0; }
+.review-chunk pre { max-height: none; margin: 0; }
+.legal-review label.review-ack { display: flex; gap: .45rem; align-items: baseline; margin-block: .6rem; }

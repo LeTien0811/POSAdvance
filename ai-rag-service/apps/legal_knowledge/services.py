@@ -21,6 +21,7 @@ from .models import (KnowledgeUnit, LegalChunk, LegalDocument,
                      LegalDocumentRevision, LegalIndexRelease,
                      LegalIndexReleaseChunk, LegalRelation, LegalReview,
                      LegalSection)
+from .corpus_review import review_embedding_status, revision_chunk_digest
 from .parser import chunk_section_verbatim, parse_legal_structure
 
 
@@ -171,7 +172,7 @@ def create_legal_revision(actor_subject: str, document_id, raw: bytes,
 
 @transaction.atomic
 def review_legal_revision(actor_subject: str, document_id, revision_id,
-                          decision: str, note: str) -> LegalReview:
+                          decision: str, note: str, *, expected_chunk_digest=None) -> LegalReview:
     """Duyệt publish/reject/retract revision (MCS-08, KR-02 kiểm duyệt người).
 
     PUBLISH chỉ công bố nội dung; index ACTIVE là bước MCS-32 riêng, nên
@@ -196,9 +197,21 @@ def review_legal_revision(actor_subject: str, document_id, revision_id,
     if decision not in expected or revision.review_status != expected[decision]:
         raise conflict("INVALID_REVIEW_STATE",
                        "Revision không ở trạng thái duyệt được cho quyết định này.")
+    digest = ""
+    if decision == "APPROVE":
+        current_digest = revision_chunk_digest(revision)
+        if not expected_chunk_digest or not current_digest:
+            raise MachineServiceError(
+                "CHUNK_REVIEW_REQUIRED", "Hãy xem các đoạn gốc và xác nhận đúng phiên bản trước khi duyệt.",
+                http_status=422)
+        if expected_chunk_digest != current_digest:
+            raise conflict("CHUNK_REVIEW_CHANGED", "Tập đoạn gốc đã thay đổi. Hãy tải lại và đọc lại trước khi duyệt.")
+        digest = current_digest
+    elif decision == "PUBLISH" and review_embedding_status(revision) != "READY":
+        raise conflict("LEGAL_EMBEDDINGS_PENDING", "Chỉ công bố sau khi tập đoạn đã duyệt được tạo vector đầy đủ.")
     review = LegalReview.objects.create(
         revision=revision, reviewer_subject=actor_subject,
-        decision=decision, note=note or "")
+        decision=decision, note=note or "", chunk_digest=digest)
     if decision == "APPROVE":
         revision.review_status = LegalDocumentRevision.ReviewStatus.APPROVED
     elif decision == "PUBLISH":
@@ -211,7 +224,8 @@ def review_legal_revision(actor_subject: str, document_id, revision_id,
     revision.save(update_fields=["review_status", "published_at", "updated_at"])
     record_audit("legal_document.reviewed", actor_subject=actor_subject,
                  resource_type="legal_document", resource_id=document_id,
-                 detail={"decision": decision, "revisionId": str(revision.id)})
+                 detail={"decision": decision, "revisionId": str(revision.id),
+                         **({"chunkDigest": digest} if digest else {})})
     return review
 
 

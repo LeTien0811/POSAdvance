@@ -214,8 +214,9 @@ class LegalReview(UuidModel):
     revision = models.ForeignKey(LegalDocumentRevision, on_delete=models.PROTECT,
                                  related_name="reviews")
     reviewer_subject = models.CharField(max_length=256)
-    decision = models.CharField(max_length=16)  # PUBLISH | REJECT | RETRACT
+    decision = models.CharField(max_length=16)  # APPROVE | PUBLISH | REJECT | RETRACT
     note = models.TextField(blank=True)
+    chunk_digest = models.CharField(max_length=64, blank=True, default="")
 
 
 class LegalIndexRelease(UuidModel):

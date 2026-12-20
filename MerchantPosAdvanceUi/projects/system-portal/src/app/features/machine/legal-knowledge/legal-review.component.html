@@ -61,9 +61,55 @@
           @if (revision.isCurrentActorCreator) {
             <p class="hint">Người nạp không thể tự duyệt hoặc công bố bản của mình.</p>
           }
+          @if (canReview()) {
+            <section class="review-chunks" aria-label="Các đoạn văn cần đối chiếu" [attr.aria-busy]="chunksLoading()">
+              <div class="review-actions">
+                <h4>Các đoạn văn cần đối chiếu</h4>
+                <button type="button" class="btn-sm btn-secondary" (click)="reloadChunks()"
+                  [disabled]="chunksLoading() || saving()">Tải lại các đoạn</button>
+              </div>
+              @if (chunksLoading()) { <p role="status">Đang tải các đoạn văn…</p> }
+              @if (chunksError()) { <p class="review-error" role="alert">{{ chunksError() }}</p> }
+              @if (chunks(); as page) {
+                @switch (page.embeddingStatus) {
+                  @case ('NOT_APPROVED') {
+                    @if (revision.reviewStatus === 'APPROVED' || revision.reviewStatus === 'PUBLISHED') {
+                      <p class="hint">Không có xác nhận duyệt khớp bộ đoạn hiện tại. Không thể công bố bộ đoạn này.</p>
+                    } @else if (page.items.length) {
+                      <p class="hint">1/3 · Đã tách đoạn. Chưa tạo vector vì nội dung chưa được duyệt.</p>
+                    }
+                  }
+                  @case ('PENDING') { <p class="hint">2/3 · Đã duyệt nội dung. Đang chờ đủ vector; chưa thể công bố.</p> }
+                  @case ('READY') {
+                    @if (revision.reviewStatus === 'PUBLISHED') { <p class="hint">3/3 · Đã công bố. Tra cứu chỉ dùng khi tài liệu thuộc chỉ mục đang hoạt động.</p> }
+                    @else { <p class="hint">3/3 · Đã có đủ vector. Tài liệu chỉ được công bố khi có xác nhận riêng.</p> }
+                  }
+                }
+                <p>{{ page.pagination.total ?? page.items.length }} đoạn văn</p>
+                @if (sourceUrl(page.sourceUrl); as url) {
+                  <a [href]="url" target="_blank" rel="noopener noreferrer">Đối chiếu nguồn văn bản</a>
+                }
+                @for (chunk of page.items; track chunk.chunkId) {
+                  <article class="review-chunk">
+                    <h5>Đoạn {{ page.pagination.offset + $index + 1 }}{{ chunk.citationLabel ? ' · ' + chunk.citationLabel : '' }}</h5>
+                    <p class="hint">Ký tự {{ chunk.charStart }}–{{ chunk.charEnd }}@if (chunk.pageNumber !== null) { · Trang {{ chunk.pageNumber }} }</p>
+                    <pre>{{ chunk.text }}</pre>
+                  </article>
+                } @empty { <p>Chưa có đoạn văn để đối chiếu.</p> }
+                <nav class="review-actions" aria-label="Trang đoạn văn">
+                  <button type="button" class="btn-sm btn-secondary"
+                    [disabled]="chunksLoading() || saving() || page.pagination.offset === 0"
+                    (click)="loadChunks(page.pagination.offset - page.pagination.limit)">Trang trước</button>
+                  <button type="button" class="btn-sm btn-secondary"
+                    [disabled]="chunksLoading() || saving() || !page.pagination.hasNext"
+                    (click)="loadChunks(page.pagination.offset + page.pagination.limit)">Trang sau</button>
+                </nav>
+              }
+            </section>
+          }
           <div class="review-actions">
             @for (decision of decisions(revision); track decision) {
-              <button class="btn-sm btn-secondary" type="button" (click)="ask(decision)" [disabled]="saving()">
+              <button class="btn-sm btn-secondary" type="button" (click)="ask(decision)" [disabled]="saving() || (decision === 'PUBLISH' && !canSubmitDecision(decision))">
                 {{ decisionLabels[decision] }}
               </button>
             }
@@ -71,12 +117,22 @@
           @if (pending(); as decision) {
             <form (ngSubmit)="confirm()">
               <p><strong>Xác nhận: {{ decisionLabels[decision] }}</strong> cho phiên bản {{ revision.revisionNo }}.</p>
+              @if (decision === 'APPROVE') {
+                @if (!allChunksViewed()) {
+                  <p class="hint">Mở tất cả các trang đoạn văn trước khi xác nhận.</p>
+                }
+                <label class="review-ack">
+                  <input type="checkbox" name="chunks-acknowledged" [ngModel]="acknowledged()"
+                    (ngModelChange)="acknowledged.set($event)" [disabled]="saving() || !allChunksViewed() || chunksLoading()">
+                  Tôi đã đọc và đối chiếu toàn bộ các đoạn của phiên bản này.
+                </label>
+              }
               <label>Ghi chú
                 <textarea name="review-note" [(ngModel)]="note" [disabled]="saving()" rows="2"></textarea>
               </label>
               <div class="review-actions">
                 <button class="btn-sm btn-secondary" type="button" (click)="pending.set(null)" [disabled]="saving()">Quay lại</button>
-                <button class="btn-sm btn-primary" type="submit" [disabled]="saving()">
+                <button class="btn-sm btn-primary" type="submit" [disabled]="saving() || !canSubmitDecision(decision)">
                   {{ saving() ? 'Đang lưu…' : 'Xác nhận ' + decisionLabels[decision].toLowerCase() }}
                 </button>
               </div>

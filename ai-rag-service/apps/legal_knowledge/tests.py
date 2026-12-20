@@ -9,6 +9,7 @@ from apps.common.authentication import KeycloakPrincipal
 from apps.common.authorization import VerifiedContext
 from apps.common.errors import MachineServiceError
 from apps.legal_knowledge import views
+from apps.legal_knowledge.corpus_review import revision_chunk_digest
 from apps.legal_knowledge.models import (LegalChunk, LegalDocument,
                                          LegalDocumentRevision,
                                          LegalIndexRelease)
@@ -46,7 +47,8 @@ def _published_document(merchant_id="", effective_from=date(2026, 1, 1),
         SAMPLE.encode(), "text/plain", "luat.txt",
         effective_from, effective_to, merchant_id=merchant_id)
     review_legal_revision("reviewer", revision.document_id, revision.id,
-                          "APPROVE", "")
+                          "APPROVE", "", expected_chunk_digest=revision_chunk_digest(revision))
+    _embed_all(revision)
     review_legal_revision("publisher", revision.document_id, revision.id,
                           "PUBLISH", "")
     revision.refresh_from_db()
@@ -114,12 +116,13 @@ class PublishedGateTests(TestCase):
             "creator", "Luật thuế", "LAW", "", "03/2026", "",
             SAMPLE.encode(), "text/plain", "luat.txt",
             date(2026, 1, 1), None)
-        _embed_all(revision)
-        # Chưa publish: build index không lấy chunk nào.
+        # Trước khi duyệt chưa có vector và không xuất hiện trong index.
         release = build_index_release("builder", "bge-m3")
         self.assertEqual(release.chunk_count, 0)
         review_legal_revision("reviewer", revision.document_id,
-                              revision.id, "APPROVE", "")
+                              revision.id, "APPROVE", "",
+                              expected_chunk_digest=revision_chunk_digest(revision))
+        _embed_all(revision)
         release = build_index_release("builder", "bge-m3")
         self.assertEqual(release.chunk_count, 0)  # APPROVED vẫn chưa publish.
 

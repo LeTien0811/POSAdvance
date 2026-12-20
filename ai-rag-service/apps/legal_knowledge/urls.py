@@ -6,7 +6,7 @@ from .views import (IndexReleaseActivateView, IndexReleaseDetailView,
                     KnowledgeUnitListView, KnowledgeUnitReviewView,
                     LegalDocumentDetailView, LegalDocumentListView,
                     LegalRelationReviewView, LegalRelationView,
-                    LegalRevisionDetailView, LegalRevisionListView,
+                    LegalRevisionChunkListView, LegalRevisionDetailView, LegalRevisionListView,
                     LegalRevisionReviewView, LegalSearchView, PublicLegalSearchView)
 
 urlpatterns = [
@@ -16,6 +16,8 @@ urlpatterns = [
          LegalRevisionListView.as_view()),
     path("legal-documents/<uuid:document_id>/revisions/<uuid:revision_id>",
          LegalRevisionDetailView.as_view()),
+    path("legal-documents/<uuid:document_id>/revisions/<uuid:revision_id>/chunks",
+         LegalRevisionChunkListView.as_view()),
     path("legal-documents/<uuid:document_id>/revisions/<uuid:revision_id>/reviews",
          LegalRevisionReviewView.as_view()),
     path("legal-documents/<uuid:document_id>/relations",

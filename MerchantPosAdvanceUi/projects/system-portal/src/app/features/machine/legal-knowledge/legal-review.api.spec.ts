@@ -37,10 +37,23 @@ describe('LegalReviewApi', () => {
     req.flush({ data: { items: [], pagination: { limit: 15, offset: 15, hasNext: false } } });
   });
 
+  it('fetches a same-origin page of exact review chunks with the System session', () => {
+    api.chunks('document-1', 'revision-1', 15).subscribe();
+    const req = http.expectOne(request =>
+      request.url === '/api/v1/legal-documents/document-1/revisions/revision-1/chunks');
+    expect(req.request.method).toBe('GET');
+    expect(req.request.params.get('offset')).toBe('15');
+    expect(req.request.params.get('limit')).toBe('15');
+    expect(req.request.withCredentials).toBe(true);
+    expect(req.request.headers.get('X-Membership-Domain')).toBe('SYSTEM');
+    req.flush({ data: { items: [], pagination: { total: 15, offset: 15, limit: 15, hasNext: false },
+      chunkDigest: 'a'.repeat(64), embeddingStatus: 'PENDING', sourceUrl: '' } });
+  });
+
   it('sends only one requested review decision, with no automatic publish', () => {
-    api.decide('document-1', 'revision-1', 'APPROVE', ' checked ').subscribe();
+    api.decide('document-1', 'revision-1', 'APPROVE', ' checked ', 'a'.repeat(64)).subscribe();
     const req = http.expectOne({ method: 'POST', url: '/api/v1/legal-documents/document-1/revisions/revision-1/reviews' });
-    expect(req.request.body).toEqual({ decision: 'APPROVE', note: 'checked' });
+    expect(req.request.body).toEqual({ decision: 'APPROVE', note: 'checked', expectedChunkDigest: 'a'.repeat(64) });
     req.flush({ data: { ...revision, reviewStatus: 'APPROVED' } });
   });
 

@@ -7,7 +7,7 @@ export type LegalDecision = 'APPROVE' | 'REJECT' | 'PUBLISH';
 export type LegalReviewFilter = 'PENDING_REVIEW' | 'APPROVED' | 'ALL';
 export interface ListPage<T> {
   readonly items: readonly T[];
-  readonly pagination: { readonly offset: number; readonly limit: number; readonly hasNext: boolean };
+  readonly pagination: { readonly offset: number; readonly limit: number; readonly hasNext: boolean; readonly total?: number };
 }
 export interface LegalDocRow {
   readonly documentId: string;
@@ -33,6 +33,21 @@ export interface LegalRevisionDetail extends LegalRevision {
     readonly citationLabel: string;
     readonly heading: string;
   }[];
+}
+
+export interface LegalReviewChunk {
+  readonly chunkId: string;
+  readonly ordinal: number;
+  readonly text: string;
+  readonly charStart: number;
+  readonly charEnd: number;
+  readonly citationLabel: string;
+  readonly pageNumber: number | null;
+}
+export interface LegalChunkPage extends ListPage<LegalReviewChunk> {
+  readonly chunkDigest: string | null;
+  readonly embeddingStatus: 'NOT_APPROVED' | 'PENDING' | 'READY';
+  readonly sourceUrl: string;
 }
 
 interface Envelope<T> { readonly data: T; }
@@ -77,11 +92,22 @@ export class LegalReviewApi {
       reviewPreview ? new HttpParams().set('preview', 'review') : undefined);
   }
 
-  decide(docId: string, revisionId: string, decision: LegalDecision, note: string): Observable<LegalRevision> {
+  chunks(docId: string, revisionId: string, offset = 0): Observable<LegalChunkPage> {
+    return this.get(`${this.revisionPath(docId)}/${encodeURIComponent(revisionId)}/chunks`,
+      new HttpParams().set('offset', offset).set('limit', 15));
+  }
+
+  decide(docId: string, revisionId: string, decision: LegalDecision, note: string, expectedChunkDigest?: string): Observable<LegalRevision> {
     if (!this.enabled) return this.unavailable();
+    if (decision === 'APPROVE' && !/^[0-9a-f]{64}$/.test(expectedChunkDigest ?? '')) {
+      return throwError(() => new Error('Cần xác nhận đúng bộ đoạn văn đã đọc.'));
+    }
+    const body = decision === 'APPROVE'
+      ? { decision, note: note.trim(), expectedChunkDigest }
+      : { decision, note: note.trim() };
     return this.http.post<Envelope<LegalRevision>>(
       `${this.revisionPath(docId)}/${encodeURIComponent(revisionId)}/reviews`,
-      { decision, note: note.trim() },
+      body,
     ).pipe(map(response => response.data));
   }
 

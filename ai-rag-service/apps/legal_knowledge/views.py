@@ -22,6 +22,7 @@ from apps.common.errors import MachineServiceError, not_found
 from apps.common.responses import (data_response, paginate_queryset,
                                    parse_limit)
 
+from .corpus_review import review_embedding_status, revision_chunk_digest
 from .models import (KnowledgeUnit, LegalDocument, LegalDocumentRevision,
                      LegalIndexRelease, LegalRelation)
 from .services import (activate_index_release, build_index_release,
@@ -37,6 +38,7 @@ class ReviewLegalRevisionRequestDTO(serializers.Serializer):
     decision = serializers.ChoiceField(
         choices=["APPROVE", "PUBLISH", "REJECT", "RETRACT"])
     note = serializers.CharField(required=False, allow_blank=True, default="")
+    expectedChunkDigest = serializers.RegexField(r"^[a-f0-9]{64}$", required=False, max_length=64)
 
 
 class CreateRelationRequestDTO(serializers.Serializer):
@@ -359,6 +361,36 @@ class LegalRevisionDetailView(APIView):
         return data_response(payload)
 
 
+class LegalRevisionChunkListView(APIView):
+    """Đọc đoạn nguyên văn đã chuẩn bị; không tạo embedding từ endpoint đọc."""
+
+    def get(self, request, document_id, revision_id):
+        context = require_permission(request, "machine.legal.search", "legal_document", str(document_id))
+        if not context.is_system_actor:
+            raise not_found("Không tìm thấy revision văn bản.")
+        _get_visible_document(context, document_id)
+        revision = LegalDocumentRevision.objects.filter(id=revision_id, document_id=document_id).first()
+        if revision is None:
+            raise not_found("Không tìm thấy revision văn bản.")
+        if revision.created_by_subject != context.subject:
+            reviewer = require_permission(request, "machine.legal.approve", "legal_document", str(document_id))
+            if not reviewer.is_system_actor or reviewer.subject != context.subject:
+                raise MachineServiceError("FORBIDDEN", "Không có quyền xem các đoạn để duyệt.", http_status=403)
+
+        digest = revision_chunk_digest(revision)
+        payload = _paginate(
+            request, revision.chunks.select_related("section").order_by("ordinal", "id"),
+            lambda chunk: {
+                "chunkId": str(chunk.id), "ordinal": chunk.ordinal,
+                "text": chunk.verbatim_text, "charStart": chunk.char_start, "charEnd": chunk.char_end,
+                "citationLabel": chunk.section.citation_label if chunk.section else "",
+                "pageNumber": chunk.section.page_number if chunk.section else None,
+            })
+        payload.update(chunkDigest=digest, embeddingStatus=review_embedding_status(revision, digest),
+                       sourceUrl=revision.source_url, sourceSha256=revision.source_sha256)
+        return data_response(payload)
+
+
 class LegalRevisionReviewView(APIView):
     """POST .../revisions/{revisionId}/reviews (MCS-08, APPROVE != PUBLISH)."""
 
@@ -371,7 +403,8 @@ class LegalRevisionReviewView(APIView):
         review = review_legal_revision(
             context.subject, document_id, revision_id,
             serializer.validated_data["decision"],
-            serializer.validated_data["note"])
+            serializer.validated_data["note"],
+            expected_chunk_digest=serializer.validated_data.get("expectedChunkDigest"))
         payload = _revision_payload(review.revision)
         payload["reviewId"] = str(review.id)
         payload["status"] = review.revision.review_status

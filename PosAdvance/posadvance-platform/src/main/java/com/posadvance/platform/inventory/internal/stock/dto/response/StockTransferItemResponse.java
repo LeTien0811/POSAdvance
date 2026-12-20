@@ -4,6 +4,7 @@ import lombok.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Getter
 @Setter
@@ -18,6 +19,14 @@ public class StockTransferItemResponse {
     private String sku;
     private String unitCode;
     private BigDecimal quantity;
+    private BigDecimal conversionRate;
+    private String baseUnitCode;
+    private BigDecimal baseQuantity;
+    private String lotId;
+    private String lotCode;
+    private BigDecimal receivedBaseQuantity;
+    private BigDecimal inTransitBaseQuantity;
+    private List<StockTransferLotAllocationResponse> lotAllocations;
     private String notes;
     private LocalDateTime createdAt;
 }

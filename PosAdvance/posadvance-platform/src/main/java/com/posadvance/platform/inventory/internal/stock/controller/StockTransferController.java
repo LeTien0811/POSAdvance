@@ -3,6 +3,7 @@ package com.posadvance.platform.inventory.internal.stock.controller;
 import com.posadvance.platform.inventory.internal.inventory.service.InventoryPageable;
 
 import com.posadvance.platform.common.dto.ApiResponse;
+import com.posadvance.platform.inventory.internal.stock.dto.request.StockTransferReceiveRequest;
 import com.posadvance.platform.inventory.internal.stock.dto.request.StockTransferRequest;
 import com.posadvance.platform.inventory.internal.stock.dto.response.StockTransferResponse;
 import com.posadvance.platform.inventory.internal.stock.service.StockTransferService;
@@ -36,8 +37,10 @@ public class StockTransferController {
     }
 
     @PostMapping("/{id}/receive")
-    public ResponseEntity<ApiResponse<StockTransferResponse>> receiveTransfer(@PathVariable String id) {
-        StockTransferResponse response = transferService.receiveTransfer(id);
+    public ResponseEntity<ApiResponse<StockTransferResponse>> receiveTransfer(
+            @PathVariable String id,
+            @Valid @RequestBody(required = false) StockTransferReceiveRequest request) {
+        StockTransferResponse response = transferService.receiveTransfer(id, request);
         return ResponseEntity.ok(ApiResponse.ok(response, "Nhận hàng điều chuyển thành công"));
     }
 

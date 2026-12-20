@@ -50,5 +50,6 @@ public class StockTransferItem {
     @Column(name = "conversion_rate", precision = 19, scale = 6, updatable = false) private BigDecimal conversionRate;
     @Column(name = "base_unit_code", length = 32, updatable = false) private String baseUnitCode;
     @Column(name = "base_quantity", precision = 19, scale = 4, updatable = false) private BigDecimal baseQuantity;
-    @Column(name = "lot_id", length = 255, updatable = false) private String lotId;
+    @Column(name = "lot_id", length = 255) private String lotId;
+    @Column(name = "lot_code", length = 64, updatable = false) private String lotCode;
 }

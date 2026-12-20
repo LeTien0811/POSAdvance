@@ -1,10 +1,19 @@
 package com.posadvance.platform.common.exception;
 
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import org.springframework.http.HttpStatus;
 
 public class BusinessException extends RuntimeException {
+    /**
+     * Nhiều helper nội bộ ném lỗi bằng chính mã máy đọc làm message
+     * (vd error("INSUFFICIENT_STOCK", CONFLICT)). Nhận diện dạng mã này
+     * để errorCode không bị null và FE đọc đúng field status; message
+     * câu chữ bình thường vẫn giữ errorCode null như cũ.
+     */
+    private static final Pattern MACHINE_CODE = Pattern.compile("[A-Z][A-Z0-9_]{2,}");
+
     private final HttpStatus status;
     private final String errorCode;
     private final Map<String, Object> details;
@@ -12,14 +21,14 @@ public class BusinessException extends RuntimeException {
     public BusinessException(String message) {
         super(message);
         this.status = HttpStatus.CONFLICT;
-        this.errorCode = null;
+        this.errorCode = machineCode(message);
         this.details = null;
     }
 
     public BusinessException(String message, HttpStatus status) {
         super(message);
         this.status = status;
-        this.errorCode = null;
+        this.errorCode = machineCode(message);
         this.details = null;
     }
 
@@ -50,8 +59,12 @@ public class BusinessException extends RuntimeException {
     public BusinessException(String message, Throwable cause) {
         super(message, cause);
         this.status = HttpStatus.BAD_REQUEST;
-        this.errorCode = null;
+        this.errorCode = machineCode(message);
         this.details = null;
+    }
+
+    private static String machineCode(String message) {
+        return message != null && MACHINE_CODE.matcher(message).matches() ? message : null;
     }
 
     public HttpStatus getStatus() {

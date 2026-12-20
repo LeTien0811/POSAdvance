@@ -1,6 +1,7 @@
 package com.posadvance.platform.order.internal.cart;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.exception.BusinessException;
@@ -82,7 +83,8 @@ class CartFreeze6A4aTest {
                 mock(ObjectProvider.class);
         service = new CartService(carts, lines, preparations, events, access, calculation,
                 configProvider, customers, mock(OrderCheckoutTransactionService.class),
-                new ObjectMapper(), mock(EntityManager.class));
+                new ObjectMapper().registerModule(new JavaTimeModule()),
+                mock(EntityManager.class));
         ObjectProvider<PromotionClaimApi> claimsProvider = mock(ObjectProvider.class);
         when(claimsProvider.getIfUnique()).thenReturn(claims);
         service.freezeContracts(holds, claimsProvider, vats);

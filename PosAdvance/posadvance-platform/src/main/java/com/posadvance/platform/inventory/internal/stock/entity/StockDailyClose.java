@@ -54,6 +54,31 @@ public class StockDailyClose {
     @Column(name = "total_movement_count", nullable = false)
     private Integer totalMovementCount = 0;
 
+    // Dong dau khoang movement da chot (6A-7, V5_157): cua so ngay kinh
+    // doanh [window_start_at, window_end_at) tinh lai tai thoi diem POST;
+    // tap movement da gom nam o stock_daily_close_movement_refs.
+    @Column(name = "movement_window_start_at")
+    private LocalDateTime movementWindowStartAt;
+
+    @Column(name = "movement_window_end_at")
+    private LocalDateTime movementWindowEndAt;
+
+    @Builder.Default
+    @Column(name = "total_in_quantity", nullable = false, precision = 19, scale = 4)
+    private BigDecimal totalInQuantity = BigDecimal.ZERO;
+
+    @Builder.Default
+    @Column(name = "total_out_quantity", nullable = false, precision = 19, scale = 4)
+    private BigDecimal totalOutQuantity = BigDecimal.ZERO;
+
+    @Builder.Default
+    @Column(name = "net_quantity_delta", nullable = false, precision = 19, scale = 4)
+    private BigDecimal netQuantityDelta = BigDecimal.ZERO;
+
+    @Builder.Default
+    @Column(name = "discrepancy_product_count", nullable = false)
+    private Integer discrepancyProductCount = 0;
+
     @Column(name = "notes", length = 500)
     private String notes;
 

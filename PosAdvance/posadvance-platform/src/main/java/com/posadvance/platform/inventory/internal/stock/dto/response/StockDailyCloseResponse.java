@@ -22,6 +22,12 @@ public class StockDailyCloseResponse {
     private StockDocumentStatus status;
     private BigDecimal totalSaleQuantity;
     private Integer totalMovementCount;
+    private LocalDateTime movementWindowStartAt;
+    private LocalDateTime movementWindowEndAt;
+    private BigDecimal totalInQuantity;
+    private BigDecimal totalOutQuantity;
+    private BigDecimal netQuantityDelta;
+    private Integer discrepancyProductCount;
     private String notes;
     private String createdByMembershipId;
     private String postedByMembershipId;

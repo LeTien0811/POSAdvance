@@ -81,4 +81,46 @@ public interface InventoryMovementRepository
                      @Param("merchantId") String merchantId,
                      @Param("storeId") String storeId,
                      @Param("productIds") java.util.Collection<String> productIds);
+
+       // 6A-7 chot ngay: aggregate phia DB theo product + loai movement
+       // trong cua so [start, end), moi loai movement (khong chi SALE),
+       // loai movement da thuoc ban chot khac bang NOT EXISTS (khong tai
+       // toan bo ID da chot ve Java). excludeCloseId = "" khi tao nhap moi.
+       @Query("SELECT m.merchantProductId, m.movementType, COALESCE(SUM(m.quantityDelta), 0), "
+                     + "COALESCE(SUM(CASE WHEN m.quantityDelta > 0 THEN m.quantityDelta ELSE 0 END), 0), "
+                     + "COALESCE(SUM(CASE WHEN m.quantityDelta < 0 THEN -m.quantityDelta ELSE 0 END), 0), "
+                     + "COUNT(m) FROM InventoryMovement m "
+                     + "WHERE m.merchantId = :merchantId AND m.storeId = :storeId "
+                     + "AND m.occurredAt >= :startDateTime AND m.occurredAt < :endDateTime "
+                     + "AND NOT EXISTS (SELECT r FROM StockDailyCloseMovementRef r "
+                     + "WHERE r.movementId = m.id AND r.dailyClose.id <> :excludeCloseId) "
+                     + "GROUP BY m.merchantProductId, m.movementType "
+                     + "ORDER BY m.merchantProductId, m.movementType")
+       List<Object[]> aggregateDailyCloseWindow(@Param("merchantId") String merchantId,
+                     @Param("storeId") String storeId,
+                     @Param("startDateTime") LocalDateTime startDateTime,
+                     @Param("endDateTime") LocalDateTime endDateTime,
+                     @Param("excludeCloseId") String excludeCloseId);
+
+       // 6A-7: ID movement trong cua so de dong dau tap da chot (chi cua
+       // so ngay nay, khong phai toan bo lich su da chot cua Diem).
+       @Query("SELECT m.id FROM InventoryMovement m "
+                     + "WHERE m.merchantId = :merchantId AND m.storeId = :storeId "
+                     + "AND m.occurredAt >= :startDateTime AND m.occurredAt < :endDateTime "
+                     + "AND NOT EXISTS (SELECT r FROM StockDailyCloseMovementRef r "
+                     + "WHERE r.movementId = m.id AND r.dailyClose.id <> :excludeCloseId) "
+                     + "ORDER BY m.occurredAt, m.id")
+       List<String> findDailyCloseWindowMovementIds(@Param("merchantId") String merchantId,
+                     @Param("storeId") String storeId,
+                     @Param("startDateTime") LocalDateTime startDateTime,
+                     @Param("endDateTime") LocalDateTime endDateTime,
+                     @Param("excludeCloseId") String excludeCloseId);
+
+       // 6A-7: tong delta toan thoi gian theo product de doi soat ton tong.
+       @Query("SELECT m.merchantProductId, COALESCE(SUM(m.quantityDelta), 0) FROM InventoryMovement m "
+                     + "WHERE m.merchantId = :merchantId AND m.storeId = :storeId "
+                     + "AND m.merchantProductId IN :productIds GROUP BY m.merchantProductId")
+       List<Object[]> sumDeltaAllTimeByProductIds(@Param("merchantId") String merchantId,
+                     @Param("storeId") String storeId,
+                     @Param("productIds") java.util.Collection<String> productIds);
 }

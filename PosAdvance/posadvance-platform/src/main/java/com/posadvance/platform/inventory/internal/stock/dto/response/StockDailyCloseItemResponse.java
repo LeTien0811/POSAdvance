@@ -19,5 +19,13 @@ public class StockDailyCloseItemResponse {
     private String unitCode;
     private BigDecimal totalSoldQty;
     private Integer movementCount;
+    private BigDecimal totalReturnedQty;
+    private BigDecimal totalInQty;
+    private BigDecimal totalOutQty;
+    private BigDecimal netDeltaQty;
+    private BigDecimal closingOnHandQty;
+    private BigDecimal lotOnHandQty;
+    private BigDecimal balanceDiscrepancyQty;
+    private BigDecimal lotDiscrepancyQty;
     private LocalDateTime createdAt;
 }

@@ -51,7 +51,7 @@ class StockDocumentScopeTest {
             assertEquals("STOCK_RECEIPT_ACCESS_DENIED", assertThrows(BusinessException.class,
                     () -> new StockTakeService(takes, policy, null, null, null, null).postStockTake("id")).getMessage());
             assertEquals("STOCK_RECEIPT_ACCESS_DENIED", assertThrows(BusinessException.class,
-                    () -> new StockDailyCloseService(closes, policy, null, null, null).postDailyClose("id")).getMessage());
+                    () -> new StockDailyCloseService(closes, policy, null, null, null, null).postDailyClose("id")).getMessage());
         }
         verify(issues, never()).save(any());
         verify(takes, never()).save(any());

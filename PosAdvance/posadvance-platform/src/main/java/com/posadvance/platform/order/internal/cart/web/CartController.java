@@ -66,6 +66,16 @@ class CartController {
         return carts.prepare(id, command.expectedVersion());
     }
 
+    @PostMapping("/{id}/freeze")
+    public Frozen freeze(@PathVariable UUID id, @Valid @RequestBody Freeze command) {
+        return carts.freeze(id, command.expectedVersion());
+    }
+
+    @PostMapping("/{id}/unfreeze")
+    public View unfreeze(@PathVariable UUID id, @Valid @RequestBody Unfreeze command) {
+        return carts.unfreeze(id, command.expectedVersion());
+    }
+
     @PostMapping("/{id}/consume")
     public View consume(@PathVariable UUID id, @Valid @RequestBody Consume command) {
         return carts.consume(id, command);

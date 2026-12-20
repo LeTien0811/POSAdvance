@@ -13,6 +13,10 @@ public interface CartApi {
     View customer(UUID cartId,Customer command);
     View cancel(UUID cartId,long expectedVersion);
     Preparation prepare(UUID cartId,long expectedVersion);
+    /** Freeze 6A-4a: evidence + promotion claim + inventory hold TTL 15 phut, thu tu khoa toan cuc. */
+    Frozen freeze(UUID cartId,long expectedVersion);
+    /** Unfreeze: release hold + claim idempotent, gio ve ACTIVE de sua tiep. */
+    View unfreeze(UUID cartId,long expectedVersion);
     /** Atomic local CASH Order creation + consumption. Does not confirm payment or call a provider. */
     View consume(UUID cartId,Consume command);
 }

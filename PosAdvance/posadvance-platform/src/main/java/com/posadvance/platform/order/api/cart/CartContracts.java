@@ -35,12 +35,37 @@ public final class CartContracts {
             BigDecimal lineNetTotal,String vatClassificationCode,String vatTaxTreatment,
             BigDecimal vatRatePercent,BigDecimal vatRateFraction,String vatEinvoiceTaxCode,
             String taxCategory,String taxRateCode,BigDecimal taxableBase,BigDecimal vatAmount,
-            BigDecimal linePayable,BigDecimal sellableQuantity,boolean sufficientStock) {}
+            BigDecimal linePayable,BigDecimal sellableQuantity,boolean sufficientStock,
+            Boolean trackInventory,String productKind,String productName,String sku,
+            Long promotionVersion,String promotionItemId) {
+        public LineCalculation(String productId,String unitCode,BigDecimal quantity,
+            BigDecimal conversionRate,String baseUnitCode,BigDecimal baseQuantity,
+            BigDecimal unitPrice,String priceTier,String priceRuleId,String currencyCode,
+            String promotionId,String promotionName,BigDecimal nominalUnitDiscount,
+            BigDecimal appliedUnitDiscount,Boolean cappedByLegalLimit,Boolean concentratedProgram,
+            BigDecimal unitPriceAfterDiscount,BigDecimal lineSubtotal,BigDecimal lineDiscountTotal,
+            BigDecimal lineNetTotal,String vatClassificationCode,String vatTaxTreatment,
+            BigDecimal vatRatePercent,BigDecimal vatRateFraction,String vatEinvoiceTaxCode,
+            String taxCategory,String taxRateCode,BigDecimal taxableBase,BigDecimal vatAmount,
+            BigDecimal linePayable,BigDecimal sellableQuantity,boolean sufficientStock){
+            this(productId,unitCode,quantity,conversionRate,baseUnitCode,baseQuantity,unitPrice,priceTier,priceRuleId,currencyCode,
+                promotionId,promotionName,nominalUnitDiscount,appliedUnitDiscount,cappedByLegalLimit,concentratedProgram,
+                unitPriceAfterDiscount,lineSubtotal,lineDiscountTotal,lineNetTotal,vatClassificationCode,vatTaxTreatment,
+                vatRatePercent,vatRateFraction,vatEinvoiceTaxCode,taxCategory,taxRateCode,taxableBase,vatAmount,
+                linePayable,sellableQuantity,sufficientStock,null,null,null,null,null,null);
+        }
+    }
     /** Tổng giỏ khớp tổng dòng; payable gồm VAT theo chính sách giá của Chuỗi. */
     public record Totals(BigDecimal subtotal,BigDecimal promotionDiscountTotal,BigDecimal netTotal,
             BigDecimal taxableBase,BigDecimal vatTotal,BigDecimal payableTotal,String currencyCode) {}
     public record Customer(@Min(1) long expectedVersion,String customerId) {}
     public record Consume(@Min(1) long expectedVersion,@NotNull UUID preparationId) {}
+    /** Freeze (6A-4a): chot evidence + claim khuyen mai + giu ton TTL 15 phut. */
+    public record Freeze(@Min(1) long expectedVersion) {}
+    /** Unfreeze: nha ton + suat khuyen mai ngay, gio quay ve ACTIVE. */
+    public record Unfreeze(@Min(1) long expectedVersion) {}
+    /** Ket qua freeze: evidence bat bien kem han giu va dinh danh giu ton/claim. */
+    public record Frozen(Preparation preparation,Instant frozenExpiresAt,UUID reservationId,UUID frozenOrderId) {}
     public record Line(UUID id,String productId,BigDecimal quantity,String status,long version,long quantityRevision,
                        String snapshotId,String evaluationId,PriceQuoteResponse quote,UUID configurationId,
                        String unitCode,BigDecimal conversionRate,String baseUnitCode,BigDecimal baseQuantity,
@@ -50,8 +75,15 @@ public final class CartContracts {
     }
     public record View(UUID id,String merchantId,String storeId,String membershipId,String membershipDomain,String creatorId,
                        String customerId,String status,long version,Instant createdAt,Instant updatedAt,Instant expiresAt,
-                       UUID preparationId,UUID orderId,List<Line> lines,Totals totals) {
+                       UUID preparationId,UUID orderId,List<Line> lines,Totals totals,
+                       Instant frozenExpiresAt,UUID reservationId,UUID frozenOrderId) {
         public View { lines=List.copyOf(lines); }
+        public View(UUID id,String merchantId,String storeId,String membershipId,String membershipDomain,String creatorId,
+                       String customerId,String status,long version,Instant createdAt,Instant updatedAt,Instant expiresAt,
+                       UUID preparationId,UUID orderId,List<Line> lines,Totals totals){
+            this(id,merchantId,storeId,membershipId,membershipDomain,creatorId,customerId,status,version,createdAt,updatedAt,expiresAt,
+                preparationId,orderId,lines,totals,null,null,null);
+        }
         public View(UUID id,String merchantId,String storeId,String membershipId,String membershipDomain,String creatorId,
                        String customerId,String status,long version,Instant createdAt,Instant updatedAt,Instant expiresAt,
                        UUID preparationId,UUID orderId,List<Line> lines){this(id,merchantId,storeId,membershipId,membershipDomain,creatorId,customerId,status,version,createdAt,updatedAt,expiresAt,preparationId,orderId,lines,null);}
@@ -64,5 +96,12 @@ public final class CartContracts {
         public PreparedLine(UUID lineId,String productId,BigDecimal quantity,String snapshotId,String evaluationId,long quantityRevision,String quoteJson,UUID configurationId){this(lineId,productId,quantity,snapshotId,evaluationId,quantityRevision,quoteJson,configurationId,null,null);}
     }
     public record Preparation(UUID id,UUID cartId,long cartVersion,String currencyCode,BigDecimal total,
-                              Instant preparedAt,List<PreparedLine> lines) { public Preparation { lines=List.copyOf(lines); } }
+                              Instant preparedAt,List<PreparedLine> lines,Instant frozenExpiresAt,
+                              UUID reservationId,UUID frozenOrderId,List<String> promotionClaimIds) {
+        public Preparation { lines=List.copyOf(lines); promotionClaimIds=promotionClaimIds==null?List.of():List.copyOf(promotionClaimIds); }
+        public Preparation(UUID id,UUID cartId,long cartVersion,String currencyCode,BigDecimal total,
+                              Instant preparedAt,List<PreparedLine> lines){
+            this(id,cartId,cartVersion,currencyCode,total,preparedAt,lines,null,null,null,List.of());
+        }
+    }
 }

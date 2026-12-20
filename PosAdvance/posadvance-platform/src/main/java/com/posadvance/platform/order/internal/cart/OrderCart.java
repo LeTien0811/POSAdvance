@@ -21,6 +21,10 @@ class OrderCart {
     @Column(nullable=false) private Instant updatedAt;
     private Instant expiresAt;
     private UUID preparationId;
+    // Freeze Dot 6 (V5_151, 6A-4a): giu ton + claim theo frozenOrderId.
+    @Column(name="reservation_id") private UUID reservationId;
+    @Column(name="frozen_order_id") private UUID frozenOrderId;
+    @Column(name="frozen_expires_at") private Instant frozenExpiresAt;
     private UUID orderId;
     private Long terminalFromVersion;
 }

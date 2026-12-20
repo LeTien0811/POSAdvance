@@ -1,6 +1,11 @@
 package com.posadvance.platform.order.internal.cart;
 
 import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.inventory.api.InventoryHoldApi;
+import com.posadvance.platform.price.api.PromotionClaimApi;
+import com.posadvance.platform.product.api.VatClassificationApi;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 
 import com.posadvance.platform.order.api.cart.*;
 import com.posadvance.platform.order.api.cart.CartContracts.*;
@@ -46,6 +51,29 @@ class CartService implements CartApi {
 
     private final ObjectProvider<CartCustomerAuthorityApi> customers;
     private final OrderCheckoutTransactionService checkout;
+
+    // Freeze 6A-4a: setter injection de khong vo fixture dung tay cu.
+    private com.posadvance.platform.inventory.api.InventoryHoldApi holds;
+    private ObjectProvider<com.posadvance.platform.price.api.PromotionClaimApi> claimsProvider;
+    private com.posadvance.platform.product.api.VatClassificationApi vatClassifications;
+    @org.springframework.beans.factory.annotation.Value("${order.cart.frozen-ttl-minutes:15}")
+    private long frozenTtlMinutes = 15;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void freezeContracts(com.posadvance.platform.inventory.api.InventoryHoldApi holds,
+            ObjectProvider<com.posadvance.platform.price.api.PromotionClaimApi> claims,
+            com.posadvance.platform.product.api.VatClassificationApi vatClassifications) {
+        this.holds = holds;
+        this.claimsProvider = claims;
+        this.vatClassifications = vatClassifications;
+    }
+
+    private com.posadvance.platform.price.api.PromotionClaimApi claims() {
+        var provider = claimsProvider == null ? null : claimsProvider.getIfUnique();
+        if (provider == null)
+            throw error("PROMOTION_CLAIM_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+        return provider;
+    }
     private final ObjectMapper mapper;
     private final EntityManager em;
 
@@ -84,7 +112,10 @@ class CartService implements CartApi {
     }
 
     public View get(UUID id) {
-        return access.locked(id, (c, a) -> view(c));
+        return access.locked(id, (c, a) -> {
+            expireIfDue(c, a);
+            return view(c);
+        });
     }
 
     @Transactional(readOnly = true)
@@ -263,6 +294,15 @@ class CartService implements CartApi {
             if ("CANCELLED".equals(c.getStatus())
                     && (c.getVersion() == expected || Objects.equals(c.getTerminalFromVersion(), expected)))
                 return view(c);
+            if ("FROZEN".equals(c.getStatus())) {
+                version(c, expected);
+                releaseFrozen(c, "FROZEN_CANCEL");
+                clearFrozen(c);
+                c.setTerminalFromVersion(expected);
+                c.setStatus("CANCELLED");
+                changed(c, a, "CANCEL");
+                return view(c);
+            }
             open(c);
             version(c, expected);
             c.setTerminalFromVersion(expected);
@@ -314,6 +354,225 @@ class CartService implements CartApi {
         });
     }
 
+
+    /**
+     * Freeze 6A-4a: chot evidence gia/khuyen mai/VAT, claim ngan sach
+     * khuyen mai theo frozenOrderId va giu ton theo lo trong TTL 15
+     * phut. Thu tu khoa toan cuc: Product/UOM FOR SHARE (calculation)
+     * -> VAT FOR SHARE -> Promotion claim tang dan promotionId ->
+     * Inventory balance/lot tang dan (hold service). Checkout
+     * confirm/fulfill + thanh toan ket hop la 6A-4b; consume cu khong
+     * duoc dung tren gio FROZEN de khong tru ton/claim hai lan.
+     */
+    public Frozen freeze(UUID id, long expected) {
+        return access.locked(id, (c, a) -> {
+            if ("FROZEN".equals(c.getStatus())) {
+                if (expireIfDue(c, a))
+                    throw error("CART_FROZEN_EXPIRED", HttpStatus.CONFLICT);
+                if (expected == c.getVersion() || expected == c.getVersion() - 1)
+                    return new Frozen(preparation(c), c.getFrozenExpiresAt(),
+                            c.getReservationId(), c.getFrozenOrderId());
+                version(c, expected);
+            }
+            open(c);
+            version(c, expected);
+            var active = lockedLines(c).stream().filter(l -> "ACTIVE".equals(l.getStatus())).toList();
+            if (active.isEmpty())
+                throw error("CART_EMPTY", HttpStatus.CONFLICT);
+            customer(a, c.getStoreId(), c.getCustomerId());
+            for (var l : active.stream().sorted(Comparator.comparing(OrderCartLine::getProductId)).toList())
+                configurations().requirePinned(c.getMerchantId(), c.getStoreId(), l.getProductId(),
+                        l.getConfigurationId());
+            var result = calculation.calculate(c.getMerchantId(), c.getStoreId(), inputs(active));
+            for (var l : active) {
+                var line = result.lines().get(l.getId());
+                if (line == null || !line.sufficientStock())
+                    throw error("INSUFFICIENT_STOCK", HttpStatus.CONFLICT);
+            }
+            lockVat(result);
+            UUID frozenOrderId = UUID.randomUUID();
+            UUID preparationId = UUID.randomUUID();
+            Instant expiresAt = Instant.now().plus(java.time.Duration.ofMinutes(
+                    Math.max(1, frozenTtlMinutes)));
+            boolean anyTracked = active.stream().anyMatch(l ->
+                    Boolean.TRUE.equals(result.lines().get(l.getId()).trackInventory()));
+            UUID reservationId = anyTracked ? preparationId : null;
+            List<String> claimIds = claimPromotions(c, result, frozenOrderId);
+            List<PreparedLine> evidence = new ArrayList<>();
+            for (var l : active) {
+                var line = result.lines().get(l.getId());
+                applySnapshot(l, line);
+                evidence.add(new PreparedLine(l.getId(), l.getProductId(), l.getQuantity(),
+                        l.getSnapshotId(), l.getEvaluationId(), l.getQuantityRevision(),
+                        json(line), l.getConfigurationId(), line.unitCode(), line));
+            }
+            lines.flush();
+            c.setPreparationId(preparationId);
+            c.setStatus("FROZEN");
+            c.setFrozenOrderId(frozenOrderId);
+            c.setFrozenExpiresAt(expiresAt);
+            c.setReservationId(reservationId);
+            changed(c, a, "FREEZE");
+            var value = new Preparation(preparationId, id, c.getVersion(),
+                    result.totals().currencyCode(), result.totals().payableTotal(),
+                    Instant.now(), evidence, expiresAt, reservationId, frozenOrderId, claimIds);
+            var row = new OrderCartPreparation();
+            row.setId(value.id());
+            row.setCartId(id);
+            row.setCartVersion(c.getVersion());
+            row.setEvidenceJson(json(value));
+            row.setCreatedAt(value.preparedAt());
+            preparations.saveAndFlush(row);
+            if (reservationId != null) {
+                if (holds == null)
+                    throw error("RESERVATION_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+                var holdLines = active.stream()
+                        .filter(l -> Boolean.TRUE.equals(result.lines().get(l.getId()).trackInventory()))
+                        .sorted(Comparator.comparing(OrderCartLine::getProductId)
+                                .thenComparing(OrderCartLine::getId))
+                        .map(l -> {
+                            var line = result.lines().get(l.getId());
+                            return new com.posadvance.platform.inventory.api.InventoryHoldApi.Line(
+                                    l.getId(), l.getProductId(), line.baseQuantity(), l.getConfigurationId(),
+                                    line.unitCode(), l.getQuantity(), line.conversionRate(), line.baseUnitCode());
+                        }).toList();
+                com.posadvance.platform.inventory.api.InventoryHoldApi.State held;
+                try {
+                    held = holds.hold(new com.posadvance.platform.inventory.api.InventoryHoldApi.Hold(
+                            c.getMerchantId(), c.getStoreId(), "CART", c.getId(), c.getVersion(),
+                            "CART_FREEZE:" + preparationId, holdLines, expiresAt, reservationId));
+                } catch (BusinessException ex) {
+                    if ("RESERVATION_INSUFFICIENT_AVAILABLE".equals(ex.getErrorCode())
+                            || "RESERVATION_INSUFFICIENT_LOTS".equals(ex.getErrorCode()))
+                        throw error("INSUFFICIENT_STOCK", HttpStatus.CONFLICT);
+                    throw ex;
+                }
+                if (!reservationId.equals(held.id()) || !"HELD".equals(held.status()))
+                    throw error("RESERVATION_STATE_CHANGED", HttpStatus.CONFLICT);
+            }
+            return new Frozen(value, expiresAt, reservationId, frozenOrderId);
+        });
+    }
+
+    /** Unfreeze: nha hold + claim dung mot lan, gio ve ACTIVE. */
+    public View unfreeze(UUID id, long expected) {
+        return access.locked(id, (c, a) -> {
+            if ("ACTIVE".equals(c.getStatus())
+                    && (expected == c.getVersion() || expected == c.getVersion() - 1))
+                return view(c);
+            if (!"FROZEN".equals(c.getStatus()))
+                throw error("CART_NOT_FROZEN", HttpStatus.CONFLICT);
+            version(c, expected);
+            boolean expired = c.getFrozenExpiresAt() != null
+                    && !c.getFrozenExpiresAt().isAfter(Instant.now());
+            releaseFrozen(c, expired ? "FROZEN_EXPIRED" : "FROZEN_UNFREEZE");
+            clearFrozen(c);
+            c.setStatus("ACTIVE");
+            changed(c, a, expired ? "EXPIRE_FREEZE" : "UNFREEZE");
+            return view(c);
+        });
+    }
+
+    /** Job he thong don gio frozen het han; moi gio mot transaction. */
+    public boolean expireDueFrozen(UUID id) {
+        var observed = carts.findById(id).orElse(null);
+        if (observed == null || !"FROZEN".equals(observed.getStatus())
+                || observed.getFrozenExpiresAt() == null
+                || observed.getFrozenExpiresAt().isAfter(Instant.now()))
+            return false;
+        var c = carts.lock(id).orElse(null);
+        if (c == null)
+            return false;
+        em.refresh(c, LockModeType.PESSIMISTIC_WRITE);
+        if (!"FROZEN".equals(c.getStatus()) || c.getFrozenExpiresAt() == null
+                || c.getFrozenExpiresAt().isAfter(Instant.now()))
+            return false;
+        releaseFrozenSystem(c);
+        clearFrozen(c);
+        c.setStatus("ACTIVE");
+        c.setVersion(Math.addExact(c.getVersion(), 1));
+        c.setUpdatedAt(Instant.now());
+        carts.saveAndFlush(c);
+        auditSystem(c, "EXPIRE_FREEZE");
+        return true;
+    }
+
+    private boolean expireIfDue(OrderCart c, CurrentActorContext a) {
+        if (!"FROZEN".equals(c.getStatus()) || c.getFrozenExpiresAt() == null
+                || c.getFrozenExpiresAt().isAfter(Instant.now()))
+            return false;
+        releaseFrozen(c, "FROZEN_EXPIRED");
+        clearFrozen(c);
+        c.setStatus("ACTIVE");
+        changed(c, a, "EXPIRE_FREEZE");
+        return true;
+    }
+
+    private void releaseFrozen(OrderCart c, String reason) {
+        if (c.getReservationId() != null) {
+            if (holds == null)
+                throw error("RESERVATION_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+            var state = holds.release(new com.posadvance.platform.inventory.api.InventoryHoldApi.Transition(
+                    c.getReservationId(), 1, "CART_RELEASE:" + c.getPreparationId(), null));
+            if (!"RELEASED".equals(state.status()) && !"EXPIRED".equals(state.status()))
+                throw error("RESERVATION_STATE_CHANGED", HttpStatus.CONFLICT);
+        }
+        releaseClaims(c, reason);
+    }
+
+    private void releaseFrozenSystem(OrderCart c) {
+        if (c.getReservationId() != null && holds != null)
+            holds.expireDue(c.getReservationId(), Instant.now());
+        releaseClaims(c, "FROZEN_EXPIRED");
+    }
+
+    private void releaseClaims(OrderCart c, String reason) {
+        if (c.getFrozenOrderId() == null)
+            return;
+        // Khong co claim (don khong khuyen mai) la no-op trong Price.
+        claims().releaseForSource(c.getMerchantId(), "ORDER", c.getFrozenOrderId().toString(),
+                reason + ":" + c.getId());
+    }
+
+    private static void clearFrozen(OrderCart c) {
+        c.setPreparationId(null);
+        c.setReservationId(null);
+        c.setFrozenOrderId(null);
+        c.setFrozenExpiresAt(null);
+    }
+
+    private List<String> claimPromotions(OrderCart c, CartCalculationService.Result result, UUID frozenOrderId) {
+        Map<String, BigDecimal> byPromotion = new TreeMap<>();
+        for (var line : result.lines().values()) {
+            if (line.promotionId() != null && line.lineDiscountTotal() != null
+                    && line.lineDiscountTotal().signum() > 0)
+                byPromotion.merge(line.promotionId(), line.lineDiscountTotal(), BigDecimal::add);
+        }
+        List<String> claimIds = new ArrayList<>();
+        for (var entry : byPromotion.entrySet()) {
+            var claim = claims().claim(c.getMerchantId(), entry.getKey(), "ORDER",
+                    frozenOrderId.toString(), entry.getValue());
+            claimIds.add(claim.claimId());
+        }
+        return claimIds;
+    }
+
+    private void lockVat(CartCalculationService.Result result) {
+        if (vatClassifications == null)
+            throw error("VAT_CLASSIFICATION_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+        Map<String, LineCalculation> byCode = new TreeMap<>();
+        for (var line : result.lines().values())
+            byCode.putIfAbsent(line.vatClassificationCode(), line);
+        for (var entry : byCode.entrySet()) {
+            var vat = vatClassifications.lockAndValidateActiveVat(entry.getKey());
+            var line = entry.getValue();
+            if (vat == null || !Objects.equals(vat.taxTreatment(), line.vatTaxTreatment())
+                    || (vat.ratePercent() == null) != (line.vatRatePercent() == null)
+                    || (vat.ratePercent() != null && vat.ratePercent().compareTo(line.vatRatePercent()) != 0))
+                throw error("CART_PREPARATION_CHANGED", HttpStatus.CONFLICT);
+        }
+    }
+
     public View consume(UUID id, Consume command) {
         if (command == null || command.preparationId() == null)
             throw error("CART_INVALID_CHECKOUT", HttpStatus.BAD_REQUEST);
@@ -324,6 +583,12 @@ class CartService implements CartApi {
                                 || Objects.equals(c.getTerminalFromVersion(), command.expectedVersion())))
                     throw error("CART_ALREADY_CONSUMED", HttpStatus.CONFLICT);
                 return view(c);
+            }
+            if ("FROZEN".equals(c.getStatus())) {
+                if (expireIfDue(c, a))
+                    throw error("CART_FROZEN_EXPIRED", HttpStatus.CONFLICT);
+                // Checkout confirm/fulfill tren hold/claim la 6A-4b.
+                throw error("CART_FROZEN_CHECKOUT_REQUIRED", HttpStatus.CONFLICT);
             }
             open(c);
             version(c, command.expectedVersion());
@@ -414,7 +679,7 @@ class CartService implements CartApi {
 
     private void invalidate(OrderCart c) {
         c.setStatus("ACTIVE");
-        c.setPreparationId(null);
+        clearFrozen(c);
         carts.saveAndFlush(c);
     }
 
@@ -434,6 +699,19 @@ class CartService implements CartApi {
         e.setActorId(a.keycloakUserId());
         e.setMembershipId(a.membershipId());
         e.setMembershipDomain(a.membershipDomain().name());
+        e.setOccurredAt(Instant.now());
+        events.saveAndFlush(e);
+    }
+
+    private void auditSystem(OrderCart c, String action) {
+        var e = new OrderCartEvent();
+        e.setId(UUID.randomUUID());
+        e.setCartId(c.getId());
+        e.setCartVersion(c.getVersion());
+        e.setAction(action);
+        e.setActorId("SYSTEM:FROZEN_EXPIRY");
+        e.setMembershipId(c.getMembershipId());
+        e.setMembershipDomain(c.getMembershipDomain());
         e.setOccurredAt(Instant.now());
         events.saveAndFlush(e);
     }
@@ -491,7 +769,7 @@ class CartService implements CartApi {
     private View view(OrderCart c, CartCalculationService.Result calculated) {
         var all = lockedLines(c);
         var active = all.stream().filter(l -> "ACTIVE".equals(l.getStatus())).toList();
-        boolean readable = Set.of("ACTIVE", "PREPARED").contains(c.getStatus())
+        boolean readable = Set.of("ACTIVE", "PREPARED", "FROZEN").contains(c.getStatus())
                 && (c.getExpiresAt() == null || c.getExpiresAt().isAfter(Instant.now()));
         Map<UUID, LineCalculation> calculations = Map.of();
         Totals totals = null;
@@ -499,7 +777,7 @@ class CartService implements CartApi {
             if (calculated != null) {
                 calculations = calculated.lines();
                 totals = calculated.totals();
-            } else if ("PREPARED".equals(c.getStatus())) {
+            } else if ("PREPARED".equals(c.getStatus()) || "FROZEN".equals(c.getStatus())) {
                 // Giỏ đã chốt hiện evidence đã lưu, không tính lại live
                 // làm lệch preparation.
                 try {
@@ -539,7 +817,8 @@ class CartService implements CartApi {
         return new View(c.getId(), c.getMerchantId(), c.getStoreId(), c.getMembershipId(),
                 c.getMembershipDomain(), c.getCreatorId(), c.getCustomerId(), c.getStatus(),
                 c.getVersion(), c.getCreatedAt(), c.getUpdatedAt(), c.getExpiresAt(),
-                c.getPreparationId(), c.getOrderId(), result, totals);
+                c.getPreparationId(), c.getOrderId(), result, totals,
+                c.getFrozenExpiresAt(), c.getReservationId(), c.getFrozenOrderId());
     }
 
     private static Totals totalsOf(Collection<LineCalculation> lines, String currency) {

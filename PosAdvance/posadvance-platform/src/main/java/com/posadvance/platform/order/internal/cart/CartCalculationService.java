@@ -307,7 +307,11 @@ class CartCalculationService {
                             : taxLine.getTaxCategory().name(),
                     taxLine.getTaxRateCode(),
                     taxLine.getTaxableBase(), taxLine.getVatAmount(),
-                    taxLine.getLinePayable(), sellable, sufficient);
+                    taxLine.getLinePayable(), sellable, sufficient,
+                    summary.trackInventory(), summary.productKind(),
+                    summary.name(), summary.sku(),
+                    promo == null ? null : promo.promotionVersion(),
+                    promo == null ? null : promo.promotionItemId());
             result.put(input.lineId(), line);
             subtotalTotal = subtotalTotal.add(line.lineSubtotal());
             discountTotal = discountTotal.add(line.lineDiscountTotal());

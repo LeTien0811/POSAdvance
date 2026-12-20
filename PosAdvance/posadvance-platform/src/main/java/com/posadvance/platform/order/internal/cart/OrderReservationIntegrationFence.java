@@ -98,7 +98,7 @@ class OrderReservationIntegrationFence implements ReservationIntegrationFence {
                 payment.requireUnpaidCashRelease(reference.toString(), merchant, store);
             return;
         }
-        if (operation == Operation.HOLD)
+        if (operation == Operation.HOLD && !"CART".equals(type))
             throw CartAccess.error("RESERVATION_ACCEPTED_CHECKOUT_AUTHORITY_REQUIRED", HttpStatus.CONFLICT);
         if ("CART".equals(type)) {
             access.locked(reference, (cart, actor) -> {
@@ -111,13 +111,16 @@ class OrderReservationIntegrationFence implements ReservationIntegrationFence {
                     return null;
                 }
                 if (operation == Operation.HOLD) {
-                    CartAccess.open(cart);
+                    if (!"FROZEN".equals(cart.getStatus())
+                            || cart.getFrozenExpiresAt() == null
+                            || !cart.getFrozenExpiresAt().isAfter(java.time.Instant.now()))
+                        throw CartAccess.error("CART_NOT_FROZEN", HttpStatus.CONFLICT);
                     CartAccess.version(cart, revision);
                     matchCart(cart, lines);
                     tracked(merchant, store, lines);
                 } else if (cart.getOrderId() == null) {
                     if (operation != Operation.RELEASE
-                            || !Set.of("ACTIVE", "PREPARED", "CANCELLED").contains(cart.getStatus()) || orderId != null)
+                            || !Set.of("ACTIVE", "PREPARED", "FROZEN", "CANCELLED").contains(cart.getStatus()) || orderId != null)
                         throw CartAccess.error("RESERVATION_REFERENCE_NOT_SAFE", HttpStatus.CONFLICT);
                     // The locked Cart cannot concurrently consume/create an Order. Old line
                     // revisions may be released safely.
@@ -155,11 +158,16 @@ class OrderReservationIntegrationFence implements ReservationIntegrationFence {
         for (var l : rows)
             em.refresh(l, LockModeType.PESSIMISTIC_WRITE);
         var active = rows.stream().filter(l -> "ACTIVE".equals(l.getStatus())).toList();
-        if (active.size() != requested.size())
+        // Hold chi gom dong tracked; SERVICE/untracked khong tao hold
+        // nen requested la tap con cua dong ACTIVE trong gio frozen.
+        if (requested.size() > active.size())
             throw CartAccess.error("RESERVATION_CART_LINES_CHANGED", HttpStatus.CONFLICT);
         for (var l : requested)
             if (active.stream().noneMatch(a -> a.getId().equals(l.sourceLineId())
-                    && a.getProductId().equals(l.productId()) && a.getQuantity().compareTo(l.quantity()) == 0))
+                    && a.getProductId().equals(l.productId())
+                    && (a.getBaseQuantity() == null ? a.getQuantity() : a.getBaseQuantity()).compareTo(l.quantity()) == 0
+                    && Objects.equals(a.getConfigurationId(), l.configurationId())
+                    && Objects.equals(a.getUnitCode(), l.unitCode())))
                 throw CartAccess.error("RESERVATION_CART_LINES_CHANGED", HttpStatus.CONFLICT);
     }
 
@@ -189,7 +197,8 @@ class OrderReservationIntegrationFence implements ReservationIntegrationFence {
     private void tracked(String merchant, String store, List<Line> lines) {
         var modes = tracking().lockTracking(merchant, store, lines.stream().map(Line::productId).toList());
         for (var line : lines)
-            if (modes.get(line.productId()) != InventoryTrackingMode.TRACKED)
+            if (modes.get(line.productId()) == null
+                    || modes.get(line.productId()) == InventoryTrackingMode.UNTRACKED)
                 throw CartAccess.error("RESERVATION_TRACKING_CONTRACT_REQUIRED", HttpStatus.CONFLICT);
     }
 }

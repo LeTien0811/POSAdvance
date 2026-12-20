@@ -23,9 +23,12 @@ public interface InventoryHoldApi {
         public Line(UUID lineId,String product,BigDecimal qty){this(lineId,product,qty,null);}
     }
     record Hold(String merchantId,String storeId,String referenceType,UUID referenceId,long referenceVersion,
-                String requestKey,List<Line> lines,Instant expiresAt) {
+                String requestKey,List<Line> lines,Instant expiresAt,UUID reservationId) {
         public Hold(String merchant,String store,String type,UUID reference,long version,String key,List<Line> lines){
-            this(merchant,store,type,reference,version,key,lines,null);
+            this(merchant,store,type,reference,version,key,lines,null,null);
+        }
+        public Hold(String merchant,String store,String type,UUID reference,long version,String key,List<Line> lines,Instant expiresAt){
+            this(merchant,store,type,reference,version,key,lines,expiresAt,null);
         }
     }
     record Transition(UUID reservationId,long expectedVersion,String requestKey,UUID orderId) {}
@@ -67,6 +70,8 @@ public interface InventoryHoldApi {
     Detail read(UUID reservationId);
     List<LotAvailability> lotAvailability(String merchantId,String storeId,String productId,int page,int size);
     State hold(Hold command);
+    /** Job he thong: expire hold HELD qua han dung mot lan, khong can actor. */
+    default boolean expireDue(UUID reservationId,Instant now){return false;}
     CommitResult commitOwned(Transition command);
     /** Caller must already establish authoritative paid/finality safety through the required integration fence. */
     State commit(Transition command);

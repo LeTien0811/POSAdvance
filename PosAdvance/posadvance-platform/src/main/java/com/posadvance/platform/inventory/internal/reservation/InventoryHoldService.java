@@ -86,8 +86,10 @@ class InventoryHoldService implements InventoryHoldApi {
         var state=transition(command,true);return new CommitResult(state,costEvidence(state));
     }
     public State hold(Hold command){
-        if(!enabled)throw error("RESERVATION_ADMISSION_DISABLED",HttpStatus.SERVICE_UNAVAILABLE);
-        if(command==null || command.referenceId()==null || command.referenceVersion()<1 || (command.referenceType()==null || !"ORDER".equals(command.referenceType())) || badKey(command.requestKey()))throw error("RESERVATION_INVALID_COMMAND",HttpStatus.BAD_REQUEST);
+        // ORDER hold van theo co cutover; CART freeze (6A-4a) la duong
+        // giu ton chinh thuc cua POS nen khong phu thuoc co do.
+        if(!enabled && (command==null || !"CART".equals(command.referenceType())))throw error("RESERVATION_ADMISSION_DISABLED",HttpStatus.SERVICE_UNAVAILABLE);
+        if(command==null || command.referenceId()==null || command.referenceVersion()<1 || (command.referenceType()==null || (!"ORDER".equals(command.referenceType()) && !"CART".equals(command.referenceType()))) || badKey(command.requestKey()))throw error("RESERVATION_INVALID_COMMAND",HttpStatus.BAD_REQUEST);
         var requested=normalize(command.lines());String hash=hash(command,requested);
         var createdAt=Instant.now();
         var expiresAt=command.expiresAt()!=null?command.expiresAt():createdAt.plus(java.time.Duration.ofMinutes(paymentTtlMinutes));
@@ -102,7 +104,7 @@ class InventoryHoldService implements InventoryHoldApi {
             var reservedByProduct=reservedQuery.activeReserved(command.merchantId(),List.of(command.storeId()),totals.keySet())
                     .getOrDefault(command.storeId(),Map.of());
             for(var entry:totals.entrySet()){var b=locked.get(entry.getKey());var available=b.getOnHandQty().subtract(reservedByProduct.getOrDefault(entry.getKey(),BigDecimal.ZERO));if(available.compareTo(entry.getValue())<0)throw error("RESERVATION_INSUFFICIENT_AVAILABLE",HttpStatus.CONFLICT);}
-            var h=new InventoryHoldHeader();h.setId("ORDER".equals(command.referenceType())?command.referenceId():UUID.randomUUID());h.setMerchantId(command.merchantId());h.setStoreId(command.storeId());h.setReferenceType(command.referenceType());h.setReferenceId(command.referenceId());h.setReferenceVersion(command.referenceVersion());h.setRequestKey(command.requestKey());h.setPayloadHash(hash);h.setStatus("HELD");h.setVersion(1);h.setCreatedBy(actors.current().keycloakUserId());h.setCreatedAt(createdAt);h.setUpdatedAt(createdAt);h.setExpiresAt(expiresAt);holds.saveAndFlush(h);
+            var h=new InventoryHoldHeader();h.setId(command.reservationId()!=null?command.reservationId():("ORDER".equals(command.referenceType())?command.referenceId():UUID.randomUUID()));h.setMerchantId(command.merchantId());h.setStoreId(command.storeId());h.setReferenceType(command.referenceType());h.setReferenceId(command.referenceId());h.setReferenceVersion(command.referenceVersion());h.setRequestKey(command.requestKey());h.setPayloadHash(hash);h.setStatus("HELD");h.setVersion(1);h.setCreatedBy(actors.current().keycloakUserId());h.setCreatedAt(createdAt);h.setUpdatedAt(createdAt);h.setExpiresAt(expiresAt);holds.saveAndFlush(h);
             for(var line:requested){var l=new InventoryHoldLine();l.setId(UUID.randomUUID());l.setReservationId(h.getId());l.setSourceLineId(line.sourceLineId());l.setProductId(line.productId());l.setQuantity(line.quantity());l.setConfigurationId(line.configurationId());
                 l.setUnitCode(line.unitCode());l.setTransactionQuantity(line.transactionQuantity());l.setConversionRate(line.conversionRate());l.setBaseUnitCode(line.baseUnitCode());
                 l.setBaseQuantity(line.unitCode()==null?null:line.quantity());lines.save(l);}lines.flush();allocateLots(h,requested,locked);return view(h);
@@ -131,7 +133,8 @@ class InventoryHoldService implements InventoryHoldApi {
             }
             if(!existingTransitions.isEmpty())throw error("RESERVATION_PARTIAL_TRANSITIONS_EXIST",HttpStatus.CONFLICT);
             var requested=view(h).lines();
-            if(!"ORDER".equals(h.getReferenceType()) || !h.getReferenceId().equals(command.orderId()))
+            boolean cartRelease=!commit && "CART".equals(h.getReferenceType()) && command.orderId()==null;
+            if(!cartRelease && (!"ORDER".equals(h.getReferenceType()) || !h.getReferenceId().equals(command.orderId())))
                 throw error("RESERVATION_LEGACY_BOOKKEEPING_RECONCILIATION_REQUIRED",HttpStatus.CONFLICT);
             var locked=balanceLocks(h.getMerchantId(),h.getStoreId(),requested.stream().map(Line::productId).toList());
             if(commit)consumeOwned(h,requested,locked,command.orderId());

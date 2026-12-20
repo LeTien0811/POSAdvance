@@ -360,6 +360,11 @@ export class TaxProfilesPage {
     if (form.calculationMethod === 'DIRECT_METHOD' && !form.directTaxBasis) errors.directTaxBasis=knownErrorMessage('TAX_DIRECT_BASIS_REQUIRED')?.detail ?? 'Chọn phương pháp trực tiếp thì phải chọn cơ sở tính thuế.';
     if (form.calculationMethod === 'CREDIT_METHOD' && !form.vatRegistered) errors.vatRegistered='Phương pháp khấu trừ chỉ lưu được khi đã đăng ký thuế GTGT theo phương pháp khấu trừ. Bỏ chọn sẽ bị hệ thống chặn lưu cấu hình.';
     if (Object.keys(errors).length) { this.fieldErrors.set(errors); this.error.set('Kiểm tra các trường bắt buộc được đánh dấu.'); this.focusFirstFieldError(errors); return null; }
+    // Thu hẹp kiểu cho TypeScript: hai trường bắt buộc đã qua kiểm tra ở trên,
+    // không bao giờ gửi giá trị rỗng xuống Backend.
+    const calculationMethod = form.calculationMethod;
+    const filingPeriod = form.filingPeriod;
+    if (!calculationMethod || !filingPeriod) return null;
     let effectiveFrom: string | null = null;
     if (this.applyMode === 'FUTURE') {
       const at = Date.parse(this.futureAt);
@@ -371,8 +376,8 @@ export class TaxProfilesPage {
       effectiveFrom = new Date(at).toISOString();
     }
     const request: TaxConfigurationRequest = {
-      calculationMethod: form.calculationMethod,
-      filingPeriod: form.filingPeriod,
+      calculationMethod,
+      filingPeriod,
       taxpayerType: form.taxpayerType,
       roundingPolicy: form.roundingPolicy,
       defaultVatPricePolicy: form.defaultVatPricePolicy,

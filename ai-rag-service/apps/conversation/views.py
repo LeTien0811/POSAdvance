@@ -22,8 +22,8 @@ class CreateMessageRequestDTO(serializers.Serializer):
     clientMessageId = serializers.CharField(required=False, allow_blank=True, default="")
 
 
-def _message_payload(message) -> dict:
-    return {
+def _message_payload(message, ai_request=None, validation=None) -> dict:
+    payload = {
         "messageId": str(message.id), "conversationId": str(message.conversation_id),
         "role": message.role, "content": message.body,
         "status": message.status, "sequenceNo": message.sequence_no,
@@ -38,6 +38,13 @@ def _message_payload(message) -> dict:
             "sourceUrl": citation.source_url,
         } for citation in message.citations.all()],
     }
+    if ai_request is not None and message.role == "ASSISTANT":
+        from apps.ai_orchestration.answer_contract import answer_contract
+
+        result = answer_contract(ai_request, payload["content"], payload["citations"], validation)
+        payload["content"] = result.pop("answer")
+        payload.update(result)
+    return payload
 
 
 def _conversation_payload(conversation) -> dict:
@@ -93,8 +100,18 @@ class ConversationMessageView(APIView):
             request.query_params.get("cursor", ""),
             request.query_params.get("role", ""),
             request.query_params.get("status", ""))
-        return list_response([_message_payload(m) for m in messages], request,
-                             next_cursor=next_cursor)
+        from apps.ai_orchestration.models import AiAnswerValidation, AiRequest
+
+        request_ids = {m.request_id for m in messages if m.role == "ASSISTANT" and m.request_id}
+        by_id = {row.id: row for row in AiRequest.objects.filter(
+            id__in=request_ids, conversation_id=conversation_id)}
+        rag_ids = [row.id for row in by_id.values() if row.request_type == AiRequest.RequestType.TAX_RAG]
+        validations = {}
+        for row in AiAnswerValidation.objects.filter(request_id__in=rag_ids).select_related(
+                "evidence_snapshot").order_by("-validated_at", "-id"):
+            validations.setdefault(row.request_id, row)
+        return list_response([_message_payload(m, by_id.get(m.request_id), validations.get(m.request_id))
+                              for m in messages], request, next_cursor=next_cursor)
 
 class ConversationDetailView(APIView):
     """GET /api/v1/conversations/{id} (v1.1); đọc khi model offline."""

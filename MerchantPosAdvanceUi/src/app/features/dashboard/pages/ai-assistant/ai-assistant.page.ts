@@ -1,11 +1,13 @@
-import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subscription, finalize } from 'rxjs';
 import { WorkspaceRequestContext } from '../../../../core/services/merchants/workspace-request-context.service';
-import { aiAcceptsRequest, aiAvailabilityHint, PortalStateComponent } from '@pos-advance/shared';
+import { aiAcceptsRequest, aiAvailabilityHint, describeMachineProblem } from '@pos-advance/shared';
 import {
-  AiAssistantService, AiConversation, AiRequestState, AiResult,
+  AiAssistantService, AiConversation, AiRequestMode, AiRequestState, AiResult,
 } from '../../../../core/services/ai/ai-assistant.service';
+import { presentAnswer , assistantTextBlocks } from './ai-answer-presentation';
 
 /**
  * Trang AI Assistant của Merchant Portal.
@@ -16,185 +18,42 @@ import {
 @Component({
   selector: 'app-ai-assistant-page',
   standalone: true,
-  imports: [FormsModule, PortalStateComponent],
-  template: `
-    <div class="p-4 md:p-6 max-w-6xl mx-auto w-full space-y-5">
-      <header class="pb-4 border-b border-greyScale-100">
-        <h1 class="title-h2">Trợ lý AI (AI Assistant)</h1>
-        <p class="body-small mt-1">
-          CHAT tổng quát. Dữ liệu nghiệp vụ và căn cứ pháp lý chưa được kết nối vào câu trả lời của phiên bản này.
-        </p>
-      </header>
-
-      @if (!ai.configured) {
-        <pos-portal-state
-          kind="blocked"
-          title="Chưa kết nối Machine Service"
-          description="AI Assistant chờ Gateway map route tới Machine Service; giao diện không hiển thị dữ liệu giả."
-        />
-      } @else {
-        @if (ai.availability(); as availability) {
-          <div class="ai-status" role="status" aria-live="polite">
-            <span class="pos-status">{{ availability.label }}</span>
-            <span class="text-sm text-greyScale-700">{{ hint() }}</span>
-          </div>
-        }
-
-        @if (ai.unauthenticated()) {
-          <div class="space-y-3">
-            <pos-portal-state
-              kind="error"
-              title="Cần xác thực lại phiên làm việc (401)"
-              [description]="ai.errorMessage() ?? ''"
-            />
-            <div class="flex flex-wrap gap-2">
-              <button type="button" class="btn-md btn-primary" (click)="reauthenticate()">Đăng nhập lại</button>
-            </div>
-          </div>
-        } @else if (ai.accessDenied()) {
-          <pos-portal-state
-            kind="error"
-            title="Không có quyền truy cập AI Assistant (403)"
-            [description]="ai.errorMessage() ?? ''"
-          />
-        } @else if (ai.errorMessage()) {
-          <div class="space-y-3">
-            <pos-portal-state
-              kind="error"
-              title="Không tải được AI Assistant"
-              [description]="ai.errorMessage() ?? ''"
-            />
-            <div class="flex flex-wrap gap-2">
-              <button type="button" class="btn-md btn-secondary" (click)="reloadAll()">Thử tải lại</button>
-            </div>
-          </div>
-        }
-
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <section aria-label="Lịch sử hội thoại" class="lg:col-span-4 pos-surface p-4 space-y-3">
-            <h2 class="title-h3">Lịch sử hội thoại</h2>
-            <button type="button" class="btn-sm btn-secondary" [disabled]="busy() || activeRequest()"
-              (click)="newConversation()">Hội thoại mới</button>
-            <button type="button" class="btn-sm btn-tertiary" [disabled]="busy() || activeRequest()"
-              (click)="standalone()">Hỏi nhanh</button>
-            @if (ai.loading()) {
-              <pos-portal-state kind="loading" title="Đang tải" description="Đang tải lịch sử hội thoại." />
-            } @else if (!ai.conversations().length) {
-              <pos-portal-state
-                kind="empty"
-                title="Chưa có hội thoại"
-                description="Hội thoại AI của bạn sẽ xuất hiện tại đây."
-              />
-            } @else {
-              <ul class="divide-y divide-greyScale-100 m-0 p-0 list-none">
-                @for (conversation of ai.conversations(); track conversation.conversationId) {
-                  <li>
-                    <button
-                      type="button"
-                      (click)="open(conversation)"
-                      [disabled]="busy() || activeRequest()"
-                      [attr.aria-pressed]="selected()?.conversationId === conversation.conversationId"
-                      class="w-full text-left py-2.5 px-2.5 rounded-md hover:bg-greyScale-50 transition flex items-center justify-between gap-2 cursor-pointer"
-                    >
-                      <span class="text-sm font-medium text-greyScale-900 truncate">
-                        {{ conversation.title || 'Hội thoại AI' }}
-                      </span>
-                      <span class="pos-status shrink-0">{{ conversation.status }}</span>
-                    </button>
-                  </li>
-                }
-              </ul>
-            }
-          </section>
-
-          <div class="lg:col-span-8 flex flex-col gap-4">
-            <section aria-label="Nội dung hội thoại" class="pos-surface p-5 space-y-3 min-h-[220px]">
-              <h2 class="title-h3">{{ selected()?.title || 'Hỏi nhanh' }}</h2>
-              @for (message of ai.messages(); track message.messageId) {
-                <article class="p-3.5 rounded-lg border border-greyScale-100 bg-greyScale-25 space-y-2">
-                  <div class="flex items-center justify-between gap-2 text-xs font-semibold text-greyScale-600">
-                    <span>{{ message.role }}</span>
-                    <span class="font-mono text-greyScale-400">{{ message.status }}</span>
-                  </div>
-                  <p class="text-sm text-greyScale-900 leading-relaxed m-0 whitespace-pre-wrap">{{ message.content }}</p>
-                  @if (message.citations?.length) {
-                    <div class="pt-2 border-t border-greyScale-100 flex flex-wrap gap-1.5">
-                      @for (citation of message.citations; track citation.index) {
-                        <span class="pos-status font-mono text-xs">[{{ citation.index }}]</span>
-                      }
-                    </div>
-                  }
-                </article>
-              } @empty {
-                <p class="body-small">Chọn một hội thoại bên trái hoặc gửi câu hỏi mới ở khung bên dưới.</p>
-              }
-            </section>
-
-            <section aria-label="Gửi yêu cầu AI" class="pos-surface p-5 space-y-3">
-              <label for="ai-prompt" class="block text-sm font-semibold text-greyScale-900">Câu hỏi cho AI</label>
-              <textarea
-                id="ai-prompt"
-                [(ngModel)]="prompt"
-                rows="3"
-                placeholder="Nhập câu hỏi nghiệp vụ cần tra cứu..."
-                class="w-full rounded-lg border border-greyScale-200 p-3 text-sm"
-                [disabled]="!canSubmit()"
-              ></textarea>
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <p class="text-xs text-greyScale-500 m-0">
-                  Kết quả AI mang tính hỗ trợ tham khảo theo ngữ cảnh được phân quyền.
-                </p>
-                <button
-                  type="button"
-                  class="btn-md btn-primary"
-                  (click)="submit()"
-                  [disabled]="!canSubmit() || !prompt.trim()"
-                >
-                  Gửi yêu cầu
-                </button>
-              </div>
-              @if (result(); as answer) {
-                <article class="p-3 rounded-lg border border-greyScale-100">
-                  <h3 class="font-semibold">Kết quả yêu cầu</h3>
-                  <p class="whitespace-pre-wrap">{{ answer.answer }}</p>
-                  <p class="text-xs">CHAT tổng quát; chưa được đối chiếu nguồn nghiệp vụ hoặc pháp lý.</p>
-                </article>
-              }
-              @if (pending(); as request) {
-                <div role="status" class="pos-alert pos-alert--info flex-wrap items-center">
-                  <span class="font-mono text-xs">Yêu cầu {{ request.requestId }}: {{ request.status }}</span>
-                  <div class="flex gap-2">
-                    <button type="button" class="btn-sm btn-secondary" (click)="reconnect()">Kết nối lại trạng thái</button>
-                    @if (activeRequest()) {
-                      <button type="button" class="btn-sm btn-tertiary" [disabled]="busy() || request.status === 'CANCEL_REQUESTED'" (click)="cancel()">Hủy yêu cầu</button>
-                    }
-                    @if (request.errorCode) { <span>{{ request.errorCode }}</span> }
-                  </div>
-                </div>
-              }
-            </section>
-          </div>
-        </div>
-      }
-    </div>
-  `,
-  styles: [`
-    .ai-status {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 0.75rem;
-      background: var(--surface-card);
-      border: 1px solid var(--border-subtle);
-      padding: 0.75rem 1rem;
-      border-radius: var(--radius-card);
-    }
-  `],
+  imports: [FormsModule, NgTemplateOutlet],
+  templateUrl: './ai-assistant.page.html',
+  styleUrl: './ai-assistant.page.css',
 })
 export class AiAssistantPage implements OnInit, OnDestroy {
+  readonly textBlocks = assistantTextBlocks;
   readonly ai = inject(AiAssistantService);
   private readonly workspace = inject(WorkspaceRequestContext);
   prompt = '';
+  readonly mode = signal<AiRequestMode>('CHAT');
+  readonly draftPlaceholder = computed(() => this.mode() === 'CHAT'
+    ? 'Ví dụ: Gợi ý cách lên kế hoạch cho một ngày bán hàng.'
+    : 'Nhập câu hỏi cần tra cứu căn cứ trong kho tri thức.');
+  readonly displayResult = computed(() => {
+    const result = this.result();
+    const type = this.pending()?.requestType;
+    return result ? presentAnswer({ ...result, text: result.answer },
+      type === 'CHAT' || type === 'TAX_RAG' ? type : undefined) : null;
+  });
+  readonly displayMessages = computed(() => this.ai.messages()
+    .filter(message => message.role === 'USER' || (message.role === 'ASSISTANT' && message.status === 'FINAL'))
+    .map(message => ({
+      ...message,
+      answer: message.role === 'ASSISTANT' ? presentAnswer({ ...message, text: message.content }) : null,
+    })));
+  readonly currentAnswer = computed(() => {
+    const answer = this.displayResult();
+    const context = this.selected();
+    if (!answer || !context) return answer;
+    if (context.conversationId !== this.pending()?.conversationId) return null;
+    // Result can arrive before history is refreshed; render it once, not twice.
+    const lastAssistant = [...this.displayMessages()].reverse().find(message => message.answer);
+    if (!lastAssistant?.answer || lastAssistant.answer.kind !== answer.kind) return answer;
+    if (answer.kind === 'insufficient') return null;
+    return 'text' in lastAssistant.answer && lastAssistant.answer.text === answer.text ? null : answer;
+  });
   readonly pending = signal<AiRequestState | null>(null);
   readonly result = signal<AiResult | null>(null);
   readonly selected = signal<AiConversation | null>(null);
@@ -205,9 +64,9 @@ export class AiAssistantPage implements OnInit, OnDestroy {
   private reloadTimer?: ReturnType<typeof setTimeout>;
   private availabilityTimer?: ReturnType<typeof setInterval>;
   private polling = false;
-  private resultLoading = false;
+  readonly resultLoading = signal(false);
   private destroyed = false;
-  private retryDraft?: { prompt: string; conversationId?: string; key: string };
+  private retryDraft?: { prompt: string; conversationId?: string; mode: AiRequestMode; key: string };
   private conversationKey?: string;
   private readonly onOnline = (): void => this.reconnect();
 
@@ -247,10 +106,10 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     this.scope.unsubscribe();
     this.scope = new Subscription();
     this.polling = false;
-    this.resultLoading = false;
+    this.resultLoading.set(false);
     this.pending.set(null); this.result.set(null); this.selected.set(null);
     this.retryDraft = undefined; this.conversationKey = undefined;
-    this.prompt = ''; this.busy.set(false);
+    this.prompt = ''; this.mode.set('CHAT'); this.busy.set(false);
     this.ai.clear();
   }
 
@@ -264,15 +123,35 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     return !!request && !['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT', 'NEEDS_REVIEW'].includes(request.status);
   }
 
+  chooseMode(mode: AiRequestMode): void {
+    if (this.busy() || this.activeRequest() || (mode === 'TAX_RAG' && !this.ai.ragAvailable())) return;
+    this.mode.set(mode);
+  }
+
+  requestLabel(status: string): string {
+    const labels: Record<string, string> = {
+      ACCEPTED: 'Đã nhận câu hỏi', ROUTED: 'Đang chuẩn bị', CPU_RUNNING: 'Đang tra cứu tài liệu',
+      GPU_READY: 'Đang chờ xử lý', GPU_RUNNING: 'Đang soạn câu trả lời', COMPLETED: 'Đã hoàn tất',
+      FAILED: 'Không trả lời được', CANCELLED: 'Đã hủy', CANCEL_REQUESTED: 'Đang hủy',
+      TIMED_OUT: 'Quá thời gian xử lý', NEEDS_REVIEW: 'Kết quả cần được kiểm tra',
+    };
+    return labels[status] ?? 'Đang cập nhật trạng thái';
+  }
+
+  requestError(code: string | null): string {
+    return describeMachineProblem({ code }, 'AI chưa trả lời được câu hỏi này. Bạn có thể thử lại.');
+  }
+
   canSubmit(): boolean {
     const availability = this.ai.availability();
-    return !this.busy() && !this.resultLoading && !this.activeRequest() && !this.ai.accessDenied() &&
+    return !this.busy() && !this.resultLoading() && !this.activeRequest() && !this.ai.accessDenied() &&
       !this.ai.unauthenticated() && (!this.selected() || this.selected()?.status === 'ACTIVE') &&
+      (this.mode() === 'CHAT' || (this.ai.ragAvailable() && !!this.selected())) &&
       !!availability && aiAcceptsRequest(availability.status);
   }
 
   open(conversation: AiConversation): void {
-    if (this.busy() || this.resultLoading || this.activeRequest()) return;
+    if (this.busy() || this.resultLoading() || this.activeRequest()) return;
     this.selected.set(conversation); this.result.set(null); this.pending.set(null);
     this.retryDraft = undefined;
     this.ai.clearMessages();
@@ -285,7 +164,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
 
   standalone(): void {
     if (this.busy() || this.activeRequest()) return;
-    this.selected.set(null); this.result.set(null); this.pending.set(null);
+    this.selected.set(null); this.result.set(null); this.pending.set(null); this.mode.set('CHAT');
     this.retryDraft = undefined;
     this.ai.clearMessages();
   }
@@ -311,17 +190,19 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     const prompt = this.prompt.trim();
     if (!this.canSubmit() || !prompt) return;
     const conversationId = this.selected()?.conversationId;
-    if (this.retryDraft?.prompt !== prompt || this.retryDraft?.conversationId !== conversationId) {
-      this.retryDraft = { prompt, conversationId, key: crypto.randomUUID() };
+    const mode = this.mode();
+    if (this.retryDraft?.prompt !== prompt || this.retryDraft?.conversationId !== conversationId
+      || this.retryDraft?.mode !== mode) {
+      this.retryDraft = { prompt, conversationId, mode, key: crypto.randomUUID() };
     }
     const draft = this.retryDraft!;
     this.busy.set(true);
-    this.scope.add(this.ai.submitRequest(prompt, conversationId, draft.key).pipe(
+    this.scope.add(this.ai.submitRequest(prompt, conversationId, draft.key, mode).pipe(
       finalize(() => this.busy.set(false))
     ).subscribe({
       next: (request) => {
         this.retryDraft = undefined; this.prompt = ''; this.result.set(null);
-        this.ai.errorMessage.set(null); this.pending.set(request);
+        this.ai.errorMessage.set(null); this.ai.errorTraceId.set(null); this.pending.set(request);
         if (conversationId) this.loadMessages(conversationId);
         this.applyState(request);
       },
@@ -347,7 +228,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     this.scope.add(this.ai.listRequests().subscribe({
       next: (requests) => {
         if (this.pending() || this.busy()) return;
-        const chats = requests.filter((r) => r.requestType === 'CHAT');
+        const chats = requests.filter((r) => r.requestType === 'CHAT' || r.requestType === 'TAX_RAG');
         const latest = chats.find((r) => !['COMPLETED','FAILED','CANCELLED','TIMED_OUT','NEEDS_REVIEW'].includes(r.status)) ?? chats[0];
         if (latest) {
           this.pending.set(latest);
@@ -375,9 +256,9 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     this.pending.set(state);
     clearTimeout(this.pollTimer);
     if (state.status === 'COMPLETED') {
-      if (this.resultLoading) return;
-      this.resultLoading = true;
-      this.scope.add(this.ai.requestResult(state.requestId).pipe(finalize(() => this.resultLoading = false)).subscribe({
+      if (this.resultLoading() || this.result()?.requestId === state.requestId) return;
+      this.resultLoading.set(true);
+      this.scope.add(this.ai.requestResult(state.requestId).pipe(finalize(() => this.resultLoading.set(false))).subscribe({
         next: (answer) => {
           if (this.pending()?.requestId !== answer.requestId) return;
           this.result.set(answer);

@@ -1,0 +1,180 @@
+<section class="assistant-workspace" aria-labelledby="assistant-title">
+  <header class="page-heading">
+    <div>
+      <p class="eyebrow">Không gian làm việc</p>
+      <h1 id="assistant-title">Trợ lý AI</h1>
+      <p class="intro">Hỏi nhanh về công việc hằng ngày hoặc tra cứu căn cứ từ kho tri thức đã kiểm duyệt.</p>
+    </div>
+    @if (ai.configured) {
+      <button type="button" class="btn-md btn-secondary" (click)="reconnect()">Kiểm tra kết nối</button>
+    }
+  </header>
+
+  @if (!ai.configured) {
+    <div class="notice" role="status">Trợ lý AI chưa được bật cho cổng bán hàng.</div>
+  } @else if (ai.unauthenticated()) {
+    <div class="notice" role="status">
+      <span>Phiên đăng nhập đã hết. Đăng nhập lại để tiếp tục sử dụng Trợ lý AI.</span>
+      <button type="button" class="btn-md btn-primary" (click)="reauthenticate()">Đăng nhập lại</button>
+    </div>
+  } @else if (ai.accessDenied()) {
+    <div class="notice" role="status">Bạn chưa có quyền sử dụng Trợ lý AI trong không gian làm việc này.</div>
+  } @else {
+    <div class="availability" role="status">
+      <span class="availability-chip" [attr.data-state]="ai.availability()?.status">
+        <span class="status-dot" aria-hidden="true"></span>
+        {{ ai.availability()?.label || 'Đang kiểm tra AI' }}
+      </span>
+      @if (hint()) { <span>{{ hint() }}</span> }
+    </div>
+    @if (ai.errorMessage(); as error) {
+      <div class="notice error" role="alert">
+        <span>{{ error }}</span>
+        @if (ai.errorTraceId(); as traceId) { <small>Mã hỗ trợ: {{ traceId }}</small> }
+      </div>
+    }
+
+    <div class="assistant-layout">
+      <aside class="panel history" aria-labelledby="history-title">
+        <header class="panel-header">
+          <h2 id="history-title">Lịch sử hội thoại</h2>
+          <div class="actions">
+            <button type="button" class="btn-md btn-secondary" [disabled]="busy() || activeRequest()"
+              (click)="newConversation()">Hội thoại mới</button>
+            <button type="button" class="btn-md btn-ghost" [disabled]="busy() || activeRequest()"
+              (click)="standalone()">Hỏi nhanh</button>
+          </div>
+        </header>
+        @if (ai.loading()) {
+          <p class="history-empty" role="status">Đang tải hội thoại…</p>
+        } @else if (ai.conversations().length) {
+          <ul>
+            @for (conversation of ai.conversations(); track conversation.conversationId) {
+              <li>
+                <button type="button" class="history-item" [disabled]="busy() || activeRequest()"
+                  [attr.aria-current]="selected()?.conversationId === conversation.conversationId ? 'true' : null"
+                  (click)="open(conversation)">{{ conversation.title || 'Hội thoại AI' }}</button>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="history-empty">Các hội thoại bạn tạo sẽ xuất hiện ở đây. Hỏi nhanh không tạo hội thoại.</p>
+        }
+      </aside>
+
+      <section class="panel conversation" aria-labelledby="conversation-title">
+        <header class="panel-header thread-header">
+          <p class="eyebrow">{{ selected() ? 'Hội thoại' : (pending()?.conversationId ? 'Yêu cầu gần đây' : 'Không lưu vào hội thoại') }}</p>
+          <h2 id="conversation-title">{{ selected()?.title || (pending()?.conversationId ? 'Yêu cầu gần đây' : 'Hỏi nhanh') }}</h2>
+        </header>
+
+        <div class="thread" aria-live="polite" aria-relevant="additions text">
+          @for (message of displayMessages(); track message.messageId) {
+            @if (message.role === 'USER') {
+              <article class="message user-message">
+                <p class="eyebrow">Bạn</p><p class="message-text">{{ message.content }}</p>
+              </article>
+            } @else if (message.answer && (message.content || message.answer.kind === 'insufficient')) {
+              <article class="message assistant-message">
+                <ng-container [ngTemplateOutlet]="answerCard" [ngTemplateOutletContext]="{$implicit: message.answer}" />
+              </article>
+            }
+          } @empty {
+            @if (!displayResult() && !pending()) {
+              <div class="thread-empty">
+                <span aria-hidden="true" class="assistant-mark">✦</span>
+                <h3>Bạn cần hỗ trợ gì?</h3>
+                <p>Bắt đầu bằng một câu hỏi cụ thể để nhận câu trả lời dễ áp dụng hơn.</p>
+              </div>
+            }
+          }
+
+          @if (pending(); as request) {
+            @if (activeRequest() || request.status !== 'COMPLETED') {
+              <article class="message progress-message">
+                <span>{{ request.status === 'FAILED' ? requestError(request.errorCode) : requestLabel(request.status) }}</span>
+                @if (activeRequest() && request.status !== 'CANCEL_REQUESTED') {
+                  <button type="button" class="btn-md btn-secondary" [disabled]="busy()" (click)="cancel()">Hủy câu hỏi</button>
+                }
+              </article>
+            }
+          }
+          @if (resultLoading()) {
+            <p class="progress-message">Đang tải câu trả lời…</p>
+          }
+          @if (currentAnswer(); as answer) {
+            <article class="message assistant-message">
+              <ng-container [ngTemplateOutlet]="answerCard" [ngTemplateOutletContext]="{$implicit: answer}" />
+            </article>
+          }
+        </div>
+
+        <form class="composer" (ngSubmit)="submit()">
+          <div class="mode-options" aria-label="Cách trả lời" role="group">
+            <button type="button" [attr.aria-pressed]="mode() === 'CHAT'" (click)="chooseMode('CHAT')"
+              [disabled]="busy() || activeRequest()">Hỏi đáp thường</button>
+            <button type="button" [attr.aria-pressed]="mode() === 'TAX_RAG'" (click)="chooseMode('TAX_RAG')"
+              [disabled]="!ai.ragAvailable() || busy() || activeRequest()">
+              Tra cứu có nguồn @if (!ai.ragAvailable()) { <span class="disabled-label">Chưa khả dụng</span> }
+            </button>
+          </div>
+          <p class="help" id="mode-help">
+            @if (mode() === 'TAX_RAG') {
+              {{ selected() ? 'Tra cứu tài liệu đã kiểm duyệt. Câu trả lời chỉ kèm nguồn khi có đủ căn cứ.' : 'Tạo hoặc chọn hội thoại để tra cứu có nguồn.' }}
+            } @else {
+              AI trả lời tổng quát, không tra cứu văn bản pháp lý hoặc dữ liệu cửa hàng.
+            }
+          </p>
+          <label for="ai-prompt">Câu hỏi của bạn</label>
+          <textarea id="ai-prompt" name="prompt" rows="3" maxlength="20000" aria-describedby="mode-help"
+            [(ngModel)]="prompt" [placeholder]="draftPlaceholder()"></textarea>
+          <div class="composer-actions">
+            @if (selected() && selected()?.status !== 'ACTIVE') { <small>Hội thoại này chỉ đọc.</small> }
+            <button type="submit" class="btn-md btn-primary" [disabled]="!canSubmit() || !prompt.trim()">Gửi câu hỏi</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  }
+</section>
+
+<ng-template #answerCard let-answer>
+  @switch (answer.kind) {
+    @case ('grounded') {
+      <p class="answer-label sourced">Trợ lý AI · Có nguồn kiểm chứng</p>
+      @for (block of textBlocks(answer.text); track $index) {
+        @if (block.kind === 'code') {
+          <pre class="message-code"><code>{{ block.content }}</code></pre>
+        } @else if (block.content) {
+          <p class="message-text">{{ block.content }}</p>
+        }
+      }
+      <h3>Nguồn tham chiếu</h3>
+      <ul class="sources">
+        @for (source of answer.sources; track source.index) {
+          <li>
+            @if (source.href) {
+              <a [href]="source.href" target="_blank" rel="noopener noreferrer">[{{ source.index }}] {{ source.label }}</a>
+            } @else {
+              [{{ source.index }}] {{ source.label }}
+            }
+          </li>
+        }
+      </ul>
+    }
+    @case ('insufficient') {
+      <p class="answer-label">Trợ lý AI · Chưa đủ căn cứ</p>
+      <p class="message-text">Chưa có đủ căn cứ đã kiểm chứng để trả lời câu hỏi này. Bạn có thể bổ sung bối cảnh hoặc nêu rõ văn bản cần tra cứu.</p>
+    }
+    @default {
+      <p class="answer-label">Trợ lý AI · Hỏi đáp thường</p>
+      @for (block of textBlocks(answer.text); track $index) {
+        @if (block.kind === 'code') {
+          <pre class="message-code"><code>{{ block.content }}</code></pre>
+        } @else if (block.content) {
+          <p class="message-text">{{ block.content }}</p>
+        }
+      }
+    }
+  }
+</ng-template>

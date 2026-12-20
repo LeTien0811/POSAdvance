@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable, InjectionToken, signal } from '@angular/core';
-import { AiAvailability, parseAiAvailability } from '@pos-advance/shared';
-import { Observable, throwError } from 'rxjs';
+import { AiAvailability, describeMachineProblem, parseAiAvailability, parseMachineProblem } from '@pos-advance/shared';
+import { catchError, Observable, throwError } from 'rxjs';
 import { map } from 'rxjs/operators';
 
 /** Runtime configuration; missing env remains disabled. Tests override this token only. */
@@ -22,11 +22,24 @@ export interface AiConversation {
   locale: string; status: string; createdAt: string; updatedAt: string;
 }
 
-/** DTO thật message payload kèm citation đã kiểm chứng. */
+export type AiRequestMode = 'CHAT' | 'TAX_RAG';
+
+export interface AiCitation {
+  readonly index: number;
+  readonly legalRevisionId?: string | null;
+  readonly legalSectionId?: string | null;
+  readonly citationLabel?: string;
+  readonly sourceUrl?: string;
+}
+
+/** DTO thật message payload kèm citation; metadata phân loại bổ sung khi Machine công bố. */
 export interface AiMessage {
   messageId: string; conversationId: string; role: string; content: string;
   status: string; sequenceNo: number; createdAt: string;
-  citations?: readonly { index: number; [key: string]: unknown }[];
+  requestType?: string;
+  validationStatus?: string;
+  responseKind?: string;
+  citations?: readonly AiCitation[];
 }
 
 /** DTO thật AI request payload (202 + statusUrl, poll trạng thái bền vững). */
@@ -38,7 +51,10 @@ export interface AiRequestState {
 
 export interface AiResult {
   requestId: string; status: string; answer: string;
-  citations: readonly { index: number; [key: string]: unknown }[];
+  requestType?: string;
+  validationStatus?: string;
+  responseKind?: string;
+  citations: readonly AiCitation[];
 }
 
 function unwrapList<T>(payload: unknown): readonly T[] {
@@ -74,10 +90,13 @@ export class AiAssistantService {
   private availabilityGeneration = 0;
 
   readonly availability = signal<AiAvailability | null>(null);
+  private readonly ragCapability = signal(false);
+  readonly ragAvailable = this.ragCapability.asReadonly();
   readonly conversations = signal<readonly AiConversation[]>([]);
   readonly messages = signal<readonly AiMessage[]>([]);
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
+  readonly errorTraceId = signal<string | null>(null);
   readonly accessDenied = signal(false);
   readonly unauthenticated = signal(false);
 
@@ -86,10 +105,12 @@ export class AiAssistantService {
     this.messageGeneration++;
     this.availabilityGeneration++;
     this.availability.set(null);
+    this.ragCapability.set(false);
     this.conversations.set([]);
     this.messages.set([]);
     this.loading.set(false);
     this.errorMessage.set(null);
+    this.errorTraceId.set(null);
     this.accessDenied.set(false);
     this.unauthenticated.set(false);
   }
@@ -109,8 +130,19 @@ export class AiAssistantService {
     return this.guard(() => this.http.get<unknown>(this.url('runtime/availability'),
       { withCredentials: true }).pipe(map((payload) => {
         const availability = parseAiAvailability(payload);
-        if (generation === this.availabilityGeneration) this.availability.set(availability);
+        if (generation === this.availabilityGeneration) {
+          this.availability.set(availability);
+          // Một index/worker hiện hữu không tự xác nhận tuyến xử lý TAX_RAG.
+          const data = unwrap<{ capabilities?: { taxRag?: unknown } } | null>(payload);
+          this.ragCapability.set(this.baseUrl === '' && data?.capabilities?.taxRag === true);
+        }
         return availability;
+      }), catchError((error: unknown) => {
+        if (generation === this.availabilityGeneration) {
+          this.availability.set(null);
+          this.ragCapability.set(false);
+        }
+        return throwError(() => error);
       })));
   }
 
@@ -121,6 +153,7 @@ export class AiAssistantService {
     const generation = ++this.conversationGeneration;
     this.loading.set(true);
     this.errorMessage.set(null);
+    this.errorTraceId.set(null);
     this.accessDenied.set(false);
     this.unauthenticated.set(false);
     return this.guard(() => this.http.get<unknown>(this.url('conversations'),
@@ -157,9 +190,14 @@ export class AiAssistantService {
   }
 
   /** Gửi yêu cầu AI bất đồng bộ; BUSY/STARTING được xếp hàng phía Machine Service. */
-  submitRequest(prompt: string, conversationId?: string, key: string = crypto.randomUUID()): Observable<AiRequestState> {
+  submitRequest(
+    prompt: string, conversationId?: string, key: string = crypto.randomUUID(), requestType: AiRequestMode = 'CHAT',
+  ): Observable<AiRequestState> {
+    if (requestType === 'TAX_RAG' && (!this.ragAvailable() || !conversationId)) {
+      return throwError(() => new Error('Tra cứu có nguồn chỉ khả dụng khi hệ thống sẵn sàng và đã mở hội thoại.'));
+    }
     return this.guard(() => this.http.post<unknown>(this.url('ai/requests'),
-      { conversationId: conversationId ?? null, requestType: 'CHAT', prompt },
+      { conversationId: conversationId ?? null, requestType, prompt },
       { withCredentials: true, headers: { 'Idempotency-Key': key } })
       .pipe(map((payload) => unwrap<AiRequestState>(payload))));
   }
@@ -191,26 +229,14 @@ export class AiAssistantService {
       { withCredentials: true }).pipe(map((payload) => unwrap<AiRequestState>(payload))));
   }
 
-  /** Phân tách rõ 401 (hết phiên), 403 (thiếu quyền/VerifiedScope) và lỗi dịch vụ (5xx/mạng). */
-  noteError(error: { status?: number }): void {
+  /** Không truyền thông báo máy chủ thô hoặc HTML từ Gateway vào giao diện. */
+  noteError(error: unknown): void {
     this.loading.set(false);
-    const isUnauth = error?.status === 401;
-    const isForbidden = error?.status === 403;
-    this.unauthenticated.set(isUnauth);
-    this.accessDenied.set(isForbidden);
-    if (error instanceof MachineServiceNotConfiguredError) {
-      this.errorMessage.set('AI Assistant chưa được kết nối tới Machine Service (thiếu NG_APP_MACHINE_SERVICE_URL).');
-    } else if (isUnauth) {
-      this.errorMessage.set('Phiên đăng nhập chưa được xác thực hoặc token chưa đáp ứng audience Machine Service (401).');
-    } else if (isForbidden) {
-      this.errorMessage.set('Bạn chưa có quyền hoặc phạm vi xác minh (VerifiedScope) để sử dụng AI Assistant trong ngữ cảnh hiện tại (403).');
-    } else {
-      const code = (error as { error?: { code?: string } })?.error?.code;
-      this.errorMessage.set(code === 'QUOTA_EXCEEDED'
-        ? 'Hàng đợi AI đã đầy. Vui lòng thử lại sau.'
-        : code === 'RESULT_UNAVAILABLE'
-          ? 'Yêu cầu cũ không có kết quả đã lưu.'
-          : 'Dịch vụ AI tạm thời không khả dụng. Lịch sử đã lưu vẫn được bảo toàn; bạn có thể thử tải lại.');
-    }
+    const problem = parseMachineProblem(error);
+    this.unauthenticated.set(problem.status === 401);
+    this.accessDenied.set(problem.status === 403);
+    this.errorTraceId.set(problem.traceId);
+    this.errorMessage.set(describeMachineProblem(error,
+      'Dịch vụ AI chưa thực hiện được thao tác này. Vui lòng thử lại.'));
   }
 }

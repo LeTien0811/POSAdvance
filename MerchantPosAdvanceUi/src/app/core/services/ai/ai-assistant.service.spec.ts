@@ -73,6 +73,29 @@ describe('AiAssistantService (Same-origin BFF relative URL contract)', () => {
     }
   });
 
+  it('requires explicit TAX_RAG capability and a persisted conversation before posting', () => {
+    const errors: unknown[] = [];
+    service.submitRequest('Tra cứu', 'c1', 'id', 'TAX_RAG').subscribe({ error: (error) => errors.push(error) });
+    httpMock.expectNone('/api/v1/ai/requests');
+    service.refreshAvailability().subscribe();
+    httpMock.expectOne('/api/v1/runtime/availability').flush({ data: {
+      status: 'READY', label: 'Sẵn sàng', lastHeartbeatAt: null, asOf: '2026-12-18T00:00:00Z',
+      capabilities: { taxRag: true },
+    } });
+    expect(service.ragAvailable()).toBe(true);
+    service.submitRequest('Tra cứu', undefined, 'id', 'TAX_RAG').subscribe({ error: (error) => errors.push(error) });
+    expect(errors).toHaveLength(2);
+    httpMock.expectNone('/api/v1/ai/requests');
+    service.submitRequest('Tra cứu', 'c1', 'id', 'TAX_RAG').subscribe();
+    const request = httpMock.expectOne('/api/v1/ai/requests');
+    expect(request.request.body).toEqual({ prompt: 'Tra cứu', conversationId: 'c1', requestType: 'TAX_RAG' });
+    expect(request.request.headers.get('Idempotency-Key')).toBe('id');
+    request.flush({ data: { requestId: 'r1' } });
+    service.refreshAvailability().subscribe({ error: () => {} });
+    httpMock.expectOne('/api/v1/runtime/availability').flush({}, { status: 503, statusText: 'Unavailable' });
+    expect(service.ragAvailable()).toBe(false);
+  });
+
   it('calls relative same-origin /api/v1/runtime/availability with explicit same-origin configuration', () => {
     expect(service.configured).toBe(true);
     service.refreshAvailability().subscribe();

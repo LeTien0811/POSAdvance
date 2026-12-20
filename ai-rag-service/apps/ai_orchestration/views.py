@@ -78,6 +78,11 @@ class AiRequestListView(APIView):
             request, "machine.ai.request.create",
             "ai_request" if request_id else "", str(request_id) if request_id else "",
             requested_merchant_id=requested_merchant)
+        if data["requestType"] == AiRequest.RequestType.TAX_RAG:
+            from .capabilities import assistant_capabilities
+            if not assistant_capabilities()["taxRag"]:
+                raise MachineServiceError(
+                    "RAG_NOT_AVAILABLE", "Tra cứu có nguồn chưa sẵn sàng.", http_status=503)
         if request_id and (context.is_system_actor or not (context.group_id or context.merchant_id)):
             raise MachineServiceError("FORBIDDEN", "CHAT chỉ hỗ trợ business WorkingContext.", http_status=403)
         if request_id and not context.chat_delegation:
@@ -142,9 +147,14 @@ class AiRequestResultView(APIView):
             } for citation in message.citations.all()]
         if ai_request.request_type == AiRequest.RequestType.CHAT and not answer.strip():
             raise MachineServiceError("RESULT_UNAVAILABLE", "Không có kết quả CHAT đã lưu.", http_status=409)
-        return data_response({"requestId": str(ai_request.id),
-                              "status": ai_request.status, "answer": answer,
-                              "citations": citations})
+        from .answer_contract import answer_contract
+
+        validation = None
+        if ai_request.request_type == AiRequest.RequestType.TAX_RAG:
+            validation = ai_request.validations.select_related("evidence_snapshot").order_by(
+                "-validated_at", "-id").first()
+        return data_response({"requestId": str(ai_request.id), "status": ai_request.status,
+                              **answer_contract(ai_request, answer, citations, validation)})
 
 
 class AiRequestCancelView(APIView):

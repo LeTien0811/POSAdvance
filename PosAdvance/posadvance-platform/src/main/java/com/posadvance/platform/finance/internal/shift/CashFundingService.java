@@ -43,7 +43,7 @@ public class CashFundingService {
 
             var scope = authorization.checkStoreAccess(a.keycloakUserId(), storeId);
             var d = authorization.authorize(action,
-                    FinancePermissions.REFUND_DISBURSEMENT.equals(action) ? "SALES_REFUND" : "CASH_SHIFT", resource,
+                    "SALES_REFUND_EXECUTE".equals(action) ? "SALES_REFUND" : "CASH_SHIFT", resource,
                     merchant, storeId);
             for (var decision : Arrays.asList(scope, d)) {
                 if (decision != null && !decision.allowed() && "OPERATIONAL_SHIFT_REQUIRED".equals(decision.reason()))

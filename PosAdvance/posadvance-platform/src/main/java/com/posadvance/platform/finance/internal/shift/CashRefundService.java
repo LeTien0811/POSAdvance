@@ -23,7 +23,7 @@ public class CashRefundService implements CashRefundApi {
     @Transactional(propagation=Propagation.MANDATORY)
     public Result disburse(Command c) {
         if(c==null || c.returnCaseId()==null) throw CashShiftService.bad("REFUND_CASE_REQUIRED");
-        var actor=funds.require(c.merchantId(),c.storeId(),c.returnCaseId().toString(),"REFUND_DISBURSEMENT");
+        var actor=funds.require(c.merchantId(),c.storeId(),c.returnCaseId().toString(),"SALES_REFUND_EXECUTE");
         var order=orders.lockForPayment(c.orderId(),c.storeId()).orElseThrow(CashFundingService::denied);
         if(!Objects.equals(c.merchantId(),order.merchantId()) || !Objects.equals(c.storeId(),order.storeId())) throw CashShiftService.conflict("PAID_CASH_ORDER_REQUIRED");
         var approval=approvals.lock(c.returnCaseId(),c.merchantId(),c.storeId()).orElseThrow(CashFundingService::denied);

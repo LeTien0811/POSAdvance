@@ -182,7 +182,7 @@ public class CashShiftStore {
             String currencyCode, String actorMembershipId, Instant configuredAt) {
     }
 
-    public record PaidCash(UUID id, java.math.BigDecimal amount) {
+    public record PaidCash(UUID id, java.math.BigDecimal amount, UUID allocationId) {
     }
 
     public record Refund(UUID id, UUID caseId, String orderId, String merchantId, String storeId, UUID shiftId,
@@ -245,8 +245,8 @@ public class CashShiftStore {
 
     public List<PaidCash> paidCashForUpdate(String order, String store) {
         return jdbc.query(
-                "select id,amount from finance_schema.payment_transactions where order_id=? and store_id=? and status='SUCCESS' and upper(payment_method)='CASH' order by id for update",
-                (rs, n) -> new PaidCash(rs.getObject("id", UUID.class), rs.getBigDecimal("amount")), order, store);
+                "select id,amount,allocation_id from finance_schema.payment_transactions where order_id=? and store_id=? and status='SUCCESS' and upper(payment_method)='CASH' order by id for update",
+                (rs, n) -> new PaidCash(rs.getObject("id", UUID.class), rs.getBigDecimal("amount"), rs.getObject("allocation_id", UUID.class)), order, store);
     }
 
     public java.math.BigDecimal refundedAmount(UUID payment) {

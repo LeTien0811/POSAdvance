@@ -13,7 +13,9 @@ import com.posadvance.platform.inventory.internal.inventory.entity.InventoryMove
 import com.posadvance.platform.inventory.internal.stock.entity.LotBalance;
 import com.posadvance.platform.inventory.internal.stock.entity.StockLot;
 import com.posadvance.platform.product.api.ProductApi;
+import com.posadvance.platform.product.api.ProductCatalogQueryApi;
 import com.posadvance.platform.product.api.ProductConfigurationApi;
+import com.posadvance.platform.product.api.ProductUomQueryApi;
 import com.posadvance.platform.product.api.enums.InventoryTrackingMode;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
@@ -36,6 +38,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -85,6 +88,7 @@ class InventoryHoldServicePgAuditTest {
 
     @MockitoBean private ProductApi productApi;
     @MockitoBean private ProductConfigurationApi configApi;
+    @MockitoBean private ProductUomQueryApi productUomApi;
     @MockitoBean private ReservationIntegrationFence integrationFence;
     @MockitoBean private CurrentActorContextProvider actorProvider;
     @MockitoBean private MembershipAuthorityApi authorityApi;
@@ -118,6 +122,16 @@ class InventoryHoldServicePgAuditTest {
         when(configApi.requirePinned(eq(MERCHANT), eq(STORE), eq(PRODUCT), eq(CONFIG_ID))).thenReturn(snap);
         when(configApi.historical(eq(MERCHANT), eq(STORE), eq(PRODUCT), eq(CONFIG_ID))).thenReturn(snap);
         ReflectionTestUtils.setField(service, "valuationMethod", "FIFO");
+        // Don vi ban QA: THUNG = 24 PCS (don vi co so), doi chieu snapshot/availability 6A-2.
+        var thungKey = new ProductCatalogQueryApi.ProductUomKey(PRODUCT, "THUNG");
+        when(productUomApi.validateProductUomForTransaction(eq(MERCHANT), anyCollection()))
+                .thenReturn(Map.of(thungKey, new ProductCatalogQueryApi.ProductUomView(
+                        PRODUCT, MERCHANT, "THUNG", "PCS", new BigDecimal("24"), false,
+                        null, "ACTIVE", "GOODS", null, 1L, 1L)));
+        when(productUomApi.findSummariesByIds(eq(MERCHANT), anyCollection()))
+                .thenReturn(Map.of(PRODUCT, new ProductCatalogQueryApi.ProductSummaryView(
+                        PRODUCT, MERCHANT, "QA Product", null, null, "SKU-QA", null, "PCS",
+                        null, "GOODS", "ACTIVE", true, null, null, null, null, null, 1L)));
     }
 
     @AfterEach
@@ -283,6 +297,135 @@ class InventoryHoldServicePgAuditTest {
         pool.shutdown();
         assertEquals(1, ok.get());
         assertEquals(1, fail.get());
+    }
+
+    @Test
+    void availabilityExcludesExpiredHoldAndExpireDueReleasesLotsOnce() {
+        seedTwoLots(new BigDecimal("10"), new BigDecimal("100.0000"),
+                    new BigDecimal("10"), new BigDecimal("200.0000"));
+        UUID orderId = UUID.randomUUID();
+        UUID lineId = UUID.randomUUID();
+        var hold = service.hold(new InventoryHoldApi.Hold(
+                MERCHANT, STORE, "ORDER", orderId, 1L, "req-hold-expiry",
+                List.of(new InventoryHoldApi.Line(lineId, PRODUCT, new BigDecimal("12"), CONFIG_ID))));
+        assertNotNull(hold.expiresAt(), "Hold phai ghi expiresAt tuong minh (V5_150)");
+
+        var before = service.availability(MERCHANT, STORE, List.of(PRODUCT)).getFirst();
+        assertEquals(0, new BigDecimal("12").compareTo(before.reserved()));
+        assertEquals(0, new BigDecimal("8").compareTo(before.available()));
+
+        // Gia lap qua han: availability khong con tru reserved du job chua chay.
+        tx.executeWithoutResult(status -> em.createNativeQuery(
+                "UPDATE catalog_schema.inventory_holds SET expires_at = now() - interval '1 minute' WHERE id = :id")
+                .setParameter("id", hold.id()).executeUpdate());
+        var after = service.availability(MERCHANT, STORE, List.of(PRODUCT)).getFirst();
+        assertEquals(0, BigDecimal.ZERO.compareTo(after.reserved()));
+        assertEquals(0, new BigDecimal("20").compareTo(after.available()));
+        var lots = service.lotAvailability(MERCHANT, STORE, PRODUCT, 0, 20);
+        assertEquals(2, lots.size());
+        for (var lot : lots) {
+            assertEquals(0, BigDecimal.ZERO.compareTo(lot.reserved()),
+                    "Lot availability khong duoc tru hold het han: " + lot.lotId());
+        }
+
+        // Job expire: lan dau nha lo + EXPIRED, lan sau no-op.
+        assertTrue(service.expireDue(hold.id(), java.time.Instant.now()));
+        assertFalse(service.expireDue(hold.id(), java.time.Instant.now()));
+        var state = service.read(hold.id()).state();
+        assertEquals("EXPIRED", state.status());
+        tx.executeWithoutResult(status -> {
+            var reservedSum = (BigDecimal) em.createNativeQuery(
+                    "SELECT coalesce(sum(reserved_qty),0) FROM catalog_schema.lot_balances WHERE merchant_id = :m")
+                    .setParameter("m", MERCHANT).getSingleResult();
+            assertEquals(0, BigDecimal.ZERO.compareTo(reservedSum));
+        });
+    }
+
+    @Test
+    void availabilityByUnitConvertsAndHoldPersistsUnitSnapshot() {
+        seedTwoLots(new BigDecimal("30"), new BigDecimal("100.0000"),
+                    new BigDecimal("20"), new BigDecimal("200.0000"));
+        UUID orderId = UUID.randomUUID();
+        UUID lineId = UUID.randomUUID();
+        // Giu 1 THUNG = 24 PCS kem snapshot don vi.
+        var hold = service.hold(new InventoryHoldApi.Hold(
+                MERCHANT, STORE, "ORDER", orderId, 1L, "req-hold-thung",
+                List.of(new InventoryHoldApi.Line(lineId, PRODUCT, new BigDecimal("24"), CONFIG_ID,
+                        "THUNG", new BigDecimal("1"), new BigDecimal("24"), "PCS")),
+                java.time.Instant.now().plusSeconds(900)));
+        var heldLine = hold.lines().getFirst();
+        assertEquals("THUNG", heldLine.unitCode());
+        assertEquals(0, new BigDecimal("1").compareTo(heldLine.transactionQuantity()));
+        assertEquals(0, new BigDecimal("24").compareTo(heldLine.conversionRate()));
+        assertEquals("PCS", heldLine.baseUnitCode());
+
+        var unit = service.availabilityByUnit(MERCHANT, STORE,
+                List.of(new InventoryHoldApi.UnitKey(PRODUCT, "THUNG"))).getFirst();
+        assertEquals(0, new BigDecimal("50").compareTo(unit.onHandBase()));
+        assertEquals(0, new BigDecimal("24").compareTo(unit.reservedBase()));
+        assertEquals(0, new BigDecimal("26").compareTo(unit.availableBase()));
+        // 26 / 24 = 1.0833 THUNG (lam tron xuong).
+        assertEquals(new BigDecimal("1.0833"), unit.sellableQuantity());
+
+        // Snapshot sai he so bi chan, khong tao hold.
+        assertThrows(BusinessException.class, () -> service.hold(new InventoryHoldApi.Hold(
+                MERCHANT, STORE, "ORDER", UUID.randomUUID(), 1L, "req-hold-thung-sai",
+                List.of(new InventoryHoldApi.Line(UUID.randomUUID(), PRODUCT, new BigDecimal("12"), CONFIG_ID,
+                        "THUNG", new BigDecimal("1"), new BigDecimal("12"), "PCS")))));
+    }
+
+    @Test
+    void expiredLotsAreHardBlockedFromHold() {
+        seedTwoLots(new BigDecimal("10"), new BigDecimal("100.0000"),
+                    new BigDecimal("10"), new BigDecimal("200.0000"));
+        tx.executeWithoutResult(status -> em.createNativeQuery(
+                "UPDATE catalog_schema.stock_lots SET expiry_at = now() - interval '1 day' WHERE merchant_id = :m")
+                .setParameter("m", MERCHANT).executeUpdate());
+        assertThrows(BusinessException.class, () -> service.hold(new InventoryHoldApi.Hold(
+                MERCHANT, STORE, "ORDER", UUID.randomUUID(), 1L, "req-hold-expired-lot",
+                List.of(new InventoryHoldApi.Line(UUID.randomUUID(), PRODUCT, new BigDecimal("1"), CONFIG_ID)))));
+        var lots = service.lotAvailability(MERCHANT, STORE, PRODUCT, 0, 20);
+        for (var lot : lots) {
+            assertEquals(0, BigDecimal.ZERO.compareTo(lot.available()),
+                    "Lo qua han su dung phai available=0: " + lot.lotId());
+        }
+    }
+
+    @Test
+    void twoHoldsRaceForLastStockOnlyOneSucceeds() throws Exception {
+        seedTwoLots(new BigDecimal("10"), new BigDecimal("100.0000"),
+                    new BigDecimal("0"), new BigDecimal("200.0000"));
+        var pool = Executors.newFixedThreadPool(2);
+        var startLatch = new CountDownLatch(1);
+        var ok = new AtomicInteger();
+        var fail = new AtomicInteger();
+        Runnable attempt = () -> {
+            try {
+                Jwt jwt = Jwt.withTokenValue("qa-jwt").header("alg", "none").subject("qa-user").build();
+                SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt, List.of()));
+                startLatch.await();
+                service.hold(new InventoryHoldApi.Hold(
+                        MERCHANT, STORE, "ORDER", UUID.randomUUID(), 1L,
+                        "req-race-" + UUID.randomUUID(),
+                        List.of(new InventoryHoldApi.Line(UUID.randomUUID(), PRODUCT,
+                                new BigDecimal("8"), CONFIG_ID))));
+                ok.incrementAndGet();
+            } catch (Exception ex) {
+                fail.incrementAndGet();
+            } finally {
+                SecurityContextHolder.clearContext();
+            }
+        };
+        var f1 = pool.submit(attempt);
+        var f2 = pool.submit(attempt);
+        startLatch.countDown();
+        f1.get();
+        f2.get();
+        pool.shutdown();
+        assertEquals(1, ok.get(), "Chi mot hold duoc giu suat cuoi");
+        assertEquals(1, fail.get());
+        var availability = service.availability(MERCHANT, STORE, List.of(PRODUCT)).getFirst();
+        assertEquals(0, new BigDecimal("2").compareTo(availability.available()));
     }
 
     private void runConcurrent(CountDownLatch startLatch, AtomicInteger ok, AtomicInteger fail,

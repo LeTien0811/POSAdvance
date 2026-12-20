@@ -26,6 +26,7 @@ class InventoryHoldService implements InventoryHoldApi {
     private final InventoryHoldHeaderRepository holds;
     private final InventoryHoldLineRepository lines;
     private final ReservedQuantityQuery reservedQuery;
+    private final com.posadvance.platform.product.api.ProductUomQueryApi productUom;
     private final InventoryHoldTransitionRepository transitions;
     private final InventoryBalanceRepository balances;
     private final InventoryMovementRepository movements;
@@ -88,15 +89,23 @@ class InventoryHoldService implements InventoryHoldApi {
         if(!enabled)throw error("RESERVATION_ADMISSION_DISABLED",HttpStatus.SERVICE_UNAVAILABLE);
         if(command==null || command.referenceId()==null || command.referenceVersion()<1 || (command.referenceType()==null || !"ORDER".equals(command.referenceType())) || badKey(command.requestKey()))throw error("RESERVATION_INVALID_COMMAND",HttpStatus.BAD_REQUEST);
         var requested=normalize(command.lines());String hash=hash(command,requested);
+        var createdAt=Instant.now();
+        var expiresAt=command.expiresAt()!=null?command.expiresAt():createdAt.plus(java.time.Duration.ofMinutes(paymentTtlMinutes));
+        if(!expiresAt.isAfter(createdAt))throw error("RESERVATION_INVALID_EXPIRY",HttpStatus.BAD_REQUEST);
         return orderOrScoped(command.referenceType().equals("ORDER")?command.referenceId():null,command.merchantId(),command.storeId(),()->{
             gate(command.merchantId(),command.storeId(),command.referenceType(),command.referenceId(),command.referenceVersion(),requested,Operation.HOLD,null);
             var prior=holds.findByMerchantIdAndStoreIdAndRequestKey(command.merchantId(),command.storeId(),command.requestKey());
             if(prior.isPresent()){if(!hash.equals(prior.get().getPayloadHash()))throw error("RESERVATION_IDEMPOTENCY_CONFLICT",HttpStatus.CONFLICT);return view(prior.get());}
-            tracking(command.merchantId(),command.storeId(),requested);var locked=balanceLocks(command.merchantId(),command.storeId(),requested.stream().map(Line::productId).toList());
+            tracking(command.merchantId(),command.storeId(),requested);validateUnitSnapshots(command.merchantId(),requested);
+            var locked=balanceLocks(command.merchantId(),command.storeId(),requested.stream().map(Line::productId).toList());
             Map<String,BigDecimal> totals=new TreeMap<>();for(var line:requested)totals.merge(line.productId(),line.quantity(),BigDecimal::add);
-            for(var entry:totals.entrySet()){var b=locked.get(entry.getKey());var available=b.getOnHandQty().subtract(reservedQuery.activeReserved(command.merchantId(),command.storeId(),entry.getKey()));if(available.compareTo(entry.getValue())<0)throw error("RESERVATION_INSUFFICIENT_AVAILABLE",HttpStatus.CONFLICT);}
-            var h=new InventoryHoldHeader();h.setId("ORDER".equals(command.referenceType())?command.referenceId():UUID.randomUUID());h.setMerchantId(command.merchantId());h.setStoreId(command.storeId());h.setReferenceType(command.referenceType());h.setReferenceId(command.referenceId());h.setReferenceVersion(command.referenceVersion());h.setRequestKey(command.requestKey());h.setPayloadHash(hash);h.setStatus("HELD");h.setVersion(1);h.setCreatedBy(actors.current().keycloakUserId());h.setCreatedAt(Instant.now());h.setUpdatedAt(h.getCreatedAt());holds.saveAndFlush(h);
-            for(var line:requested){var l=new InventoryHoldLine();l.setId(UUID.randomUUID());l.setReservationId(h.getId());l.setSourceLineId(line.sourceLineId());l.setProductId(line.productId());l.setQuantity(line.quantity());l.setConfigurationId(line.configurationId());lines.save(l);}lines.flush();allocateLots(h,requested,locked);return view(h);
+            var reservedByProduct=reservedQuery.activeReserved(command.merchantId(),List.of(command.storeId()),totals.keySet())
+                    .getOrDefault(command.storeId(),Map.of());
+            for(var entry:totals.entrySet()){var b=locked.get(entry.getKey());var available=b.getOnHandQty().subtract(reservedByProduct.getOrDefault(entry.getKey(),BigDecimal.ZERO));if(available.compareTo(entry.getValue())<0)throw error("RESERVATION_INSUFFICIENT_AVAILABLE",HttpStatus.CONFLICT);}
+            var h=new InventoryHoldHeader();h.setId("ORDER".equals(command.referenceType())?command.referenceId():UUID.randomUUID());h.setMerchantId(command.merchantId());h.setStoreId(command.storeId());h.setReferenceType(command.referenceType());h.setReferenceId(command.referenceId());h.setReferenceVersion(command.referenceVersion());h.setRequestKey(command.requestKey());h.setPayloadHash(hash);h.setStatus("HELD");h.setVersion(1);h.setCreatedBy(actors.current().keycloakUserId());h.setCreatedAt(createdAt);h.setUpdatedAt(createdAt);h.setExpiresAt(expiresAt);holds.saveAndFlush(h);
+            for(var line:requested){var l=new InventoryHoldLine();l.setId(UUID.randomUUID());l.setReservationId(h.getId());l.setSourceLineId(line.sourceLineId());l.setProductId(line.productId());l.setQuantity(line.quantity());l.setConfigurationId(line.configurationId());
+                l.setUnitCode(line.unitCode());l.setTransactionQuantity(line.transactionQuantity());l.setConversionRate(line.conversionRate());l.setBaseUnitCode(line.baseUnitCode());
+                l.setBaseQuantity(line.unitCode()==null?null:line.quantity());lines.save(l);}lines.flush();allocateLots(h,requested,locked);return view(h);
         });
     }
     public State commit(Transition command){return transition(command,true);}
@@ -115,7 +124,7 @@ class InventoryHoldService implements InventoryHoldApi {
             if(replay)throw error("RESERVATION_STATE_CHANGED",HttpStatus.CONFLICT);
             if(!"HELD".equals(h.getStatus()) || h.getVersion()!=command.expectedVersion())throw error("RESERVATION_STATE_CHANGED",HttpStatus.CONFLICT);
             var existingTransitions=transitions.findByReservationIdOrderByCreatedAt(h.getId());
-            if(!com.posadvance.platform.inventory.internal.domain.InventoryAvailability.isActive(h.getCreatedAt(),Instant.now(),java.time.Duration.ofMinutes(paymentTtlMinutes))){
+            if(expired(h,Instant.now())){
                 // Giải phóng đúng phần lô còn lại chưa commit/release khi hết TTL.
                 releaseLotsRemaining(h,existingTransitions);h.setStatus("EXPIRED");h.setTerminalKey(command.requestKey());h.setVersion(Math.addExact(h.getVersion(),1));h.setUpdatedAt(Instant.now());holds.saveAndFlush(h);
                 return view(h);
@@ -155,8 +164,7 @@ class InventoryHoldService implements InventoryHoldApi {
             if(!"HELD".equals(h.getStatus()) || h.getVersion()!=command.expectedVersion())
                 throw error("RESERVATION_STATE_CHANGED",HttpStatus.CONFLICT);
             var allTransitions=transitions.findByReservationIdOrderByCreatedAt(h.getId());
-            if(!com.posadvance.platform.inventory.internal.domain.InventoryAvailability.isActive(
-                    h.getCreatedAt(),Instant.now(),java.time.Duration.ofMinutes(paymentTtlMinutes))){
+            if(expired(h,Instant.now())){
                 releaseLotsRemaining(h,allTransitions);h.setStatus("EXPIRED");h.setTerminalKey(command.requestKey());
                 h.setVersion(Math.addExact(h.getVersion(),1));h.setUpdatedAt(Instant.now());holds.saveAndFlush(h);
                 return view(h);
@@ -286,10 +294,27 @@ class InventoryHoldService implements InventoryHoldApi {
     public List<LotAvailability> lotAvailability(String merchant,String store,String product,int page,int size){
         if(blank(product) || page<0 || page>10000 || size<1 || size>100)throw error("RESERVATION_INVALID_PAGE",HttpStatus.BAD_REQUEST);
         return readScoped(merchant,store,()->{
-            var rows=em.createQuery("select l from StockLot l where l.merchantId=:m and l.storeId=:s and l.merchantProductId=:p order by l.lotId",com.posadvance.platform.inventory.internal.stock.entity.StockLot.class)
-                .setParameter("m",merchant).setParameter("s",store).setParameter("p",product).setFirstResult(page*size).setMaxResults(size).getResultList();List<LotAvailability> result=new ArrayList<>();
-            for(var l:rows){var b=em.createQuery("select b from LotBalance b where b.lotId=:id and b.merchantId=:m and b.storeId=:s and b.merchantProductId=:p",com.posadvance.platform.inventory.internal.stock.entity.LotBalance.class).setParameter("id",l.getLotId()).setParameter("m",merchant).setParameter("s",store).setParameter("p",product).getResultStream().findFirst().orElseThrow(InventoryHoldService::denied);
-                result.add(new LotAvailability(l.getLotId(),product,b.getOnHandQty(),b.getReservedQty(),b.getOnHandQty().subtract(b.getReservedQty()),l.getStatus(),l.getExpiryAt()));}return List.copyOf(result);
+            // Mot query join lot + balance cho ca trang, khong query tung lo (6A-2 het N+1).
+            var rows=em.createQuery("select l,b from StockLot l left join LotBalance b on b.lotId=l.lotId and b.merchantId=l.merchantId and b.storeId=l.storeId and b.merchantProductId=l.merchantProductId where l.merchantId=:m and l.storeId=:s and l.merchantProductId=:p order by l.lotId",Object[].class)
+                .setParameter("m",merchant).setParameter("s",store).setParameter("p",product).setFirstResult(page*size).setMaxResults(size).getResultList();
+            var now=Instant.now();var nowLocal=java.time.LocalDateTime.now();
+            var expiredRemaining=expiredLotRemaining(merchant,store,
+                    rows.stream().map(r->((com.posadvance.platform.inventory.internal.stock.entity.StockLot)r[0]).getLotId()).toList(),now);
+            List<LotAvailability> result=new ArrayList<>();
+            for(var row:rows){
+                var l=(com.posadvance.platform.inventory.internal.stock.entity.StockLot)row[0];
+                var b=(com.posadvance.platform.inventory.internal.stock.entity.LotBalance)row[1];
+                if(b==null)throw denied();
+                // Cot reserved_qty gom ca hold da qua expiresAt; tru phan het han con lai
+                // de kha dung khong bi tru hai lan trong luc job don chua chay.
+                var reserved=b.getReservedQty().subtract(expiredRemaining.getOrDefault(l.getLotId(),BigDecimal.ZERO));
+                if(reserved.signum()<0)throw error("RESERVATION_LOT_CAPACITY_DRIFT",HttpStatus.CONFLICT);
+                boolean sellable="ACTIVE".equals(l.getStatus()) && (l.getExpiryAt()==null || l.getExpiryAt().isAfter(nowLocal));
+                var available=sellable?b.getOnHandQty().subtract(reserved):BigDecimal.ZERO;
+                if(available.signum()<0)throw error("RESERVATION_LOT_CAPACITY_DRIFT",HttpStatus.CONFLICT);
+                result.add(new LotAvailability(l.getLotId(),product,b.getOnHandQty(),reserved,available,l.getStatus(),l.getExpiryAt()));
+            }
+            return List.copyOf(result);
         });
     }
     private <T>T readScoped(String merchant,String store,Supplier<T> action){
@@ -303,7 +328,143 @@ class InventoryHoldService implements InventoryHoldApi {
     }
     public List<Availability> availability(String merchant,String store,List<String> ids){
         if(ids==null || ids.isEmpty() || ids.size()>100 || ids.stream().anyMatch(InventoryHoldService::blank))throw error("RESERVATION_INVALID_PRODUCTS",HttpStatus.BAD_REQUEST);
-        return readScoped(merchant,store,()->{var locked=balanceLocks(merchant,store,ids);List<Availability> result=new ArrayList<>();for(var id:new TreeSet<>(ids)){var b=locked.get(id);var reserved=reservedQuery.activeReserved(merchant,store,id);var available=b.getOnHandQty().subtract(reserved);if(available.signum()<0)throw error("RESERVATION_CAPACITY_DRIFT",HttpStatus.CONFLICT);result.add(new Availability(id,b.getOnHandQty(),reserved,available));}return List.copyOf(result);});
+        return readScoped(merchant,store,()->{
+            // Duong doc ton thuan (6A-2): mot query balance + mot query reserved
+            // cho ca danh sach, khong balanceLocks/FOR UPDATE, khong UPDATE.
+            // Transaction van la transaction ghi vi AuthorizationFence khoa
+            // nguon quyen; ban than duong ton chi SELECT thuong.
+            var wanted=new TreeSet<>(ids);
+            Map<String,InventoryBalance> byProduct=new HashMap<>();
+            for(var b:balances.findByMerchantIdAndStoreIdAndMerchantProductIdIn(merchant,store,wanted))
+                byProduct.put(b.getMerchantProductId(),b);
+            var reservedByProduct=reservedQuery.activeReserved(merchant,List.of(store),wanted)
+                    .getOrDefault(store,Map.of());
+            List<Availability> result=new ArrayList<>();
+            for(var id:wanted){
+                var b=byProduct.get(id);
+                if(b==null)throw error("RESERVATION_BALANCE_UNAVAILABLE",HttpStatus.CONFLICT);
+                var reserved=reservedByProduct.getOrDefault(id,BigDecimal.ZERO);
+                var available=b.getOnHandQty().subtract(reserved);
+                if(available.signum()<0)throw error("RESERVATION_CAPACITY_DRIFT",HttpStatus.CONFLICT);
+                result.add(new Availability(id,b.getOnHandQty(),reserved,available));
+            }
+            return List.copyOf(result);
+        });
+    }
+    public List<UnitAvailability> availabilityByUnit(String merchant,String store,List<UnitKey> keys){
+        if(keys==null || keys.isEmpty() || keys.size()>100
+                || keys.stream().anyMatch(k->k==null || blank(k.productId()) || blank(k.unitCode())))
+            throw error("RESERVATION_INVALID_PRODUCTS",HttpStatus.BAD_REQUEST);
+        return readScoped(merchant,store,()->{
+            var wanted=new TreeSet<>(Comparator.comparing(UnitKey::productId).thenComparing(UnitKey::unitCode));
+            wanted.addAll(keys);
+            var uomKeys=wanted.stream()
+                    .map(k->new com.posadvance.platform.product.api.ProductCatalogQueryApi.ProductUomKey(k.productId(),k.unitCode()))
+                    .toList();
+            var views=productUom.validateProductUomForTransaction(merchant,uomKeys);
+            var summaries=productUom.findSummariesByIds(merchant,
+                    wanted.stream().map(UnitKey::productId).collect(java.util.stream.Collectors.toSet()));
+            var trackedIds=wanted.stream().map(UnitKey::productId)
+                    .filter(id->{var summary=summaries.get(id);return summary!=null && summary.trackInventory();})
+                    .collect(java.util.stream.Collectors.toSet());
+            Map<String,InventoryBalance> byProduct=new HashMap<>();
+            Map<String,BigDecimal> reservedByProduct=Map.of();
+            if(!trackedIds.isEmpty()){
+                for(var b:balances.findByMerchantIdAndStoreIdAndMerchantProductIdIn(merchant,store,trackedIds))
+                    byProduct.put(b.getMerchantProductId(),b);
+                reservedByProduct=reservedQuery.activeReserved(merchant,List.of(store),trackedIds)
+                        .getOrDefault(store,Map.of());
+            }
+            List<UnitAvailability> result=new ArrayList<>();
+            for(var key:wanted){
+                var view=views.get(new com.posadvance.platform.product.api.ProductCatalogQueryApi.ProductUomKey(key.productId(),key.unitCode()));
+                var summary=summaries.get(key.productId());
+                if(view==null || summary==null)throw error("RESERVATION_UNIT_INVALID",HttpStatus.BAD_REQUEST);
+                if(!summary.trackInventory()){
+                    // SERVICE/khong theo doi ton: khong gioi han boi ton, khong bia so 0.
+                    result.add(new UnitAvailability(key.productId(),key.unitCode(),view.baseUomCode(),
+                            view.conversionFactor(),null,null,null,null));
+                    continue;
+                }
+                var b=byProduct.get(key.productId());
+                if(b==null)throw error("RESERVATION_BALANCE_UNAVAILABLE",HttpStatus.CONFLICT);
+                var reserved=reservedByProduct.getOrDefault(key.productId(),BigDecimal.ZERO);
+                var available=b.getOnHandQty().subtract(reserved);
+                if(available.signum()<0)throw error("RESERVATION_CAPACITY_DRIFT",HttpStatus.CONFLICT);
+                result.add(new UnitAvailability(key.productId(),key.unitCode(),view.baseUomCode(),
+                        view.conversionFactor(),b.getOnHandQty(),reserved,available,
+                        com.posadvance.platform.inventory.internal.domain.InventoryAvailability
+                                .sellableQuantity(available,view.conversionFactor())));
+            }
+            return List.copyOf(result);
+        });
+    }
+    /**
+     * Phan reserved con lai tren tung lo thuoc cac hold HELD da qua expiresAt
+     * (da tru commit/release tung phan theo dung thu tu allocation). Dung de
+     * availability/phan bo lo khong bi hold het han chan trong luc job don
+     * chua chay; job expire se tru cot reserved_qty that sau.
+     */
+    private Map<String,BigDecimal> expiredLotRemaining(String merchant,String store,Collection<String> lotIds,Instant now){
+        if(lotIds==null || lotIds.isEmpty())return Map.of();
+        var rows=em.createQuery("select a from InventoryHoldLot a, InventoryHoldHeader h where a.reservationId=h.id and h.merchantId=:m and h.storeId=:s and h.status='HELD' and h.expiresAt<=:now and a.lotId in :lots order by a.lotId,a.sourceLineId",InventoryHoldLot.class)
+                .setParameter("m",merchant).setParameter("s",store).setParameter("now",now)
+                .setParameter("lots",new TreeSet<>(lotIds)).getResultList();
+        if(rows.isEmpty())return Map.of();
+        Map<String,BigDecimal> settledByLine=new HashMap<>();
+        var reservationIds=rows.stream().map(InventoryHoldLot::getReservationId).collect(java.util.stream.Collectors.toSet());
+        for(var t:transitions.findByReservationIdIn(reservationIds))
+            settledByLine.merge(t.getReservationId()+":"+t.getSourceLineId(),t.getQuantity(),BigDecimal::add);
+        Map<String,BigDecimal> result=new HashMap<>();
+        for(var a:rows){
+            var lineKey=a.getReservationId()+":"+a.getSourceLineId();
+            BigDecimal skip=settledByLine.getOrDefault(lineKey,BigDecimal.ZERO);
+            BigDecimal skipped=skip.min(a.getQuantity());
+            settledByLine.put(lineKey,skip.subtract(skipped));
+            BigDecimal remaining=a.getQuantity().subtract(skipped);
+            if(remaining.signum()>0)result.merge(a.getLotId(),remaining,BigDecimal::add);
+        }
+        return result;
+    }
+    private boolean expired(InventoryHoldHeader h,Instant now){
+        // Du lieu truoc V5_150 duoc backfill expiresAt; fallback giu ngu nghia TTL cu neu con null.
+        var expiresAt=h.getExpiresAt()!=null?h.getExpiresAt()
+                :h.getCreatedAt().plus(java.time.Duration.ofMinutes(paymentTtlMinutes));
+        return com.posadvance.platform.inventory.internal.domain.InventoryAvailability.isExpired(expiresAt,now);
+    }
+    /**
+     * Job don het han (6A-2): chuyen mot hold HELD da qua expiresAt sang
+     * EXPIRED va nha phan lo con lai dung mot lan. Idempotent theo trang
+     * thai duoi khoa header: job chay chong/chay lai tra false, khong nha
+     * hai lan. Khong qua gate/actor vi day la tac vu he thong, khong doi
+     * quyet dinh thanh toan cua don.
+     */
+    public boolean expireDue(UUID reservationId,Instant now){
+        var h=holds.lock(reservationId).orElse(null);
+        if(h==null)return false;
+        em.refresh(h,LockModeType.PESSIMISTIC_WRITE);
+        if(!"HELD".equals(h.getStatus()) || !expired(h,now))return false;
+        releaseLotsRemaining(h,transitions.findByReservationIdOrderByCreatedAt(h.getId()));
+        h.setStatus("EXPIRED");h.setTerminalKey("EXPIRE_JOB:"+h.getId());
+        h.setCompletedBy("SYSTEM:RESERVATION_EXPIRY");
+        h.setVersion(Math.addExact(h.getVersion(),1));h.setUpdatedAt(now);
+        holds.saveAndFlush(h);
+        return true;
+    }
+    /** Doi chieu snapshot don vi tren dong hold voi he so that cua Product. */
+    private void validateUnitSnapshots(String merchant,List<Line> requested){
+        var withSnapshot=requested.stream().filter(l->l.unitCode()!=null).toList();
+        if(withSnapshot.isEmpty())return;
+        var keys=withSnapshot.stream()
+                .map(l->new com.posadvance.platform.product.api.ProductCatalogQueryApi.ProductUomKey(l.productId(),l.unitCode()))
+                .toList();
+        var views=productUom.validateProductUomForTransaction(merchant,keys);
+        for(var line:withSnapshot){
+            var view=views.get(new com.posadvance.platform.product.api.ProductCatalogQueryApi.ProductUomKey(line.productId(),line.unitCode()));
+            if(view==null || !view.baseUomCode().equals(line.baseUnitCode())
+                    || view.conversionFactor().compareTo(line.conversionRate())!=0)
+                throw error("RESERVATION_UNIT_SNAPSHOT_MISMATCH",HttpStatus.CONFLICT);
+        }
     }
     private <T>T scoped(String merchant,String store,Supplier<T> action){
         if(blank(merchant) || blank(store) || !(SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken jwt) || !jwt.isAuthenticated())throw denied();
@@ -333,14 +494,21 @@ class InventoryHoldService implements InventoryHoldApi {
     private void allocateLots(InventoryHoldHeader h,List<Line> requested,Map<String,InventoryBalance> locked){
         var candidate=new TreeMap<String,com.posadvance.platform.inventory.internal.stock.entity.StockLot>();
         Map<UUID,com.posadvance.platform.product.api.ProductConfigurationApi.Snapshot> configs=new HashMap<>();
+        var lotTrackedProductIds=new TreeSet<String>();
         for(var line:requested){var c=configurations().historical(h.getMerchantId(),h.getStoreId(),line.productId(),line.configurationId());configs.put(line.sourceLineId(),c);
-            if(c.trackingMode()==InventoryTrackingMode.BATCH || c.trackingMode()==InventoryTrackingMode.LOT_TRACKED){
-                for(var lot:em.createQuery("select l from StockLot l where l.merchantId=:m and l.storeId=:s and l.merchantProductId=:p order by l.lotId",com.posadvance.platform.inventory.internal.stock.entity.StockLot.class)
-                    .setParameter("m",h.getMerchantId()).setParameter("s",h.getStoreId()).setParameter("p",line.productId()).getResultList())candidate.put(lot.getLotId(),lot);
-            }
+            if(c.trackingMode()==InventoryTrackingMode.BATCH || c.trackingMode()==InventoryTrackingMode.LOT_TRACKED)
+                lotTrackedProductIds.add(line.productId());
+        }
+        if(!lotTrackedProductIds.isEmpty()){
+            // Mot query candidate lot cho ca hold, khong query theo tung dong.
+            for(var lot:em.createQuery("select l from StockLot l where l.merchantId=:m and l.storeId=:s and l.merchantProductId in :products order by l.lotId",com.posadvance.platform.inventory.internal.stock.entity.StockLot.class)
+                .setParameter("m",h.getMerchantId()).setParameter("s",h.getStoreId()).setParameter("products",lotTrackedProductIds).getResultList())
+                candidate.put(lot.getLotId(),lot);
         }
         for(var lot:candidate.values())em.refresh(lot,LockModeType.PESSIMISTIC_READ);
         Map<String,com.posadvance.platform.inventory.internal.stock.entity.LotBalance> lotBalances=lockLots(candidate.keySet(),h);
+        var expiredRemaining=expiredLotRemaining(h.getMerchantId(),h.getStoreId(),candidate.keySet(),Instant.now());
+        Map<String,com.posadvance.platform.product.api.ProductConfigurationApi.Snapshot> originCache=new HashMap<>();
         var now=java.time.LocalDateTime.now();
         for(var line:requested){var c=configs.get(line.sourceLineId());if(c.trackingMode()==InventoryTrackingMode.TRACKED)continue;
             if(!Set.of("FIFO","FEFO").contains(c.pickingPolicy()))throw error("RESERVATION_EXPLICIT_PICKING_POLICY_REQUIRED",HttpStatus.CONFLICT);
@@ -350,9 +518,13 @@ class InventoryHoldService implements InventoryHoldApi {
             for(var lot:candidate.values().stream().filter(l->line.productId().equals(l.getMerchantProductId()) && "ACTIVE".equals(l.getStatus()) && (l.getExpiryAt()==null || l.getExpiryAt().isAfter(now))).sorted(order.thenComparing(com.posadvance.platform.inventory.internal.stock.entity.StockLot::getLotId)).toList()){
                 var b=lotBalances.get(lot.getLotId());if(b==null)continue;
                 if(lot.getConfigurationId()==null || b.getConfigurationId()==null || !lot.getConfigurationId().equals(b.getConfigurationId()))continue;
-                var origin=configurations().historical(h.getMerchantId(),h.getStoreId(),line.productId(),lot.getConfigurationId());
+                var origin=originCache.computeIfAbsent(line.productId()+":"+lot.getConfigurationId(),
+                        key->configurations().historical(h.getMerchantId(),h.getStoreId(),line.productId(),lot.getConfigurationId()));
                 if(origin.trackingMode()!=c.trackingMode() || !origin.unitCode().equals(c.unitCode()))continue;
-                var available=b.getOnHandQty().subtract(b.getReservedQty());
+                // reserved_qty con gom hold het han chua duoc job don; tru phan do
+                // de suat cuoi khong bi chan boi reservation da qua expiresAt.
+                var available=b.getOnHandQty().subtract(b.getReservedQty()
+                        .subtract(expiredRemaining.getOrDefault(lot.getLotId(),BigDecimal.ZERO)));
                 if(available.signum()<0)throw error("RESERVATION_LOT_CAPACITY_DRIFT",HttpStatus.CONFLICT);var take=remaining.min(available);if(take.signum()==0)continue;
                 b.setReservedQty(b.getReservedQty().add(take));var a=new InventoryHoldLot();a.setId(UUID.randomUUID());a.setReservationId(h.getId());a.setSourceLineId(line.sourceLineId());a.setConfigurationId(line.configurationId());a.setProductId(line.productId());a.setLotId(lot.getLotId());a.setQuantity(take);a.setPickingPolicy(c.pickingPolicy());em.persist(a);remaining=remaining.subtract(take);if(remaining.signum()==0)break;
             }
@@ -412,7 +584,10 @@ class InventoryHoldService implements InventoryHoldApi {
         var allocations=allocations(h.getId());validateAllocations(h,requested,allocations);var lots=new TreeMap<String,com.posadvance.platform.inventory.internal.stock.entity.StockLot>();
         for(var id:new TreeSet<>(allocations.stream().map(InventoryHoldLot::getLotId).toList())){var lot=em.find(com.posadvance.platform.inventory.internal.stock.entity.StockLot.class,id,LockModeType.PESSIMISTIC_READ);if(lot==null)throw error("RESERVATION_LOT_MISSING",HttpStatus.CONFLICT);em.refresh(lot,LockModeType.PESSIMISTIC_READ);lots.put(id,lot);}
         var lotBalances=lockLots(lots.keySet(),h);var now=java.time.LocalDateTime.now();
-        for(var line:requested){var b=locked.get(line.productId());var reserved=reservedQuery.activeReserved(h.getMerchantId(),h.getStoreId(),line.productId());
+        var reservedByProduct=reservedQuery.activeReserved(h.getMerchantId(),List.of(h.getStoreId()),
+                requested.stream().map(Line::productId).collect(java.util.stream.Collectors.toSet()))
+                .getOrDefault(h.getStoreId(),Map.of());
+        for(var line:requested){var b=locked.get(line.productId());var reserved=reservedByProduct.getOrDefault(line.productId(),BigDecimal.ZERO);
             // Consume our allocation directly, preserving all other HELD. Never invoke the generic outgoing writer here.
             if(b.getOnHandQty().compareTo(reserved)<0 || b.getAverageUnitCost()==null || b.getAverageUnitCost().signum()<0)throw error("RESERVATION_CAPACITY_OR_COST_DRIFT",HttpStatus.CONFLICT);
         }
@@ -468,9 +643,37 @@ class InventoryHoldService implements InventoryHoldApi {
             result.add(new Cost(l.sourceLineId(),l.productId(),l.configurationId(),l.quantity(),m.getUnitCost(),m.getLineCogs(),m.getCostingMethod(),m.getId(),allocations.stream().filter(a->l.sourceLineId().equals(a.getSourceLineId())).map(a->new Lot(a.getLotId(),a.getQuantity(),a.getPickingPolicy())).toList()));
         }return List.copyOf(result);
     }
-    private State view(InventoryHoldHeader h){return new State(h.getId(),h.getMerchantId(),h.getStoreId(),h.getReferenceType(),h.getReferenceId(),h.getReferenceVersion(),h.getStatus(),h.getVersion(),h.getOrderId(),h.getCreatedAt(),lines.findByReservationIdOrderBySourceLineId(h.getId()).stream().map(l->new Line(l.getSourceLineId(),l.getProductId(),l.getQuantity(),l.getConfigurationId())).toList());}
-    private static List<Line> normalize(List<Line> input){if(input==null || input.isEmpty() || input.size()>100)throw error("RESERVATION_INVALID_LINES",HttpStatus.BAD_REQUEST);Set<UUID> seen=new HashSet<>();List<Line> result=new ArrayList<>();for(var l:input){if(l==null || l.sourceLineId()==null || !seen.add(l.sourceLineId()) || blank(l.productId()) || l.quantity()==null || l.quantity().signum()<=0 || l.quantity().stripTrailingZeros().scale()>4 || (long)l.quantity().precision()-l.quantity().scale()>15)throw error("RESERVATION_INVALID_LINES",HttpStatus.BAD_REQUEST);result.add(new Line(l.sourceLineId(),l.productId(),l.quantity().setScale(4,RoundingMode.UNNECESSARY),l.configurationId()));}result.sort(Comparator.comparing(l->l.sourceLineId().toString()));return List.copyOf(result);}
-    private String hash(Hold c,List<Line> lines){try{var text=mapper.writeValueAsString(List.of(c.merchantId(),c.storeId(),c.referenceType(),c.referenceId().toString(),c.referenceVersion(),lines));return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));}catch(Exception ex){throw new IllegalArgumentException("RESERVATION_PAYLOAD_INVALID");}}
+    private State view(InventoryHoldHeader h){return new State(h.getId(),h.getMerchantId(),h.getStoreId(),h.getReferenceType(),h.getReferenceId(),h.getReferenceVersion(),h.getStatus(),h.getVersion(),h.getOrderId(),h.getCreatedAt(),h.getExpiresAt(),lines.findByReservationIdOrderBySourceLineId(h.getId()).stream().map(l->new Line(l.getSourceLineId(),l.getProductId(),l.getQuantity(),l.getConfigurationId(),l.getUnitCode(),l.getTransactionQuantity(),l.getConversionRate(),l.getBaseUnitCode())).toList());}
+    private static List<Line> normalize(List<Line> input){if(input==null || input.isEmpty() || input.size()>100)throw error("RESERVATION_INVALID_LINES",HttpStatus.BAD_REQUEST);Set<UUID> seen=new HashSet<>();List<Line> result=new ArrayList<>();for(var l:input){if(l==null || l.sourceLineId()==null || !seen.add(l.sourceLineId()) || blank(l.productId()) || l.quantity()==null || l.quantity().signum()<=0 || l.quantity().stripTrailingZeros().scale()>4 || (long)l.quantity().precision()-l.quantity().scale()>15)throw error("RESERVATION_INVALID_LINES",HttpStatus.BAD_REQUEST);
+            boolean anySnapshot=l.unitCode()!=null || l.transactionQuantity()!=null || l.conversionRate()!=null || l.baseUnitCode()!=null;
+            if(anySnapshot){
+                // Snapshot don vi all-or-none (V5_149): du bon truong, he so >= 1,
+                // quantity co so khop transactionQuantity x conversionRate scale 4.
+                if(blank(l.unitCode()) || blank(l.baseUnitCode()) || l.transactionQuantity()==null
+                        || l.transactionQuantity().signum()<=0 || l.transactionQuantity().stripTrailingZeros().scale()>4
+                        || l.conversionRate()==null || l.conversionRate().compareTo(BigDecimal.ONE)<0
+                        || l.conversionRate().stripTrailingZeros().scale()>6)
+                    throw error("RESERVATION_INVALID_UNIT_SNAPSHOT",HttpStatus.BAD_REQUEST);
+                var expectedBase=l.transactionQuantity().multiply(l.conversionRate()).setScale(4,RoundingMode.HALF_UP);
+                if(expectedBase.compareTo(l.quantity().setScale(4,RoundingMode.UNNECESSARY))!=0)
+                    throw error("RESERVATION_INVALID_UNIT_SNAPSHOT",HttpStatus.BAD_REQUEST);
+            }
+            result.add(new Line(l.sourceLineId(),l.productId(),l.quantity().setScale(4,RoundingMode.UNNECESSARY),l.configurationId(),
+                    l.unitCode(),l.transactionQuantity()==null?null:l.transactionQuantity().setScale(4,RoundingMode.UNNECESSARY),
+                    l.conversionRate(),l.baseUnitCode()));}result.sort(Comparator.comparing(l->l.sourceLineId().toString()));return List.copyOf(result);}
+    private record LegacyLine(UUID sourceLineId,String productId,BigDecimal quantity,UUID configurationId) {}
+    private String hash(Hold c,List<Line> lines){try{
+        // Giu nguyen dang hash truoc 6A-2 cho payload khong snapshot/expiresAt
+        // de retry hold cu van khop; phan tu phu chi xuat hien khi caller moi
+        // truyen snapshot don vi hoac han tuong minh.
+        var legacy=lines.stream().map(l->new LegacyLine(l.sourceLineId(),l.productId(),l.quantity(),l.configurationId())).toList();
+        boolean extended=c.expiresAt()!=null || lines.stream().anyMatch(l->l.unitCode()!=null);
+        var payload=extended
+                ? List.of(c.merchantId(),c.storeId(),c.referenceType(),c.referenceId().toString(),c.referenceVersion(),legacy,
+                        String.valueOf(c.expiresAt()),lines)
+                : List.of(c.merchantId(),c.storeId(),c.referenceType(),c.referenceId().toString(),c.referenceVersion(),legacy);
+        var text=mapper.writeValueAsString(payload);
+        return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));}catch(Exception ex){throw new IllegalArgumentException("RESERVATION_PAYLOAD_INVALID");}}
     private static boolean badKey(String s){return blank(s) || s.length()>120;}
     private static boolean blank(String s){return s==null || s.isBlank() || s.length()>255;}
     private static boolean same(BigDecimal a,BigDecimal b){return a!=null && b!=null && a.compareTo(b)==0;}

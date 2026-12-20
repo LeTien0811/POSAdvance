@@ -1,6 +1,7 @@
 package com.posadvance.platform.inventory.internal.domain;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
@@ -56,6 +57,25 @@ public final class InventoryAvailability {
             throw new IllegalArgumentException("RESERVATION_TTL_INVALID");
         }
         return !now.isBefore(createdAt) && now.isBefore(createdAt.plus(effective));
+    }
+
+    /** Reservation quá hạn tường minh {@code expiresAt} (nửa khoảng [createdAt, expiresAt)). */
+    public static boolean isExpired(Instant expiresAt, Instant now) {
+        Objects.requireNonNull(expiresAt, "expiresAt");
+        Objects.requireNonNull(now, "now");
+        return !now.isBefore(expiresAt);
+    }
+
+    /**
+     * Số bán được theo đơn vị bán từ tồn khả dụng cơ sở: chia hệ số quy đổi
+     * và làm tròn xuống scale 4, không bao giờ làm tròn lên gây bán vượt tồn.
+     */
+    public static BigDecimal sellableQuantity(BigDecimal availableBase, BigDecimal conversionRate) {
+        requireQuantity(availableBase, "AVAILABLE_BASE_INVALID");
+        if (conversionRate == null || conversionRate.compareTo(BigDecimal.ONE) < 0) {
+            throw new IllegalArgumentException("CONVERSION_RATE_INVALID");
+        }
+        return availableBase.divide(conversionRate, 4, RoundingMode.DOWN);
     }
 
     /** Mốc cắt truy vấn batch: header tạo sau mốc này mới còn active tại {@code now}. */

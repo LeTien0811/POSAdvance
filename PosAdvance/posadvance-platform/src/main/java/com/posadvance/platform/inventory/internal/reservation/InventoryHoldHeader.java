@@ -22,4 +22,5 @@ class InventoryHoldHeader {
     @Column(nullable=false,updatable=false) private String createdBy;
     @Column(nullable=false,updatable=false) private Instant createdAt;
     @Column(nullable=false) private Instant updatedAt;
+    @Column(name="expires_at",nullable=false,updatable=false) private Instant expiresAt;
 }

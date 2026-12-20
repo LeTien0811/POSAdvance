@@ -55,6 +55,9 @@ public class TaxConfigurationService {
     private final MerchantQueryApi merchants;
     private final ObjectMapper json;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private TaxPeriodSalesReadApi periodSales;
+
     public record ConfigureResult(TaxConfigurationResponse response, boolean replayed) { }
 
     /** Cấu hình hiệu lực tại {@code at} (null = now máy chủ); chưa cấu hình vẫn 200 configured:false. */
@@ -124,6 +127,7 @@ public class TaxConfigurationService {
                                 "effectiveFrom must be server now or in the future");
 
                     var before = store.timeline(actor.merchantId());
+                    requireMethodChangeOutsideSoldPeriod(actor.merchantId(),request.calculationMethod(),recorded,effective,before);
                     // Kế thừa từ phiên bản gần nhất trên timeline (kể cả lịch tương lai sắp bị cắt).
                     TaxpayerProfileVersion inherit = before.isEmpty() ? null
                             : versions.findByProfileVersionIdAndMerchantId(
@@ -338,14 +342,45 @@ public class TaxConfigurationService {
                 event.recordedAt(), event.actorUserId(), event.reason(), event.recordedAt()), true);
     }
 
+    private void requireMethodChangeOutsideSoldPeriod(String merchant,TaxCalculationMethod requested,
+            Instant recorded,Instant effective,List<TaxTimelineEntry> entries) {
+        var active=entries.stream().filter(e->e.contains(recorded)).findFirst().orElse(null);
+        if (active==null) return;
+        var current=versions.findByProfileVersionIdAndMerchantId(active.profileVersionId(),merchant)
+                .orElseThrow(()->invalid("TAX_PROFILE_MISSING","Current profile evidence missing"));
+        if (current.getCalculationMethod()==requested) return;
+        var filing=current.getFilingPeriod();
+        if (filing==null) throw invalid("TAX_FILING_PERIOD_REQUIRED","Current filing period missing");
+        var zone=java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        var today=recorded.atZone(zone).toLocalDate();
+        boolean quarterly="QUARTERLY".equals(filing.name());
+        var start=quarterly?today.withMonth(((today.getMonthValue()-1)/3)*3+1).withDayOfMonth(1):today.withDayOfMonth(1);
+        var end=start.plusMonths(quarterly?3:1).atStartOfDay(zone);
+        if (effective.isBefore(end.toInstant()) && periodSales.hasFinalizedSales(merchant,start.atStartOfDay(zone).toInstant(),end.toInstant())) {
+            String next=end.toOffsetDateTime().toString();
+            throw new BusinessException("Kỳ kê khai hiện tại đã có đơn bán hoàn tất. Chỉ đổi phương pháp từ "+next+".",
+                    HttpStatus.CONFLICT,"TAX_METHOD_CHANGE_PERIOD_LOCKED",
+                    java.util.Map.of("nextEffectiveFrom",next,"filingPeriod",filing.name()));
+        }
+    }
+
     /** posSellingEnabled tính tại mốc tham chiếu (recordedAt khi lưu, at khi đọc current). */
-    private static TaxConfigurationResponse response(TaxpayerProfileVersion v, Instant from, Instant to,
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.posadvance.platform.accounting.internal.tax.repository.TurnoverTaxRuleVersionRepository turnoverRules;
+
+    private TaxConfigurationResponse response(TaxpayerProfileVersion v, Instant from, Instant to,
             Instant recordedAt, String changedBy, String changeReason, Instant reference) {
         boolean direct = v.getCalculationMethod() == TaxCalculationMethod.DIRECT_METHOD;
         boolean effectiveNow = !from.isAfter(reference) && (to == null || reference.isBefore(to));
-        boolean enabled = !direct && effectiveNow;
+        boolean allowedBasis=v.getDirectTaxBasis()==DirectTaxBasis.TURNOVER;
+        boolean turnoverReady=direct && allowedBasis && effectiveNow && v.getRoundingPolicy()==RoundingPolicy.PER_LINE
+                && turnoverRules!=null && turnoverRules.findEffectiveApproved(v.getMerchantId(), v.getProfileVersionId(),
+                        "DISTRIBUTION_GOODS", TurnoverTaxComponent.VAT, reference).stream()
+                .filter(rule->"VND".equals(rule.getCurrencyCode()) && !rule.getApprovedAt().isAfter(reference)).count()==1;
+        boolean enabled = effectiveNow && (!direct || turnoverReady);
         String blocked = enabled ? null
-                : direct ? "DIRECT_METHOD_NOT_YET_ENABLED" : "TAX_CONFIGURATION_NOT_YET_EFFECTIVE";
+                : !effectiveNow ? "TAX_CONFIGURATION_NOT_YET_EFFECTIVE"
+                : !allowedBasis ? "DIRECT_METHOD_NOT_YET_ENABLED" : "TURNOVER_VAT_RULE_REQUIRED";
         return new TaxConfigurationResponse(true, v.getProfileVersionId(), v.getMerchantId(),
                 v.getCalculationMethod(), v.getFilingPeriod(), v.getTaxpayerId(), v.getTaxCode(),
                 v.getLegalName(), v.getTaxpayerType(), v.getDirectTaxBasis(), v.getVatRegistered(),

@@ -144,6 +144,9 @@ public class Order implements Persistable<UUID> {
     @Column(name = "tax_calculation_method")
     private String taxCalculationMethod;
 
+    @Column(name="direct_turnover_vat_amount",precision=19,scale=4,updatable=false)
+    private BigDecimal directTurnoverVatAmount;
+
     @Builder.Default
     @Column(name = "tax_calculation_status")
     private String taxCalculationStatus = "UNCLASSIFIED_LEGACY";

@@ -95,6 +95,7 @@ public class OrderReceiptService {
         if (order.getStatus() == null || order.getCreatedAt() == null || order.getTotalAmount() == null ||
                 order.getTotalAmount().signum() < 0 || order.getItems() == null || order.getItems().isEmpty()) throw incomplete();
         boolean recordedTax = "CALCULATED".equals(order.getTaxCalculationStatus()) && order.getTaxQuoteSnapshot() != null;
+        boolean direct = "DIRECT_METHOD".equals(order.getTaxCalculationMethod());
         var lines = order.getItems().stream().map(item -> {
             if (item.getId() == null || item.getProductName() == null || item.getQuantity() == null ||
                     item.getQuantity().signum() <= 0 || item.getUnitPrice() == null || item.getLineTotal() == null ||
@@ -104,8 +105,8 @@ public class OrderReceiptService {
                     decimal(item.getSellingQuantity() != null ? item.getSellingQuantity() : item.getQuantity()),
                     decimal(item.getUnitPrice()),decimal(item.getLineTotal()),
                     decimal(item.getAllocatedOrderDiscount()),
-                    recordedTax || item.getVatClassificationCode() != null ? decimal(item.getVatAmount()) : null,
-                    decimal(item.getBaseUnitPrice()),decimal(item.getLineDiscountTotal()));
+                    !direct && (recordedTax || item.getVatClassificationCode() != null) ? decimal(item.getVatAmount()) : null,
+                    decimal(item.getBaseUnitPrice()),decimal(item.getLineDiscountTotal()),decimal(item.getDirectTurnoverVatAmount()));
         }).toList();
         var warnings = new ArrayList<String>();
         if("RESERVATION".equals(order.getInventoryFulfillmentMode()) && !java.util.Set.of("COMMITTED","NO_PHYSICAL_STOCK_REQUIRED").contains(order.getInventoryFulfillmentStatus()==null?"UNKNOWN":order.getInventoryFulfillmentStatus()))
@@ -131,8 +132,10 @@ public class OrderReceiptService {
                 store.storeName(),store.header(),store.footer(),"CURRENT_STORE_SETTINGS",order.getCreatedAt(),
                 order.getStatus().name(),order.getPaymentMethod() == null ? null : order.getPaymentMethod().name(),currency,
                 decimal(order.getTotalAmount()),decimal(order.getTotalOrderDiscount()),
-                recordedTax ? decimal(order.getTotalVatAmount()) : null,recordedTax ? "RECORDED_SNAPSHOT" : "NOT_VERIFIED",
-                lines,java.util.List.copyOf(warnings),paymentsOf(order));
+                !direct && recordedTax ? decimal(order.getTotalVatAmount()) : null,
+                direct && order.getDirectTurnoverVatAmount()!=null ? "DIRECT_TURNOVER_RECORDED" : recordedTax ? "RECORDED_SNAPSHOT" : "NOT_VERIFIED",
+                lines,java.util.List.copyOf(warnings),paymentsOf(order),
+                order.getTaxCalculationMethod(),decimal(order.getDirectTurnoverVatAmount()));
     }
     private java.util.List<OrderReceiptResponse.Payment> paymentsOf(
             com.posadvance.platform.order.internal.entity.Order order) {

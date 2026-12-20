@@ -24,6 +24,7 @@ public class ReturnCaseResponse {
     private boolean refundRequested;
     private BigDecimal requestedAmount;
     private BigDecimal approvedRefundAmount;
+    private BigDecimal approvedDirectTurnoverVatAmount;
     private BigDecimal actualRefundedAmount;
     // BCR-03: phần đã giảm công nợ và phần còn phải chi tiền (approved - debtAdjusted).
     private BigDecimal debtAdjustedAmount;

@@ -42,7 +42,21 @@ public record TaxAggregationResponse(
         String periodStatus,
         String periodAsOf,
         String periodWindowLabel,
-        long exceptionCount) {
+        long exceptionCount, boolean creditEvidence, DirectTurnover directTurnover) {
+
+    public TaxAggregationResponse(String merchantId,String period,String periodType,String periodFrom,
+            String periodToExclusive,String status,String recognitionBasis,String inputTaxEvidence,
+            List<Classification> classifications,Totals totals,Completeness completeness,String merchantName,
+            String filingPeriod,String calculationMethod,String periodZone,String periodStatus,String periodAsOf,
+            String periodWindowLabel,long exceptionCount) {
+        this(merchantId,period,periodType,periodFrom,periodToExclusive,status,recognitionBasis,inputTaxEvidence,
+                classifications,totals,completeness,merchantName,filingPeriod,calculationMethod,periodZone,
+                periodStatus,periodAsOf,periodWindowLabel,exceptionCount,totals.orderCount()>0 || totals.returnCaseCount()>0,null);
+    }
+
+    public record DirectTurnover(BigDecimal grossTurnoverAmount,BigDecimal sellerVatAmount,
+            BigDecimal returnsTurnoverAmount,BigDecimal returnsSellerVatAmount,
+            BigDecimal netTurnoverAmount,BigDecimal netSellerVatAmount,long orderCount,long returnCaseCount) { }
 
     /** Tổng hợp theo phân loại thuế của dòng hàng (tax_category + mã thuế suất snapshot). */
     public record Classification(

@@ -22,6 +22,9 @@ public class TaxQuoteRequest {
 
     private String merchantId;
     private String storeId;
+    /** Explicit internal frozen-POS contract, not a request for generic legacy quoting. */
+    private boolean directTurnoverPos;
+    private String currencyCode;
     private Instant quoteTimestamp;
     private Instant taxPointAt;
     private TaxCalculationMethod calculationMethod;

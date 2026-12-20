@@ -23,6 +23,18 @@ public class TaxCalculationServiceImpl implements TaxCalculationService {
     private final CreditMethodTaxStrategy creditMethodStrategy;
     private final DirectMethodTaxStrategy directMethodStrategy;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.posadvance.platform.accounting.internal.tax.repository.TaxDecisionStore checkoutTaxGuard;
+
+    @Override
+    public void requireEffectiveMethod(String merchant, Instant at, TaxCalculationMethod method) {
+        checkoutTaxGuard.lock(merchant); // Same local transaction and Merchant lock as configuration.
+        var now=checkoutTaxGuard.now(merchant);
+        var profile=taxResolver.getProfile(merchant,now);
+        if (profile==null || !profile.isEffectiveAt(now) || profile.getCalculationMethod()!=method)
+            throw new TaxResolutionException("TAX_METHOD_MISMATCH",merchant,"Tax method changed after preparation.");
+    }
+
     @Override
     public TaxQuoteResult calculateTaxQuote(TaxQuoteRequest request) {
         if (request == null) {
@@ -91,7 +103,7 @@ public class TaxCalculationServiceImpl implements TaxCalculationService {
 
         // TAX-UNLOCK-1: trực tiếp lưu được cấu hình nhưng chưa mở bán POS đợt này;
         // chặn rõ ràng, không âm thầm dùng công thức khấu trừ hay strategy trực tiếp.
-        if (method == TaxCalculationMethod.DIRECT_METHOD) {
+        if (method == TaxCalculationMethod.DIRECT_METHOD && !request.isDirectTurnoverPos()) {
             throw new TaxResolutionException("DIRECT_METHOD_NOT_YET_ENABLED", request.getMerchantId(),
                     "Phương pháp trực tiếp chưa mở bán tại POS ở đợt này");
         }

@@ -9,5 +9,7 @@ import com.posadvance.platform.accounting.api.tax.TaxQuoteResult;
 public interface TaxCalculationService {
 
     TaxQuoteResult calculateTaxQuote(TaxQuoteRequest request);
+
+    default void requireEffectiveMethod(String merchant, java.time.Instant at, com.posadvance.platform.accounting.api.tax.TaxCalculationMethod method) { }
 }
 

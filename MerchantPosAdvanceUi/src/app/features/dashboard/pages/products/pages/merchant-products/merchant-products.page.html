@@ -471,6 +471,17 @@
         Theo dõi tồn kho
       </label>
     }
+    @if (formMode() === 'create' && formKind === 'GOODS') {
+      <label>Hoạt động tính thuế trực tiếp (nếu áp dụng)
+        <select [(ngModel)]="formTurnoverActivity">
+          <option value="">Chưa gán hoạt động</option>
+          <option value="DISTRIBUTION_GOODS">Phân phối, cung cấp hàng hóa</option>
+        </select>
+        <span class="hint">Chỉ gán khi đúng hoạt động của mặt hàng. Không suy từ danh mục sản phẩm và không tự gán tỷ lệ thuế.</span>
+      </label>
+    } @else if (editing()?.turnoverActivityCode === 'DISTRIBUTION_GOODS') {
+      <p class="hint">Hoạt động đã lưu: Phân phối, cung cấp hàng hóa.</p>
+    }
     @if (formMode() === 'adopt') {
       <div>
         <p class="field-label">Ảnh kế thừa từ Sản phẩm mẫu (chỉ xem)</p>

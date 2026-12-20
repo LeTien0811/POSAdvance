@@ -46,6 +46,11 @@ import {
 type ApplyMode = 'NOW' | 'FUTURE';
 type TaxField = 'taxpayerType'|'calculationMethod'|'filingPeriod'|'directTaxBasis'|'vatRegistered'|'legalName'|'futureAt';
 
+interface TaxMethodPeriodLock {
+  nextEffectiveFrom: string;
+  filingPeriod: TaxFilingPeriod;
+}
+
 interface TaxForm {
   calculationMethod: TaxCalculationMethod | '';
   filingPeriod: TaxFilingPeriod | '';
@@ -90,6 +95,7 @@ export class TaxProfilesPage {
   readonly total = signal(0);
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
+  readonly methodPeriodLock = signal<TaxMethodPeriodLock | null>(null);
   readonly fieldErrors = signal<Partial<Record<TaxField,string>>>({});
   readonly hasMerchantContext = computed(() => ['MERCHANT','STORE'].includes(this.auth.context.contextType()) && !!this.auth.context.merchantId());
   readonly advancedSummary = computed(() => { this.formVersion(); return `Mặc định: ${this.pricePolicyLabel(this.form.defaultVatPricePolicy)} · ${this.roundingLabel(this.form.roundingPolicy)}`; });
@@ -112,7 +118,7 @@ export class TaxProfilesPage {
     const config = this.currentConfiguration();
     if (this.directSelected()) {
       return config?.calculationMethod !== 'DIRECT_METHOD' ||
-        !config.directTaxBasis || !config.taxpayerType;
+        config.directTaxBasis !== 'TURNOVER' || !config.taxpayerType;
     }
     return this.formVersion() >= 0 && this.form.calculationMethod === 'CREDIT_METHOD' &&
       !!config?.taxpayerType && config.taxpayerType !== 'ENTERPRISE';
@@ -212,6 +218,7 @@ export class TaxProfilesPage {
         this.advanced.set(false);
         this.current.set(null);
         this.scheduled.set(null);
+        this.methodPeriodLock.set(null);
         this.rows.set([]);
         this.total.set(0);
         this.error.set(null);
@@ -244,6 +251,34 @@ export class TaxProfilesPage {
     }
     if (this.form.calculationMethod === 'CREDIT_METHOD') this.form.vatRegistered = false;
     this.onFormEdit();
+  }
+
+  useNextPeriodBoundary(): void {
+    const lock = this.methodPeriodLock();
+    if (!lock || !this.scopeReady() || !this.canManage() || this.busy()) return;
+    if (!this.advanced()) this.openDetails();
+    const local = new Date(lock.nextEffectiveFrom);
+    const pad = (value: number) => String(value).padStart(2, '0');
+    this.futureAt = `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())}T${pad(local.getHours())}:${pad(local.getMinutes())}`;
+    this.applyMode = 'FUTURE';
+    this.onFormEdit('futureAt');
+    this.error.set(null);
+    this.notice.set('Đã điền mốc kỳ kế tiếp vào phần hẹn áp dụng. Hãy kiểm tra nội dung và bấm Lưu cấu hình để gửi yêu cầu.');
+  }
+
+  private readMethodPeriodLock(error: unknown): TaxMethodPeriodLock | null {
+    const details = (error as { error?: { details?: { nextEffectiveFrom?: unknown; filingPeriod?: unknown } } } | null)?.error?.details;
+    const timestamp = details?.nextEffectiveFrom;
+    const period = details?.filingPeriod;
+    if (typeof timestamp !== 'string' || !timestamp.endsWith('+07:00') ||
+        !Number.isFinite(Date.parse(timestamp)) || (period !== 'MONTHLY' && period !== 'QUARTERLY')) return null;
+    return { nextEffectiveFrom: timestamp, filingPeriod: period };
+  }
+
+  formatVietnamBoundary(value: string): string {
+    return new Intl.DateTimeFormat('vi-VN', {
+      dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh',
+    }).format(new Date(value));
   }
 
   private emptyForm(): TaxForm {
@@ -308,6 +343,7 @@ export class TaxProfilesPage {
    * yêu cầu mới, không dùng lại key của lần thử trước.
    */
   onFormEdit(field?: TaxField): void {
+    if (field === 'calculationMethod') this.methodPeriodLock.set(null);
     if (field) { const e={...this.fieldErrors()}; delete e[field]; this.fieldErrors.set(e); }
     this.formDirty = true;
     this.attempt = undefined;
@@ -323,7 +359,7 @@ export class TaxProfilesPage {
       this.form.directTaxBasis = null;
     }
     const e={...this.fieldErrors()}; delete e.taxpayerType; delete e.calculationMethod; delete e.directTaxBasis; this.fieldErrors.set(e);
-    this.onFormEdit();
+    this.onFormEdit('calculationMethod');
   }
 
   save(): void {
@@ -360,6 +396,7 @@ export class TaxProfilesPage {
         }
         this.attempt = undefined;
         this.formDirty = false;
+        this.methodPeriodLock.set(null);
         const future =
           !!saved?.effectiveFrom && Date.parse(saved.effectiveFrom) > Date.now();
         if (future) {
@@ -386,7 +423,17 @@ export class TaxProfilesPage {
           // Lỗi 4xx xác định: reset key, lần lưu sau là yêu cầu mới.
           this.attempt = undefined;
         }
-        const needsName = errorCodeOf(error) === 'TAX_CONFIGURATION_IDENTITY_REQUIRED';
+        const code = errorCodeOf(error);
+        if (code === 'TAX_METHOD_CHANGE_PERIOD_LOCKED') {
+          const lock = this.readMethodPeriodLock(error);
+          this.methodPeriodLock.set(lock);
+          this.fieldErrors.set({});
+          this.error.set(lock
+            ? 'Kỳ của phương pháp hiện hành đã có đơn bán hoàn tất. Không đổi phương pháp trong kỳ này.'
+            : 'Kỳ hiện hành đã có đơn bán hoàn tất, nhưng chưa xác nhận được mốc kỳ kế tiếp. Kiểm tra lại cấu hình trước khi hẹn áp dụng.');
+          return of(null);
+        }
+        const needsName = code === 'TAX_CONFIGURATION_IDENTITY_REQUIRED';
         if (needsName && !this.advanced()) this.openDetails();
         this.mapBackendFieldError(error);
         this.error.set(this.saveErrorMessage(error, uncertain));
@@ -425,6 +472,9 @@ export class TaxProfilesPage {
     }
     if (!form.taxpayerType) errors.taxpayerType = 'Chọn loại người nộp thuế đã đăng ký.';
     if (form.calculationMethod === 'DIRECT_METHOD' && !form.directTaxBasis) errors.directTaxBasis=knownErrorMessage('TAX_DIRECT_BASIS_REQUIRED')?.detail ?? 'Chọn phương pháp trực tiếp thì phải chọn cơ sở tính thuế.';
+    if (form.calculationMethod === 'DIRECT_METHOD' && form.directTaxBasis === 'VALUE_ADDED') {
+      errors.directTaxBasis = 'Chưa hỗ trợ bán POS theo phương pháp trực tiếp trên giá trị gia tăng. Không tự đổi cơ sở tính thuế đã đăng ký.';
+    }
     if (form.calculationMethod === 'CREDIT_METHOD' && !form.vatRegistered) errors.vatRegistered='Phương pháp khấu trừ chỉ lưu được khi đã đăng ký thuế GTGT theo phương pháp khấu trừ. Bỏ chọn sẽ bị hệ thống chặn lưu cấu hình.';
     if (Object.keys(errors).length) { this.fieldErrors.set(errors); this.error.set('Kiểm tra các trường bắt buộc được đánh dấu.'); this.focusFirstFieldError(errors); return null; }
     // Thu hẹp kiểu cho TypeScript: hai trường bắt buộc đã qua kiểm tra ở trên,
@@ -514,6 +564,11 @@ export class TaxProfilesPage {
       return 'Chưa chắc chắn cấu hình đã được lưu do lỗi kết nối/máy chủ. Bấm Lưu cấu hình lại để thử lại đúng yêu cầu này, không sửa form.';
     }
     return 'Chưa lưu được cấu hình thuế. Kiểm tra lại thông tin rồi thử lại.';
+  }
+
+  directSellingReady(configuration: TaxConfiguration): boolean {
+    return configuration.calculationMethod === 'DIRECT_METHOD' &&
+      configuration.directTaxBasis === 'TURNOVER' && configuration.posSellingEnabled === true;
   }
 
   methodLabel(method: TaxCalculationMethod | null | undefined): string {

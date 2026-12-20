@@ -508,6 +508,20 @@ describe('MerchantProductsPage three contexts and guards', () => {
     });
   });
 
+  it('only sends a turnover activity when explicitly assigned to GOODS', () => {
+    const page = createPage('MERCHANT');
+    page.openCreate();
+    page.formName = 'Hàng trực tiếp';
+    page.formSku = 'VAT-DIRECT';
+    page.formCategoryId = 'c-1';
+    page.formBaseUomCode = 'LON';
+    page.formVatCode = 'VAT_10';
+    page.onKindChange('GOODS');
+    page.formTurnoverActivity = 'DISTRIBUTION_GOODS';
+    page.submitForm();
+    expect(api.createCalls[0]).toMatchObject({ turnoverActivityCode: 'DISTRIBUTION_GOODS' });
+  });
+
   it('uploading locks save; lazy load does not double-fire', () => {
     const page = createPage('MERCHANT');
     api.listRequests[0].next({ rows: [ITEM], total: 30 });

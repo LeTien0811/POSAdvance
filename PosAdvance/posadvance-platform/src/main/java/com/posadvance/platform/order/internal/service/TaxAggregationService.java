@@ -64,13 +64,24 @@ public class TaxAggregationService {
         var range=SalesTaxReportPeriod.parse(period);
         var now=clock.instant();
         var config=configuration.effectiveConfiguration(merchant,now);
-        return report(merchant,range,now,config,queries.exceptions(merchant,range));
+        return report(merchant,range,now,config,exceptions(merchant,range));
+    }
+
+    private List<SalesTaxReportQueries.ExceptionRow> exceptions(String merchant,SalesTaxReportPeriod range) {
+        var combined=new ArrayList<>(queries.exceptions(merchant,range));
+        combined.addAll(queries.directExceptions(merchant,range));
+        return List.copyOf(combined);
     }
 
     private TaxAggregationResponse report(String merchant, SalesTaxReportPeriod range, Instant now,
                 TaxReportConfigurationApi.Configuration config,List<SalesTaxReportQueries.ExceptionRow> exceptions) {
         var gross=queries.gross(merchant,range);
         var returns=queries.reductions(merchant,range);
+        var direct=queries.directTotals(merchant,range);
+        TaxAggregationResponse.DirectTurnover turnover=(direct==null || direct.salesCount()+direct.returnCount()==0) ? null
+                : new TaxAggregationResponse.DirectTurnover(direct.gross(),direct.sellerVat(),direct.returned(),
+                        direct.returnedSellerVat(),direct.gross().subtract(direct.returned()),
+                        direct.sellerVat().subtract(direct.returnedSellerVat()),direct.salesCount(),direct.returnCount());
         var totals=new TaxAggregationResponse.Totals(gross.taxable(),gross.vat(),gross.nonTaxable(),gross.outside(),
                 gross.payable(),gross.count(),returns.count(),returns.amount(),returns.vat(),
                 returns.amount().subtract(returns.vat()),gross.vat().subtract(returns.vat()),gross.payable().subtract(returns.amount()));
@@ -94,7 +105,7 @@ public class TaxAggregationService {
                 "DRAFT","SAVED_TAX_POINT_AND_RETURN_APPROVAL","MISSING",queries.classifications(merchant,range),
                 totals,completeness,merchants.getMerchantSummary(merchant).map(MerchantSummaryDto::displayName).orElse(merchant),
                 config.filingPeriod(),config.calculationMethod(),SalesTaxReportPeriod.ZONE.toString(),range.status(now),
-                now.atZone(SalesTaxReportPeriod.ZONE).toOffsetDateTime().toString(),range.windowLabel(),exceptions.size());
+                now.atZone(SalesTaxReportPeriod.ZONE).toOffsetDateTime().toString(),range.windowLabel(),exceptions.size(),gross.count()>0 || returns.count()>0,turnover);
     }
 
     public record WorkbookExport(String period,byte[] bytes) { }
@@ -105,23 +116,31 @@ public class TaxAggregationService {
         var range=SalesTaxReportPeriod.parse(period);
         var now=clock.instant();
         var config=configuration.effectiveConfiguration(merchant,now);
-        if ("DIRECT_METHOD".equals(config.calculationMethod()))
-            throw new BusinessException("ACC-2 chưa hỗ trợ xuất Excel cho phương pháp Trực tiếp.",
-                    HttpStatus.UNPROCESSABLE_ENTITY,"TAX_EXPORT_DIRECT_METHOD_UNSUPPORTED");
-        if (!"CREDIT_METHOD".equals(config.calculationMethod()))
-            throw new BusinessException("Chưa có cấu hình phương pháp Khấu trừ để xuất Excel.",
-                    HttpStatus.UNPROCESSABLE_ENTITY,"TAX_EXPORT_CONFIGURATION_REQUIRED");
+        var exceptions=exceptions(merchant,range);
+        var report=report(merchant,range,now,config,exceptions);
+        if (report.directTurnover()==null && !report.creditEvidence() && exceptions.isEmpty()) {
+            if ("DIRECT_METHOD".equals(config.calculationMethod()))
+                throw new BusinessException("Kỳ chưa có chứng từ Trực tiếp có bằng chứng VAT theo doanh thu để xuất.",
+                        HttpStatus.UNPROCESSABLE_ENTITY,"TAX_EXPORT_DIRECT_METHOD_UNSUPPORTED");
+            if (!"CREDIT_METHOD".equals(config.calculationMethod()))
+                throw new BusinessException("Chưa có cấu hình hay chứng từ đủ điều kiện xuất Excel.",
+                        HttpStatus.UNPROCESSABLE_ENTITY,"TAX_EXPORT_CONFIGURATION_REQUIRED");
+        }
         var sales=queries.salesDetails(merchant,range,maxDetails+1);
         if (sales.size()>maxDetails) throw exportLimit();
         int available=maxDetails-sales.size();
         var returns=queries.returnDetails(merchant,range,available+1);
         if (returns.size()>available) throw exportLimit();
-        var exceptions=queries.exceptions(merchant,range);
-        var report=report(merchant,range,now,config,exceptions);
+        var directSales=report.directTurnover()==null ? List.<SalesTaxReportQueries.DirectDetail>of()
+                : queries.directSalesDetails(merchant,range,available-returns.size()+1);
+        if (directSales.size()>available-returns.size()) throw exportLimit();
+        var directReturns=report.directTurnover()==null ? List.<SalesTaxReportQueries.DirectDetail>of()
+                : queries.directReturnDetails(merchant,range,available-returns.size()-directSales.size()+1);
+        if (directReturns.size()>available-returns.size()-directSales.size()) throw exportLimit();
         var names=new java.util.HashMap<String,String>();
         for (var store:merchants.findStoresByMerchantId(merchant))
             if (merchant.equals(store.merchantId()) && store.storeName()!=null) names.put(store.storeId(),store.storeName());
-        return new WorkbookExport(range.label(), TaxSalesReportWorkbook.write(report, sales, returns, exceptions, names));
+        return new WorkbookExport(range.label(), TaxSalesReportWorkbook.write(report, sales, returns, exceptions, names,directSales,directReturns));
     }
 
     private BusinessException exportLimit() {

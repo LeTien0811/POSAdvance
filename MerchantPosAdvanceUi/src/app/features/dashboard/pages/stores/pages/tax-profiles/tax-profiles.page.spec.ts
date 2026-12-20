@@ -101,14 +101,14 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
     expect(fixture.nativeElement.textContent).toContain('chỉ có quyền xem');
   });
 
-  it('chọn trực tiếp hiện cảnh báo chưa mở bán POS ngay trên form', () => {
+  it('chọn trực tiếp giải thích bán theo điều kiện từ máy chủ', () => {
     const fixture = create();
     const page = fixture.componentInstance;
     page.form.calculationMethod = 'DIRECT_METHOD';
     page.onFormEdit();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain(
-      'Phương pháp trực tiếp chưa mở bán tại POS ở đợt này',
+      'Chỉ áp dụng bán POS cho cơ sở doanh thu khi hồ sơ có hiệu lực',
     );
   });
 
@@ -230,7 +230,7 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
 
   it('đổi kỳ theo cấu hình trực tiếp hiện có chỉ gửi hai lựa chọn và thời điểm', () => {
     api['current'].mockReturnValue(of({ configured: true, configuration: {
-      ...SAVED, calculationMethod: 'DIRECT_METHOD', directTaxBasis: 'VALUE_ADDED',
+      ...SAVED, calculationMethod: 'DIRECT_METHOD', directTaxBasis: 'TURNOVER',
     } }));
     const page = create().componentInstance;
     page.form.filingPeriod = 'MONTHLY';
@@ -239,6 +239,41 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
     expect(api['saveConfiguration'].mock.calls[0][0]).toEqual({
       calculationMethod: 'DIRECT_METHOD', filingPeriod: 'MONTHLY', effectiveFrom: null,
     });
+  });
+
+  it('chỉ hiện sẵn sàng Direct khi máy chủ xác nhận TURNOVER, giữ VALUE_ADDED bị chặn', () => {
+    api['current'].mockReturnValue(of({ configured: true, configuration: {
+      ...SAVED, calculationMethod: 'DIRECT_METHOD', directTaxBasis: 'TURNOVER', posSellingEnabled: true,
+    } }));
+    const fixture = create();
+    const page = fixture.componentInstance;
+    expect(fixture.nativeElement.textContent).toContain('POS đã bật phương pháp trực tiếp trên doanh thu');
+    expect(page.directSellingReady({ ...SAVED, calculationMethod: 'DIRECT_METHOD', directTaxBasis: 'VALUE_ADDED' })).toBe(false);
+    expect(page.directSellingReady({ ...SAVED, calculationMethod: 'DIRECT_METHOD', directTaxBasis: 'TURNOVER', posSellingEnabled: false })).toBe(false);
+  });
+
+  it('shows a server-confirmed next filing boundary, prefills only on explicit scheduling, and never silently resubmits', () => {
+    api['current'].mockReturnValue(of({ configured: true, configuration: {
+      ...SAVED, calculationMethod: 'DIRECT_METHOD', directTaxBasis: 'TURNOVER',
+    } }));
+    api['saveConfiguration'].mockReturnValueOnce(throwError(() => ({
+      status: 409, error: { status: 'TAX_METHOD_CHANGE_PERIOD_LOCKED', details: {
+        nextEffectiveFrom: '2999-04-01T00:00:00+07:00', filingPeriod: 'QUARTERLY',
+      } },
+    })));
+    const fixture = create();
+    const page = fixture.componentInstance;
+    fillCore(page);
+    page.save();
+    fixture.detectChanges();
+    expect(page.methodPeriodLock()?.filingPeriod).toBe('QUARTERLY');
+    expect(fixture.nativeElement.textContent).toContain('Mốc chuyển phương pháp sớm nhất');
+    expect(page.applyMode).toBe('NOW');
+    expect(page.futureAt).toBe('');
+    page.useNextPeriodBoundary();
+    expect(page.applyMode).toBe('FUTURE');
+    expect(new Date(page.futureAt).toISOString()).toBe('2999-03-31T17:00:00.000Z');
+    expect(api['saveConfiguration']).toHaveBeenCalledTimes(1);
   });
 
   it('không tự bịa cơ sở tính thuế hay loại người nộp thuế cho lần lưu trực tiếp đầu tiên', () => {

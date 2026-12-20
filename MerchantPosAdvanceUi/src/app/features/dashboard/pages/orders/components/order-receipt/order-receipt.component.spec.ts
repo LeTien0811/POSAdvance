@@ -95,6 +95,21 @@ describe('Order receipt preview and printing', () => {
     expect(print).toHaveBeenCalledTimes(1);
   });
 
+  it('prints saved seller turnover VAT separately without changing the customer payable', () => {
+    get.mockReturnValueOnce(of({ ...TEST_RECEIPT, totalAmount: '110000', currencyCode: 'VND',
+      taxCalculationMethod: 'DIRECT_METHOD', taxDisclosure: 'DIRECT_TURNOVER_RECORDED', directTurnoverVatAmount: '1100',
+      vatAmount: '0',
+    }));
+    const c = fixture.componentInstance;
+    c.preview();
+    fixture.detectChanges();
+    c.print();
+    const paper = print.mock.calls[0][0] as HTMLElement;
+    expect(paper.textContent).toContain('Thuế GTGT của bên bán ghi nhận lúc bán: 1.100 ₫');
+    expect(paper.textContent).toContain('Tổng tiền: 110.000 ₫');
+    expect(paper.textContent).not.toContain('VAT tại thời điểm bán: 0');
+  });
+
   it('reports HTTP failure and permits retry without a fake success', () => {
     get.mockReturnValueOnce(throwError(() => new Error('403')));
     const c = fixture.componentInstance;

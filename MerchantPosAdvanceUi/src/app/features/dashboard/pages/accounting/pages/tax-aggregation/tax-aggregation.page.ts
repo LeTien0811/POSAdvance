@@ -61,21 +61,24 @@ export class TaxAggregationPage {
   readonly error = signal<string | null>(null);
   readonly exportError = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
-  readonly calculationMethod = computed(() => {
+  readonly creditEvidence = computed(() => {
     const report = this.data();
-    // Khi báo cáo trả null, đó là cấu hình chưa có; không dùng dữ liệu cũ thay thế.
-    return report?.calculationMethod !== undefined
-      ? report.calculationMethod
-      : this.config()?.calculationMethod;
+    return !!report && (report.creditEvidence ??
+      (report.totals.orderCount > 0 || (report.totals.returnCaseCount ?? 0) > 0));
+  });
+  readonly directEvidence = computed(() => {
+    const direct = this.data()?.directTurnover;
+    return direct && (direct.orderCount > 0 || direct.returnCaseCount > 0) ? direct : null;
   });
   readonly excelBlock = computed(() => {
-    if (this.configLoading()) return 'Đang kiểm tra phương pháp tính thuế của Chuỗi.';
-    if (this.calculationMethod() === 'DIRECT_METHOD') {
-      return 'Chưa hỗ trợ xuất Excel cho phương pháp Trực tiếp.';
-    }
-    if (this.calculationMethod() === 'CREDIT_METHOD') return null;
-    if (this.configError() && !this.data()) return 'Chưa xác minh được phương pháp tính thuế của Chuỗi.';
-    return 'Cần cấu hình phương pháp Khấu trừ để xuất Excel.';
+    if (this.configLoading()) return 'Đang tải cấu hình kỳ của Chuỗi.';
+    const report = this.data();
+    if (!report) return 'Xem bảng kê trước khi xuất Excel.';
+    // Keep historical evidence and exception-only workbooks independent of
+    // the current profile. Preserve the existing empty Khấu trừ workbook.
+    if (!this.creditEvidence() && !this.directEvidence() && !(report.exceptionCount && report.exceptionCount > 0) &&
+        report.calculationMethod !== 'CREDIT_METHOD') return 'Chưa có chứng từ đủ điều kiện trong kỳ để xuất Excel.';
+    return null;
   });
 
   private contextGuard = '';
@@ -218,7 +221,8 @@ export class TaxAggregationPage {
   loadReconciliation(): void {
     const key = this.contextKey();
     const period = this.data()?.period;
-    if (!key || key !== this.contextGuard || !period || period !== this.period() || this.reconciliationLoading()) return;
+    if (!key || key !== this.contextGuard || !period || period !== this.period() ||
+        !this.creditEvidence() || this.reconciliationLoading()) return;
     const seq = this.requestSeq;
     this.reconciliation.set(null);
     this.reconciliationError.set(null);
@@ -252,7 +256,8 @@ export class TaxAggregationPage {
     const report = this.data();
     if (!key || key !== this.contextGuard || this.loading() || this.exporting() || !report
         || report.merchantId !== this.auth.merchantId()
-        || report.period !== this.period() || (format === 'xlsx' && this.excelBlock())) return;
+        || report.period !== this.period() || (format === 'xlsx' && this.excelBlock())
+        || (format === 'csv' && !this.creditEvidence())) return;
     const period = report.period;
     const seq = ++this.exportSeq;
     const current = () => !this.destroyRef.destroyed && seq === this.exportSeq && key === this.contextKey() && this.data() === report

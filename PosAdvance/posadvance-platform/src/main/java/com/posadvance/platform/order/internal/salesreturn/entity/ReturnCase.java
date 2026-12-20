@@ -88,6 +88,9 @@ public class ReturnCase implements Persistable<UUID> {
     @Builder.Default
     private BigDecimal approvedVatAmount = BigDecimal.ZERO;
 
+    @jakarta.persistence.Column(name="approved_direct_turnover_vat_amount",precision=19,scale=4)
+    private BigDecimal approvedDirectTurnoverVatAmount;
+
     /** BCR-03 phần hoàn đã quyết toán bằng giảm nợ khách (đơn DEBT); phần còn
      *  lại mới chi tiền mặt, tránh chi trùng. */
     @Column(name = "debt_adjusted_amount", nullable = false, precision = 19, scale = 4)

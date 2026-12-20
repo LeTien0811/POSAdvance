@@ -19,6 +19,15 @@
         {{ error() }} <button type="button" (click)="load()">Thử lại</button>
       </p>
     }
+    @if (methodPeriodLock(); as lock) {
+      <div class="tax-alert tax-alert--warn" role="status">
+        <p>Kỳ hiện hành kê khai {{ lock.filingPeriod === 'MONTHLY' ? 'theo tháng' : 'theo quý' }}.
+          Mốc chuyển phương pháp sớm nhất: {{ formatVietnamBoundary(lock.nextEffectiveFrom) }} (giờ Việt Nam).</p>
+        <button type="button" class="tax-wizard-secondary" (click)="useNextPeriodBoundary()" [disabled]="busy()">
+          Dùng mốc này để hẹn áp dụng
+        </button>
+      </div>
+    }
     @if (notice()) {
       <p class="tax-alert tax-alert--ok" role="status">{{ notice() }}</p>
     }
@@ -37,11 +46,14 @@
           <p>{{ config.legalName }}</p>
         }
         @if (config.calculationMethod === 'DIRECT_METHOD') {
-          <p class="tax-alert tax-alert--warn" role="alert">
-            Phương pháp trực tiếp chưa mở bán tại POS ở đợt này. Cấu hình vẫn
-            được lưu để chuẩn bị; muốn bán hàng ngay cần chọn phương pháp khấu
-            trừ nếu phù hợp với đăng ký thuế của doanh nghiệp.
-          </p>
+          <p>Cơ sở tính thuế: {{ basisLabel(config.directTaxBasis) }}.</p>
+          @if (directSellingReady(config)) {
+            <p role="status">POS đã bật phương pháp trực tiếp trên doanh thu. Chỉ bán được mặt hàng có hoạt động và quy tắc thuế được xác nhận tại thời điểm bán.</p>
+          } @else if (config.directTaxBasis === 'VALUE_ADDED') {
+            <p class="tax-alert tax-alert--warn" role="status">Trực tiếp trên giá trị gia tăng chưa hỗ trợ bán tại POS.</p>
+          } @else {
+            <p class="tax-alert tax-alert--warn" role="status">Chưa xác nhận POS có thể bán theo hồ sơ trực tiếp này.</p>
+          }
         } @else if (config.posSellingEnabled === false) {
           <p class="tax-alert tax-alert--warn" role="alert">
             POS chưa bán được theo cấu hình này. Kiểm tra lại cấu hình thuế
@@ -85,7 +97,7 @@
               <label class="tax-choice">
                 <input type="radio" name="quickMethod" value="DIRECT_METHOD"
                   [(ngModel)]="form.calculationMethod" (ngModelChange)="onFormEdit('calculationMethod')" />
-                <span>Trực tiếp<small>Chỉ thiết lập hồ sơ; chưa hỗ trợ bán POS hoặc xuất Excel thuế.</small></span>
+                <span>Trực tiếp<small>Cơ sở doanh thu. Điều kiện bán được xác nhận theo hồ sơ và từng mặt hàng.</small></span>
               </label>
               @if (fieldErrors().calculationMethod) {
                 <span class="field-error">{{ fieldErrors().calculationMethod }}</span>
@@ -111,8 +123,8 @@
 
           @if (directSelected()) {
             <p class="tax-alert tax-alert--warn" role="status">
-              Phương pháp trực tiếp chưa mở bán tại POS ở đợt này và chưa xuất được Excel thuế.
-              Lưu cấu hình không bật các chức năng này.
+              Chỉ áp dụng bán POS cho cơ sở doanh thu khi hồ sơ có hiệu lực và mặt hàng có quy tắc thuế được xác nhận.
+              Không tự chọn theo ngưỡng doanh thu.
             </p>
           }
           @if (quickNeedsDetails()) {
@@ -200,9 +212,8 @@
         @if(fieldErrors().filingPeriod){<span class="field-error">{{fieldErrors().filingPeriod}}</span>}
         @if (directSelected()) {
           <p class="tax-alert tax-alert--warn" role="alert">
-            Phương pháp trực tiếp chưa mở bán tại POS ở đợt này. Cấu hình vẫn
-            được lưu để chuẩn bị; muốn bán hàng ngay cần chọn phương pháp khấu
-            trừ nếu phù hợp với đăng ký thuế của doanh nghiệp.
+            POS chỉ hỗ trợ cơ sở doanh thu khi máy chủ xác nhận đủ điều kiện.
+            Cơ sở giá trị gia tăng chưa hỗ trợ; không chọn cơ sở khác nếu không đúng hồ sơ đã đăng ký.
           </p>
           <label>
             Cơ sở tính thuế trực tiếp <span class="required" aria-label="bắt buộc">*</span>
@@ -215,7 +226,7 @@
             >
               <option [ngValue]="null">Chọn cơ sở tính thuế</option>
               <option value="TURNOVER">Doanh thu</option>
-              <option value="VALUE_ADDED">Giá trị gia tăng</option>
+              <option value="VALUE_ADDED" disabled>Giá trị gia tăng (chưa hỗ trợ POS)</option>
             </select>
           </label>
           @if(fieldErrors().directTaxBasis){<span class="field-error">{{fieldErrors().directTaxBasis}}</span>}

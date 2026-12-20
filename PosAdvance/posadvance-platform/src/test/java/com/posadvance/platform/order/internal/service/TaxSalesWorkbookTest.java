@@ -112,7 +112,7 @@ class TaxSalesWorkbookTest {
         assertThat(cell(detail,"H7").getTextContent()).isEqualTo("50.0000");
         assertThat(cell(detail,"I7").getTextContent()).isEqualTo("5.0000");
         assertThat(cell(detail,"J7").getTextContent()).isEqualTo("55.0000");
-        assertThat(element(detail,"autoFilter",0).getAttribute("ref")).isEqualTo("A4:J6");
+        assertThat(element(detail,"autoFilter",0).getAttribute("ref")).isEqualTo("A4:K6");
         assertThat(cell(issues,"A5").getTextContent()).isEqualTo("ORD-OLD");
         assertThat(cell(issues,"C5")).isNull();
     }

@@ -18,6 +18,12 @@ public class TaxCalculationFacadeImpl implements TaxCalculationFacade {
     private final TaxCalculationService taxCalculationService;
 
     @Override
+    public void requireEffectiveMethod(String merchant, java.time.Instant at,
+            com.posadvance.platform.accounting.api.tax.TaxCalculationMethod method) {
+        taxCalculationService.requireEffectiveMethod(merchant,at,method);
+    }
+
+    @Override
     public TaxQuoteResult calculateTaxQuote(TaxQuoteRequest request) {
         log.debug("TaxCalculationFacade: calculating tax quote for merchant={}, items={}",
                 request != null ? request.getMerchantId() : "null",

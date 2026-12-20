@@ -111,7 +111,7 @@ public class CustomerProductService {
             String status, String sourceProductId, Long version,
             long conversionCount, LocalDateTime createdAt, LocalDateTime updatedAt,
             String unitDisplayName, String sourceTemplateId,
-            String inventoryTrackingMode, String pickingPolicy) {
+            String inventoryTrackingMode, String pickingPolicy, String turnoverActivityCode) {
     }
 
     public record PagedProducts(List<ProductView> content, long totalElements,
@@ -131,7 +131,7 @@ public class CustomerProductService {
             List<ProductUnitConversionDto> conversions,
             boolean hasTransaction, boolean baseUomLocked, boolean productKindLocked,
             BigDecimal stockOnHand, LocalDateTime createdAt,
-            LocalDateTime updatedAt, String inventoryTrackingMode, String pickingPolicy) {
+            LocalDateTime updatedAt, String inventoryTrackingMode, String pickingPolicy, String turnoverActivityCode) {
 
         static ProductDetailView from(ProductView v,
                 List<ProductUnitConversionDto> units, boolean hasTransaction,
@@ -144,7 +144,7 @@ public class CustomerProductService {
                     v.imageUrl(), v.status(), v.sourceProductId(),
                     v.sourceTemplateId(), v.version(), v.conversionCount(), units,
                     units, hasTransaction, hasTransaction, hasTransaction,
-                    stockOnHand, v.createdAt(), v.updatedAt(), v.inventoryTrackingMode(), v.pickingPolicy());
+                    stockOnHand, v.createdAt(), v.updatedAt(), v.inventoryTrackingMode(), v.pickingPolicy(), v.turnoverActivityCode());
         }
     }
 
@@ -430,6 +430,9 @@ public class CustomerProductService {
         boolean track = resolveTrack(kind, request.trackInventory());
         String trackingMode = request.inventoryTrackingMode();
         String pickingPolicy = request.pickingPolicy();
+        String turnoverActivityCode = request.turnoverActivityCode();
+        if (turnoverActivityCode != null && (kind != ProductKind.GOODS || !"DISTRIBUTION_GOODS".equals(turnoverActivityCode)))
+            throw err("TURNOVER_ACTIVITY_UNSUPPORTED", HttpStatus.BAD_REQUEST);
         validateLotConfiguration(track, kind, trackingMode, pickingPolicy);
         String imageAction = normalizeImageAction(request.imageAction(), "REMOVE");
         if ("KEEP".equals(imageAction)) {
@@ -452,7 +455,7 @@ public class CustomerProductService {
         String imageUrl = attachImage(imageAction, imagePublicId, ctx, productId);
         Product saved = insertProduct(ctx, productId, name,
                 trimToNull(request.description()), imageUrl, baseUom, vatCode,
-                kind, sku, barcode, track, null, categoryId, "CREATE", reason, trackingMode, pickingPolicy);
+                kind, sku, barcode, track, null, categoryId, "CREATE", reason, trackingMode, pickingPolicy, turnoverActivityCode);
         createInitialPriceIfDeclared(ctx, saved.getProductId(), request.initialPrice(),
                 request.priceTaxBasis(), request.currencyCode());
         return toViews(ctx.merchantId(), List.of(saved.getProductId())).get(0);
@@ -520,7 +523,7 @@ public class CustomerProductService {
         };
         Product saved = insertProduct(ctx, productId, name, description, imageUrl,
                 baseUom, vatCode, kind, sku, barcode, track,
-                template.getProductId(), categoryId, "ADOPT", reason, null, null);
+                template.getProductId(), categoryId, "ADOPT", reason, null, null, null);
         // Adopt khong tu tao ton/giao dich; gia chi khi Merchant khai.
         createInitialPriceIfDeclared(ctx, saved.getProductId(), request.initialPrice(),
                 parsePriceBasis(request.priceTaxBasis()), request.currencyCode());
@@ -539,7 +542,7 @@ public class CustomerProductService {
             String description, String imageUrl, String baseUom, String vatCode,
             ProductKind kind, String sku, String barcode, boolean track,
             String sourceProductId, String categoryId, String action, String reason,
-            String inventoryTrackingMode, String pickingPolicy) {
+            String inventoryTrackingMode, String pickingPolicy, String turnoverActivityCode) {
         Product saved;
         try {
             saved = products.saveAndFlush(Product.builder()
@@ -559,6 +562,7 @@ public class CustomerProductService {
                     .trackInventory(track)
                     .inventoryTrackingMode(inventoryTrackingMode)
                     .pickingPolicy(pickingPolicy)
+                    .turnoverActivityCode(turnoverActivityCode)
                     .sourceProductId(sourceProductId)
                     .sku(sku)
                     .createdBy(ctx.membershipId())
@@ -1446,7 +1450,7 @@ public class CustomerProductService {
                           AND bc.product_id = p.product_id AND bc.is_base) AS barcode,
                        p.base_uom_code, p.vat_classification_code, p.product_kind,
                        COALESCE(mpa.track_inventory, true) AS track_inventory,
-                       mpa.inventory_tracking_mode, mpa.picking_policy,
+                       mpa.inventory_tracking_mode, mpa.picking_policy, mpa.turnover_activity_code,
                        p.image_url, p.status, mpa.source_product_id, p.version,
                        (SELECT count(*) FROM product_schema.product_unit_conversions c
                         WHERE c.merchant_id = mpa.merchant_id
@@ -1469,6 +1473,7 @@ public class CustomerProductService {
             row.put("track", rs.getBoolean("track_inventory"));
             row.put("inventoryTrackingMode", rs.getString("inventory_tracking_mode"));
             row.put("pickingPolicy", rs.getString("picking_policy"));
+            row.put("turnoverActivityCode", rs.getString("turnover_activity_code"));
             row.put("imageUrl", rs.getString("image_url"));
             row.put("status", rs.getString("status"));
             row.put("source", rs.getString("source_product_id"));
@@ -1510,7 +1515,7 @@ public class CustomerProductService {
                     (LocalDateTime) r.get("updatedAt"),
                     uom == null ? null : uom.displayName(),
                     (String) r.get("source"),
-                    (String) r.get("inventoryTrackingMode"), (String) r.get("pickingPolicy")));
+                    (String) r.get("inventoryTrackingMode"), (String) r.get("pickingPolicy"), (String) r.get("turnoverActivityCode")));
         }
         return views;
     }

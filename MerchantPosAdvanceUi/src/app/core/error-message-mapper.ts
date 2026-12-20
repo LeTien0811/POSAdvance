@@ -81,7 +81,27 @@ const ERROR_MESSAGES: Readonly<Record<string, UserErrorMessage>> = {
   DIRECT_METHOD_NOT_YET_ENABLED: {
     summary: 'Phương pháp trực tiếp chưa mở bán',
     detail:
-      'Chuỗi Kinh Doanh đang chọn phương pháp tính thuế trực tiếp; phương pháp này chưa mở bán tại POS ở đợt này.',
+      'Hồ sơ thuế trực tiếp này chưa đáp ứng điều kiện bán tại POS. Hãy kiểm tra cơ sở tính và quy tắc thuế đang áp dụng.',
+    life: 6000,
+  },
+  TAX_DIRECT_BASIS_UNSUPPORTED: {
+    summary: 'Cơ sở tính thuế chưa hỗ trợ',
+    detail: 'POS chỉ hỗ trợ phương pháp trực tiếp trên doanh thu; cơ sở giá trị gia tăng chưa hỗ trợ.',
+    life: 6000,
+  },
+  TURNOVER_ACTIVITY_MAPPING_REQUIRED: {
+    summary: 'Sản phẩm thiếu cấu hình thuế',
+    detail: 'Sản phẩm chưa có hoạt động tính thuế trực tiếp được xác nhận. Liên hệ người quản lý danh mục; không dùng thuế suất của Khấu trừ thay thế.',
+    life: 6000,
+  },
+  TURNOVER_VAT_RULE_REQUIRED: {
+    summary: 'Chưa có quy tắc thuế áp dụng',
+    detail: 'Không xác định được đúng một quy tắc thuế trực tiếp còn hiệu lực cho hoạt động này. Liên hệ người quản lý; không dùng mức 0 thay thế.',
+    life: 6000,
+  },
+  TURNOVER_POS_EVIDENCE_INVALID: {
+    summary: 'Không xác nhận được thông tin tính thuế',
+    detail: 'Thông tin làm căn cứ tính thuế trực tiếp chưa hợp lệ. Không tiếp tục thanh toán; kiểm tra lại giỏ hoặc liên hệ người quản lý.',
     life: 6000,
   },
   TAX_FUTURE_SCHEDULE_CONFLICT: {

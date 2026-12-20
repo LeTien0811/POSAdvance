@@ -64,6 +64,10 @@ public class RefundExecutionService {
         c.setRefundStatus(RefundStatus.APPROVED);
         ReturnWorkflow.refresh(c);
         ReturnCase saved = cases.save(c);
+        if ("DIRECT_METHOD".equals(lockedOrder.getTaxCalculationMethod()) && amount.signum()==0) {
+            saved.setApprovedDirectTurnoverVatAmount(BigDecimal.ZERO);
+            cases.save(saved);
+        }
         if (amount.signum() > 0) {
             var originals = orderItems.findByOrderId(saved.getOrderId());
             var calc = calculateReturnPosting(saved, amount, originals);
@@ -78,6 +82,18 @@ public class RefundExecutionService {
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             BigDecimal vat = calc.vatAmount().min(originalVat.subtract(priorVat).max(BigDecimal.ZERO));
             saved.setApprovedVatAmount(vat);
+            if ("DIRECT_METHOD".equals(lockedOrder.getTaxCalculationMethod())) {
+                if (lockedOrder.getDirectTurnoverVatAmount()==null || originals.stream()
+                        .anyMatch(o->o.getDirectTurnoverVatAmount()==null || o.getDirectTurnoverEvidence()==null))
+                    throw SalesReturnService.conflict("RETURN_DIRECT_TURNOVER_SNAPSHOT_MISSING");
+                var proposed=calculateReturnPosting(saved,amount,originals,
+                        com.posadvance.platform.order.internal.entity.OrderItem::getDirectTurnoverVatAmount).vatAmount();
+                var adjusted=cases.findByOrderId(saved.getOrderId()).stream().filter(o->!o.getId().equals(saved.getId()))
+                        .map(ReturnCase::getApprovedDirectTurnoverVatAmount).filter(java.util.Objects::nonNull)
+                        .reduce(BigDecimal.ZERO,BigDecimal::add);
+                saved.setApprovedDirectTurnoverVatAmount(proposed.min(lockedOrder.getDirectTurnoverVatAmount()
+                        .subtract(adjusted).max(BigDecimal.ZERO)));
+            }
             cases.save(saved);
             // 6A-5b: lap ke hoach phan bo theo tung phan thanh toan goc va
             // dieu chinh no truoc phan tien (BCR-03), ke ca don ket hop
@@ -485,6 +501,12 @@ public class RefundExecutionService {
      */
     static ReturnPostingCalc calculateReturnPosting(ReturnCase c, BigDecimal approved,
             java.util.List<com.posadvance.platform.order.internal.entity.OrderItem> originals) {
+        return calculateReturnPosting(c,approved,originals,com.posadvance.platform.order.internal.entity.OrderItem::getVatAmount);
+    }
+
+    private static ReturnPostingCalc calculateReturnPosting(ReturnCase c, BigDecimal approved,
+            java.util.List<com.posadvance.platform.order.internal.entity.OrderItem> originals,
+            java.util.function.Function<com.posadvance.platform.order.internal.entity.OrderItem, BigDecimal> lineTax) {
         var byId = new java.util.HashMap<java.util.UUID, com.posadvance.platform.order.internal.entity.OrderItem>();
         for (var o : originals) byId.put(o.getId(), o);
         var items = c.getItems() == null ? java.util.List.<com.posadvance.platform.order.internal.salesreturn.entity.ReturnCaseItem>of() : c.getItems();
@@ -507,10 +529,11 @@ public class RefundExecutionService {
             var o = byId.get(i.getOrderItemId());
             if (o == null || o.getQuantity() == null || o.getQuantity().signum() <= 0)
                 throw SalesReturnService.conflict("RETURN_ORIGINAL_LINE_MISSING");
-            if (o.getVatAmount() == null && o.getVatRate() != null && o.getVatRate().signum() > 0)
+            var savedTax=lineTax.apply(o);
+            if (savedTax == null && o.getVatRate() != null && o.getVatRate().signum() > 0)
                 throw SalesReturnService.conflict("RETURN_VAT_SNAPSHOT_MISSING");
-            BigDecimal lineVatFull = o.getVatAmount() == null ? BigDecimal.ZERO
-                    : o.getVatAmount().multiply(i.getRequestedQty())
+            BigDecimal lineVatFull = savedTax == null ? BigDecimal.ZERO
+                    : savedTax.multiply(i.getRequestedQty())
                         .divide(o.getQuantity(), 4, java.math.RoundingMode.HALF_UP);
             if (i.getLineTotal().signum() > 0) {
                 vat = vat.add(lineVatFull.multiply(allocated.get(i.getId()))

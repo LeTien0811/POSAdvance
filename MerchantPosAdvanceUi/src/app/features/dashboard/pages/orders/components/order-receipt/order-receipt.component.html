@@ -43,7 +43,16 @@
           </div>
         }
         <p>Giảm giá đơn: {{ r.orderDiscount !== null ? formatMoney(r.orderDiscount, r.currencyCode) : 'Chưa lưu' }}</p>
-        @if (r.taxDisclosure === 'RECORDED_SNAPSHOT') { <p>VAT tại thời điểm bán: {{ r.vatAmount !== null ? formatMoney(r.vatAmount, r.currencyCode) : 'Chưa đủ dữ liệu' }}</p> }
+        @if (r.taxCalculationMethod === 'DIRECT_METHOD') {
+          <p>Phương pháp trực tiếp trên doanh thu. Thuế của bên bán không cộng thêm vào số tiền khách phải trả.</p>
+          @if (r.directTurnoverVatAmount != null && r.taxDisclosure === 'DIRECT_TURNOVER_RECORDED') {
+            <p>Thuế GTGT của bên bán ghi nhận lúc bán: {{ formatMoney(r.directTurnoverVatAmount, r.currencyCode) }}</p>
+          } @else {
+            <p>Chưa có bằng chứng thuế trực tiếp đã lưu trên phiếu này.</p>
+          }
+        } @else if (r.taxDisclosure === 'RECORDED_SNAPSHOT') {
+          <p>VAT tại thời điểm bán: {{ r.vatAmount !== null ? formatMoney(r.vatAmount, r.currencyCode) : 'Chưa đủ dữ liệu' }}</p>
+        }
         <p class="receipt-total">Tổng tiền: {{ formatMoney(r.totalAmount, r.currencyCode) }} @if (!r.currencyCode) { <span>(chưa lưu đơn vị tiền tệ)</span> }</p>
         @if (r.payments?.length && (r.status === 'PAID' || r.status === 'COMPLETED')) {
           <div class="receipt-line">

@@ -737,6 +737,7 @@ class CartService implements CartApi {
             if (!command.preparationId().equals(c.getPreparationId()))
                 throw error("CART_PREPARATION_CHANGED", HttpStatus.CONFLICT);
             var evidence = preparation(c);
+            calculation.validateFrozenTax(c.getMerchantId(),c.getStoreId(),evidence);
             var payments = validatePayments(command.payments(), evidence.total(), c.getCustomerId());
             customer(a, c.getStoreId(), c.getCustomerId());
             var order = checkout.confirmFrozenCheckout(new PreparedCartCheckout(c, evidence), payments);
@@ -1006,6 +1007,6 @@ class CartService implements CartApi {
                     ? BigDecimal.ZERO : line.linePayable());
         }
         return new Totals(subtotal, discount, net, taxable, vat, payable,
-                currency == null ? "VND" : currency);
+                currency == null ? "VND" : currency, CartCalculationService.directVat(lines));
     }
 }

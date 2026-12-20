@@ -24,6 +24,14 @@ final class TaxSalesReportWorkbook {
     static byte[] write(TaxAggregationResponse report, List<SalesTaxReportQueries.Detail> sales,
                         List<SalesTaxReportQueries.Detail> returns,
                         List<SalesTaxReportQueries.ExceptionRow> exceptions, Map<String, String> storeNames) {
+        return write(report,sales,returns,exceptions,storeNames,List.of(),List.of());
+    }
+
+    static byte[] write(TaxAggregationResponse report, List<SalesTaxReportQueries.Detail> sales,
+                        List<SalesTaxReportQueries.Detail> returns,List<SalesTaxReportQueries.ExceptionRow> exceptions,
+                        Map<String,String> storeNames,List<SalesTaxReportQueries.DirectDetail> directSales,
+                        List<SalesTaxReportQueries.DirectDetail> directReturns) {
+        if (report.directTurnover()!=null) return combined(report,sales,returns,exceptions,storeNames,directSales,directReturns);
         var summary = summary(report);
         var details = details(report, sales, returns, storeNames);
         var review = review(report.period(), exceptions);
@@ -35,8 +43,8 @@ final class TaxSalesReportWorkbook {
                                 "A13:D13","E13:F13","G13:I13","A14:D14","E14:F14","G14:I14",
                                 "A15:D15","E15:F15","G15:I15","A16:D16","E16:F16","G16:I16",
                                 "A17:D17","E17:F17","G17:I17","A19:I19","A" + summary.size() + ":I" + summary.size())),
-                new TaxSalesWorkbook.Layout(4, 4, details.size() - 1, List.of(13, 24, 35, 28, 30, 22, 16, 21, 21, 22),
-                        List.of("A1:J1","A2:J2","A" + details.size() + ":G" + details.size())),
+                new TaxSalesWorkbook.Layout(4, 4, details.size() - 1, List.of(13, 24, 35, 28, 30, 22, 16, 21, 21, 22, 20),
+                        List.of("A1:K1","A2:K2","A" + details.size() + ":G" + details.size())),
                 new TaxSalesWorkbook.Layout(4, 4, exceptions.isEmpty() ? 0 : review.size(),
                         List.of(34, 79, 26), exceptions.isEmpty()
                                 ? List.of("A1:C1","A2:C2","A5:C5") : List.of("A1:C1","A2:C2"))));
@@ -55,7 +63,7 @@ final class TaxSalesReportWorkbook {
         rows.add(Arrays.asList("Khoảng cắt kỳ", shown(r.periodWindowLabel()), null, null, null,
                 "Thời điểm xuất", date(r.periodAsOf(), AS_OF)));
         rows.add(List.of());
-        rows.add(List.of(cell("2. TỔNG HỢP CHỈ TIÊU TRONG KỲ (ĐƠN VỊ: VND)", TaxSalesWorkbook.BAND)));
+        rows.add(List.of(cell("2. KHẤU TRỪ — TỔNG HỢP TRONG KỲ (VND)", TaxSalesWorkbook.BAND)));
         rows.add(Arrays.asList(cell("Chỉ tiêu", 1), null, null, null, cell("Giá trị", 1), null, cell("Ghi chú đối chiếu", 1)));
         rows.add(metric("Tổng giá trị bán ra (đã gồm VAT)",t.customerPayable(),
                 "Tổng các đơn đủ điều kiện có mốc thuế trong kỳ", false));
@@ -95,7 +103,7 @@ final class TaxSalesReportWorkbook {
                 + "  |  Đơn vị tiền: VND (Bán ghi dương, Giảm trừ ghi âm)", TaxSalesWorkbook.NOTE)));
         rows.add(List.of());
         rows.add(List.of("Loại dòng","Ngày ghi nhận","Mã đơn hàng","Mã ca trả","Điểm Kinh Doanh",
-                "Phân loại thuế","Mã thuế suất","Tiền trước thuế","VAT","Tổng cộng"));
+                "Phân loại thuế","Mã thuế suất","Tiền trước thuế","VAT","Tổng cộng","Phương pháp"));
         var ordered = new ArrayList<>(sales);
         ordered.addAll(returns);
         ordered.sort(Comparator.comparing((SalesTaxReportQueries.Detail line) -> OffsetDateTime.parse(line.recordedAt()).toInstant())
@@ -105,7 +113,7 @@ final class TaxSalesReportWorkbook {
             String store = line.storeId() == null ? EMPTY : shown(storeNames.getOrDefault(line.storeId(), line.storeId()));
             rows.add(Arrays.asList("SALE".equals(line.kind()) ? "Bán" : "Giảm trừ",date(line.recordedAt(), DATE_TIME),
                     shown(line.orderCode()),shown(line.returnCode()),store,shown(line.taxCategory()),
-                    shown(line.taxRateCode()),money(line.beforeTax()),money(line.vat()),money(line.total())));
+                    shown(line.taxRateCode()),money(line.beforeTax()),money(line.vat()),money(line.total()),"Khấu trừ"));
         }
         var totals = r.totals();
         rows.add(Arrays.asList(cell("TỔNG CỘNG THUẦN (" + ordered.size() + " dòng: " + sales.size()
@@ -113,8 +121,38 @@ final class TaxSalesReportWorkbook {
                 null,null,null,null,null,null,
                 cell(totals.netCustomerPayable().subtract(totals.netVatAmount()), TaxSalesWorkbook.NET_MONEY),
                 cell(totals.netVatAmount(), TaxSalesWorkbook.NET_MONEY),
-                cell(totals.netCustomerPayable(), TaxSalesWorkbook.NET_MONEY)));
+                cell(totals.netCustomerPayable(), TaxSalesWorkbook.NET_MONEY),"Khấu trừ"));
         return rows;
+    }
+
+    private static byte[] combined(TaxAggregationResponse r,List<SalesTaxReportQueries.Detail> sales,
+            List<SalesTaxReportQueries.Detail> returns,List<SalesTaxReportQueries.ExceptionRow> exceptions,
+            Map<String,String> stores,List<SalesTaxReportQueries.DirectDetail> directSales,
+            List<SalesTaxReportQueries.DirectDetail> directReturns) {
+        var s=summary(r);
+        if (!r.creditEvidence()) s=new ArrayList<>(s.subList(0,8));
+        s.add(List.of());
+        s.add(List.of(cell("TRỰC TIẾP TRÊN DOANH THU (VND)",TaxSalesWorkbook.BAND)));
+        var d=r.directTurnover();
+        s.add(metric("Doanh thu bán ra",d.grossTurnoverAmount(),"Giá khách trả sau giảm giá; không cộng thuế của người bán",false));
+        s.add(metric("Doanh thu giảm trừ",d.returnsTurnoverAmount().negate(),"Theo ngày duyệt trả hàng",false));
+        s.add(metric("Doanh thu thuần",d.netTurnoverAmount(),"Chỉ chứng từ Trực tiếp",true));
+        s.add(metric("VAT theo doanh thu của người bán",d.sellerVatAmount(),"Theo quy tắc đã lưu tại thời điểm bán",false));
+        s.add(metric("VAT theo doanh thu giảm trừ",d.returnsSellerVatAmount().negate(),"Theo bằng chứng của đơn gốc",false));
+        s.add(metric("VAT theo doanh thu thuần",d.netSellerVatAmount(),"Không cộng với VAT đầu ra của Khấu trừ",true));
+        var rows=details(r,sales,returns,stores);
+        rows.removeLast(); // no grand total across methods
+        var heading=new ArrayList<Object>(rows.get(3));
+        heading.add("VAT doanh thu (người bán)");heading.add("Phiên bản quy tắc");rows.set(3,heading);
+        var direct=new ArrayList<>(directSales);direct.addAll(directReturns);
+        direct.sort(Comparator.comparing(line->OffsetDateTime.parse(line.at()).toInstant()));
+        for(var line:direct) {
+            String store=line.storeId()==null?EMPTY:shown(stores.getOrDefault(line.storeId(),line.storeId()));
+            rows.add(Arrays.asList(line.kind(),date(line.at(),DATE_TIME),shown(line.orderCode()),
+                    shown(line.returnNo()),store,shown(line.activity()),null,null,null,money(line.turnover()),
+                    "Trực tiếp trên doanh thu",money(line.sellerVat()),shown(line.rule())));
+        }
+        return TaxSalesWorkbook.write(s,rows,review(r.period(),exceptions));
     }
 
     private static List<List<?>> review(String period, List<SalesTaxReportQueries.ExceptionRow> exceptions) {

@@ -157,6 +157,24 @@ describe('Màn bán hàng mới 6B-1b (nối giỏ)', () => {
     fixture.detectChanges();
   });
 
+  it('keeps confirmed Direct seller turnover VAT separate from the customer payable at POS', async () => {
+    await vi.waitFor(() => expect(page.cartLoading()).toBe(false));
+    page.cart.set({ ...cartView(2), lines: [{
+      id: 'line-direct', productId: 'goods-direct', status: 'ACTIVE', version: 1,
+      quantity: 1, unitCode: 'PIECE', baseUnitCode: 'PIECE', baseQuantity: 1, conversionRate: 1,
+      availableUnits: [], calculation: null,
+    }], totals: {
+      subtotal: 110000, promotionDiscountTotal: 0, netTotal: 110000, taxableBase: 0, vatTotal: 0,
+      currencyCode: 'VND', payableTotal: 110000, taxCalculationMethod: 'DIRECT_METHOD', directTurnoverVatAmount: 1100,
+    } });
+    fixture.detectChanges();
+    const label = fixture.nativeElement.querySelector('.pos-cart__totals');
+    expect(label.textContent).toContain('Thuế GTGT trực tiếp của bên bán');
+    expect(label.textContent).toContain('1.100');
+    expect(label.textContent).toContain('110.000');
+    expect([...label.querySelectorAll('dt')].map(entry => (entry as HTMLElement).textContent)).not.toContain('VAT');
+  });
+
   it('tra cứu chỉ đọc và chỉ tạo khách khi bấm hành động rõ ràng', async () => {
     await vi.waitFor(() => expect(page.cartLoading()).toBe(false));
     page.cart.set(cartView(2));
@@ -605,7 +623,7 @@ describe('Màn bán hàng mới 6B-1b (nối giỏ)', () => {
     );
     page.onUnitSelect({ item: ITEM, unit: ITEM.units[0] });
     await vi.waitFor(() => expect(page.taxBlocked()).not.toBeNull());
-    expect(page.taxBlocked()?.message).toContain('chưa mở bán tại POS');
+    expect(page.taxBlocked()?.message).toContain('chưa đáp ứng điều kiện bán tại POS');
     fixture.detectChanges();
     const button = fixture.nativeElement.querySelector(
       '.pos-tax-banner__action',

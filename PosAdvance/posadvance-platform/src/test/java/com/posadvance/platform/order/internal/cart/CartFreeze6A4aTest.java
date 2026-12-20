@@ -158,7 +158,7 @@ class CartFreeze6A4aTest {
                 "VAT_10", "TAXABLE", new BigDecimal("10"), new BigDecimal("0.10"), "10",
                 "TAXABLE_RATE", "10", new BigDecimal("218000"), BigDecimal.ZERO,
                 new BigDecimal("218000"), sufficient ? BigDecimal.ONE : BigDecimal.ZERO,
-                sufficient, true, "GOODS", "Nuoc ngot", "SKU-1", 1L, "item-1");
+                sufficient, true, "GOODS", "Nuoc ngot", "SKU-1", 1L, "item-1", null, null);
         return new CartCalculationService.Result(Map.of(line.getId(), lineCalculation),
                 new Totals(new BigDecimal("220000"), new BigDecimal("2000"),
                         new BigDecimal("218000"), new BigDecimal("218000"), BigDecimal.ZERO,

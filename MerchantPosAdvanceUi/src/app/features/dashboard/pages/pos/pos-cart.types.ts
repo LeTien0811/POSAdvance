@@ -10,6 +10,14 @@ export interface PosCartAvailableUnit {
   conversionFactor: number;
 }
 
+export interface DirectTurnoverLineEvidence {
+  activityCode: string;
+  ruleVersionId: string;
+  rate: number | string;
+  turnoverBase: number | string;
+  sellerVatAmount: number | string;
+}
+
 export interface PosCartLineCalculation {
   productId: string;
   unitCode: string;
@@ -29,6 +37,7 @@ export interface PosCartLineCalculation {
   lineNetTotal: number;
   vatRatePercent: number | null;
   vatAmount: number;
+  directTurnover?: DirectTurnoverLineEvidence | null;
   linePayable: number;
   sellableQuantity: number | null;
   sufficientStock: boolean;
@@ -58,6 +67,8 @@ export interface PosCartTotals {
   netTotal: number;
   taxableBase: number;
   vatTotal: number;
+  taxCalculationMethod?: 'CREDIT_METHOD' | 'DIRECT_METHOD' | null;
+  directTurnoverVatAmount?: number | null;
   payableTotal: number;
   currencyCode: string | null;
 }

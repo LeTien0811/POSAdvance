@@ -23,6 +23,7 @@ const SELLABLE_REASON_MESSAGES: Readonly<Record<string, string>> = {
 export const TAX_BLOCKED_CODES: ReadonlySet<string> = new Set([
   'PROFILE_MISSING',
   'DIRECT_METHOD_NOT_YET_ENABLED',
+  'TAX_DIRECT_BASIS_UNSUPPORTED',
 ]);
 
 export function posErrorCode(error: unknown): string | null {

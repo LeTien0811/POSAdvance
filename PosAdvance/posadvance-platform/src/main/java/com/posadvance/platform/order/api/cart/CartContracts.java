@@ -38,7 +38,8 @@ public final class CartContracts {
             String taxCategory,String taxRateCode,BigDecimal taxableBase,BigDecimal vatAmount,
             BigDecimal linePayable,BigDecimal sellableQuantity,boolean sufficientStock,
             Boolean trackInventory,String productKind,String productName,String sku,
-            Long promotionVersion,String promotionItemId) {
+            Long promotionVersion,String promotionItemId,
+            String taxCalculationMethod, com.posadvance.platform.accounting.api.tax.DirectTurnoverEvidence directTurnover) {
         public LineCalculation(String productId,String unitCode,BigDecimal quantity,
             BigDecimal conversionRate,String baseUnitCode,BigDecimal baseQuantity,
             BigDecimal unitPrice,String priceTier,String priceRuleId,String currencyCode,
@@ -53,12 +54,18 @@ public final class CartContracts {
                 promotionId,promotionName,nominalUnitDiscount,appliedUnitDiscount,cappedByLegalLimit,concentratedProgram,
                 unitPriceAfterDiscount,lineSubtotal,lineDiscountTotal,lineNetTotal,vatClassificationCode,vatTaxTreatment,
                 vatRatePercent,vatRateFraction,vatEinvoiceTaxCode,taxCategory,taxRateCode,taxableBase,vatAmount,
-                linePayable,sellableQuantity,sufficientStock,null,null,null,null,null,null);
+                linePayable,sellableQuantity,sufficientStock,null,null,null,null,null,null,null,null);
         }
     }
     /** Tổng giỏ khớp tổng dòng; payable gồm VAT theo chính sách giá của Chuỗi. */
     public record Totals(BigDecimal subtotal,BigDecimal promotionDiscountTotal,BigDecimal netTotal,
-            BigDecimal taxableBase,BigDecimal vatTotal,BigDecimal payableTotal,String currencyCode) {}
+            BigDecimal taxableBase,BigDecimal vatTotal,BigDecimal payableTotal,String currencyCode,
+            BigDecimal directTurnoverVatAmount) {
+        public Totals(BigDecimal subtotal,BigDecimal promotionDiscountTotal,BigDecimal netTotal,
+                BigDecimal taxableBase,BigDecimal vatTotal,BigDecimal payableTotal,String currencyCode) {
+            this(subtotal,promotionDiscountTotal,netTotal,taxableBase,vatTotal,payableTotal,currencyCode,null);
+        }
+    }
     public record Customer(@Min(1) long expectedVersion,String customerId) {}
     public record Consume(@Min(1) long expectedVersion,@NotNull UUID preparationId) {}
     /** Mot phan thanh toan 6A-4b: chi CASH/MANUAL_TRANSFER/DEBT, toi da 2 phan. */

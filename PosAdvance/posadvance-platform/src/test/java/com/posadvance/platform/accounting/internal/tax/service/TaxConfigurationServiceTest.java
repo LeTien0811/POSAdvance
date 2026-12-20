@@ -214,7 +214,7 @@ class TaxConfigurationServiceTest {
         assertTrue(result.response().configured());
         assertEquals(DirectTaxBasis.TURNOVER, result.response().directTaxBasis());
         assertFalse(result.response().posSellingEnabled());
-        assertEquals("DIRECT_METHOD_NOT_YET_ENABLED", result.response().posSellingBlockedReason());
+        assertEquals("TURNOVER_VAT_RULE_REQUIRED", result.response().posSellingBlockedReason());
     }
 
     @Test

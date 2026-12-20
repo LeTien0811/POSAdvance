@@ -26,7 +26,9 @@ class SalesTaxReportQueries {
                           AND d.customer_id::text=o.customer_id
                           AND d.amount=o.total_amount)))
             """;
-    private static final String SALE_RANGE = "o.merchant_id=? AND o.tax_point_at>=? AND o.tax_point_at<? AND " + COMPLETE;
+    private static final String CREDIT = "(o.tax_calculation_method IS NULL OR o.tax_calculation_method='CREDIT_METHOD')";
+    private static final String POINT_RANGE = "o.merchant_id=? AND o.tax_point_at>=? AND o.tax_point_at<? AND " + COMPLETE;
+    private static final String SALE_RANGE = POINT_RANGE + " AND "+CREDIT;
     private static final String VALID_SALE = """
             o.tax_calculation_status='CALCULATED' AND o.total_taxable_base IS NOT NULL AND o.total_vat_amount IS NOT NULL
             AND EXISTS (SELECT 1 FROM order_schema.order_items i WHERE i.order_id=o.id)
@@ -38,12 +40,31 @@ class SalesTaxReportQueries {
     private static final String SALES_CTE = "WITH sales AS (SELECT o.* FROM order_schema.orders o WHERE " + SALE_RANGE + " AND (" + VALID_SALE + ")) ";
     // approved_at is a LocalDateTime from the existing return flow and the verified
     // deployment writes it as Vietnam wall time, unlike the order tax-point Instant.
-    private static final String RETURN_RANGE = """
+    private static final String RETURN_RANGE_BASE = """
             FROM order_schema.return_cases r
             LEFT JOIN order_schema.orders o ON o.id=r.order_id AND o.merchant_id=r.merchant_id AND o.store_id=r.store_id
             WHERE r.merchant_id=? AND r.approved_at>=? AND r.approved_at<?
             AND r.refund_status IN ('APPROVED','PENDING_DISBURSEMENT','REFUNDED')
             """;
+    private static final String RETURN_RANGE=RETURN_RANGE_BASE + " AND "+CREDIT;
+    private static final String DIRECT="o.tax_calculation_method='DIRECT_METHOD'";
+    private static final String DIRECT_VALID = """
+            (o.tax_calculation_status='CALCULATED' AND o.direct_turnover_vat_amount IS NOT NULL
+             AND EXISTS(SELECT 1 FROM order_schema.order_items i WHERE i.order_id=o.id)
+             AND NOT EXISTS(SELECT 1 FROM order_schema.order_items i WHERE i.order_id=o.id
+                     AND (i.direct_turnover_base IS NULL OR i.direct_turnover_vat_amount IS NULL OR i.direct_turnover_evidence IS NULL))
+             AND o.total_amount=(SELECT SUM(i.direct_turnover_base) FROM order_schema.order_items i WHERE i.order_id=o.id)
+             AND o.direct_turnover_vat_amount=(SELECT SUM(i.direct_turnover_vat_amount) FROM order_schema.order_items i WHERE i.order_id=o.id))
+            """;
+    private static final String DIRECT_SALES = "WITH sales AS (SELECT o.* FROM order_schema.orders o WHERE "
+            +POINT_RANGE+" AND "+DIRECT+" AND "+DIRECT_VALID+") ";
+    private static final String DIRECT_RETURN_VALID= """
+            (r.approved_refund_amount>=0 AND r.approved_direct_turnover_vat_amount BETWEEN 0
+                 AND LEAST(r.approved_refund_amount,o.direct_turnover_vat_amount))
+            """;
+    private static final String DIRECT_RETURNS="WITH reductions AS (SELECT r.*,o.order_code "
+            + RETURN_RANGE_BASE+" AND "+DIRECT+" AND "+DIRECT_VALID
+            +" AND "+DIRECT_RETURN_VALID+") ";
     // Legacy schema defaulted approved VAT to zero. A zero on a VAT-bearing original
     // is accepted only when there is durable evidence of the modern allocation workflow.
     private static final String VALID_RETURN = """
@@ -64,6 +85,47 @@ class SalesTaxReportQueries {
     record ExceptionRow(String orderId,String code,String reason,BigDecimal amount) { }
     record Detail(String kind,String recordedAt,String orderCode,String returnCode,String storeId,
                   String taxCategory,String taxRateCode,BigDecimal beforeTax,BigDecimal vat,BigDecimal total) { }
+
+    record DirectTotals(BigDecimal gross,BigDecimal sellerVat,long salesCount,BigDecimal returned,
+            BigDecimal returnedSellerVat,long returnCount) { }
+    record DirectDetail(String kind,String at,String orderCode,String returnNo,String storeId,
+            String activity,String rule,BigDecimal turnover,BigDecimal sellerVat) { }
+    DirectTotals directTotals(String merchant,SalesTaxReportPeriod p) {
+        var sale=jdbc.queryForObject(DIRECT_SALES+"""
+                SELECT COALESCE(SUM(total_amount),0),COALESCE(SUM(direct_turnover_vat_amount),0),COUNT(*) FROM sales
+                """,(r,n)->new Reductions(r.getBigDecimal(1),r.getBigDecimal(2),r.getLong(3)),merchant,p.utcStart(),p.utcEnd());
+        var adjustment=jdbc.queryForObject(DIRECT_RETURNS+"""
+                SELECT COALESCE(SUM(approved_refund_amount),0),COALESCE(SUM(approved_direct_turnover_vat_amount),0),COUNT(*) FROM reductions
+                """,(r,n)->new Reductions(r.getBigDecimal(1),r.getBigDecimal(2),r.getLong(3)),merchant,p.start(),p.end());
+        return new DirectTotals(sale.amount(),sale.vat(),sale.count(),adjustment.amount(),adjustment.vat(),adjustment.count());
+    }
+    List<DirectDetail> directSalesDetails(String merchant,SalesTaxReportPeriod p,int limit) {
+        return jdbc.query(DIRECT_SALES+"""
+                SELECT o.tax_point_at,o.order_code,o.store_id,
+                    i.direct_turnover_evidence::jsonb->>'activityCode',i.direct_turnover_evidence::jsonb->>'ruleVersionId',
+                    i.direct_turnover_base,i.direct_turnover_vat_amount
+                FROM sales o JOIN order_schema.order_items i ON i.order_id=o.id
+                ORDER BY o.tax_point_at,o.id,i.id LIMIT ?
+                """,(r,n)->new DirectDetail("Bán",r.getObject(1,java.time.OffsetDateTime.class).toString(),r.getString(2),"",r.getString(3),r.getString(4),
+                r.getString(5),r.getBigDecimal(6),r.getBigDecimal(7)),merchant,p.utcStart(),p.utcEnd(),limit);
+    }
+    List<DirectDetail> directReturnDetails(String merchant,SalesTaxReportPeriod p,int limit) {
+        return jdbc.query(DIRECT_RETURNS+"""
+                SELECT approved_at,order_code,return_no,store_id,-approved_refund_amount,-approved_direct_turnover_vat_amount
+                FROM reductions ORDER BY approved_at,id LIMIT ?
+                """,(r,n)->new DirectDetail("Giảm trừ",r.getObject(1,java.time.LocalDateTime.class).atZone(SalesTaxReportPeriod.ZONE).toOffsetDateTime().toString(),r.getString(2),r.getString(3),r.getString(4),
+                "","",r.getBigDecimal(5),r.getBigDecimal(6)),merchant,p.start(),p.end(),limit);
+    }
+    List<ExceptionRow> directExceptions(String merchant,SalesTaxReportPeriod p) {
+        return jdbc.query("""
+                SELECT o.id::text,o.order_code,'MISSING_DIRECT_TURNOVER_EVIDENCE',o.total_amount
+                FROM order_schema.orders o WHERE
+                """+POINT_RANGE+" AND "+DIRECT+" AND "+DIRECT_VALID+" IS NOT TRUE "+" UNION ALL "+
+                "SELECT r.order_id::text,r.return_no,'MISSING_DIRECT_REDUCTION_EVIDENCE',r.approved_refund_amount "
+                +RETURN_RANGE_BASE+" AND "+DIRECT+" AND ("+DIRECT_VALID+" AND "+DIRECT_RETURN_VALID+") IS NOT TRUE",
+                (r,n)->new ExceptionRow(r.getString(1),r.getString(2),r.getString(3),r.getBigDecimal(4)),
+                merchant,p.utcStart(),p.utcEnd(),merchant,p.start(),p.end());
+    }
 
     Gross gross(String m, SalesTaxReportPeriod p) {
         return jdbc.queryForObject(SALES_CTE+"""
@@ -100,7 +162,7 @@ class SalesTaxReportQueries {
                 SELECT o.id::text,COALESCE(o.order_code,o.id::text),'MISSING_TAX_POINT',o.total_amount
                 FROM order_schema.orders o WHERE o.merchant_id=? AND o.tax_point_at IS NULL
                  AND o.created_at>=? AND o.created_at<? AND
-                """+COMPLETE+"""
+                """+COMPLETE+" AND "+CREDIT+"""
                 UNION ALL
                 SELECT o.id::text,COALESCE(o.order_code,o.id::text),
                     CASE WHEN o.tax_calculation_status='UNCLASSIFIED_LEGACY' THEN 'UNCLASSIFIED_LEGACY' ELSE 'MISSING_SALE_SNAPSHOT' END,
@@ -115,6 +177,9 @@ class SalesTaxReportQueries {
                 FROM order_schema.return_cases r
                 WHERE r.merchant_id=? AND r.approved_at IS NULL AND r.created_at>=? AND r.created_at<?
                   AND r.refund_status IN ('APPROVED','PENDING_DISBURSEMENT','REFUNDED')
+                  AND NOT EXISTS (SELECT 1 FROM order_schema.orders o
+                    WHERE o.id=r.order_id AND o.merchant_id=r.merchant_id AND o.store_id=r.store_id
+                    AND o.tax_calculation_method='DIRECT_METHOD')
                 ORDER BY 3,2,1
                 """,
                 (r,n)->new ExceptionRow(r.getString(1),r.getString(2),r.getString(3),r.getBigDecimal(4)),

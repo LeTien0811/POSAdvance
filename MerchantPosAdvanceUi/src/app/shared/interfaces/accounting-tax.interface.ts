@@ -41,11 +41,25 @@ export interface TaxAggregationConfig {
   filingPeriod: TaxFilingPeriod | null;
   calculationMethod: TaxCalculationMethod | null;
 }
+export interface DirectTurnoverSummary {
+  orderCount: number;
+  returnCaseCount: number;
+  grossTurnoverAmount: number | string | null;
+  sellerVatAmount: number | string | null;
+  returnsTurnoverAmount: number | string | null;
+  returnsSellerVatAmount: number | string | null;
+  netTurnoverAmount: number | string | null;
+  netSellerVatAmount: number | string | null;
+}
 export interface TaxAggregation {
   merchantId: string; period: string; periodFrom: string; periodToExclusive: string;
   status: string; classifications: TaxClassification[];
   filingPeriod?: TaxFilingPeriod | null;
+  /** Cấu hình hồ sơ hiện hành, không phải phương pháp của chứng từ trong kỳ. */
   calculationMethod?: TaxCalculationMethod | null;
+  /** Bằng chứng snapshot của từng phương pháp trong cửa sổ báo cáo. */
+  creditEvidence?: boolean;
+  directTurnover?: DirectTurnoverSummary | null;
   periodStatus?: 'ENDED' | 'IN_PROGRESS';
   periodAsOf?: string;
   periodZone?: string;

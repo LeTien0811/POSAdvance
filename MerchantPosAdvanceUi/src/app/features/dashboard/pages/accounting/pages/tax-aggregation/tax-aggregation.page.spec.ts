@@ -17,11 +17,11 @@ function report(period: string, merchantId = 'merchant-a'): TaxAggregation {
     periodFrom: '2026-10-01', periodToExclusive: '2027-01-01',
     periodWindowLabel: 'Từ 01/10/2026 00:00:00 đến trước 01/01/2027 00:00:00 (Asia/Ho_Chi_Minh)',
     periodStatus: 'IN_PROGRESS', periodAsOf: '2026-12-20T10:04:00+07:00',
-    calculationMethod: 'CREDIT_METHOD', filingPeriod: 'QUARTERLY', exceptionCount: 0,
+    calculationMethod: 'CREDIT_METHOD', filingPeriod: 'QUARTERLY', exceptionCount: 0, creditEvidence: true,
     classifications: [],
     totals: {
       taxableRevenue: 0, vatAmount: 0, nonTaxableAmount: 0,
-      outsideScopeAmount: 0, customerPayable: 0, orderCount: 0,
+      outsideScopeAmount: 0, customerPayable: 0, orderCount: 1,
     },
     completeness: {
       warnings: [], eligibleOrderCount: 0, unclassifiedOrderCount: 0,
@@ -107,21 +107,86 @@ describe('TaxAggregationPage ACC-2', () => {
     expect(reconcile).toHaveBeenCalledExactlyOnceWith('2026-Q4');
   });
 
-  it.each([
-    ['DIRECT_METHOD', 'phương pháp Trực tiếp'],
-    [null, 'Cần cấu hình phương pháp Khấu trừ'],
-  ] as const)('blocks Excel for %s while preserving the CSV route', (method, reason) => {
-    config.mockReturnValue(of({ filingPeriod: null, calculationMethod: method }));
-    load.mockImplementation((period: string) => of({ ...report(period), calculationMethod: method }));
+  it('keeps Direct sales and a later Credit-only return in separate summary blocks, independent of current profile', () => {
+    config.mockReturnValue(of({ filingPeriod: 'MONTHLY', calculationMethod: 'DIRECT_METHOD' }));
+    load.mockImplementation((period: string) => {
+      const payload = report(period);
+      return of({
+        ...payload, calculationMethod: 'DIRECT_METHOD',
+        totals: { ...payload.totals, orderCount: 0, returnCaseCount: 1, returnsVatAmount: 1000, netVatAmount: -1000 },
+        directTurnover: { orderCount: 1, returnCaseCount: 0, grossTurnoverAmount: 110000, sellerVatAmount: 1100,
+          returnsTurnoverAmount: 0, returnsSellerVatAmount: 0, netTurnoverAmount: 110000, netSellerVatAmount: 1100 },
+      });
+    });
+    excel.mockReturnValue(new Subject<Blob>());
     start();
-    expect(vm.mode()).toBe('MONTHLY');
+    vm.load();
+    fixture.detectChanges();
+    const credit = root.querySelector('[aria-labelledby="tax-credit-title"]')!;
+    const direct = root.querySelector('[aria-labelledby="tax-direct-title"]')!;
+    expect(credit.textContent).toContain('0 đơn bán · 1 hồ sơ giảm trừ');
+    expect(credit.textContent).toContain('Thuế GTGT đầu ra (TK 3331)');
+    expect(direct.textContent).toContain('Thuế GTGT của bên bán');
+    expect(direct.textContent).toContain('110.000');
+    expect(direct.textContent).not.toContain('TK 3331');
+    expect(excelButton().disabled).toBe(false);
+    vm.exportExcel();
+    expect(excel).toHaveBeenCalledExactlyOnceWith(vm.period());
+  });
+
+  it('leaves a Direct return-only block visible, with no Credit summary/legacy export if evidence is absent', () => {
+    load.mockImplementation((period: string) => {
+      const payload = report(period);
+      return of({ ...payload, creditEvidence: false,
+        totals: { ...payload.totals, orderCount: 0, returnCaseCount: 0 },
+        directTurnover: { orderCount: 0, returnCaseCount: 1, grossTurnoverAmount: 0, sellerVatAmount: 0,
+          returnsTurnoverAmount: 20000, returnsSellerVatAmount: 200, netTurnoverAmount: -20000, netSellerVatAmount: -200 },
+      });
+    });
+    start();
+    vm.load();
+    fixture.detectChanges();
+    expect(root.querySelector('[aria-labelledby="tax-credit-title"]')).toBeNull();
+    expect(root.querySelector('[aria-labelledby="tax-direct-title"]')?.textContent).toContain('0 đơn bán · 1 hồ sơ giảm trừ');
+    expect(excelButton().disabled).toBe(false);
+    vm.exportCsv(); vm.loadReconciliation();
+    expect(csv).not.toHaveBeenCalled(); expect(reconcile).not.toHaveBeenCalled();
+  });
+
+  it('does not invent evidence for empty or absent blocks, reports no evidence independently of current profile', () => {
+    load.mockImplementation((period: string) => {
+      const payload = report(period);
+      return of({ ...payload, calculationMethod: 'DIRECT_METHOD', directTurnover: null, creditEvidence: false,
+        totals: { ...payload.totals, orderCount: 0, returnCaseCount: 0 },
+      });
+    });
+    start();
     vm.load();
     fixture.detectChanges();
     expect(excelButton().disabled).toBe(true);
-    expect(root.textContent).toContain(reason);
-    expect([...root.querySelectorAll('button')].find(button => button.textContent.includes('Xuất CSV'))?.disabled).toBe(false);
+    expect(root.textContent).toContain('Chưa có chứng từ đủ điều kiện trong kỳ để xuất Excel');
+    expect(root.querySelector('[aria-labelledby="tax-credit-title"]')).toBeNull();
+    expect(root.querySelector('[aria-labelledby="tax-direct-title"]')).toBeNull();
     vm.exportExcel();
     expect(excel).not.toHaveBeenCalled();
+  });
+
+  it('preserves empty credit and exception-only workbooks without inventing a method summary', () => {
+    let currentMethod: 'CREDIT_METHOD' | 'DIRECT_METHOD' = 'CREDIT_METHOD';
+    load.mockImplementation((period: string) => {
+      const row = report(period);
+      return of({
+        ...row, calculationMethod: currentMethod, creditEvidence: false, directTurnover: null,
+        exceptionCount: currentMethod === 'CREDIT_METHOD' ? 0 : 1,
+        totals: { ...row.totals, orderCount: 0, returnCaseCount: 0 },
+      });
+    });
+    start(); vm.load(); fixture.detectChanges();
+    expect(excelButton().disabled).toBe(false);
+    expect(root.querySelector('[aria-labelledby="tax-credit-title"]')).toBeNull();
+    currentMethod = 'DIRECT_METHOD'; vm.load(); fixture.detectChanges();
+    expect(excelButton().disabled).toBe(false);
+    expect(root.querySelector('[aria-labelledby="tax-direct-title"]')).toBeNull();
   });
 
   it('ignores reports and XLSX responses after updating the WorkingContext or period', () => {

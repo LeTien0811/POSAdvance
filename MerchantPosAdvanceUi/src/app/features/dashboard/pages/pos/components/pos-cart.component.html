@@ -149,10 +149,17 @@
           <dd>−{{ priceLabel(totals.promotionDiscountTotal) }}</dd>
         </div>
       }
-      <div>
-        <dt>VAT</dt>
-        <dd>{{ priceLabel(totals.vatTotal) }}</dd>
-      </div>
+      @if (totals.directTurnoverVatAmount != null || totals.taxCalculationMethod === 'DIRECT_METHOD') {
+        <div>
+          <dt>Thuế GTGT trực tiếp của bên bán (không cộng thêm vào tiền khách trả)</dt>
+          <dd>{{ totals.directTurnoverVatAmount != null ? priceLabel(totals.directTurnoverVatAmount) : 'Chưa có bằng chứng' }}</dd>
+        </div>
+      } @else {
+        <div>
+          <dt>VAT</dt>
+          <dd>{{ priceLabel(totals.vatTotal) }}</dd>
+        </div>
+      }
       <div class="pos-cart__payable">
         <dt>Tổng thanh toán</dt>
         <dd>{{ priceLabel(totals.payableTotal) }}</dd>

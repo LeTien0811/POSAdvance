@@ -152,6 +152,13 @@ public class OrderItem implements Persistable<UUID> {
     @Column(name = "vat_amount", precision = 19, scale = 4)
     private BigDecimal vatAmount;
 
+    @Column(name="direct_turnover_base",precision=19,scale=4,updatable=false)
+    private BigDecimal directTurnoverBase;
+    @Column(name="direct_turnover_vat_amount",precision=19,scale=4,updatable=false)
+    private BigDecimal directTurnoverVatAmount;
+    @Column(name="direct_turnover_evidence",columnDefinition="text",updatable=false)
+    private String directTurnoverEvidence;
+
     @Column(name = "non_taxable_amount", precision = 19, scale = 4)
     private BigDecimal nonTaxableAmount;
 

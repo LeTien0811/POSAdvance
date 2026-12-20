@@ -829,14 +829,17 @@ public class OrderCheckoutTransactionService {
                     .lineTotal(c.linePayable())
                     .batchDeductionMetadata("[]")
                     .taxCategory(c.taxCategory())
+                    .directTurnoverBase(c.directTurnover()==null?null:c.directTurnover().turnoverBase())
+                    .directTurnoverVatAmount(c.directTurnover()==null?null:c.directTurnover().sellerVatAmount())
+                    .directTurnoverEvidence(directEvidenceJson(c.directTurnover()))
                     .taxRateCode(c.taxRateCode())
-                    .vatRate(c.vatRateFraction())
+                    .vatRate(c.directTurnover()==null?c.vatRateFraction():null)
                     .taxableBase(c.taxableBase())
                     .vatAmount(c.vatAmount())
-                    .vatClassificationCode(c.vatClassificationCode())
-                    .vatTaxTreatment(c.vatTaxTreatment())
-                    .vatRatePercent(c.vatRatePercent())
-                    .vatEinvoiceTaxCode(c.vatEinvoiceTaxCode())
+                    .vatClassificationCode(c.directTurnover() == null ? c.vatClassificationCode() : null)
+                    .vatTaxTreatment(c.directTurnover() == null ? c.vatTaxTreatment() : null)
+                    .vatRatePercent(c.directTurnover()==null?c.vatRatePercent():null)
+                    .vatEinvoiceTaxCode(c.directTurnover() == null ? c.vatEinvoiceTaxCode() : null)
                     .build();
             items.add(item);
             taxable = taxable.add(c.taxableBase() == null ? BigDecimal.ZERO : c.taxableBase());
@@ -862,6 +865,9 @@ public class OrderCheckoutTransactionService {
                 .totalTaxableBase(taxable)
                 .totalVatAmount(vat)
                 .totalOrderDiscount(discount)
+                .taxCalculationMethod(evidence.lines().getFirst().calculation().taxCalculationMethod())
+                .directTurnoverVatAmount(evidence.lines().getFirst().calculation().directTurnover()==null?null:
+                        items.stream().map(OrderItem::getDirectTurnoverVatAmount).reduce(BigDecimal.ZERO,BigDecimal::add))
                 .taxCalculationStatus("CALCULATED")
                 .snapshotVersion("6A-4B")
                 .taxPointAt(java.time.Instant.now())
@@ -985,6 +991,12 @@ public class OrderCheckoutTransactionService {
         } catch (Exception e) {
             throw new IllegalStateException("PROMOTION_SNAPSHOT_SERIALIZE_FAILED", e);
         }
+    }
+
+    private String directEvidenceJson(com.posadvance.platform.accounting.api.tax.DirectTurnoverEvidence evidence) {
+        if(evidence==null)return null;
+        try { return objectMapper.writeValueAsString(evidence); }
+        catch (Exception ex) { throw new IllegalStateException("TAX_SNAPSHOT_SERIALIZE_FAILED",ex); }
     }
 
     private String taxSnapshotJson(Order order, CartContracts.Preparation evidence) {

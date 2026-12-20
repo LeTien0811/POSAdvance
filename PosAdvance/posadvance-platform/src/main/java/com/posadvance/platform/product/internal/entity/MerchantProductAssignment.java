@@ -54,6 +54,9 @@ public class MerchantProductAssignment {
     @Column(name = "picking_policy", length = 16)
     private String pickingPolicy;
 
+    @Column(name = "turnover_activity_code", length = 64)
+    private String turnoverActivityCode;
+
     /** Mau SYSTEM da adopt (products.initial_product = true); null neu tu tao. */
     @Column(name = "source_product_id")
     private String sourceProductId;

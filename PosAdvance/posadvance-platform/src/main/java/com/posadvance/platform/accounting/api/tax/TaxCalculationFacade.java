@@ -13,5 +13,7 @@ public interface TaxCalculationFacade {
      * @throws TaxResolutionException if merchant profile is missing, rule not found, or calculation fails
      */
     TaxQuoteResult calculateTaxQuote(TaxQuoteRequest request);
+
+    default void requireEffectiveMethod(String merchant, java.time.Instant at, TaxCalculationMethod method) { }
 }
 

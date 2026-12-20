@@ -1,6 +1,7 @@
 package com.posadvance.platform.order.internal.cart;
 
 import com.posadvance.platform.accounting.api.tax.TaxCalculationFacade;
+import com.posadvance.platform.accounting.api.tax.TaxCalculationMethod;
 import com.posadvance.platform.accounting.api.tax.TaxQuoteLineRequest;
 import com.posadvance.platform.accounting.api.tax.TaxQuoteLineResult;
 import com.posadvance.platform.accounting.api.tax.TaxQuoteRequest;
@@ -35,6 +36,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Collection;
+import com.posadvance.platform.order.api.cart.CartContracts;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -238,6 +241,8 @@ class CartCalculationService {
             tax = taxFacade.calculateTaxQuote(TaxQuoteRequest.builder()
                     .merchantId(merchantId)
                     .storeId(storeId)
+                    .directTurnoverPos(true)
+                    .currencyCode(prices.values().stream().allMatch(p->"VND".equals(p.currency()))?"VND":null)
                     .quoteTimestamp(now)
                     .taxPointAt(now)
                     .orderLevelDiscountAmount(BigDecimal.ZERO)
@@ -336,7 +341,8 @@ class CartCalculationService {
                     summary.trackInventory(), summary.productKind(),
                     summary.name(), summary.sku(),
                     promo == null ? null : promo.promotionVersion(),
-                    promo == null ? null : promo.promotionItemId());
+                    promo == null ? null : promo.promotionItemId(),
+                    tax.getCalculationMethod()==null?null:tax.getCalculationMethod().name(),taxLine.getDirectTurnover());
             result.put(input.lineId(), line);
             subtotalTotal = subtotalTotal.add(line.lineSubtotal());
             discountTotal = discountTotal.add(line.lineDiscountTotal());
@@ -345,10 +351,50 @@ class CartCalculationService {
             vatTotal = vatTotal.add(zeroIfNull(line.vatAmount()));
             payableTotal = payableTotal.add(zeroIfNull(line.linePayable()));
         }
+        BigDecimal sellerVat=directVat(result.values());
         Totals totals = new Totals(money(subtotalTotal), money(discountTotal),
                 money(netTotal), money(taxableTotal), money(vatTotal),
-                money(payableTotal), currency);
+                money(payableTotal), currency, sellerVat);
         return new Result(Map.copyOf(result), totals);
+    }
+
+    static BigDecimal directVat(Collection<LineCalculation> lines) {
+        if (lines.stream().noneMatch(l->l.directTurnover()!=null)) return null;
+        return lines.stream().map(l->l.directTurnover().sellerVatAmount()).reduce(BigDecimal.ZERO,BigDecimal::add);
+    }
+
+    void validateFrozenTax(String merchant,String store,CartContracts.Preparation prep) {
+        var saved=prep.lines().stream().map(CartContracts.PreparedLine::calculation).toList();
+        if (saved.isEmpty() || saved.stream().anyMatch(java.util.Objects::isNull))
+            throw error("CART_PREPARATION_CHANGED",HttpStatus.CONFLICT);
+        var now=Instant.now();
+        // Historical V5_163 frozen lines have classified Credit quotes, but no method field.
+        // Treat them as Credit only for validation; never rewrite the historical preparation.
+        boolean legacyCredit = saved.stream().allMatch(l -> l.taxCalculationMethod() == null
+                && l.directTurnover() == null && l.vatClassificationCode() != null
+                && l.vatTaxTreatment() != null && l.taxableBase() != null && l.vatAmount() != null);
+        if (!legacyCredit && saved.stream().anyMatch(l -> l.taxCalculationMethod() == null))
+            throw error("CART_PREPARATION_CHANGED",HttpStatus.CONFLICT);
+        var method=legacyCredit ? TaxCalculationMethod.CREDIT_METHOD
+                : TaxCalculationMethod.valueOf(saved.getFirst().taxCalculationMethod());
+        if (!legacyCredit && saved.stream().anyMatch(l->!method.name().equals(l.taxCalculationMethod())))
+            throw error("CART_PREPARATION_CHANGED",HttpStatus.CONFLICT);
+        try {
+            taxFacade.requireEffectiveMethod(merchant,now,method);
+            if (method==TaxCalculationMethod.DIRECT_METHOD) {
+                var inputs=prep.lines().stream().map(l->TaxQuoteLineRequest.builder().merchantProductId(l.productId())
+                        .lineId(l.lineId().toString()).lineAmount(l.calculation().lineNetTotal()).build()).toList();
+                var check=taxFacade.calculateTaxQuote(TaxQuoteRequest.builder().merchantId(merchant).storeId(store)
+                        .directTurnoverPos(true).currencyCode(prep.currencyCode()).taxPointAt(now).quoteTimestamp(now)
+                        .calculationMethod(method).lines(inputs).build());
+                if (check.getLines().size()!=saved.size())
+                    throw error("CART_PREPARATION_CHANGED",HttpStatus.CONFLICT);
+                for (int i=0;i<saved.size();i++) if (!java.util.Objects.equals(saved.get(i).directTurnover(),check.getLines().get(i).getDirectTurnover()))
+                    throw error("CART_PREPARATION_CHANGED",HttpStatus.CONFLICT);
+            }
+        } catch (TaxResolutionException ex) {
+            throw error("CART_PREPARATION_CHANGED",HttpStatus.CONFLICT);
+        }
     }
 
     private static Totals zeroTotals() {

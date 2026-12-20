@@ -32,6 +32,7 @@ public class TaxQuoteLineResult {
     private BigDecimal outsideScopeAmount;
     private Boolean isTaxInclusive;
     private BigDecimal linePayable;
+    private DirectTurnoverEvidence directTurnover;
 
     // Audit and Legal Traceability
     private String ruleId;

@@ -44,8 +44,8 @@
         <button type="submit" class="btn-md btn-primary" [disabled]="configLoading() || loading() || !validPeriod()">
           {{ loading() ? 'Đang tải…' : 'Xem bảng kê' }}
         </button>
-        <button type="button" class="btn-md btn-secondary" [disabled]="!!exporting() || loading() || !data()"
-          (click)="exportCsv()">{{ exporting() === 'csv' ? 'Đang xuất CSV…' : 'Xuất CSV' }}</button>
+        <button type="button" class="btn-md btn-secondary" [disabled]="!!exporting() || loading() || !creditEvidence()"
+          (click)="exportCsv()">{{ exporting() === 'csv' ? 'Đang xuất CSV…' : 'Xuất CSV Khấu trừ' }}</button>
         <button type="button" class="btn-md btn-secondary" aria-describedby="tax-excel-help"
           [disabled]="!!exporting() || loading() || !data() || !!excelBlock()" (click)="exportExcel()">
           {{ exporting() === 'xlsx' ? 'Đang xuất Excel…' : 'Xuất Excel' }}
@@ -66,7 +66,7 @@
             Chuỗi chưa cấu hình kỳ; hãy chọn thủ công.
           }
         </p>
-        <p id="tax-excel-help">{{ excelBlock() || 'Excel tải theo đúng kỳ bảng kê đang xem.' }}</p>
+        <p id="tax-excel-help">{{ excelBlock() || 'Excel gồm từng phương pháp có chứng từ bán hoặc giảm trừ trong kỳ.' }}</p>
       </div>
     </form>
     @if (error(); as message) { <p role="alert">{{ message }}</p> }
@@ -88,10 +88,13 @@
         @if (d.periodAsOf) {
           <p>Thời điểm máy chủ xác định: {{ d.periodAsOf | date:'dd/MM/yyyy HH:mm:ss':'+0700':'vi' }} (Asia/Ho_Chi_Minh).</p>
         }
-        <p>{{ d.totals.orderCount }} đơn đủ điều kiện tổng hợp
+        <p>
+          Hồ sơ hiện hành:
+          @if (d.calculationMethod === 'CREDIT_METHOD') { Khấu trừ }
+          @else if (d.calculationMethod === 'DIRECT_METHOD') { Trực tiếp }
+          @else { Chưa xác nhận }
+          · Bảng kê bên dưới phân theo dữ liệu đã lưu tại thời điểm bán.
           @if (d.exceptionCount !== undefined) { · {{ d.exceptionCount }} chứng từ cần đối chiếu }
-          @if (d.calculationMethod === 'CREDIT_METHOD') { · Phương pháp Khấu trừ }
-          @else if (d.calculationMethod === 'DIRECT_METHOD') { · Phương pháp Trực tiếp }
         </p>
       </section>
 
@@ -124,6 +127,10 @@
         </section>
       }
 
+      @if (creditEvidence()) {
+      <section class="report-panel space-y-2" aria-labelledby="tax-credit-title">
+      <h2 class="title-h3" id="tax-credit-title">Khấu trừ</h2>
+      <p>{{ d.totals.orderCount }} đơn bán · {{ d.totals.returnCaseCount ?? 0 }} hồ sơ giảm trừ ghi nhận trong kỳ.</p>
       <p-table [value]="d.classifications" [loading]="loading()" [scrollable]="true">
         <ng-template pTemplate="header"><tr>
           <th>Phân loại thuế</th><th>Thuế suất</th><th>Doanh thu chịu thuế</th><th>Thuế GTGT đầu ra (TK 3331)</th>
@@ -144,7 +151,7 @@
             </details></td>
         </tr></ng-template>
         <ng-template pTemplate="emptymessage"><tr><td colspan="7">
-          Kỳ này chưa có giao dịch đủ điều kiện tổng hợp. Không diễn giải là không có nghĩa vụ thuế.
+          Không có dòng bán ra Khấu trừ đủ điều kiện trong kỳ; xem phần giảm trừ bên dưới (nếu có).
         </td></tr></ng-template>
         <ng-template pTemplate="footer"><tr>
           <td>Tổng kỳ (đối soát)</td><td></td>
@@ -164,8 +171,9 @@
           </tr>
         }</ng-template>
       </p-table>
+      </section>
       <section class="report-panel space-y-2" aria-labelledby="tax-reconciliation-title">
-        <h2 id="tax-reconciliation-title" class="title-h3">Đối soát với sổ kế toán</h2>
+        <h2 id="tax-reconciliation-title" class="title-h3">Đối soát Khấu trừ với sổ kế toán</h2>
         <p>Đây là bước riêng, không cần thực hiện để xem hoặc tải bảng kê bán ra.</p>
         <button type="button" class="btn-md btn-secondary" [disabled]="reconciliationLoading()"
           (click)="loadReconciliation()">{{ reconciliationLoading() ? 'Đang đối soát…' : 'Chạy đối soát sổ kế toán' }}</button>
@@ -180,6 +188,33 @@
           <p role="alert">{{ reconciliationError() }}</p>
         }
       </section>
+      }
+      @if (directEvidence(); as direct) {
+        <section class="report-panel space-y-2" aria-labelledby="tax-direct-title">
+          <h2 id="tax-direct-title" class="title-h3">Trực tiếp trên doanh thu</h2>
+          <p>{{ direct.orderCount }} đơn bán · {{ direct.returnCaseCount }} hồ sơ giảm trừ ghi nhận trong kỳ.</p>
+          <p>Thuế GTGT của bên bán không cộng thêm vào số tiền khách trả. Không gồm thuế TNCN và không phải tờ khai.</p>
+          <p-table [value]="[
+              { label: 'Bán ra', turnover: direct.grossTurnoverAmount, vat: direct.sellerVatAmount },
+              { label: 'Giảm trừ ghi nhận trong kỳ', turnover: direct.returnsTurnoverAmount, vat: direct.returnsSellerVatAmount },
+              { label: 'Ròng trong kỳ', turnover: direct.netTurnoverAmount, vat: direct.netSellerVatAmount }
+            ]">
+            <ng-template pTemplate="header">
+              <tr><th>Chứng từ trong kỳ</th><th>Doanh thu tính thuế</th><th>Thuế GTGT của bên bán</th></tr>
+            </ng-template>
+            <ng-template pTemplate="body" let-line>
+              <tr>
+                <td>{{ line.label }}</td>
+                <td>{{ line.turnover != null ? (line.turnover | currency:'VND':'symbol':'1.0-0':'vi') : 'Chưa có bằng chứng' }}</td>
+                <td>{{ line.vat != null ? (line.vat | currency:'VND':'symbol':'1.0-0':'vi') : 'Chưa có bằng chứng' }}</td>
+              </tr>
+            </ng-template>
+          </p-table>
+        </section>
+      }
+      @if (!creditEvidence() && !directEvidence()) {
+        <p role="status">Kỳ này chưa có chứng từ đủ điều kiện. Không diễn giải là không có nghĩa vụ thuế.</p>
+      }
     } @else if (!loading()) {
       <p>Chọn kỳ báo cáo rồi bấm “Xem bảng kê” để xem doanh thu, thuế GTGT theo phân loại và chứng từ nguồn.</p>
     }

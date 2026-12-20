@@ -267,6 +267,7 @@ export class MerchantProductsPage {
   formTrackInventory = true;
   formLotTracked = false;
   formPickingPolicy: '' | 'FEFO' | 'FIFO' = '';
+  formTurnoverActivity: '' | 'DISTRIBUTION_GOODS' = '';
 
   newUnitCode = '';
   newUnitFactor: number | null = null;
@@ -614,7 +615,10 @@ export class MerchantProductsPage {
 
   onKindChange(kind: MerchantProductKind | ''): void {
     this.formKind = kind;
-    if (kind === 'SERVICE') this.setNewInventoryMode('NONE');
+    if (kind === 'SERVICE') {
+      this.setNewInventoryMode('NONE');
+      this.formTurnoverActivity = '';
+    }
   }
 
   closeForm(): void {
@@ -709,6 +713,8 @@ export class MerchantProductsPage {
           inventoryTrackingMode: 'LOT_TRACKED' as const,
           pickingPolicy: this.formPickingPolicy,
         } : {}),
+        ...(kind === 'GOODS' && this.formTurnoverActivity === 'DISTRIBUTION_GOODS'
+          ? { turnoverActivityCode: this.formTurnoverActivity } : {}),
         imageAction: imageActionFor(image, 'create') === 'ATTACH'
           ? 'ATTACH' : 'REMOVE',
         imagePublicId: image?.publicId ?? null,
@@ -1029,6 +1035,7 @@ export class MerchantProductsPage {
     this.formVatCode = '';
     this.formKind = '';
     this.setNewInventoryMode('QUANTITY');
+    this.formTurnoverActivity = '';
     this.imageValue.set(null);
     this.uploading.set(false);
     this.formError.set('');

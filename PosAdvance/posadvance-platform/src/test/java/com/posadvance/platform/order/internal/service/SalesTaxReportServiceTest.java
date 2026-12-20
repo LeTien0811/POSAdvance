@@ -10,6 +10,7 @@ import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.merchant.api.merchant.MerchantQueryApi;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -43,19 +44,50 @@ class SalesTaxReportServiceTest {
                 new TaxReportConfigurationApi.Configuration("QUARTERLY",method));
     }
 
+    private static final BigDecimal ZERO=BigDecimal.ZERO;
+    private static final SalesTaxReportPeriod PERIOD=SalesTaxReportPeriod.parse("2026-Q4");
+    private void emptyProjection() {
+        when(queries.gross("merchant-a",PERIOD)).thenReturn(new SalesTaxReportQueries.Gross(ZERO,ZERO,ZERO,ZERO,ZERO,0,0));
+        when(queries.reductions("merchant-a",PERIOD)).thenReturn(new SalesTaxReportQueries.Reductions(ZERO,ZERO,0));
+        when(queries.directTotals("merchant-a",PERIOD)).thenReturn(new SalesTaxReportQueries.DirectTotals(ZERO,ZERO,0,ZERO,ZERO,0));
+    }
+
+    @Test void creditReturnOnlySurvivesAlongsideDirectSale() throws Exception {
+        allow("DIRECT_METHOD"); emptyProjection();
+        when(queries.reductions("merchant-a",PERIOD)).thenReturn(new SalesTaxReportQueries.Reductions(BigDecimal.valueOf(110000),BigDecimal.valueOf(10000),1));
+        when(queries.directTotals("merchant-a",PERIOD)).thenReturn(new SalesTaxReportQueries.DirectTotals(BigDecimal.valueOf(110000),BigDecimal.valueOf(1100),1,ZERO,ZERO,0));
+        var aggregate=service.aggregate("2026-Q4");
+        assertTrue(aggregate.creditEvidence());
+        assertEquals(0,aggregate.totals().orderCount());
+        assertEquals(1,aggregate.totals().returnCaseCount());
+        assertEquals(BigDecimal.valueOf(-10000),aggregate.totals().netVatAmount());
+        assertEquals(BigDecimal.valueOf(1100),aggregate.directTurnover().netSellerVatAmount());
+        assertEquals(1,aggregate.directTurnover().orderCount());
+        try(var zip=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(service.exportXlsx("2026-Q4").bytes()))) {
+            String summary=null;
+            for(var e=zip.getNextEntry();e!=null;e=zip.getNextEntry()) if(e.getName().equals("xl/worksheets/sheet1.xml"))
+                summary=new String(zip.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+            assertNotNull(summary);
+            assertTrue(summary.contains("KHẤU TRỪ") && summary.contains("TRỰC TIẾP TRÊN DOANH THU"));
+        }
+    }
+
     @Test void noContextCannotReadConfigOrDownload() {
         assertEquals(403,assertThrows(BusinessException.class,service::reportConfiguration).getStatus().value());
         assertEquals(403,assertThrows(BusinessException.class,()->service.exportXlsx("2026-Q4")).getStatus().value());
         verifyNoInteractions(queries,journals,config,merchants);
     }
 
-    @Test void directDeniedBeforeFetchingData() {
+    @Test void noEvidenceDirectDoesNotExportAFabricatedWorkbook() {
         allow("DIRECT_METHOD");
+        emptyProjection();
         assertEquals("QUARTERLY",service.reportConfiguration().filingPeriod());
         var ex=assertThrows(BusinessException.class,()->service.exportXlsx("2026-Q4"));
         assertEquals(422,ex.getStatus().value());
         assertEquals("TAX_EXPORT_DIRECT_METHOD_UNSUPPORTED",ex.getErrorCode());
-        verifyNoInteractions(queries,journals,merchants);
+        verify(queries,never()).directSalesDetails(anyString(),any(),anyInt());
+        verifyNoInteractions(journals);
+        verify(merchants, never()).findStoresByMerchantId(anyString());
     }
 
     @Test void invalidPeriodIsRejectedBeforeSql() {
@@ -66,6 +98,7 @@ class SalesTaxReportServiceTest {
 
     @Test void onlyLimitPlusOneRowsRequestedNoPartialWorkbook() {
         allow("CREDIT_METHOD");
+        emptyProjection();
         var line=new SalesTaxReportQueries.Detail("SALE","2026-10-01T00:00:00+07:00","ord",null,null,null,null,null,null,null);
         when(queries.salesDetails("merchant-a",SalesTaxReportPeriod.parse("2026-Q4"),2)).thenReturn(List.of(line,line));
         var ex=assertThrows(BusinessException.class,()->service.exportXlsx("2026-Q4"));
@@ -73,7 +106,8 @@ class SalesTaxReportServiceTest {
         assertEquals("TAX_EXPORT_DETAIL_LIMIT_EXCEEDED",ex.getErrorCode());
         assertTrue(ex.getMessage().contains("chọn kỳ ngắn hơn"));
         verify(queries).salesDetails("merchant-a",SalesTaxReportPeriod.parse("2026-Q4"),2);
-        verifyNoMoreInteractions(queries);
-        verifyNoInteractions(journals,merchants);
+        verify(queries,never()).returnDetails(anyString(),any(),anyInt());
+        verifyNoInteractions(journals);
+        verify(merchants, never()).findStoresByMerchantId(anyString());
     }
 }

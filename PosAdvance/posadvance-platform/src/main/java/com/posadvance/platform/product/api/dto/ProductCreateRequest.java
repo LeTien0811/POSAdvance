@@ -40,7 +40,7 @@ public record ProductCreateRequest(
         String imagePublicId,
         String imageSecureUrl,
         @Size(max = 500) String reason,
-        String inventoryTrackingMode, String pickingPolicy) {
+        String inventoryTrackingMode, String pickingPolicy, @Size(max = 64) String turnoverActivityCode) {
 
     public ProductCreateRequest(String name, String description, String sku, String barcode,
             String unitCode, String categoryId, Boolean trackInventory,
@@ -50,7 +50,7 @@ public record ProductCreateRequest(
             String imagePublicId, String imageSecureUrl, String reason) {
         this(name, description, sku, barcode, unitCode, categoryId, trackInventory, vatClassification,
                 initialPrice, priceTaxBasis, currencyCode, productKind, productType, baseUomCode,
-                vatClassificationCode, imageAction, imagePublicId, imageSecureUrl, reason, null, null);
+                vatClassificationCode, imageAction, imagePublicId, imageSecureUrl, reason, null, null, null);
     }
 
     /** Constructor tuong thich caller/FE cu. */
@@ -61,6 +61,6 @@ public record ProductCreateRequest(
             ProductType productType) {
         this(name, description, sku, barcode, unitCode, categoryId, trackInventory,
                 vatClassification, initialPrice, priceTaxBasis, currencyCode, productKind,
-                productType, null, null, null, null, null, null, null, null);
+                productType, null, null, null, null, null, null, null, null, null);
     }
 }

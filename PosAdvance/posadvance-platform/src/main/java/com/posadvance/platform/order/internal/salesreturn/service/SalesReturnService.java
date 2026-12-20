@@ -627,6 +627,7 @@ public class SalesReturnService {
                 .refundRequested(rc.isRefundRequested())
                 .requestedAmount(rc.getRequestedAmount())
                 .approvedRefundAmount(rc.getApprovedRefundAmount())
+                .approvedDirectTurnoverVatAmount(rc.getApprovedDirectTurnoverVatAmount())
                 .actualRefundedAmount(rc.getActualRefundedAmount())
                 .debtAdjustedAmount(
                         rc.getDebtAdjustedAmount() == null ? java.math.BigDecimal.ZERO : rc.getDebtAdjustedAmount())

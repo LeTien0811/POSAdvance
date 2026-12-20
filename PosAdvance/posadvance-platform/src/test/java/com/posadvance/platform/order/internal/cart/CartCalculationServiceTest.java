@@ -54,6 +54,42 @@ class CartCalculationServiceTest {
     private InventoryHoldApi inventory;
     private CartCalculationService service;
 
+    @Test
+    void legacyClassifiedCreditFreezeKeepsSnapshotButMustMatchCurrentMethod() {
+        var quote = mock(com.posadvance.platform.order.api.cart.CartContracts.LineCalculation.class);
+        when(quote.vatClassificationCode()).thenReturn("VAT_10");
+        when(quote.vatTaxTreatment()).thenReturn("TAXABLE");
+        when(quote.taxableBase()).thenReturn(BigDecimal.valueOf(100000));
+        when(quote.vatAmount()).thenReturn(BigDecimal.valueOf(10000));
+        var prep = legacyPreparation(quote);
+        var credit = com.posadvance.platform.accounting.api.tax.TaxCalculationMethod.CREDIT_METHOD;
+        service.validateFrozenTax(MERCHANT, STORE, prep);
+        verify(tax).requireEffectiveMethod(eq(MERCHANT), any(), eq(credit));
+        org.mockito.Mockito.doThrow(new com.posadvance.platform.accounting.api.tax.TaxResolutionException(
+                "TAX_METHOD_MISMATCH", MERCHANT, "Current profile is Direct"))
+                .when(tax).requireEffectiveMethod(eq(MERCHANT), any(), eq(credit));
+        var ex = assertThrows(BusinessException.class, () -> service.validateFrozenTax(MERCHANT, STORE, prep));
+        assertEquals("CART_PREPARATION_CHANGED", ex.getErrorCode());
+        verify(tax, org.mockito.Mockito.never()).calculateTaxQuote(any());
+    }
+
+    @Test
+    void legacyUnclassifiedQuoteIsNotGuessedAsCredit() {
+        var quote = mock(com.posadvance.platform.order.api.cart.CartContracts.LineCalculation.class);
+        var ex = assertThrows(BusinessException.class,
+                () -> service.validateFrozenTax(MERCHANT, STORE, legacyPreparation(quote)));
+        assertEquals("CART_PREPARATION_CHANGED", ex.getErrorCode());
+        verify(tax, org.mockito.Mockito.never()).requireEffectiveMethod(any(), any(), any());
+    }
+
+    private com.posadvance.platform.order.api.cart.CartContracts.Preparation legacyPreparation(
+            com.posadvance.platform.order.api.cart.CartContracts.LineCalculation quote) {
+        var line = new com.posadvance.platform.order.api.cart.CartContracts.PreparedLine(
+                UUID.randomUUID(), PRODUCT, BigDecimal.ONE, "s", "e", 1L, null, null, "PIECE", quote);
+        return new com.posadvance.platform.order.api.cart.CartContracts.Preparation(UUID.randomUUID(),
+                UUID.randomUUID(), 1L, "VND", BigDecimal.valueOf(110000), java.time.Instant.now(), List.of(line));
+    }
+
     @BeforeEach
     void setUp() {
         catalog = mock(ProductCatalogQueryApi.class);

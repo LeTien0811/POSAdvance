@@ -348,11 +348,14 @@ class InventoryHoldService implements InventoryHoldApi {
             List<Availability> result=new ArrayList<>();
             for(var id:wanted){
                 var b=byProduct.get(id);
-                if(b==null)throw error("RESERVATION_BALANCE_UNAVAILABLE",HttpStatus.CONFLICT);
+                // Chua co dong ton tai Diem = ton 0 khi doc/hien thi
+                // (6B-1A-FIX1), khong lam sap ca trang catalog. Duong
+                // giu hang that (balanceLocks) van chan cung.
+                var onHand=b==null?BigDecimal.ZERO:b.getOnHandQty();
                 var reserved=reservedByProduct.getOrDefault(id,BigDecimal.ZERO);
-                var available=b.getOnHandQty().subtract(reserved);
+                var available=onHand.subtract(reserved);
                 if(available.signum()<0)throw error("RESERVATION_CAPACITY_DRIFT",HttpStatus.CONFLICT);
-                result.add(new Availability(id,b.getOnHandQty(),reserved,available));
+                result.add(new Availability(id,onHand,reserved,available));
             }
             return List.copyOf(result);
         });
@@ -393,12 +396,13 @@ class InventoryHoldService implements InventoryHoldApi {
                     continue;
                 }
                 var b=byProduct.get(key.productId());
-                if(b==null)throw error("RESERVATION_BALANCE_UNAVAILABLE",HttpStatus.CONFLICT);
+                // Thieu dong ton = het hang (ton 0), khong 409 ca trang.
+                var onHand=b==null?BigDecimal.ZERO:b.getOnHandQty();
                 var reserved=reservedByProduct.getOrDefault(key.productId(),BigDecimal.ZERO);
-                var available=b.getOnHandQty().subtract(reserved);
+                var available=onHand.subtract(reserved);
                 if(available.signum()<0)throw error("RESERVATION_CAPACITY_DRIFT",HttpStatus.CONFLICT);
                 result.add(new UnitAvailability(key.productId(),key.unitCode(),view.baseUomCode(),
-                        view.conversionFactor(),b.getOnHandQty(),reserved,available,
+                        view.conversionFactor(),onHand,reserved,available,
                         com.posadvance.platform.inventory.internal.domain.InventoryAvailability
                                 .sellableQuantity(available,view.conversionFactor())));
             }

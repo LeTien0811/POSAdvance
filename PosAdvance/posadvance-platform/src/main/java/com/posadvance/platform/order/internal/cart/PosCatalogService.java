@@ -136,8 +136,13 @@ public class PosCatalogService {
         if (keys.isEmpty()) {
             return result;
         }
-        for (var entry : inventory.availabilityByUnit(merchantId, storeId, keys)) {
-            result.put(entry.productId() + "\n" + entry.unitCode(), entry);
+        // availabilityByUnit gioi han 100 khoa/lan: chia lo de trang
+        // nhieu san pham x nhieu don vi khong sap catalog.
+        for (int from = 0; from < keys.size(); from += 100) {
+            var chunk = keys.subList(from, Math.min(from + 100, keys.size()));
+            for (var entry : inventory.availabilityByUnit(merchantId, storeId, chunk)) {
+                result.put(entry.productId() + "\n" + entry.unitCode(), entry);
+            }
         }
         return result;
     }

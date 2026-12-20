@@ -375,6 +375,25 @@ class InventoryHoldServicePgAuditTest {
     }
 
     @Test
+    void missingBalanceReadsAsZeroStockButHoldStillBlocked() {
+        // 6B-1A-FIX1: san pham tracked chua co dong ton tai Diem
+        // doc thanh ton 0 (het hang), khong 409 sap ca trang catalog;
+        // giu hang that van bi chan, khong ban am ton.
+        var availability = service.availability(MERCHANT, STORE, List.of(PRODUCT)).getFirst();
+        assertEquals(0, BigDecimal.ZERO.compareTo(availability.onHand()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(availability.available()));
+        var unit = service.availabilityByUnit(MERCHANT, STORE,
+                List.of(new InventoryHoldApi.UnitKey(PRODUCT, "THUNG"))).getFirst();
+        assertEquals(0, BigDecimal.ZERO.compareTo(unit.onHandBase()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(unit.availableBase()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(unit.sellableQuantity()));
+        assertThrows(BusinessException.class, () -> service.hold(new InventoryHoldApi.Hold(
+                MERCHANT, STORE, "ORDER", UUID.randomUUID(), 1L, "req-hold-no-balance",
+                List.of(new InventoryHoldApi.Line(UUID.randomUUID(), PRODUCT,
+                        new BigDecimal("1"), CONFIG_ID)))));
+    }
+
+    @Test
     void expiredLotsAreHardBlockedFromHold() {
         seedTwoLots(new BigDecimal("10"), new BigDecimal("100.0000"),
                     new BigDecimal("10"), new BigDecimal("200.0000"));

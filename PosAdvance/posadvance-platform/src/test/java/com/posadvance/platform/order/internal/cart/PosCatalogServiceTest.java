@@ -21,6 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -152,6 +154,45 @@ class PosCatalogServiceTest {
 
         assertFalse(result.effectiveSellable());
         assertEquals("POS_HIDDEN", result.sellableReason());
+    }
+
+    @Test
+    void catalogShowsOutOfStockInsteadOfFailingWholePage() {
+        // 6B-1A-FIX1: availability tra ton 0 cho san pham chua co
+        // dong ton; catalog hien OUT_OF_STOCK, trang van tai du.
+        when(inventory.availabilityByUnit(anyString(), anyString(), any()))
+                .thenAnswer(invocation -> ((List<InventoryHoldApi.UnitKey>)
+                        invocation.getArgument(2)).stream()
+                        .map(key -> new InventoryHoldApi.UnitAvailability(
+                                key.productId(), key.unitCode(), "LON",
+                                "THUNG".equals(key.unitCode())
+                                        ? new BigDecimal("24") : BigDecimal.ONE,
+                                BigDecimal.ZERO, BigDecimal.ZERO,
+                                BigDecimal.ZERO, BigDecimal.ZERO))
+                        .toList());
+        when(catalog.searchStoreSellableCatalog(any())).thenReturn(
+                new ProductCatalogQueryApi.PageResult<>(
+                        List.of(item("ACTIVE")), 1L, 0, 50));
+
+        var page = service.search(STORE, null, null, 0, 50);
+
+        assertEquals(1, page.content().size());
+        assertTrue(page.content().get(0).units().stream()
+                .allMatch(u -> "OUT_OF_STOCK".equals(u.stockStatus())));
+    }
+
+    @Test
+    void catalogChunksAvailabilityKeysAtOneHundred() {
+        // 60 san pham x 2 don vi = 120 khoa > gioi han 100/lan goi.
+        var items = java.util.stream.IntStream.range(0, 60)
+                .mapToObj(i -> item("ACTIVE")).toList();
+        when(catalog.searchStoreSellableCatalog(any())).thenReturn(
+                new ProductCatalogQueryApi.PageResult<>(items, 60L, 0, 50));
+
+        var page = service.search(STORE, null, null, 0, 50);
+
+        assertEquals(60, page.content().size());
+        verify(inventory, times(2)).availabilityByUnit(anyString(), anyString(), any());
     }
 
     private static ProductCatalogQueryApi.StoreSellableItem item(String categoryStatus) {

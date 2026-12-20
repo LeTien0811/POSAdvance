@@ -13,4 +13,13 @@ public interface PaymentOrderLookup {
     Optional<PaymentOrderSnapshot> findForPayment(String orderId,String paymentStoreId);
     Map<String,PaymentOrderSnapshot> findForStores(Collection<String> orderIds,Collection<String> scopedStoreIds);
     List<PaymentOrderSnapshot> findRecentPaidForStores(Collection<String> scopedStoreIds,int limit);
+    /** Dòng phân bổ thanh toán đã lưu của checkout (6B): Finance đối chiếu
+     * đúng allocationId/đơn/Chuỗi/Điểm/phương thức/số tiền trước khi ghi
+     * tiền thực thu, không chỉ kiểm số tiền <= tổng đơn. Mặc định rỗng =
+     * fail-closed cho implementer chưa hỗ trợ. Caller transaction bắt buộc,
+     * gọi sau lockForPayment. */
+    default Optional<PaymentAllocationSnapshot> findAllocationForPayment(
+            String allocationId, String orderId, String paymentStoreId) {
+        return Optional.empty();
+    }
 }

@@ -49,6 +49,19 @@ public class PaymentServiceImpl implements PaymentInitializationApi, FinanceApi 
         this.moneyAccounts = accounts; this.moneyMovements = movements;
     }
 
+    // Chứng cứ tiền mặt theo ca cho checkout giỏ đã chốt: setter optional như
+    // money linkage; ca tiền mặt bật mà thiếu bean thì fail-closed rollback.
+    private com.posadvance.platform.finance.internal.shift.CashShiftStore cashShifts;
+    private com.posadvance.platform.finance.internal.shift.CashShiftProperties cashShiftProperties;
+    private com.posadvance.platform.merchant.api.merchant.MerchantQueryApi merchants;
+    @Autowired(required = false)
+    public void cashReceiptLinkage(
+            com.posadvance.platform.finance.internal.shift.CashShiftStore shifts,
+            com.posadvance.platform.finance.internal.shift.CashShiftProperties properties,
+            com.posadvance.platform.merchant.api.merchant.MerchantQueryApi merchants) {
+        this.cashShifts = shifts; this.cashShiftProperties = properties; this.merchants = merchants;
+    }
+
     /** Chọn quỹ nhận tiền POS: tường minh phải thuộc Merchant, đúng Store (hoặc cấp Merchant),
      * ACTIVE, đúng loại (CASH→quỹ tiền mặt, MANUAL_TRANSFER→BANK/E_WALLET), VND.
      * Không gửi: ưu tiên quỹ của Store, sau đó cấp Merchant; phải duy nhất. */
@@ -87,6 +100,13 @@ public class PaymentServiceImpl implements PaymentInitializationApi, FinanceApi 
     /** Tiền POS vào sổ quỹ, idempotent theo đơn; chưa CONFIRMED thì không chốt PAID. */
     private void confirmPosMoneyMovement(String orderId, String merchantId, String storeId,
             BigDecimal amount, String method, UUID requested, String actorMembershipId) {
+        confirmPosMoneyMovement(orderId, merchantId, storeId, amount, method, requested,
+                actorMembershipId, "POS_SALE:" + orderId);
+    }
+
+    private void confirmPosMoneyMovement(String orderId, String merchantId, String storeId,
+            BigDecimal amount, String method, UUID requested, String actorMembershipId,
+            String sourceKey) {
         UUID accountId = resolvePosMoneyAccount(merchantId, storeId, method, requested);
         var result = moneyMovements.confirm(merchantId, actorMembershipId,
                 new com.posadvance.platform.finance.api.MoneyMovementApi.ConfirmCommand(
@@ -94,7 +114,7 @@ public class PaymentServiceImpl implements PaymentInitializationApi, FinanceApi 
                         com.posadvance.platform.finance.api.MoneyMovementApi.Direction.IN,
                         amount, "VND",
                         com.posadvance.platform.finance.api.MoneyMovementApi.SourceType.MANUAL,
-                        "POS_SALE:" + orderId, orderId, null,
+                        sourceKey, orderId, null,
                         "Thu tiền POS đơn " + orderId));
         if (!"CONFIRMED".equals(result.status()))
             throw new IllegalStateException("POS_MONEY_MOVEMENT_NOT_CONFIRMED: " + result.status());
@@ -252,6 +272,131 @@ public class PaymentServiceImpl implements PaymentInitializationApi, FinanceApi 
                 paymentMethod != null ? paymentMethod : "CASH",
                 Instant.now()
         ));
+    }
+
+    /** Chứng cứ thu tiền mặt theo ca, cùng quy tắc CashReceiptAttributionListener
+     * nhưng ghi trực tiếp trong transaction checkout (không qua sự kiện thu hết đơn). */
+    private void captureCheckoutCashEvidence(PaymentTransaction tx, PaymentOrderSnapshot target,
+            String merchantId, String storeId, BigDecimal amount) {
+        if (cashShiftProperties == null || !cashShiftProperties.isEnabled())
+            return;
+        if (cashShifts == null || merchants == null)
+            throw new IllegalStateException("CASH_RECEIPT_EVIDENCE_UNAVAILABLE");
+        String cashier = target.cashierKeycloakUserId();
+        if (cashier != null && cashier.isBlank())
+            cashier = null;
+        // Cùng khóa guard (Chuỗi, Điểm, thu ngân) với chốt ca/chi hoàn:
+        // thứ tự khóa đơn -> guard thu ngân, không khóa đơn sau guard.
+        if (cashier != null)
+            cashShifts.lock(merchantId, storeId, cashier);
+        Instant now = Instant.now();
+        var zone = merchants.findStoreTimeZone(merchantId, storeId);
+        String unresolved = zone.isEmpty() || target.createdAt() == null ? "BUSINESS_DATE_UNVERIFIED"
+                : target.createdAt().atZone(java.time.ZoneId.of(zone.get())).toLocalDate()
+                        .equals(now.atZone(java.time.ZoneId.of(zone.get())).toLocalDate()) ? null
+                                : "PAYMENT_OTHER_BUSINESS_DATE";
+        cashShifts.capture(tx.getId(), target.orderId(), merchantId, storeId, cashier,
+                amount, now, target.currencyCode(), unresolved);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordCheckoutCollectedPayment(String allocationId, String orderId,
+            String merchantId, String storeId, BigDecimal amount, String paymentMethod,
+            String actorMembershipId) {
+        if (allocationId == null || allocationId.isBlank() || orderId == null || orderId.isBlank()
+                || merchantId == null || merchantId.isBlank() || storeId == null || storeId.isBlank()
+                || actorMembershipId == null || actorMembershipId.isBlank()
+                || amount == null || amount.signum() <= 0)
+            throw new IllegalArgumentException("Checkout collected payment scope/amount is invalid");
+        UUID allocationUuid;
+        try {
+            allocationUuid = UUID.fromString(allocationId);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Checkout collected payment allocation is invalid", ex);
+        }
+        String method = paymentMethod == null ? "" : paymentMethod.toUpperCase(java.util.Locale.ROOT);
+        if (!"CASH".equals(method) && !"MANUAL_TRANSFER".equals(method))
+            throw new IllegalArgumentException("Checkout collected payment must be cash or manual transfer");
+        var target = lockTarget(orderId, storeId);
+        if (!merchantId.equals(target.merchantId()) || target.totalAmount() == null
+                || amount.compareTo(target.totalAmount()) > 0
+                || !"COMPLETED".equals(target.status()))
+            throw new IllegalArgumentException("Checkout collected payment does not match authoritative Order");
+        // Đối chiếu đúng dòng phân bổ đã lưu (không chỉ số tiền <= tổng đơn):
+        // cùng allocationId nhưng khác đơn/Chuỗi/Điểm/phương thức/số tiền thì
+        // từ chối; cùng ID + cùng dữ liệu mới là replay idempotent ở dưới.
+        var allocation = orderLookup.findAllocationForPayment(allocationId, orderId, storeId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Checkout collected payment allocation not found in scope"));
+        if (!allocationId.equals(allocation.allocationId())
+                || !orderId.equals(allocation.orderId())
+                || !merchantId.equals(allocation.merchantId())
+                || !storeId.equals(allocation.storeId())
+                || !method.equalsIgnoreCase(allocation.paymentMethod())
+                || allocation.amount() == null
+                || allocation.amount().compareTo(amount) != 0)
+            throw new IllegalArgumentException(
+                    "Checkout collected payment does not match persisted allocation");
+        String sourceKey = "POS_SALE_ALLOCATION:" + allocationId;
+        // Replay chỉ hợp lệ khi PaymentTransaction mang đúng allocationId.
+        // Giao dịch SUCCESS cùng phương thức nhưng allocation khác/null là
+        // nguồn khác: báo xung đột, tuyệt đối không gọi confirm để ghi bù
+        // thêm tiền vào quỹ theo sourceKey của phân bổ này.
+        PaymentTransaction exact = transactionRepository.findByAllocationId(allocationUuid)
+                .orElse(null);
+        if (exact != null) {
+            String current = transactionRepository.findCurrentStatusById(exact.getId())
+                    .orElseThrow(() -> new IllegalStateException("Payment evidence disappeared"));
+            if (!"SUCCESS".equalsIgnoreCase(current)
+                    || !orderId.equals(exact.getOrderId())
+                    || !storeId.equals(exact.getStoreId())
+                    || !method.equalsIgnoreCase(exact.getPaymentMethod())
+                    || exact.getAmount() == null
+                    || exact.getAmount().compareTo(amount) != 0)
+                throw new IllegalStateException(
+                        "Xung đột giao dịch tài chính: phân bổ " + allocationId
+                                + " đã gắn với khoản thu không khớp dữ kiện checkout");
+        }
+        for (PaymentTransaction tx : transactionRepository.findByOrderIdIn(List.of(orderId))) {
+            if (exact != null && exact.getId() != null && exact.getId().equals(tx.getId()))
+                continue;
+            String current = transactionRepository.findCurrentStatusById(tx.getId())
+                    .orElseThrow(() -> new IllegalStateException("Payment evidence disappeared"));
+            if ("SUCCESS".equalsIgnoreCase(current) && storeId.equals(tx.getStoreId())
+                    && method.equalsIgnoreCase(tx.getPaymentMethod()))
+                throw new IllegalStateException(
+                        "Xung đột giao dịch tài chính: đơn " + orderId + " đã có khoản thu "
+                                + method + " " + tx.getAmount()
+                                + " VND không thuộc phân bổ " + allocationId);
+        }
+        if (exact != null) {
+            // Đúng phân bổ: confirm cùng sourceKey là duplicate ở dòng tiền,
+            // không cộng quỹ lần hai; chứng cứ ca cũng idempotent theo payment.
+            confirmPosMoneyMovement(orderId, merchantId, storeId, amount, method, null,
+                    actorMembershipId, sourceKey);
+            if ("CASH".equals(method))
+                captureCheckoutCashEvidence(exact, target, merchantId, storeId, amount);
+            return;
+        }
+        PaymentTransaction transaction = PaymentTransaction.builder()
+                .storeId(storeId)
+                .orderId(orderId)
+                .allocationId(allocationUuid)
+                .amount(amount)
+                .paymentMethod(method)
+                .payosOrderCode(null)
+                .status("SUCCESS")
+                .build();
+        // Tiền vào quỹ + chứng cứ ca cùng transaction checkout: lỗi bất kỳ
+        // rollback cả đơn, tồn kho và nợ. Không phát PaymentCompletedEvent.
+        confirmPosMoneyMovement(orderId, merchantId, storeId, amount, method, null,
+                actorMembershipId, sourceKey);
+        transactionRepository.saveAndFlush(transaction);
+        if ("CASH".equals(method))
+            captureCheckoutCashEvidence(transaction, target, merchantId, storeId, amount);
+        log.info("Ghi tiền thực thu checkout: orderId={}, allocationId={}, method={}, amount={}",
+                orderId, allocationId, method, amount);
     }
 
     @Override

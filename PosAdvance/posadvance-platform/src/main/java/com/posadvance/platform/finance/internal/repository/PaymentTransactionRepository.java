@@ -28,6 +28,8 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 
     Optional<PaymentTransaction> findByOrderId(String orderId);
 
+    Optional<PaymentTransaction> findByAllocationId(UUID allocationId);
+
     List<PaymentTransaction> findByOrderIdIn(Collection<String> orderIds);
 
     Page<PaymentTransaction> findByStoreId(String storeId, Pageable pageable);

@@ -891,16 +891,40 @@ public class OrderCheckoutTransactionService {
         Order saved = orderRepository.saveAndFlush(order);
 
         int sequence = 1;
+        java.util.List<com.posadvance.platform.order.internal.entity.OrderPaymentAllocation> allocations =
+                new ArrayList<>();
         for (var p : payments) {
-            paymentAllocations.saveAndFlush(com.posadvance.platform.order.internal.entity.OrderPaymentAllocation.builder()
-                    .order(saved)
-                    .merchantId(merchantId)
-                    .storeId(storeId)
-                    .paymentMethod(PaymentMethod.valueOf(p.method()))
-                    .amount(p.amount())
-                    .sequenceNo(sequence++)
-                    .reference(p.reference())
-                    .build());
+            allocations.add(paymentAllocations.saveAndFlush(
+                    com.posadvance.platform.order.internal.entity.OrderPaymentAllocation.builder()
+                            .order(saved)
+                            .merchantId(merchantId)
+                            .storeId(storeId)
+                            .paymentMethod(PaymentMethod.valueOf(p.method()))
+                            .amount(p.amount())
+                            .sequenceNo(sequence++)
+                            .reference(p.reference())
+                            .build()));
+        }
+
+        // Tiền thực thu (tiền mặt/chuyển khoản) ghi vào Finance theo từng phân
+        // bổ, cùng transaction checkout và TRƯỚC khi commit tồn/ghi nợ: Finance
+        // từ chối thì rollback toàn bộ, không sót đơn/tồn/nợ. Phần DEBT không
+        // sinh tiền thu. Thiếu Finance mà có tiền thực thu thì fail-closed.
+        String actorMembershipId = allocations.stream()
+                .anyMatch(a -> a.getPaymentMethod() != PaymentMethod.DEBT
+                        && a.getAmount().signum() > 0)
+                ? com.posadvance.platform.common.security.SecurityUtils.getCurrentMembershipId()
+                : null;
+        for (var allocation : allocations) {
+            if (allocation.getPaymentMethod() == PaymentMethod.DEBT
+                    || allocation.getAmount().signum() <= 0)
+                continue;
+            if (financeApi == null || allocation.getId() == null)
+                throw new BusinessException("FINANCE_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE);
+            financeApi.recordCheckoutCollectedPayment(allocation.getId().toString(),
+                    saved.getId().toString(), merchantId, storeId,
+                    allocation.getAmount(), allocation.getPaymentMethod().name(),
+                    actorMembershipId);
         }
 
         if (evidence.reservationId() != null) {

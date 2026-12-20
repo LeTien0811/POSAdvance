@@ -42,6 +42,18 @@ public interface FinanceApi {
         recordDirectPaymentTransaction(orderId, merchantId, storeId, amount, paymentMethod);
     }
 
+    /** Ghi nhận MỘT phần đã thực thu của checkout giỏ đã chốt (tiền mặt hoặc
+     * chuyển khoản thủ công), đối chiếu phân bổ thanh toán đã lưu của đơn.
+     * Cùng transaction với checkout: Finance từ chối thì toàn bộ checkout
+     * rollback. Khóa chống trùng theo allocationId; phần nợ không gọi hàm
+     * này. actorMembershipId là thành viên đã xác minh ở checkout, không lấy
+     * từ request. KHÔNG phát PaymentCompletedEvent (đơn kết hợp chưa thu hết). */
+    default void recordCheckoutCollectedPayment(String allocationId, String orderId,
+            String merchantId, String storeId, BigDecimal amount, String paymentMethod,
+            String actorMembershipId) {
+        throw new IllegalStateException("CHECKOUT_COLLECTED_PAYMENT_UNAVAILABLE");
+    }
+
     /**
      * Get aggregate financial summary (revenue and transaction count) for one store (all historical SUCCESS transactions).
      */

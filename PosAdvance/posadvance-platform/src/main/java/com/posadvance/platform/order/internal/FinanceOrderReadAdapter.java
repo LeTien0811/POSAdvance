@@ -15,6 +15,7 @@ import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 
+
 /** Order owns fulfillment of Finance's read needs. Does not call checkout,
  * OrderService or Finance, so neither the type graph nor bean graph cycles back. */
 @Component
@@ -58,6 +59,29 @@ public class FinanceOrderReadAdapter implements PaymentOrderLookup {
         var allowed=scope(storeIds);if(allowed.isEmpty())return List.of();
         return orders.findRecentByStoreIdsAndStatus(allowed,OrderStatus.PAID,PageRequest.of(0,Math.min(Math.max(limit,1),100)))
                 .stream().filter(o -> allowed.contains(o.getStoreId()) && o.getStatus()==OrderStatus.PAID).map(this::snapshot).toList();
+    }
+    @Override
+    @Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public Optional<PaymentAllocationSnapshot> findAllocationForPayment(
+            String allocationId, String orderId, String paymentStoreId) {
+        if (paymentStoreId == null || paymentStoreId.isBlank())
+            return Optional.empty();
+        if (entityManager == null)
+            throw new IllegalStateException("Payment allocation lookup unavailable");
+        // Dòng phân bổ bất biến (updatable=false) và vừa được checkout ghi
+        // trong cùng transaction; đọc đúng dòng theo khóa chính, không suy
+        // từ tổng đơn hay phương thức của đơn.
+        return uuid(allocationId)
+                .map(id -> entityManager.find(
+                        com.posadvance.platform.order.internal.entity.OrderPaymentAllocation.class, id))
+                .filter(a -> a != null && a.getOrder() != null
+                        && a.getOrder().getId() != null
+                        && a.getOrder().getId().toString().equals(orderId)
+                        && paymentStoreId.equals(a.getStoreId()))
+                .map(a -> new PaymentAllocationSnapshot(a.getId().toString(),
+                        a.getOrder().getId().toString(), a.getMerchantId(), a.getStoreId(),
+                        a.getPaymentMethod() == null ? null : a.getPaymentMethod().name(),
+                        a.getAmount()));
     }
     private PaymentOrderSnapshot snapshot(Order o) {
         return new PaymentOrderSnapshot(o.getId().toString(),o.getMerchantId(),o.getStoreId(),o.getTotalAmount(),o.getStatus().name(),

@@ -26,6 +26,12 @@ public class PaymentTransaction {
     @Column(name = "order_id", nullable = false)
     private String orderId;
 
+    /** Phân bổ checkout sở hữu khoản thu này; null với giao dịch lịch sử/luồng
+     * cũ. Đây là bằng chứng replay thuộc đúng phân bổ, không suy từ phương
+     * thức + số tiền. Unique một phần ở V5_162. */
+    @Column(name = "allocation_id")
+    private UUID allocationId;
+
     @Column(name = "payos_order_code", unique = true)
     private Long payosOrderCode;
 

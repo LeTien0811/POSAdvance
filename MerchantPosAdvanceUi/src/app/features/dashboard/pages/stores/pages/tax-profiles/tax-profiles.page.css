@@ -55,3 +55,8 @@
   background: #e6f4ea;
   color: #14532d;
 }
+.required { color: #b3261e; font-weight: 700; }
+.field-error { color: #b3261e; font-size: .875rem; }
+.tax-form small { color: #5f6b62; }
+.tax-advanced { border: 1px solid #dfe5e0; border-radius: 12px; padding: 12px; }
+.tax-advanced summary { cursor: pointer; font-weight: 600; }

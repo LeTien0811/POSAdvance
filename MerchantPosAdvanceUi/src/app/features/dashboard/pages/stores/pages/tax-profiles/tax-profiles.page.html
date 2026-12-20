@@ -11,6 +11,8 @@
       Bạn chưa có quyền xem cấu hình thuế. Liên hệ quản lý/chủ Chuỗi Kinh Doanh
       để được cấp quyền.
     </p>
+  } @else if (!hasMerchantContext()) {
+    <p class="tax-alert tax-alert--warn" role="status">Hãy chọn Chuỗi Kinh Doanh để cấu hình thuế. Cấu hình thuế thuộc cấp Chuỗi; Điểm Kinh Doanh thừa hưởng cấu hình này.</p>
   } @else {
     @if (error()) {
       <p class="tax-alert tax-alert--error" role="alert">
@@ -68,12 +70,14 @@
     @if (canManage()) {
       <h2 class="title-h3">Lưu cấu hình thuế</h2>
       <form (ngSubmit)="save()" class="tax-form">
+        <p>Trường có dấu <span class="required" aria-hidden="true">*</span> là bắt buộc. Trường ghi “Không bắt buộc” có thể bỏ trống.</p>
+        <label>Loại người nộp thuế <span class="required" aria-label="bắt buộc">*</span><select name="taxpayerType" data-tax-field="taxpayerType" [(ngModel)]="form.taxpayerType" (ngModelChange)="classification()"><option value="ENTERPRISE">Doanh nghiệp</option><option value="HOUSEHOLD_BUSINESS">Hộ kinh doanh</option><option value="OTHER">Khác</option></select><small>Mặc định: Doanh nghiệp. Chọn Hộ kinh doanh sẽ ép phương pháp trực tiếp trên doanh thu.</small>@if(fieldErrors().taxpayerType){<span class="field-error">{{fieldErrors().taxpayerType}}</span>}</label>
         <fieldset>
-          <legend>Phương pháp tính thuế GTGT</legend>
+          <legend>Phương pháp tính thuế GTGT <span class="required" aria-label="bắt buộc">*</span></legend>
           <label>
             <input
               type="radio"
-              name="method"
+              name="method" data-tax-field="calculationMethod"
               value="CREDIT_METHOD"
               [(ngModel)]="form.calculationMethod"
               (ngModelChange)="classification()"
@@ -94,12 +98,13 @@
           </label>
         </fieldset>
 
+        @if(fieldErrors().calculationMethod){<span class="field-error">{{fieldErrors().calculationMethod}}</span>}
         <fieldset>
-          <legend>Kỳ kê khai</legend>
+          <legend>Kỳ kê khai <span class="required" aria-label="bắt buộc">*</span></legend>
           <label>
             <input
               type="radio"
-              name="filingPeriod"
+              name="filingPeriod" data-tax-field="filingPeriod"
               value="MONTHLY"
               [(ngModel)]="form.filingPeriod"
               (ngModelChange)="onFormEdit()"
@@ -118,6 +123,7 @@
           </label>
         </fieldset>
 
+        @if(fieldErrors().filingPeriod){<span class="field-error">{{fieldErrors().filingPeriod}}</span>}
         @if (directSelected()) {
           <p class="tax-alert tax-alert--warn" role="alert">
             Phương pháp trực tiếp chưa mở bán tại POS ở đợt này. Cấu hình vẫn
@@ -125,8 +131,9 @@
             trừ nếu phù hợp với đăng ký thuế của doanh nghiệp.
           </p>
           <label>
-            Cơ sở tính thuế trực tiếp
-            <select
+            Cơ sở tính thuế trực tiếp <span class="required" aria-label="bắt buộc">*</span>
+            <small>Bắt buộc khi chọn phương pháp trực tiếp.</small>
+            <select data-tax-field="directTaxBasis"
               name="basis"
               [(ngModel)]="form.directTaxBasis"
               (ngModelChange)="onFormEdit()"
@@ -137,10 +144,11 @@
               <option value="VALUE_ADDED">Giá trị gia tăng</option>
             </select>
           </label>
+          @if(fieldErrors().directTaxBasis){<span class="field-error">{{fieldErrors().directTaxBasis}}</span>}
         }
 
         <fieldset>
-          <legend>Thời điểm áp dụng</legend>
+          <legend>Thời điểm áp dụng <span class="required" aria-label="bắt buộc">*</span></legend><small>Mặc định: Áp dụng ngay.</small>
           <label>
             <input
               type="radio"
@@ -163,53 +171,48 @@
           </label>
           @if (applyMode === 'FUTURE') {
             <label>
-              Thời điểm áp dụng (giờ địa phương {{ localTimeZone }})
-              <input
+              Thời điểm hẹn áp dụng <span class="required" aria-label="bắt buộc">*</span> (giờ địa phương {{ localTimeZone }})
+              <small>Bắt buộc khi chọn hẹn thời điểm tương lai.</small>
+              <input data-tax-field="futureAt"
                 type="datetime-local"
                 name="futureAt"
                 [(ngModel)]="futureAt"
                 (ngModelChange)="onFormEdit()"
               />
             </label>
+            @if(fieldErrors().futureAt){<span class="field-error">{{fieldErrors().futureAt}}</span>}
           }
         </fieldset>
 
         <h3 class="title-h3">Thông tin người nộp thuế</h3>
         <div class="grid gap-3 md:grid-cols-2">
           <label>
-            Loại người nộp thuế
-            <select
-              name="taxpayerType"
-              [(ngModel)]="form.taxpayerType"
-              (ngModelChange)="classification()"
-            >
-              <option value="ENTERPRISE">Doanh nghiệp</option>
-              <option value="HOUSEHOLD_BUSINESS">Hộ kinh doanh</option>
-              <option value="OTHER">Khác</option>
-            </select>
-          </label>
-          <label>
-            Mã số thuế
-            <input
+            Mã số thuế <span class="required" aria-label="bắt buộc có giá trị cuối cùng">*</span>
+            <small>Bắt buộc có giá trị cuối cùng. Để trống để dùng mã số thuế của Chuỗi@if(currentConfiguration()?.taxCode){: {{currentConfiguration()?.taxCode}}}; nếu Chuỗi chưa có, phải nhập tại đây.</small>
+            <input data-tax-field="taxCode"
               name="taxCode"
               [(ngModel)]="form.taxCode"
               (ngModelChange)="onFormEdit()"
               maxlength="50"
               placeholder="Để trống để lấy từ thông tin Chuỗi"
             />
+            @if(fieldErrors().taxCode){<span class="field-error">{{fieldErrors().taxCode}}</span>}
           </label>
           <label>
-            Tên pháp lý
-            <input
+            Tên pháp lý <span class="required" aria-label="bắt buộc có giá trị cuối cùng">*</span>
+            <small>Bắt buộc có giá trị cuối cùng. Để trống để dùng tên mặc định của Chuỗi@if(currentConfiguration()?.legalName){: {{currentConfiguration()?.legalName}}}; có thể sửa tay tại đây.</small>
+            <input data-tax-field="legalName"
               name="legalName"
               [(ngModel)]="form.legalName"
               (ngModelChange)="onFormEdit()"
               maxlength="255"
               placeholder="Để trống để lấy từ thông tin Chuỗi"
             />
+            @if(fieldErrors().legalName){<span class="field-error">{{fieldErrors().legalName}}</span>}
           </label>
           <label>
-            Định danh người nộp thuế
+            Định danh người nộp thuế (Không bắt buộc)
+            <small>Bỏ trống nếu trùng mã số thuế.</small>
             <input
               name="taxpayerId"
               [(ngModel)]="form.taxpayerId"
@@ -222,15 +225,18 @@
             <label>
               <input
                 type="checkbox"
-                name="vatRegistered"
+                name="vatRegistered" data-tax-field="vatRegistered"
                 [(ngModel)]="form.vatRegistered"
                 (ngModelChange)="onFormEdit()"
               />
-              Đã đăng ký thuế GTGT theo phương pháp khấu trừ
+              Đã đăng ký thuế GTGT theo phương pháp khấu trừ <span class="required" aria-label="bắt buộc khi chọn khấu trừ">*</span>
+              <small>Bắt buộc xác nhận khi chọn Khấu trừ. Bỏ chọn sẽ bị hệ thống chặn lưu cấu hình khấu trừ.</small>
+              @if(fieldErrors().vatRegistered){<span class="field-error">{{fieldErrors().vatRegistered}}</span>}
             </label>
           }
+          <details class="tax-advanced"><summary>Cài đặt nâng cao · {{advancedSummary()}}</summary>
           <label>
-            Giá hiển thị
+            Giá hiển thị <span class="required" aria-label="bắt buộc">*</span>
             <select
               name="pricePolicy"
               [(ngModel)]="form.defaultVatPricePolicy"
@@ -241,7 +247,7 @@
             </select>
           </label>
           <label>
-            Làm tròn
+            Làm tròn <span class="required" aria-label="bắt buộc">*</span>
             <select
               name="rounding"
               [(ngModel)]="form.roundingPolicy"
@@ -251,9 +257,9 @@
               <option value="PER_TAX_GROUP">Làm tròn theo nhóm thuế</option>
               <option value="WHOLE_DOCUMENT">Làm tròn toàn chứng từ</option>
             </select>
-          </label>
+          </label></details>
           <label>
-            Lý do thay đổi (không bắt buộc)
+            Lý do thay đổi (Không bắt buộc)
             <textarea
               name="changeReason"
               [(ngModel)]="form.changeReason"

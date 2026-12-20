@@ -44,6 +44,7 @@ import {
 } from '../../../../../../shared/interfaces/tax-profile.interface';
 
 type ApplyMode = 'NOW' | 'FUTURE';
+type TaxField = 'taxpayerType'|'calculationMethod'|'filingPeriod'|'directTaxBasis'|'vatRegistered'|'taxCode'|'legalName'|'futureAt';
 
 interface TaxForm {
   calculationMethod: TaxCalculationMethod | '';
@@ -91,6 +92,9 @@ export class TaxProfilesPage {
   readonly total = signal(0);
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
+  readonly fieldErrors = signal<Partial<Record<TaxField,string>>>({});
+  readonly hasMerchantContext = computed(() => ['MERCHANT','STORE'].includes(this.auth.context.contextType()) && !!this.auth.context.merchantId());
+  readonly advancedSummary = computed(() => { this.formVersion(); return `Mặc định: ${this.pricePolicyLabel(this.form.defaultVatPricePolicy)} · ${this.roundingLabel(this.form.roundingPolicy)}`; });
   readonly loading = signal(false);
   readonly busy = signal(false);
   readonly canView = computed(() =>
@@ -128,7 +132,7 @@ export class TaxProfilesPage {
     this.load$
       .pipe(
         switchMap(() => {
-          if (!this.auth.ready() || !this.canView()) {
+          if (!this.auth.ready() || !this.canView() || !this.hasMerchantContext()) {
             return EMPTY;
           }
           const merchantId = this.auth.context.merchantId();
@@ -181,6 +185,7 @@ export class TaxProfilesPage {
     effect(() => {
       this.auth.ready();
       this.canView();
+      this.auth.context.contextType();
       this.auth.context.merchantId();
       untracked(() => {
         this.current.set(null);
@@ -189,6 +194,7 @@ export class TaxProfilesPage {
         this.total.set(0);
         this.error.set(null);
         this.notice.set(null);
+        this.fieldErrors.set({});
         this.page = 0;
         this.resetForm();
         this.load$.next();
@@ -217,6 +223,7 @@ export class TaxProfilesPage {
     this.applyMode = 'NOW';
     this.futureAt = '';
     this.formDirty = false;
+    this.fieldErrors.set({});
     this.attempt = undefined;
     this.formVersion.update((v) => v + 1);
   }
@@ -260,7 +267,8 @@ export class TaxProfilesPage {
    * Mọi sửa form đều reset Idempotency-Key: nội dung mới là một
    * yêu cầu mới, không dùng lại key của lần thử trước.
    */
-  onFormEdit(): void {
+  onFormEdit(field?: TaxField): void {
+    if (field) { const e={...this.fieldErrors()}; delete e[field]; this.fieldErrors.set(e); }
     this.formDirty = true;
     this.attempt = undefined;
     this.formVersion.update((v) => v + 1);
@@ -274,6 +282,7 @@ export class TaxProfilesPage {
     } else if (this.form.calculationMethod === 'CREDIT_METHOD') {
       this.form.directTaxBasis = null;
     }
+    const e={...this.fieldErrors()}; delete e.taxpayerType; delete e.calculationMethod; delete e.directTaxBasis; this.fieldErrors.set(e);
     this.onFormEdit();
   }
 
@@ -333,6 +342,7 @@ export class TaxProfilesPage {
           this.attempt = undefined;
         }
         if (merchantId === this.auth.context.merchantId()) {
+          this.mapBackendFieldError(error);
           this.error.set(this.saveErrorMessage(error, uncertain));
         }
         return of(null);
@@ -344,25 +354,18 @@ export class TaxProfilesPage {
   /** Chuẩn hóa body tại thời điểm bấm Lưu; null nếu chưa hợp lệ. */
   private buildRequest(): TaxConfigurationRequest | null {
     const form = this.form;
-    if (!form.calculationMethod || !form.filingPeriod) {
-      this.error.set('Chọn phương pháp tính thuế và kỳ kê khai trước khi lưu.');
-      return null;
-    }
-    if (form.calculationMethod === 'DIRECT_METHOD' && !form.directTaxBasis) {
-      this.error.set(
-        knownErrorMessage('TAX_DIRECT_BASIS_REQUIRED')?.detail ??
-          'Chọn phương pháp trực tiếp thì phải chọn cơ sở tính thuế.',
-      );
-      return null;
-    }
+    const errors: Partial<Record<TaxField,string>> = {};
+    if (!form.calculationMethod) errors.calculationMethod='Chọn phương pháp tính thuế.';
+    if (!form.filingPeriod) errors.filingPeriod='Chọn kỳ kê khai.';
+    if (form.calculationMethod === 'DIRECT_METHOD' && !form.directTaxBasis) errors.directTaxBasis=knownErrorMessage('TAX_DIRECT_BASIS_REQUIRED')?.detail ?? 'Chọn phương pháp trực tiếp thì phải chọn cơ sở tính thuế.';
+    if (form.calculationMethod === 'CREDIT_METHOD' && !form.vatRegistered) errors.vatRegistered='Phương pháp khấu trừ chỉ lưu được khi đã đăng ký thuế GTGT theo phương pháp khấu trừ. Bỏ chọn sẽ bị hệ thống chặn lưu cấu hình.';
+    if (Object.keys(errors).length) { this.fieldErrors.set(errors); this.error.set('Kiểm tra các trường bắt buộc được đánh dấu.'); this.focusFirstFieldError(errors); return null; }
     let effectiveFrom: string | null = null;
     if (this.applyMode === 'FUTURE') {
       const at = Date.parse(this.futureAt);
       if (!Number.isFinite(at) || at <= Date.now()) {
-        this.error.set(
-          knownErrorMessage('TAX_EFFECTIVE_FROM_IN_PAST')?.detail ??
-            'Thời điểm áp dụng phải ở tương lai, hoặc chọn áp dụng ngay.',
-        );
+        const message=knownErrorMessage('TAX_EFFECTIVE_FROM_IN_PAST')?.detail ?? 'Thời điểm áp dụng phải ở tương lai, hoặc chọn áp dụng ngay.';
+        const errors={futureAt:message}; this.fieldErrors.set(errors); this.error.set(message); this.focusFirstFieldError(errors);
         return null;
       }
       effectiveFrom = new Date(at).toISOString();
@@ -389,6 +392,25 @@ export class TaxProfilesPage {
     if (legalName) request.legalName = legalName;
     if (changeReason) request.changeReason = changeReason;
     return request;
+  }
+
+
+  private focusFirstFieldError(errors: Partial<Record<TaxField,string>>): void {
+    const first = Object.keys(errors)[0];
+    if (first) setTimeout(() => document.querySelector<HTMLElement>(`[data-tax-field="${first}"]`)?.focus());
+  }
+  private mapBackendFieldError(error: unknown): void {
+    const code=errorCodeOf(error); const errors: Partial<Record<TaxField,string>>={};
+    if (code==='TAX_CONFIGURATION_IDENTITY_REQUIRED') {
+      const message=knownErrorMessage(code)?.detail ?? 'Bổ sung mã số thuế và tên pháp lý.';
+      if (!this.form.taxCode.trim()) errors.taxCode=message;
+      if (!this.form.legalName.trim()) errors.legalName=message;
+    } else if (code==='TAX_EFFECTIVE_FROM_IN_PAST' || code==='TAX_FUTURE_SCHEDULE_CONFLICT') {
+      errors.futureAt=knownErrorMessage(code)?.detail ?? 'Kiểm tra lại thời điểm hẹn áp dụng.';
+    } else if (code==='TAX_DIRECT_BASIS_REQUIRED') {
+      errors.directTaxBasis=knownErrorMessage(code)?.detail ?? 'Chọn cơ sở tính thuế trực tiếp.';
+    }
+    if (Object.keys(errors).length) { this.fieldErrors.set(errors); this.focusFirstFieldError(errors); }
   }
 
   private loadErrorMessage(error: unknown): string {

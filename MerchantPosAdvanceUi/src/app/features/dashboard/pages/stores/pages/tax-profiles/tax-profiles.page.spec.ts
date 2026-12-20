@@ -18,10 +18,14 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
   let api: Record<string, ReturnType<typeof vi.fn>>;
   const canView = signal(true);
   const canManage = signal(true);
+  const contextType = signal('MERCHANT');
+  const merchantId = signal<string|null>('merchant-1');
 
   beforeEach(() => {
     canView.set(true);
     canManage.set(true);
+    contextType.set('MERCHANT');
+    merchantId.set('merchant-1');
     api = {
       current: vi
         .fn()
@@ -40,7 +44,8 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
             can: (code: string) =>
               code === 'TAX_PROFILE_VIEW' ? canView() : canManage(),
             context: {
-              merchantId: signal('merchant-1'),
+              merchantId,
+              contextType,
               currentStoreId: signal('store-1'),
             },
           },
@@ -76,6 +81,12 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
     expect(methodAt).toBeGreaterThanOrEqual(0);
     expect(filingAt).toBeGreaterThan(methodAt);
     expect(identityAt).toBeGreaterThan(filingAt);
+    expect(text.indexOf('Loại người nộp thuế')).toBeLessThan(methodAt);
+    expect(text).toContain('Trường có dấu');
+    expect(text).toContain('Định danh người nộp thuế (Không bắt buộc)');
+    expect(text).toContain('Lý do thay đổi (Không bắt buộc)');
+    expect(text).toContain('Cài đặt nâng cao');
+    expect(text).toContain('Mặc định: Giá đã gồm thuế · Làm tròn từng dòng');
   });
 
   it('không có quyền xem thì không query dữ liệu thuế', () => {
@@ -227,5 +238,37 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
     expect(fixture.nativeElement.textContent).toContain(
       'POS bán được theo cấu hình này',
     );
+  });
+
+  it('ngữ cảnh Hệ Thống không gọi API; đổi sang Chuỗi thì nạp lại, đổi ngược thì ẩn form', () => {
+    contextType.set('GROUP'); merchantId.set(null);
+    const fixture=create();
+    expect(api['current']).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('Hãy chọn Chuỗi Kinh Doanh');
+    contextType.set('MERCHANT'); merchantId.set('merchant-2'); fixture.detectChanges();
+    expect(api['current']).toHaveBeenCalled();
+    contextType.set('GROUP'); merchantId.set(null); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('form')).toBeNull();
+  });
+
+  it('thiếu trường bắt buộc gắn lỗi đúng trường và không gọi lưu', () => {
+    const fixture=create(); const page=fixture.componentInstance; page.save(); fixture.detectChanges();
+    expect(api['saveConfiguration']).not.toHaveBeenCalled();
+    expect(page.fieldErrors().calculationMethod).toContain('phương pháp');
+    expect(page.fieldErrors().filingPeriod).toContain('kỳ kê khai');
+    expect(fixture.nativeElement.textContent).toContain('Chọn phương pháp tính thuế');
+  });
+
+  it('lỗi thiếu định danh chỉ gắn vào ô đang trống', () => {
+    api['saveConfiguration'].mockReturnValue(throwError(()=>({status:422,error:{status:'TAX_CONFIGURATION_IDENTITY_REQUIRED'}})));
+    const page=create().componentInstance; fillCore(page); page.form.taxCode='0312345678'; page.save();
+    expect(page.fieldErrors().taxCode).toBeUndefined();
+    expect(page.fieldErrors().legalName).toBeTruthy();
+  });
+
+  it('lỗi hẹn tương lai từ Backend gắn dưới ô thời điểm', () => {
+    api['saveConfiguration'].mockReturnValue(throwError(()=>({status:409,error:{status:'TAX_FUTURE_SCHEDULE_CONFLICT'}})));
+    const page=create().componentInstance; fillCore(page); page.applyMode='FUTURE'; page.futureAt='2999-01-01T09:00'; page.save();
+    expect(page.fieldErrors().futureAt).toBeTruthy();
   });
 });

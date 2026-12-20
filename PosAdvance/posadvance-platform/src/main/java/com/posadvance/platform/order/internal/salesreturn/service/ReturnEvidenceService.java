@@ -31,7 +31,7 @@ public class ReturnEvidenceService {
     public ReturnEvidenceResponse upload(UUID caseId, UUID itemId, MultipartFile file) {
         access.actor();
         var c = cases.findByIdWithLock(caseId).orElseThrow(ReturnAccessPolicy::denied);
-        var actor = access.require(c.getMerchantId(), c.getStoreId(), caseId.toString(), "ORDER_RETURN_REQUEST");
+        var actor = access.require(c.getMerchantId(), c.getStoreId(), caseId.toString(), "SALES_RETURN_REQUEST_CREATE");
         if (ReturnWorkflow.frozen(c)) throw SalesReturnService.conflict("RETURN_EVIDENCE_FROZEN");
         if (itemId != null) {
             var line = SalesReturnService.item(c, itemId);

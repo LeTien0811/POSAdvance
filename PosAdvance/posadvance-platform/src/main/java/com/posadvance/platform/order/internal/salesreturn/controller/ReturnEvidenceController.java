@@ -15,7 +15,7 @@ import java.util.UUID;
 public class ReturnEvidenceController {
     private final ReturnEvidenceService evidence;
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @RequirePermission(action = "ORDER_RETURN_REQUEST", resourceType = "SALES_RETURN")
+    @RequirePermission(action = "SALES_RETURN_REQUEST_CREATE", resourceType = "SALES_RETURN")
     public ResponseEntity<ReturnEvidenceResponse> upload(@PathVariable UUID caseId,
             @RequestParam(required = false) UUID itemId, @RequestPart("file") MultipartFile file) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(evidence.upload(caseId, itemId, file));

@@ -27,7 +27,9 @@ public final class PreparedCartCheckout {
             || preparation.frozenOrderId()==null || !preparation.frozenOrderId().equals(cart.getFrozenOrderId())
             || !java.util.Objects.equals(preparation.reservationId(),cart.getReservationId()))
             throw CartAccess.error("CART_FROZEN_CHECKOUT_PROOF_INVALID",HttpStatus.CONFLICT);
-        CartAccess.open(cart);return preparation;
+        // Gio FROZEN khong con la gio mo: han thanh toan la frozenExpiresAt
+        // da kiem o tren, khong goi CartAccess.open (chi nhan ACTIVE/PREPARED).
+        return preparation;
     }
     public String customerId(){return cart.getCustomerId();}
     public String merchantId(){return cart.getMerchantId();}

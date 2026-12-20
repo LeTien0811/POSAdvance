@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 public class ReturnAccessPolicy {
     private final CurrentActorContextProvider actors;
     private final AuthorizationApi authorization;
-    private static final String[] READ = {"ORDER_READ_STORE", "ORDER_RETURN_REQUEST", "ORDER_RETURN_INSPECTION", FinancePermissions.REFUND_APPROVAL, FinancePermissions.REFUND_DISBURSEMENT};
+    private static final String[] READ = {"ORDER_READ_STORE", "SALES_RETURN_REQUEST_CREATE", "SALES_RETURN_INSPECT", FinancePermissions.REFUND_APPROVAL, FinancePermissions.REFUND_DISBURSEMENT};
 
     public CurrentActorContext actor() {
         try {

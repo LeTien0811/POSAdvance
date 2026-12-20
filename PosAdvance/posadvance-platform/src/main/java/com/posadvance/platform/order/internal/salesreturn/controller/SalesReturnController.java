@@ -35,7 +35,7 @@ public class SalesReturnController {
     private final RefundExecutionService refundExecutionService;
 
     @PostMapping
-    @RequirePermission(action = "ORDER_RETURN_REQUEST", resourceType = "SALES_RETURN")
+    @RequirePermission(action = "SALES_RETURN_REQUEST_CREATE", resourceType = "SALES_RETURN")
     public ResponseEntity<ReturnCaseResponse> createReturnCase(@Valid @RequestBody CreateReturnCaseRequest request) {
         log.info("Nhận yêu cầu tạo đơn trả hàng cho đơn: {}", request.getOrderId());
         ReturnCaseResponse response = salesReturnService.createReturnCase(request);
@@ -57,7 +57,7 @@ public class SalesReturnController {
     }
 
     @PostMapping("/{returnCaseId}/items/{itemId}/inspect")
-    @RequirePermission(action = "ORDER_RETURN_INSPECTION", resourceType = "SALES_RETURN")
+    @RequirePermission(action = "SALES_RETURN_INSPECT", resourceType = "SALES_RETURN")
     public ResponseEntity<ReturnCaseResponse> inspectItem(
             @PathVariable UUID returnCaseId,
             @PathVariable UUID itemId,
@@ -69,7 +69,7 @@ public class SalesReturnController {
     }
 
     @PostMapping("/{returnCaseId}/items/{itemId}/preliminary-inspection")
-    @RequirePermission(action = "ORDER_RETURN_REQUEST", resourceType = "SALES_RETURN")
+    @RequirePermission(action = "SALES_RETURN_REQUEST_CREATE", resourceType = "SALES_RETURN")
     public ResponseEntity<ReturnCaseResponse> preliminary(@PathVariable UUID returnCaseId, @PathVariable UUID itemId,
             @Valid @RequestBody PreliminaryInspectionRequest request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(salesReturnService.recordPreliminary(returnCaseId, itemId, request));

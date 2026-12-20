@@ -93,7 +93,7 @@ public class SalesReturnService {
         Order order = orderRepository.findByIdWithLock(request.getOrderId())
                 .orElseThrow(() -> ReturnAccessPolicy.denied());
 
-        access.require(order.getMerchantId(), order.getStoreId(), order.getId().toString(), "ORDER_RETURN_REQUEST");
+        access.require(order.getMerchantId(), order.getStoreId(), order.getId().toString(), "SALES_RETURN_REQUEST_CREATE");
         requireOwnOrManager(order, actor, request.getReason());
         if (request.getItems() == null || request.getItems().isEmpty())
             throw bad("RETURN_ITEMS_REQUIRED");
@@ -296,7 +296,7 @@ public class SalesReturnService {
         access.actor();
         ReturnCase c = returnCaseRepository.findByIdWithLock(caseId).orElseThrow(ReturnAccessPolicy::denied);
 
-        var actor = access.require(c.getMerchantId(), c.getStoreId(), caseId.toString(), "ORDER_RETURN_REQUEST");
+        var actor = access.require(c.getMerchantId(), c.getStoreId(), caseId.toString(), "SALES_RETURN_REQUEST_CREATE");
 
         ReturnCaseItem item = item(c, itemId);
 
@@ -330,7 +330,7 @@ public class SalesReturnService {
     public ReturnCaseResponse inspectItem(UUID caseId, UUID itemId, InspectReturnItemRequest request) {
         access.actor();
         ReturnCase observed = returnCaseRepository.findById(caseId).orElseThrow(ReturnAccessPolicy::denied);
-        access.require(observed.getMerchantId(), observed.getStoreId(), caseId.toString(), "ORDER_RETURN_INSPECTION");
+        access.require(observed.getMerchantId(), observed.getStoreId(), caseId.toString(), "SALES_RETURN_INSPECT");
         // Order -> ReturnCase -> immutable SALE -> balance; never acquire Order after
         // Inventory locks.
         Order original = orderRepository.findByIdWithLock(observed.getOrderId())
@@ -343,7 +343,7 @@ public class SalesReturnService {
                 && hasDebtPart(original);
         if (original.getStatus() != OrderStatus.PAID && original.getStatus() != OrderStatus.COMPLETED && !debtOriginal)
             throw conflict("ORIGINAL_ORDER_NOT_PAID");
-        var actor = access.require(c.getMerchantId(), c.getStoreId(), caseId.toString(), "ORDER_RETURN_INSPECTION");
+        var actor = access.require(c.getMerchantId(), c.getStoreId(), caseId.toString(), "SALES_RETURN_INSPECT");
         ReturnCaseItem item = item(c, itemId);
         if (request == null)
             throw bad("FINAL_INSPECTION_REQUIRED");

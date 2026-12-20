@@ -41,7 +41,10 @@ for (const file of files) {
     tuples.forEach((tuple, i) => {
       const tupleText = body.slice(tuple.index, tuples[i + 1]?.index ?? body.length);
       // Tuple có thể là (permission_id, code, ...) hoặc (code, resource, ...).
-      const code = /^[A-Z][A-Z0-9_]+$/.test(tuple[1]) ? tuple[1] : tuple[2];
+      // Bảng tạm machine.* (V5_148): cột đầu là code dạng machine.xxx,
+      // cột hai là permission_scope SYSTEM/MERCHANT — không phải mã quyền.
+      const code = /^[A-Z][A-Z0-9_]+$/.test(tuple[1]) ? tuple[1]
+        : ['SYSTEM', 'MERCHANT', 'STORE', 'BUSINESS'].includes(tuple[2]) ? '' : tuple[2];
       if (!/^[A-Z][A-Z0-9_]+$/.test(code)) return;
       if (!catalogue.has(code)) {
         catalogue.set(code, {

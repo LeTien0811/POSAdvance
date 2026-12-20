@@ -74,7 +74,8 @@ public class ProductUomQueryApiImpl implements ProductUomQueryApi {
         }
     }
 
-    boolean actorMerchantMatches(String merchantId) {
+    @Override
+    public boolean actorMerchantMatches(String merchantId) {
         try {
             CurrentActorContext actor = actorProvider.current();
             return actor != null && actor.merchantId() != null
@@ -84,7 +85,8 @@ public class ProductUomQueryApiImpl implements ProductUomQueryApi {
         }
     }
 
-    String requireMerchantId(String merchantId) {
+    @Override
+    public String requireMerchantId(String merchantId) {
         if (merchantId == null || merchantId.isBlank()) {
             throw new BusinessException("BAD_FIELD", HttpStatus.BAD_REQUEST);
         }
@@ -144,7 +146,8 @@ public class ProductUomQueryApiImpl implements ProductUomQueryApi {
             base.barcode AS base_barcode
             """;
 
-    Map<String, ProductSummaryView> enrichSummaries(
+    @Override
+    public Map<String, ProductSummaryView> enrichSummaries(
             String merchantId, List<Map<String, Object>> rows) {
         if (rows.isEmpty()) {
             return Map.of();

@@ -53,6 +53,10 @@ class PermissionCatalogueSnapshotTest {
                     + "(?:=\\s*'([A-Z0-9_]+)'|IN\\s*\\(([^)]*)\\))",
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern QUOTED_CODE = Pattern.compile("'([A-Z][A-Z0-9_]+)'");
+    // Gia tri permission_scope o cot hai cua bang tam seed (V5_148
+    // machine.*): khong bao gio la ma quyen trong snapshot.
+    private static final Set<String> NON_CODE_SECOND_COLUMN =
+            Set.of("SYSTEM", "MERCHANT", "STORE", "BUSINESS");
     // Comparator tường minh, dùng chung với export-permission-catalogue.mjs
     // và permission-catalogue.spec.ts: '_' đứng trước chữ cái nên MEMBER_*
     // xếp trước MEMBERSHIP_* và STOCK_* xếp trước STOCKTAKE. Comparator
@@ -140,8 +144,15 @@ class PermissionCatalogueSnapshotTest {
                 String body = parts[1].split("(?i)ON CONFLICT", 2)[0];
                 var tuple = TUPLE.matcher(body);
                 while (tuple.find()) {
+                    // Bang tam machine.* (V5_148): cot dau la code dang
+                    // machine.xxx (chu thuong, co dau cham), cot hai la
+                    // permission_scope SYSTEM/MERCHANT — khong phai ma
+                    // quyen. Chi lay cot hai lam code khi cot dau la
+                    // permission_id va cot hai khong phai gia tri scope.
                     String code = CODE.matcher(tuple.group(1)).matches()
-                            ? tuple.group(1) : tuple.group(2);
+                            ? tuple.group(1)
+                            : NON_CODE_SECOND_COLUMN.contains(tuple.group(2))
+                                    ? "" : tuple.group(2);
                     if (CODE.matcher(code).matches()) {
                         statusByCode.putIfAbsent(code, "ACTIVE");
                     }

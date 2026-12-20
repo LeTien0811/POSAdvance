@@ -48,7 +48,7 @@ describe('Chuẩn hóa chữ lỗi hiển thị (toast)', () => {
       ['TAX_FUTURE_SCHEDULE_CONFLICT', 'chờ áp dụng trong tương lai'],
       ['TAX_EFFECTIVE_FROM_IN_PAST', 'phải ở tương lai'],
       ['TAX_DIRECT_BASIS_REQUIRED', 'chọn cơ sở tính thuế'],
-      ['TAX_CONFIGURATION_IDENTITY_REQUIRED', 'Thiếu mã số thuế'],
+      ['TAX_CONFIGURATION_IDENTITY_REQUIRED', 'Thiếu tên pháp lý của Chuỗi Kinh Doanh'],
     ];
     for (const [code, expected] of cases) {
       const message = userErrorMessage({

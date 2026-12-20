@@ -5,6 +5,7 @@ import com.posadvance.platform.product.api.ProductCatalogQueryApi.ProductUomKey;
 import com.posadvance.platform.product.api.ProductCatalogQueryApi.ProductUomView;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -35,4 +36,31 @@ public interface ProductUomQueryApi {
      */
     Map<ProductUomKey, ProductUomView> validateProductUomForTransaction(
             String merchantId, Collection<ProductUomKey> keys);
+
+    /**
+     * Chuẩn hóa merchantId (trim, chặn trống) và kiểm actor thuộc đúng
+     * Chuỗi; dùng chung cho ProductCatalogQueryApiImpl để constructor
+     * của nó chỉ phụ thuộc interface này.
+     */
+    default String requireMerchantId(String merchantId) {
+        if (merchantId == null || merchantId.isBlank()) {
+            throw new IllegalArgumentException("merchantId");
+        }
+        return merchantId.trim();
+    }
+
+    /** Actor hiện tại có thuộc đúng Chuỗi này không (không ném lỗi). */
+    default boolean actorMerchantMatches(String merchantId) {
+        return false;
+    }
+
+    /**
+     * Enrich các dòng Product thô (queryForList, cột PRODUCT_COLUMNS)
+     * thành ProductSummaryView theo lô: Category/UOM/VAT summary,
+     * không N+1. Dùng chung cho ProductCatalogQueryApiImpl.
+     */
+    default Map<String, ProductSummaryView> enrichSummaries(
+            String merchantId, List<Map<String, Object>> rows) {
+        throw new UnsupportedOperationException("enrichSummaries");
+    }
 }

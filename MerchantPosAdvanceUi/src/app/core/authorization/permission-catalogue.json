@@ -930,6 +930,16 @@
     "status": "ACTIVE"
   },
   {
+    "code": "TAX_PROFILE_MANAGEMENT",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
+    "code": "TAX_PROFILE_VIEW",
+    "domain": "CUSTOMER",
+    "status": "ACTIVE"
+  },
+  {
     "code": "TAX_READ",
     "domain": "CUSTOMER",
     "status": "ACTIVE"

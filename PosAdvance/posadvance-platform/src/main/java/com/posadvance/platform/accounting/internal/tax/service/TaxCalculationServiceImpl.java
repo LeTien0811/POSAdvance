@@ -73,7 +73,8 @@ public class TaxCalculationServiceImpl implements TaxCalculationService {
         }
 
         if (!profile.isEffectiveAt(taxPoint)) {
-            throw new TaxResolutionException("TAX_PROFILE_MISSING", request.getMerchantId(),
+            // TAX-UNLOCK-1: một mã duy nhất phía giỏ cho thiếu/chưa hiệu lực cấu hình.
+            throw new TaxResolutionException("PROFILE_MISSING", request.getMerchantId(),
                     "Taxpayer profile is not effective at the tax point");
         }
 
@@ -86,6 +87,13 @@ public class TaxCalculationServiceImpl implements TaxCalculationService {
         if (request.getCalculationMethod() != null && request.getCalculationMethod() != method) {
             throw new TaxResolutionException("TAX_METHOD_MISMATCH", request.getMerchantId(),
                     "Requested calculation method differs from the Merchant taxpayer profile");
+        }
+
+        // TAX-UNLOCK-1: trực tiếp lưu được cấu hình nhưng chưa mở bán POS đợt này;
+        // chặn rõ ràng, không âm thầm dùng công thức khấu trừ hay strategy trực tiếp.
+        if (method == TaxCalculationMethod.DIRECT_METHOD) {
+            throw new TaxResolutionException("DIRECT_METHOD_NOT_YET_ENABLED", request.getMerchantId(),
+                    "Phương pháp trực tiếp chưa mở bán tại POS ở đợt này");
         }
 
         TaxCalculationStrategy strategy = switch (method) {

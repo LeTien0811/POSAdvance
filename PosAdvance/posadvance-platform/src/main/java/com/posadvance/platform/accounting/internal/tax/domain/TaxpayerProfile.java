@@ -5,6 +5,7 @@ import com.posadvance.platform.accounting.api.tax.TaxCalculationMethod;
 import com.posadvance.platform.accounting.api.tax.TaxpayerType;
 import com.posadvance.platform.accounting.api.tax.DirectTaxBasis;
 import com.posadvance.platform.accounting.api.tax.VatPricePolicy;
+import com.posadvance.platform.accounting.api.tax.TaxFilingPeriod;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -36,6 +37,7 @@ public class TaxpayerProfile {
     private String activeProfileVersion;
     private Instant effectiveFrom;
     private Instant effectiveTo;
+    private TaxFilingPeriod filingPeriod; // TAX-UNLOCK-1, null ở phiên bản cũ
     private String status; // ACTIVE, SUSPENDED, TERMINATED
 
     public boolean isEffectiveAt(Instant timestamp) {

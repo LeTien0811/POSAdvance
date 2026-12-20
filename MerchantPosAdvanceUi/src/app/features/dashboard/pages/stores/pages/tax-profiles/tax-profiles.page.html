@@ -1,18 +1,280 @@
 <section class="p-4 md:p-6 space-y-4">
-  <h1 class="title-h2">Hồ sơ thuế Merchant và kế thừa Store</h1>
-  <p role="status">
-    Live Tax Checkout OFF. Hồ sơ và quyết định nội bộ không chứng nhận tính hợp pháp của thuế suất.
-    Chưa cung cấp preview giá có thuế khi Legal Rule Catalog/ExecutionQuote chưa được duyệt.
+  <h1 class="title-h2">Cấu hình thuế Chuỗi Kinh Doanh</h1>
+  <p>
+    Cấu hình thuế áp dụng cho toàn Chuỗi Kinh Doanh; các Điểm Kinh Doanh thừa
+    hưởng cấu hình này. Đây là cấu hình do Chuỗi khai để tính thuế, hệ thống
+    không phê duyệt pháp lý thay cơ quan thuế.
   </p>
-  @if (!auth.can(permissions.ACCOUNTING.TAX_PROFILE_VIEW)) {
-    <p role="alert">Bạn chưa có TAX_PROFILE_VIEW.</p>
+
+  @if (!canView()) {
+    <p role="alert">
+      Bạn chưa có quyền xem cấu hình thuế. Liên hệ quản lý/chủ Chuỗi Kinh Doanh
+      để được cấp quyền.
+    </p>
   } @else {
     @if (error()) {
-      <p role="alert">{{ error() }} <button (click)="load()">Thử lại</button></p>
+      <p class="tax-alert tax-alert--error" role="alert">
+        {{ error() }} <button type="button" (click)="load()">Thử lại</button>
+      </p>
     }
     @if (notice()) {
-      <p role="status">{{ notice() }}</p>
+      <p class="tax-alert tax-alert--ok" role="status">{{ notice() }}</p>
     }
+
+    <h2 class="title-h3">Cấu hình đang áp dụng</h2>
+    @if (loading() && !current()) {
+      <p role="status">Đang tải cấu hình thuế…</p>
+    } @else if (currentConfiguration(); as config) {
+      <div class="tax-card">
+        <p>
+          <strong>{{ methodLabel(config.calculationMethod) }}</strong> ·
+          {{ filingLabel(config.filingPeriod) }} · áp dụng từ
+          {{ formatDateTime(config.effectiveFrom) }}
+        </p>
+        @if (config.legalName || config.taxCode) {
+          <p>{{ config.legalName }} · Mã số thuế {{ config.taxCode }}</p>
+        }
+        @if (config.calculationMethod === 'DIRECT_METHOD') {
+          <p class="tax-alert tax-alert--warn" role="alert">
+            Phương pháp trực tiếp chưa mở bán tại POS ở đợt này. Cấu hình vẫn
+            được lưu để chuẩn bị; muốn bán hàng ngay cần chọn phương pháp khấu
+            trừ nếu phù hợp với đăng ký thuế của doanh nghiệp.
+          </p>
+        } @else if (config.posSellingEnabled === false) {
+          <p class="tax-alert tax-alert--warn" role="alert">
+            POS chưa bán được theo cấu hình này. Kiểm tra lại cấu hình thuế
+            trước khi bán hàng.
+          </p>
+        } @else {
+          <p>POS bán được theo cấu hình này.</p>
+        }
+      </div>
+    } @else if (current()) {
+      <p class="tax-alert tax-alert--warn" role="alert">
+        Chưa cấu hình thuế — POS chưa thêm được hàng vào giỏ. Khai cấu hình ở
+        dưới để mở bán. Không dùng thuế 0 để thay thế cấu hình còn thiếu.
+      </p>
+    }
+
+    @if (scheduled(); as next) {
+      <p class="tax-alert tax-alert--warn" role="status">
+        Đã lưu cấu hình {{ methodLabel(next.calculationMethod) }} ·
+        {{ filingLabel(next.filingPeriod) }}, sẽ áp dụng từ
+        {{ formatDateTime(next.effectiveFrom) }}. POS vẫn theo cấu hình hiện
+        tại cho tới thời điểm đó.
+      </p>
+    }
+
+    @if (canManage()) {
+      <h2 class="title-h3">Lưu cấu hình thuế</h2>
+      <form (ngSubmit)="save()" class="tax-form">
+        <fieldset>
+          <legend>Phương pháp tính thuế GTGT</legend>
+          <label>
+            <input
+              type="radio"
+              name="method"
+              value="CREDIT_METHOD"
+              [(ngModel)]="form.calculationMethod"
+              (ngModelChange)="classification()"
+              [disabled]="household()"
+            />
+            Khấu trừ
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="method"
+              value="DIRECT_METHOD"
+              [(ngModel)]="form.calculationMethod"
+              (ngModelChange)="classification()"
+              [disabled]="household()"
+            />
+            Trực tiếp
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Kỳ kê khai</legend>
+          <label>
+            <input
+              type="radio"
+              name="filingPeriod"
+              value="MONTHLY"
+              [(ngModel)]="form.filingPeriod"
+              (ngModelChange)="onFormEdit()"
+            />
+            Theo tháng
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="filingPeriod"
+              value="QUARTERLY"
+              [(ngModel)]="form.filingPeriod"
+              (ngModelChange)="onFormEdit()"
+            />
+            Theo quý
+          </label>
+        </fieldset>
+
+        @if (directSelected()) {
+          <p class="tax-alert tax-alert--warn" role="alert">
+            Phương pháp trực tiếp chưa mở bán tại POS ở đợt này. Cấu hình vẫn
+            được lưu để chuẩn bị; muốn bán hàng ngay cần chọn phương pháp khấu
+            trừ nếu phù hợp với đăng ký thuế của doanh nghiệp.
+          </p>
+          <label>
+            Cơ sở tính thuế trực tiếp
+            <select
+              name="basis"
+              [(ngModel)]="form.directTaxBasis"
+              (ngModelChange)="onFormEdit()"
+              [disabled]="household()"
+            >
+              <option [ngValue]="null">Chọn cơ sở tính thuế</option>
+              <option value="TURNOVER">Doanh thu</option>
+              <option value="VALUE_ADDED">Giá trị gia tăng</option>
+            </select>
+          </label>
+        }
+
+        <fieldset>
+          <legend>Thời điểm áp dụng</legend>
+          <label>
+            <input
+              type="radio"
+              name="applyMode"
+              value="NOW"
+              [(ngModel)]="applyMode"
+              (ngModelChange)="onFormEdit()"
+            />
+            Áp dụng ngay
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="applyMode"
+              value="FUTURE"
+              [(ngModel)]="applyMode"
+              (ngModelChange)="onFormEdit()"
+            />
+            Áp dụng từ thời điểm…
+          </label>
+          @if (applyMode === 'FUTURE') {
+            <label>
+              Thời điểm áp dụng (giờ địa phương {{ localTimeZone }})
+              <input
+                type="datetime-local"
+                name="futureAt"
+                [(ngModel)]="futureAt"
+                (ngModelChange)="onFormEdit()"
+              />
+            </label>
+          }
+        </fieldset>
+
+        <h3 class="title-h3">Thông tin người nộp thuế</h3>
+        <div class="grid gap-3 md:grid-cols-2">
+          <label>
+            Loại người nộp thuế
+            <select
+              name="taxpayerType"
+              [(ngModel)]="form.taxpayerType"
+              (ngModelChange)="classification()"
+            >
+              <option value="ENTERPRISE">Doanh nghiệp</option>
+              <option value="HOUSEHOLD_BUSINESS">Hộ kinh doanh</option>
+              <option value="OTHER">Khác</option>
+            </select>
+          </label>
+          <label>
+            Mã số thuế
+            <input
+              name="taxCode"
+              [(ngModel)]="form.taxCode"
+              (ngModelChange)="onFormEdit()"
+              maxlength="50"
+              placeholder="Để trống để lấy từ thông tin Chuỗi"
+            />
+          </label>
+          <label>
+            Tên pháp lý
+            <input
+              name="legalName"
+              [(ngModel)]="form.legalName"
+              (ngModelChange)="onFormEdit()"
+              maxlength="255"
+              placeholder="Để trống để lấy từ thông tin Chuỗi"
+            />
+          </label>
+          <label>
+            Định danh người nộp thuế
+            <input
+              name="taxpayerId"
+              [(ngModel)]="form.taxpayerId"
+              (ngModelChange)="onFormEdit()"
+              maxlength="64"
+              placeholder="Để trống nếu trùng mã số thuế"
+            />
+          </label>
+          @if (!directSelected()) {
+            <label>
+              <input
+                type="checkbox"
+                name="vatRegistered"
+                [(ngModel)]="form.vatRegistered"
+                (ngModelChange)="onFormEdit()"
+              />
+              Đã đăng ký thuế GTGT theo phương pháp khấu trừ
+            </label>
+          }
+          <label>
+            Giá hiển thị
+            <select
+              name="pricePolicy"
+              [(ngModel)]="form.defaultVatPricePolicy"
+              (ngModelChange)="onFormEdit()"
+            >
+              <option value="INCLUSIVE">Giá đã gồm thuế</option>
+              <option value="EXCLUSIVE">Giá chưa gồm thuế</option>
+            </select>
+          </label>
+          <label>
+            Làm tròn
+            <select
+              name="rounding"
+              [(ngModel)]="form.roundingPolicy"
+              (ngModelChange)="onFormEdit()"
+            >
+              <option value="PER_LINE">Làm tròn từng dòng</option>
+              <option value="PER_TAX_GROUP">Làm tròn theo nhóm thuế</option>
+              <option value="WHOLE_DOCUMENT">Làm tròn toàn chứng từ</option>
+            </select>
+          </label>
+          <label>
+            Lý do thay đổi (không bắt buộc)
+            <textarea
+              name="changeReason"
+              [(ngModel)]="form.changeReason"
+              (ngModelChange)="onFormEdit()"
+              maxlength="1000"
+            ></textarea>
+          </label>
+        </div>
+
+        <button type="submit" [disabled]="busy()">
+          {{ busy() ? 'Đang lưu…' : 'Lưu cấu hình' }}
+        </button>
+      </form>
+    } @else {
+      <p role="status">
+        Bạn chỉ có quyền xem cấu hình thuế. Liên hệ quản lý/chủ Chuỗi Kinh
+        Doanh để thay đổi cấu hình.
+      </p>
+    }
+
+    <h2 class="title-h3">Lịch sử cấu hình</h2>
     <p-table
       [value]="rows()"
       [loading]="loading()"
@@ -24,169 +286,41 @@
       [rowHover]="true"
       [scrollable]="true"
     >
-      <ng-template pTemplate="header"
-        ><tr>
-          <th>Phiên bản / người nộp thuế</th>
-          <th>Phương pháp</th>
+      <ng-template pTemplate="header">
+        <tr>
+          <th>Phương pháp / kỳ kê khai</th>
+          <th>Người nộp thuế</th>
           <th>Chính sách giá</th>
-          <th>Hiệu lực UTC</th>
-          <th>Trạng thái revision</th>
-          <th></th></tr
-      ></ng-template>
-      <ng-template pTemplate="body" let-r
-        ><tr>
-          <td>{{ r.versionId }}<br />{{ r.legalName }} · {{ r.taxCode }}</td>
-          <td>{{ r.taxpayerType }} / {{ r.calculationMethod }} / {{ r.directTaxBasis }}</td>
-          <td>{{ r.defaultVatPricePolicy }}</td>
-          <td>{{ r.effectiveFrom }} → {{ r.effectiveTo ?? 'Không giới hạn' }}</td>
-          <td>{{ r.approvalStatus }}</td>
+          <th>Hiệu lực</th>
+          <th>Trạng thái</th>
+        </tr>
+      </ng-template>
+      <ng-template pTemplate="body" let-r>
+        <tr>
           <td>
-            @if (
-              r.approvalStatus === 'DRAFT' &&
-              auth.can(permissions.ACCOUNTING.TAX_PROFILE_CHANGE_REQUEST)
-            ) {
-              <button (click)="revise(r)">Tạo revision draft</button>
+            {{ methodLabel(r.calculationMethod) }} ·
+            {{ filingLabel(r.filingPeriod) }}
+            @if (r.calculationMethod === 'DIRECT_METHOD') {
+              <br />Cơ sở: {{ basisLabel(r.directTaxBasis) }}
             }
           </td>
-        </tr></ng-template
-      >
-      <ng-template pTemplate="emptymessage"
-        ><tr>
-          <td colspan="6">Chưa có hồ sơ. Không suy ra thuế suất 0.</td>
-        </tr></ng-template
-      >
+          <td>
+            {{ r.legalName }} · {{ r.taxCode }}<br />
+            {{ taxpayerTypeLabel(r.taxpayerType) }}
+          </td>
+          <td>{{ pricePolicyLabel(r.defaultVatPricePolicy) }}</td>
+          <td>
+            {{ formatDateTime(r.effectiveFrom) }} →
+            {{ r.effectiveTo ? formatDateTime(r.effectiveTo) : 'Không giới hạn' }}
+          </td>
+          <td>{{ historyStatusLabel(r) }}</td>
+        </tr>
+      </ng-template>
+      <ng-template pTemplate="emptymessage">
+        <tr>
+          <td colspan="5">Chưa có cấu hình thuế nào. Không suy ra thuế suất 0.</td>
+        </tr>
+      </ng-template>
     </p-table>
-    <h2 class="title-h3">Kế thừa tại Store đang chọn</h2>
-    <label>Thời điểm ISO UTC <input [(ngModel)]="at" /></label
-    ><button (click)="resolve()">Kiểm tra backend</button>
-    @if (inheritanceError()) {
-      <p role="alert">{{ inheritanceError() }}</p>
-    }
-    @if (inherited(); as p) {
-      <p>
-        {{ p.legalName }} · {{ p.taxCode }} · {{ p.versionId }} · {{ p.calculationMethod }} ·
-        {{ p.defaultVatPricePolicy }} · {{ p.approvalStatus }}
-      </p>
-      <p>Store kế thừa phương pháp của Merchant. Không có nút ghi đè phương pháp hoặc NO_TAX.</p>
-    }
-    <h2 class="title-h3">Timeline quyết định từ server</h2>
-    @if (timeline(); as t) {
-      <p>Revision {{ t.revision }} · Ghi nhận đến {{ t.recordedAsOf }}</p>
-      @for (e of t.entries; track e.decisionEventId) {
-        <p>
-          {{ e.profileVersionId }} · {{ e.effectiveFrom }} →
-          {{ e.effectiveTo ?? 'Không giới hạn' }} · {{ e.decisionEventId }}
-        </p>
-      } @empty {
-        <p>Chưa có khoảng hiệu lực được duyệt.</p>
-      }
-    }
-    @if (
-      auth.can(permissions.ACCOUNTING.TAX_PROFILE_MANAGEMENT) ||
-      auth.can(permissions.ACCOUNTING.TAX_PROFILE_CHANGE_REQUEST)
-    ) {
-      <h2 class="title-h3">{{ previous ? 'Revision draft mới' : 'Draft mới' }}</h2>
-      @if (auth.can(permissions.ACCOUNTING.TAX_PROFILE_MANAGEMENT)) {
-        <button (click)="newDraft()">Draft mới</button>
-      }
-      <form (ngSubmit)="save()" class="grid gap-3 md:grid-cols-2">
-        <label
-          >Định danh người nộp thuế
-          <input name="taxpayerId" [(ngModel)]="draft.taxpayerId" maxlength="64" required
-        /></label>
-        <label
-          >Mã số thuế
-          <input name="taxCode" [(ngModel)]="draft.taxCode" maxlength="50" required /></label
-        ><label
-          >Tên pháp lý
-          <input name="legalName" [(ngModel)]="draft.legalName" maxlength="255" required
-        /></label>
-        <label
-          >Phân loại
-          <select name="type" [(ngModel)]="draft.taxpayerType" (ngModelChange)="classification()">
-            <option>ENTERPRISE</option>
-            <option>HOUSEHOLD_BUSINESS</option>
-            <option>OTHER</option>
-          </select></label
-        >
-        <label
-          >Phương pháp
-          <select
-            name="method"
-            [(ngModel)]="draft.calculationMethod"
-            (ngModelChange)="classification()"
-            [disabled]="draft.taxpayerType === 'HOUSEHOLD_BUSINESS'"
-          >
-            <option>CREDIT_METHOD</option>
-            <option>DIRECT_METHOD</option>
-          </select></label
-        >
-        @if (draft.calculationMethod === 'DIRECT_METHOD') {
-          <label
-            >Cơ sở trực tiếp
-            <select
-              name="basis"
-              [(ngModel)]="draft.directTaxBasis"
-              [disabled]="draft.taxpayerType === 'HOUSEHOLD_BUSINESS'"
-            >
-              <option>TURNOVER</option>
-              <option>VALUE_ADDED</option>
-            </select></label
-          >
-        }
-        <label
-          >Đăng ký VAT <input name="registered" type="checkbox" [(ngModel)]="draft.vatRegistered"
-        /></label>
-        <label
-          >Giá hiển thị
-          <select name="price" [(ngModel)]="draft.defaultVatPricePolicy">
-            <option>INCLUSIVE</option>
-            <option>EXCLUSIVE</option>
-          </select></label
-        >
-        <label
-          >Làm tròn
-          <select name="rounding" [(ngModel)]="draft.roundingPolicy">
-            <option>PER_LINE</option>
-            <option>PER_TAX_GROUP</option>
-            <option>WHOLE_DOCUMENT</option>
-          </select></label
-        >
-        <label
-          >Từ ISO UTC
-          <input
-            name="from"
-            [(ngModel)]="draft.effectiveFrom"
-            required
-            placeholder="2026-11-16T00:00:00Z" /></label
-        ><label>Đến ISO UTC <input name="to" [(ngModel)]="draft.effectiveTo" /></label>
-        <label
-          >Lý do
-          <textarea
-            name="reason"
-            [(ngModel)]="draft.changeReason"
-            maxlength="1000"
-            required
-          ></textarea>
-        </label>
-        <p>
-          VAT khấu trừ khác nghĩa vụ thuế trên doanh thu của người bán. Draft này không thêm nghĩa
-          vụ của hộ kinh doanh vào tiền khách trả; không sửa Order đã bán. Checkbox đăng ký là thông
-          tin draft cần duyệt, không phải quyền miễn thuế.
-        </p>
-        <button
-          [disabled]="
-            busy() ||
-            !auth.can(
-              previous
-                ? permissions.ACCOUNTING.TAX_PROFILE_CHANGE_REQUEST
-                : permissions.ACCOUNTING.TAX_PROFILE_MANAGEMENT
-            )
-          "
-        >
-          {{ busy() ? 'Đang lưu…' : 'Lưu draft qua backend' }}
-        </button>
-      </form>
-    }
   }
 </section>

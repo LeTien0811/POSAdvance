@@ -72,6 +72,40 @@ const ERROR_MESSAGES: Readonly<Record<string, UserErrorMessage>> = {
     detail: 'Giỏ đang trống, thêm sản phẩm trước khi tiếp tục.',
     life: 5000,
   },
+  PROFILE_MISSING: {
+    summary: 'Chưa cấu hình thuế',
+    detail:
+      'Chuỗi Kinh Doanh chưa cấu hình thuế nên chưa thêm được hàng vào giỏ.',
+    life: 6000,
+  },
+  DIRECT_METHOD_NOT_YET_ENABLED: {
+    summary: 'Phương pháp trực tiếp chưa mở bán',
+    detail:
+      'Chuỗi Kinh Doanh đang chọn phương pháp tính thuế trực tiếp; phương pháp này chưa mở bán tại POS ở đợt này.',
+    life: 6000,
+  },
+  TAX_FUTURE_SCHEDULE_CONFLICT: {
+    summary: 'Đã có cấu hình chờ áp dụng',
+    detail:
+      'Đã có một cấu hình thuế đang chờ áp dụng trong tương lai. Kiểm tra lại thời điểm áp dụng rồi thử lại.',
+    life: 6000,
+  },
+  TAX_EFFECTIVE_FROM_IN_PAST: {
+    summary: 'Thời điểm áp dụng chưa đúng',
+    detail: 'Thời điểm áp dụng phải ở tương lai, hoặc chọn áp dụng ngay.',
+    life: 6000,
+  },
+  TAX_DIRECT_BASIS_REQUIRED: {
+    summary: 'Thiếu cơ sở tính thuế',
+    detail: 'Chọn phương pháp trực tiếp thì phải chọn cơ sở tính thuế.',
+    life: 6000,
+  },
+  TAX_CONFIGURATION_IDENTITY_REQUIRED: {
+    summary: 'Thiếu thông tin Chuỗi Kinh Doanh',
+    detail:
+      'Thiếu mã số thuế hoặc tên pháp lý của Chuỗi Kinh Doanh. Bổ sung thông tin Chuỗi rồi lưu lại.',
+    life: 6000,
+  },
   WORKSPACE_CONTEXT_INVALID: {
     summary: 'Ngữ cảnh không hợp lệ',
     detail: 'Ngữ cảnh Điểm Kinh Doanh không hợp lệ. Chọn lại Điểm rồi thử lại.',
@@ -87,7 +121,9 @@ const ERROR_MESSAGES: Readonly<Record<string, UserErrorMessage>> = {
 
 /** Đọc mã lỗi nghiệp vụ từ err.error.status, không đọc message thô. */
 export function errorCodeOf(error: unknown): string | null {
-  const code = (error as { error?: { status?: unknown } } | null)?.error?.status;
+  const body = (error as { error?: { status?: unknown; errorCode?: unknown } } | null)
+    ?.error;
+  const code = body?.status ?? body?.errorCode;
   return typeof code === 'string' && code.length > 0 ? code : null;
 }
 

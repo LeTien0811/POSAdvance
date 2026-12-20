@@ -6,8 +6,12 @@ import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.exception.BusinessException;
 import com.posadvance.platform.inventory.api.InventoryHoldApi;
+import com.posadvance.platform.order.api.cart.CartContracts.Checkout;
 import com.posadvance.platform.order.api.cart.CartContracts.LineCalculation;
+import com.posadvance.platform.order.api.cart.CartContracts.Payment;
+import com.posadvance.platform.order.api.cart.CartContracts.Preparation;
 import com.posadvance.platform.order.api.cart.CartContracts.Totals;
+import com.posadvance.platform.order.internal.entity.Order;
 import com.posadvance.platform.order.internal.service.checkout.OrderCheckoutTransactionService;
 import com.posadvance.platform.price.api.PromotionClaimApi;
 import com.posadvance.platform.product.api.ProductConfigurationApi;
@@ -33,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -54,6 +59,7 @@ class CartFreeze6A4aTest {
     private InventoryHoldApi holds;
     private PromotionClaimApi claims;
     private VatClassificationApi vats;
+    private OrderCheckoutTransactionService checkoutService;
     private CartService service;
     private OrderCart cart;
     private OrderCartLine line;
@@ -81,8 +87,9 @@ class CartFreeze6A4aTest {
                         "LON", null, "GOODS"));
         ObjectProvider<com.posadvance.platform.order.api.cart.CartCustomerAuthorityApi> customers =
                 mock(ObjectProvider.class);
+        checkoutService = mock(OrderCheckoutTransactionService.class);
         service = new CartService(carts, lines, preparations, events, access, calculation,
-                configProvider, customers, mock(OrderCheckoutTransactionService.class),
+                configProvider, customers, checkoutService,
                 new ObjectMapper().registerModule(new JavaTimeModule()),
                 mock(EntityManager.class));
         ObjectProvider<PromotionClaimApi> claimsProvider = mock(ObjectProvider.class);
@@ -232,5 +239,48 @@ class CartFreeze6A4aTest {
         assertNull(cart.getFrozenOrderId());
         verify(claims).releaseForSource(MERCHANT, "ORDER",
                 frozenOrderId.toString(), "FROZEN_EXPIRED:" + cart.getId());
+    }
+
+    @Test
+    void checkoutAfterTaxConfigurationChangeUsesFrozenEvidenceWithoutRecalculation() throws Exception {
+        when(calculation.calculate(eq(MERCHANT), eq(STORE), any())).thenReturn(result(true));
+        var frozen = service.freeze(cart.getId(), 3);
+        var preparationRow = ArgumentCaptor.forClass(OrderCartPreparation.class);
+        verify(preparations).saveAndFlush(preparationRow.capture());
+        when(preparations.findById(frozen.preparation().id()))
+                .thenReturn(Optional.of(preparationRow.getValue()));
+
+        // TAX-UNLOCK-1: doi cau hinh thue sau Freeze khong duoc tinh lai
+        // evidence trong TTL; neu checkout cham calculation thi test do ngay.
+        clearInvocations(calculation);
+        when(calculation.calculate(any(), any(), any()))
+                .thenThrow(new AssertionError("Frozen checkout must not recalculate tax"));
+
+        var order = mock(Order.class);
+        when(order.getId()).thenReturn(frozen.frozenOrderId());
+        when(order.getOrderCode()).thenReturn("ORD-FROZEN-TAX");
+        when(order.getCashierKeycloakUserId()).thenReturn("user-1");
+        when(order.getMerchantId()).thenReturn(MERCHANT);
+        when(order.getStoreId()).thenReturn(STORE);
+        when(order.getTotalAmount()).thenReturn(new BigDecimal("218000"));
+        var source = ArgumentCaptor.forClass(PreparedCartCheckout.class);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Payment>> payments = ArgumentCaptor.forClass(List.class);
+        when(checkoutService.confirmFrozenCheckout(source.capture(), payments.capture()))
+                .thenReturn(order);
+
+        var result = service.checkout(cart.getId(), new Checkout(4, frozen.preparation().id(),
+                List.of(new Payment("CASH", new BigDecimal("218000"), null))));
+
+        assertEquals(frozen.frozenOrderId(), result.orderId());
+        assertEquals("CONSUMED", cart.getStatus());
+        assertEquals(new BigDecimal("218000.00"), payments.getValue().getFirst().amount());
+        var evidenceField = PreparedCartCheckout.class.getDeclaredField("preparation");
+        evidenceField.setAccessible(true);
+        var evidence = (Preparation) evidenceField.get(source.getValue());
+        assertEquals(frozen.preparation().id(), evidence.id());
+        assertEquals(0, evidence.total().compareTo(new BigDecimal("218000")));
+        assertEquals("VAT_10", evidence.lines().getFirst().calculation().vatClassificationCode());
+        verify(calculation, never()).calculate(any(), any(), any());
     }
 }

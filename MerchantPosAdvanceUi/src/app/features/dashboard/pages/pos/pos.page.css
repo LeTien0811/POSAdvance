@@ -202,3 +202,29 @@
     min-height: 0;
   }
 }
+
+.pos-tax-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.pos-tax-banner p {
+  margin: 0;
+}
+
+.pos-tax-banner__action {
+  padding: 8px 14px;
+  border: 1px solid #6b4a00;
+  border-radius: 10px;
+  background: #fff;
+  color: #6b4a00;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pos-tax-banner__action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

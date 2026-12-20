@@ -53,6 +53,9 @@ public class TaxDecisionStore {
         return jdbc.query("select * from accounting_schema.tax_profile_decision_events where merchant_id=? and (?::timestamptz is null or recorded_at<=?) order by revision desc limit 1",
                 this::readEvent,merchant,recordedAsOf==null?null:Timestamp.from(recordedAsOf),recordedAsOf==null?null:Timestamp.from(recordedAsOf)).stream().findFirst();
     }
+    public Optional<StoredDecision> byEventId(String merchant,String eventId) {
+        return jdbc.query("select * from accounting_schema.tax_profile_decision_events where merchant_id=? and event_id=?",this::readEvent,merchant,eventId).stream().findFirst();
+    }
     public Optional<TaxDecisionAction> latestAction(String merchant,String version) {
         return jdbc.queryForList("select action from accounting_schema.tax_profile_decision_events where merchant_id=? and (profile_version_id=? or replaces_version_id=?) order by revision desc limit 1",String.class,merchant,version,version)
                 .stream().findFirst().map(TaxDecisionAction::valueOf);

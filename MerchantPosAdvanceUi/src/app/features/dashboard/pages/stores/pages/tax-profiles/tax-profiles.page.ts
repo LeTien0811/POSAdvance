@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  computed,
   effect,
   inject,
   signal,
@@ -11,19 +12,67 @@ import {
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TableModule, TableLazyLoadEvent } from 'primeng/table';
-import { Subscription, finalize } from 'rxjs';
+import {
+  EMPTY,
+  Observable,
+  Subject,
+  catchError,
+  defer,
+  exhaustMap,
+  finalize,
+  forkJoin,
+  map,
+  of,
+  switchMap,
+  tap,
+} from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
+import { errorCodeOf, knownErrorMessage } from '../../../../../../core/error-message-mapper';
 import { TaxProfileService } from '../../../../../../core/services/merchants/tax-profile.service';
 import {
-  TaxProfileDraft,
+  TaxCalculationMethod,
+  TaxConfiguration,
+  TaxConfigurationRequest,
+  TaxCurrentConfiguration,
+  TaxDirectBasis,
+  TaxFilingPeriod,
   TaxProfileVersion,
-  TaxProfileTimeline,
+  TaxRoundingPolicy,
+  TaxVatPricePolicy,
+  TaxpayerType,
 } from '../../../../../../shared/interfaces/tax-profile.interface';
+
+type ApplyMode = 'NOW' | 'FUTURE';
+
+interface TaxForm {
+  calculationMethod: TaxCalculationMethod | '';
+  filingPeriod: TaxFilingPeriod | '';
+  directTaxBasis: TaxDirectBasis | null;
+  taxpayerId: string;
+  taxCode: string;
+  legalName: string;
+  taxpayerType: TaxpayerType;
+  vatRegistered: boolean;
+  roundingPolicy: TaxRoundingPolicy;
+  defaultVatPricePolicy: TaxVatPricePolicy;
+  changeReason: string;
+}
+
+/**
+ * Cấu hình thuế cấp Chuỗi Kinh Doanh (TAX-UNLOCK-1): hai lựa chọn
+ * cốt lõi (phương pháp + kỳ kê khai) lên đầu form, lưu trực tiếp
+ * không qua bản nháp/phê duyệt. Điểm Kinh Doanh thừa hưởng cấu
+ * hình của Chuỗi. Lưu dùng exhaustMap (bấm đúp bị bỏ qua, không
+ * hủy request đang bay) và vòng đời Idempotency-Key: giữ key khi
+ * lỗi mạng/5xx (kết quả chưa chắc chắn), reset key khi sửa form,
+ * khi lưu thành công và khi lỗi 4xx xác định.
+ */
 @Component({
   standalone: true,
   imports: [CommonModule, FormsModule, TableModule],
   templateUrl: './tax-profiles.page.html',
+  styleUrl: './tax-profiles.page.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TaxProfilesPage {
@@ -31,203 +80,415 @@ export class TaxProfilesPage {
   readonly auth = inject(AuthorizationFacade);
   private readonly api = inject(TaxProfileService);
   private readonly destroyRef = inject(DestroyRef);
+
+  readonly current = signal<TaxCurrentConfiguration | null>(null);
+  readonly currentConfiguration = computed(
+    () => this.current()?.configuration ?? null,
+  );
+  /** Cấu hình vừa lưu hẹn tương lai, hiện riêng khỏi cấu hình đang áp dụng. */
+  readonly scheduled = signal<TaxConfiguration | null>(null);
   readonly rows = signal<TaxProfileVersion[]>([]);
   readonly total = signal(0);
-  readonly inherited = signal<TaxProfileVersion | null>(null);
-  readonly timeline = signal<TaxProfileTimeline | null>(null);
   readonly error = signal<string | null>(null);
-  readonly inheritanceError = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
   readonly loading = signal(false);
   readonly busy = signal(false);
-  previous: string | null = null;
+  readonly canView = computed(() =>
+    this.auth.can(PERMISSIONS.ACCOUNTING.TAX_PROFILE_VIEW),
+  );
+  readonly canManage = computed(() =>
+    this.auth.can(PERMISSIONS.ACCOUNTING.TAX_PROFILE_MANAGEMENT),
+  );
+  readonly directSelected = computed(
+    () => this.formVersion() >= 0 && this.form.calculationMethod === 'DIRECT_METHOD',
+  );
+  readonly household = computed(
+    () => this.formVersion() >= 0 && this.form.taxpayerType === 'HOUSEHOLD_BUSINESS',
+  );
+  readonly localTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  form: TaxForm = this.emptyForm();
+  applyMode: ApplyMode = 'NOW';
+  /** Thời điểm hẹn áp dụng theo giờ địa phương (datetime-local). */
+  futureAt = '';
   page = 0;
   size = 10;
-  at = new Date().toISOString();
-  draft = this.empty();
-  private subscriptions: Subscription[] = [];
+
+  private formDirty = false;
+  /** Tăng mỗi lần form đổi để computed đọc lại form thường (không phải signal). */
+  private readonly formVersion = signal(0);
   private attempt?: { body: string; key: string };
+  private loadSeq = 0;
+  private readonly load$ = new Subject<void>();
+  private readonly save$ = new Subject<void>();
+
   constructor() {
+    // Đọc dữ liệu: một Subject + switchMap hủy request cũ khi đổi
+    // Chuỗi/trang, catchError nằm trong switchMap.
+    this.load$
+      .pipe(
+        switchMap(() => {
+          if (!this.auth.ready() || !this.canView()) {
+            return EMPTY;
+          }
+          const merchantId = this.auth.context.merchantId();
+          const seq = ++this.loadSeq;
+          this.loading.set(true);
+          return forkJoin({
+            current: this.api.current(),
+            history: this.api.history(this.page, this.size),
+          }).pipe(
+            map((result) => ({ ...result, merchantId })),
+            catchError((error: unknown) => {
+              if (merchantId === this.auth.context.merchantId()) {
+                this.error.set(this.loadErrorMessage(error));
+              }
+              return EMPTY;
+            }),
+            // Chỉ request mới nhất mới tắt loading.
+            finalize(() => {
+              if (seq === this.loadSeq) {
+                this.loading.set(false);
+              }
+            }),
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe(({ current, history, merchantId }) => {
+        // Response của Chuỗi cũ không ghi đè Chuỗi đang chọn.
+        if (merchantId !== this.auth.context.merchantId()) {
+          return;
+        }
+        this.current.set(current);
+        this.rows.set(history.content);
+        this.total.set(history.totalElements);
+        if (!this.formDirty) {
+          this.prefill(current.configuration);
+        }
+      });
+
+    // Lưu cấu hình: exhaustMap bỏ qua bấm Lưu/Enter khi đang bay.
+    this.save$
+      .pipe(
+        exhaustMap(() => defer(() => this.performSave())),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe();
+
+    // Đổi Chuỗi/quyền: reset trạng thái và nạp lại; không hủy
+    // request lưu đang bay (kết quả của Chuỗi cũ bị bỏ khi về).
     effect(() => {
       this.auth.ready();
-      this.auth.can(PERMISSIONS.ACCOUNTING.TAX_PROFILE_VIEW);
-      this.auth.context.currentStoreId();
+      this.canView();
+      this.auth.context.merchantId();
       untracked(() => {
-        this.subscriptions.forEach((s) => s.unsubscribe());
+        this.current.set(null);
+        this.scheduled.set(null);
         this.rows.set([]);
         this.total.set(0);
-        this.inherited.set(null);
-        this.timeline.set(null);
         this.error.set(null);
-        this.inheritanceError.set(null);
         this.notice.set(null);
-        this.busy.set(false);
-        this.newDraft();
-        this.load();
+        this.page = 0;
+        this.resetForm();
+        this.load$.next();
       });
     });
   }
-  private empty(): TaxProfileDraft {
+
+  private emptyForm(): TaxForm {
     return {
+      calculationMethod: '',
+      filingPeriod: '',
+      directTaxBasis: null,
       taxpayerId: '',
       taxCode: '',
       legalName: '',
       taxpayerType: 'ENTERPRISE',
-      calculationMethod: 'CREDIT_METHOD',
-      directTaxBasis: null,
       vatRegistered: true,
       roundingPolicy: 'PER_LINE',
       defaultVatPricePolicy: 'INCLUSIVE',
-      effectiveFrom: '',
-      effectiveTo: null,
       changeReason: '',
     };
   }
-  load() {
-    if (!this.auth.ready() || !this.auth.can(PERMISSIONS.ACCOUNTING.TAX_PROFILE_VIEW)) return;
+
+  private resetForm(): void {
+    this.form = this.emptyForm();
+    this.applyMode = 'NOW';
+    this.futureAt = '';
+    this.formDirty = false;
+    this.attempt = undefined;
+    this.formVersion.update((v) => v + 1);
+  }
+
+  private prefill(configuration: TaxConfiguration | null): void {
+    if (!configuration) {
+      this.resetForm();
+      return;
+    }
+    this.form = {
+      calculationMethod: configuration.calculationMethod,
+      filingPeriod: configuration.filingPeriod ?? '',
+      directTaxBasis: configuration.directTaxBasis ?? null,
+      taxpayerId: configuration.taxpayerId ?? '',
+      taxCode: configuration.taxCode ?? '',
+      legalName: configuration.legalName ?? '',
+      taxpayerType: configuration.taxpayerType ?? 'ENTERPRISE',
+      vatRegistered: configuration.vatRegistered ?? true,
+      roundingPolicy: configuration.roundingPolicy ?? 'PER_LINE',
+      defaultVatPricePolicy: configuration.defaultVatPricePolicy ?? 'INCLUSIVE',
+      changeReason: '',
+    };
+    this.applyMode = 'NOW';
+    this.futureAt = '';
+    this.formDirty = false;
+    this.formVersion.update((v) => v + 1);
+  }
+
+  load(): void {
     this.error.set(null);
-    this.loading.set(true);
-    this.subscriptions.push(
-      this.api
-        .history(this.page, this.size)
-        .pipe(
-          finalize(() => this.loading.set(false)),
-          takeUntilDestroyed(this.destroyRef),
-        )
-        .subscribe({
-          next: (p) => {
-            this.rows.set(p.content);
-            this.total.set(p.totalElements);
-          },
-          error: () =>
-            this.error.set('Không đọc được hồ sơ thuế; kiểm tra quyền và trạng thái dịch vụ.'),
-        }),
-    );
-    this.subscriptions.push(
-      this.api
-        .timeline()
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({
-          next: (t) => this.timeline.set(t),
-          error: () =>
-            this.error.set(
-              'Không đọc được lịch sử quyết định; không suy ra phê duyệt từ bản draft.',
-            ),
-        }),
-    );
-    this.resolve();
+    this.load$.next();
   }
-  lazy(e: TableLazyLoadEvent) {
-    this.size = e.rows ?? 10;
-    this.page = Math.floor((e.first ?? 0) / this.size);
-    this.load();
+
+  lazy(event: TableLazyLoadEvent): void {
+    this.size = event.rows ?? 10;
+    this.page = Math.floor((event.first ?? 0) / this.size);
+    this.load$.next();
   }
-  resolve() {
-    const store = this.auth.context.currentStoreId();
-    this.inherited.set(null);
-    this.inheritanceError.set(null);
-    if (!store || !this.auth.can(PERMISSIONS.ACCOUNTING.TAX_PROFILE_VIEW)) return;
-    if (!Number.isFinite(Date.parse(this.at))) {
-      this.inheritanceError.set('Thời điểm phải là ISO có múi giờ.');
-      return;
-    }
-    this.subscriptions.push(
-      this.api
-        .inherited(store, this.at)
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({
-          next: (p) => this.inherited.set(p),
-          error: () =>
-            this.inheritanceError.set(
-              'Chưa có hồ sơ Merchant được phê duyệt/còn hiệu lực cho Store tại thời điểm này, hoặc thiếu quyền. Không dùng thuế 0 để thay thế.',
-            ),
-        }),
-    );
-  }
-  newDraft() {
-    this.previous = null;
-    this.draft = this.empty();
+
+  /**
+   * Mọi sửa form đều reset Idempotency-Key: nội dung mới là một
+   * yêu cầu mới, không dùng lại key của lần thử trước.
+   */
+  onFormEdit(): void {
+    this.formDirty = true;
     this.attempt = undefined;
+    this.formVersion.update((v) => v + 1);
   }
-  revise(p: TaxProfileVersion) {
-    if (
-      p.approvalStatus !== 'DRAFT' ||
-      !this.auth.can(PERMISSIONS.ACCOUNTING.TAX_PROFILE_CHANGE_REQUEST)
-    )
-      return;
-    this.previous = p.versionId;
-    this.draft = {
-      taxpayerId: p.taxpayerId,
-      taxCode: p.taxCode,
-      legalName: p.legalName,
-      taxpayerType: p.taxpayerType,
-      calculationMethod: p.calculationMethod,
-      directTaxBasis: p.directTaxBasis,
-      vatRegistered: p.vatRegistered,
-      roundingPolicy: p.roundingPolicy,
-      defaultVatPricePolicy: p.defaultVatPricePolicy,
-      effectiveFrom: p.effectiveFrom,
-      effectiveTo: p.effectiveTo,
-      changeReason: '',
-    };
-    this.attempt = undefined;
-  }
-  classification() {
-    if (this.draft.taxpayerType === 'HOUSEHOLD_BUSINESS') {
-      this.draft.calculationMethod = 'DIRECT_METHOD';
-      this.draft.directTaxBasis = 'TURNOVER';
-    } else if (this.draft.calculationMethod === 'CREDIT_METHOD') this.draft.directTaxBasis = null;
-  }
-  save() {
-    if (
-      this.busy() ||
-      !this.auth.can(
-        this.previous
-          ? PERMISSIONS.ACCOUNTING.TAX_PROFILE_CHANGE_REQUEST
-          : PERMISSIONS.ACCOUNTING.TAX_PROFILE_MANAGEMENT,
-      )
-    )
-      return;
-    const d = this.draft;
-    if (
-      !d.taxpayerId.trim() ||
-      !d.taxCode.trim() ||
-      !d.legalName.trim() ||
-      !d.changeReason.trim() ||
-      !Number.isFinite(Date.parse(d.effectiveFrom)) ||
-      (d.effectiveTo &&
-        (!Number.isFinite(Date.parse(d.effectiveTo)) ||
-          Date.parse(d.effectiveTo) <= Date.parse(d.effectiveFrom)))
-    ) {
-      this.error.set('Nhập đủ thông tin và thời gian hiệu lực hợp lệ.');
-      return;
+
+  /** Hộ kinh doanh bị ép phương pháp trực tiếp + cơ sở doanh thu. */
+  classification(): void {
+    if (this.form.taxpayerType === 'HOUSEHOLD_BUSINESS') {
+      this.form.calculationMethod = 'DIRECT_METHOD';
+      this.form.directTaxBasis = 'TURNOVER';
+    } else if (this.form.calculationMethod === 'CREDIT_METHOD') {
+      this.form.directTaxBasis = null;
     }
-    const body = JSON.stringify([this.previous, d]);
-    if (!this.attempt || this.attempt.body !== body)
+    this.onFormEdit();
+  }
+
+  save(): void {
+    this.save$.next();
+  }
+
+  private performSave(): Observable<unknown> {
+    if (!this.canManage()) {
+      return EMPTY;
+    }
+    const request = this.buildRequest();
+    if (!request) {
+      return EMPTY;
+    }
+    const body = JSON.stringify(request);
+    // Giữ key khi bấm lưu lại nguyên trạng sau lỗi mạng/5xx;
+    // sửa form/success/4xx đã reset attempt nên key mới được sinh.
+    if (!this.attempt || this.attempt.body !== body) {
       this.attempt = { body, key: crypto.randomUUID() };
+    }
+    const merchantId = this.auth.context.merchantId();
+    const key = this.attempt.key;
     this.busy.set(true);
     this.notice.set(null);
     this.error.set(null);
-    this.subscriptions.push(
-      this.api
-        .save({ ...d }, this.previous, this.attempt.key)
-        .pipe(
-          finalize(() => this.busy.set(false)),
-          takeUntilDestroyed(this.destroyRef),
-        )
-        .subscribe({
-          next: (p) => {
-            this.notice.set(
-              `Server đã lưu DRAFT ${p.versionId}; chưa kích hoạt thuế hoặc thay đổi Order.`,
-            );
-            this.previous = p.versionId;
-            this.load();
-          },
-          error: () =>
-            this.error.set(
-              'Không lưu được draft; kiểm tra permission, phân loại, hiệu lực hoặc xung đột phiên bản.',
-            ),
-        }),
+    return this.api.saveConfiguration(request, key).pipe(
+      tap((saved) => {
+        this.attempt = undefined;
+        this.formDirty = false;
+        if (merchantId !== this.auth.context.merchantId()) {
+          return;
+        }
+        const future =
+          !!saved?.effectiveFrom && Date.parse(saved.effectiveFrom) > Date.now();
+        if (future) {
+          this.scheduled.set(saved);
+          this.notice.set(
+            `Đã lưu cấu hình thuế, sẽ áp dụng từ ${this.formatDateTime(saved.effectiveFrom)}. POS vẫn theo cấu hình hiện tại cho tới thời điểm đó.`,
+          );
+        } else {
+          this.scheduled.set(null);
+          this.notice.set(
+            saved?.effectiveFrom
+              ? `Đã lưu cấu hình thuế, áp dụng từ ${this.formatDateTime(saved.effectiveFrom)}.`
+              : 'Đã lưu cấu hình thuế và áp dụng ngay.',
+          );
+        }
+        this.load$.next();
+      }),
+      catchError((error: unknown) => {
+        const status = (error as { status?: unknown } | null)?.status;
+        const uncertain =
+          status === 0 || typeof status !== 'number' || status >= 500;
+        if (!uncertain) {
+          // Lỗi 4xx xác định: reset key, lần lưu sau là yêu cầu mới.
+          this.attempt = undefined;
+        }
+        if (merchantId === this.auth.context.merchantId()) {
+          this.error.set(this.saveErrorMessage(error, uncertain));
+        }
+        return of(null);
+      }),
+      finalize(() => this.busy.set(false)),
     );
+  }
+
+  /** Chuẩn hóa body tại thời điểm bấm Lưu; null nếu chưa hợp lệ. */
+  private buildRequest(): TaxConfigurationRequest | null {
+    const form = this.form;
+    if (!form.calculationMethod || !form.filingPeriod) {
+      this.error.set('Chọn phương pháp tính thuế và kỳ kê khai trước khi lưu.');
+      return null;
+    }
+    if (form.calculationMethod === 'DIRECT_METHOD' && !form.directTaxBasis) {
+      this.error.set(
+        knownErrorMessage('TAX_DIRECT_BASIS_REQUIRED')?.detail ??
+          'Chọn phương pháp trực tiếp thì phải chọn cơ sở tính thuế.',
+      );
+      return null;
+    }
+    let effectiveFrom: string | null = null;
+    if (this.applyMode === 'FUTURE') {
+      const at = Date.parse(this.futureAt);
+      if (!Number.isFinite(at) || at <= Date.now()) {
+        this.error.set(
+          knownErrorMessage('TAX_EFFECTIVE_FROM_IN_PAST')?.detail ??
+            'Thời điểm áp dụng phải ở tương lai, hoặc chọn áp dụng ngay.',
+        );
+        return null;
+      }
+      effectiveFrom = new Date(at).toISOString();
+    }
+    const request: TaxConfigurationRequest = {
+      calculationMethod: form.calculationMethod,
+      filingPeriod: form.filingPeriod,
+      taxpayerType: form.taxpayerType,
+      roundingPolicy: form.roundingPolicy,
+      defaultVatPricePolicy: form.defaultVatPricePolicy,
+      effectiveFrom,
+    };
+    if (form.calculationMethod === 'DIRECT_METHOD' && form.directTaxBasis) {
+      request.directTaxBasis = form.directTaxBasis;
+    } else {
+      request.vatRegistered = form.vatRegistered;
+    }
+    const taxpayerId = form.taxpayerId.trim();
+    const taxCode = form.taxCode.trim();
+    const legalName = form.legalName.trim();
+    const changeReason = form.changeReason.trim();
+    if (taxpayerId) request.taxpayerId = taxpayerId;
+    if (taxCode) request.taxCode = taxCode;
+    if (legalName) request.legalName = legalName;
+    if (changeReason) request.changeReason = changeReason;
+    return request;
+  }
+
+  private loadErrorMessage(error: unknown): string {
+    const status = (error as { status?: unknown } | null)?.status;
+    if (status === 401) {
+      return 'Phiên đăng nhập đã hết hạn. Đăng nhập lại rồi thử lại.';
+    }
+    if (status === 403) {
+      return 'Tài khoản chưa có quyền xem cấu hình thuế của Chuỗi Kinh Doanh này.';
+    }
+    return (
+      knownErrorMessage(errorCodeOf(error))?.detail ??
+      'Không đọc được cấu hình thuế. Kiểm tra kết nối rồi thử lại.'
+    );
+  }
+
+  private saveErrorMessage(error: unknown, uncertain: boolean): string {
+    const known = knownErrorMessage(errorCodeOf(error));
+    if (known) {
+      return known.detail;
+    }
+    const status = (error as { status?: unknown } | null)?.status;
+    if (status === 401) {
+      return 'Phiên đăng nhập đã hết hạn. Đăng nhập lại rồi lưu lại.';
+    }
+    if (status === 403) {
+      return 'Tài khoản chưa có quyền cấu hình thuế cho Chuỗi Kinh Doanh này.';
+    }
+    if (uncertain) {
+      return 'Chưa chắc chắn cấu hình đã được lưu do lỗi kết nối/máy chủ. Bấm Lưu cấu hình lại để thử lại đúng yêu cầu này, không sửa form.';
+    }
+    return 'Chưa lưu được cấu hình thuế. Kiểm tra lại thông tin rồi thử lại.';
+  }
+
+  methodLabel(method: TaxCalculationMethod | null | undefined): string {
+    return method === 'DIRECT_METHOD'
+      ? 'Trực tiếp'
+      : method === 'CREDIT_METHOD'
+        ? 'Khấu trừ'
+        : 'Chưa chọn';
+  }
+
+  filingLabel(period: TaxFilingPeriod | null | undefined): string {
+    return period === 'MONTHLY'
+      ? 'Theo tháng'
+      : period === 'QUARTERLY'
+        ? 'Theo quý'
+        : 'Chưa ghi kỳ kê khai (lịch sử cũ)';
+  }
+
+  basisLabel(basis: TaxDirectBasis | null | undefined): string {
+    return basis === 'TURNOVER'
+      ? 'Doanh thu'
+      : basis === 'VALUE_ADDED'
+        ? 'Giá trị gia tăng'
+        : '—';
+  }
+
+  taxpayerTypeLabel(type: TaxpayerType | null | undefined): string {
+    return type === 'HOUSEHOLD_BUSINESS'
+      ? 'Hộ kinh doanh'
+      : type === 'OTHER'
+        ? 'Khác'
+        : 'Doanh nghiệp';
+  }
+
+  pricePolicyLabel(policy: TaxVatPricePolicy | null | undefined): string {
+    return policy === 'EXCLUSIVE' ? 'Giá chưa gồm thuế' : 'Giá đã gồm thuế';
+  }
+
+  roundingLabel(policy: TaxRoundingPolicy | null | undefined): string {
+    return policy === 'PER_TAX_GROUP'
+      ? 'Làm tròn theo nhóm thuế'
+      : policy === 'WHOLE_DOCUMENT'
+        ? 'Làm tròn toàn chứng từ'
+        : 'Làm tròn từng dòng';
+  }
+
+  /** Trạng thái suy từ khoảng hiệu lực so với hiện tại, không hiện duyệt. */
+  historyStatusLabel(row: TaxProfileVersion): string {
+    const now = Date.now();
+    if (Date.parse(row.effectiveFrom) > now) {
+      return 'Sắp áp dụng';
+    }
+    if (row.effectiveTo && Date.parse(row.effectiveTo) <= now) {
+      return 'Đã kết thúc';
+    }
+    return 'Đang áp dụng';
+  }
+
+  formatDateTime(value: string | null | undefined): string {
+    if (!value) {
+      return '—';
+    }
+    const at = Date.parse(value);
+    return Number.isFinite(at)
+      ? new Intl.DateTimeFormat('vi-VN', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }).format(at)
+      : value;
   }
 }

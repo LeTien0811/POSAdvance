@@ -26,6 +26,7 @@ import {
   switchMap,
   tap,
 } from 'rxjs';
+import { Router } from '@angular/router';
 import { AuthorizationFacade } from '../../../../core/authorization/authorization.facade';
 import { PERMISSIONS } from '../../../../core/authorization/permissions';
 import { StoreContextService } from '../../../../core/services/merchants/store-context.service';
@@ -37,7 +38,7 @@ import {
   PosUnitOption,
   isServiceItem,
 } from './pos-catalog.types';
-import { mapPosError, sellableReasonMessage } from './pos-error-mapper';
+import { mapPosError, sellableReasonMessage, taxBlockedCode } from './pos-error-mapper';
 import { PosCartApi, newRequestKey } from './pos-cart.api';
 import {
   PosCartLine,
@@ -103,6 +104,7 @@ export class PosPage {
   private readonly cartApi = inject(PosCartApi);
   private readonly authorization = inject(AuthorizationFacade);
   private readonly storeContext = inject(StoreContextService);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
   @ViewChild('scanInput') private scanInput?: ElementRef<HTMLInputElement>;
@@ -124,6 +126,10 @@ export class PosPage {
   readonly cartLoading = signal(false);
   readonly cartBusy = signal(false);
   readonly cartNotice = signal<string | null>(null);
+  /** Banner chặn bán vì thuế (chưa cấu hình/trực tiếp chưa mở bán). */
+  readonly taxBlocked = signal<{ code: string; message: string } | null>(null);
+  readonly taxConfigBusy = signal(false);
+  readonly taxConfigError = signal<string | null>(null);
   readonly frozenRemaining = signal<number | null>(null);
   readonly selectedProductId = signal<string | null>(null);
   readonly expandedProductId = signal<string | null>(null);
@@ -145,6 +151,18 @@ export class PosPage {
     );
   });
   readonly cartFrozen = computed(() => isFrozenCart(this.cart()));
+  /**
+   * Chỉ hiện nút Cấu hình thuế khi tập quyền hiệu lực có cả quyền
+   * xem (mở trang) lẫn quyền quản lý (lưu cấu hình); thu ngân chỉ
+   * thấy hướng dẫn liên hệ quản lý/chủ Chuỗi Kinh Doanh.
+   */
+  readonly canConfigureTax = computed(() => {
+    const codes = this.authorization.permissionCodes();
+    return (
+      codes.has(PERMISSIONS.ACCOUNTING.TAX_PROFILE_VIEW) &&
+      codes.has(PERMISSIONS.ACCOUNTING.TAX_PROFILE_MANAGEMENT)
+    );
+  });
   readonly totalPages = computed(() =>
     Math.max(1, Math.ceil(this.totalElements() / PAGE_SIZE)),
   );
@@ -193,6 +211,8 @@ export class PosPage {
           this.cancelPending = false;
           this.cart.set(null);
           this.cartNotice.set(null);
+          this.taxBlocked.set(null);
+          this.taxConfigError.set(null);
           this.setFrozenRemaining(null);
           this.items.set([]);
           this.categories.set([]);
@@ -478,7 +498,10 @@ export class PosPage {
           unitCode,
         }),
       ),
-      tap((view) => this.applyCart(view)),
+      tap((view) => {
+        this.taxBlocked.set(null);
+        this.applyCart(view);
+      }),
     );
   }
 
@@ -491,6 +514,19 @@ export class PosPage {
   }
 
   private handleCommandError(command: CartCommand, error: unknown): void {
+    const taxCode = taxBlockedCode(error);
+    if (taxCode) {
+      // Chặn vì thuế: hiện banner + hướng dẫn cấu hình, giữ
+      // Spotlight khi quét, xả lệnh xếp sau để không bắn nhiều
+      // toast thuế, nhưng không nạp lại giỏ (giỏ không đổi).
+      this.taxBlocked.set({
+        code: taxCode,
+        message: mapPosError(error, 'Chưa bán được do cấu hình thuế.'),
+      });
+      this.taxConfigError.set(null);
+      this.queueEpoch++;
+      return;
+    }
     if (
       command.kind === 'scan' &&
       !(error as { fromCartAdd?: boolean } | null)?.fromCartAdd
@@ -510,6 +546,51 @@ export class PosPage {
         });
       }
     }
+  }
+
+  /**
+   * Từ POS (ngữ cảnh Điểm) sang trang cấu hình thuế (ngữ cảnh
+   * Chuỗi): kích hoạt workspace Chuỗi trước rồi mới điều hướng,
+   * không navigate thẳng khi đang ở Điểm.
+   */
+  openTaxConfiguration(): void {
+    if (!this.canConfigureTax() || this.taxConfigBusy()) {
+      return;
+    }
+    const merchantId =
+      this.storeContext.merchantId() ?? this.authorization.merchantId();
+    if (!merchantId) {
+      this.taxConfigError.set(
+        'Chưa xác định được Chuỗi Kinh Doanh của Điểm này. Tải lại trang rồi thử lại.',
+      );
+      return;
+    }
+    this.taxConfigBusy.set(true);
+    this.taxConfigError.set(null);
+    this.authorization
+      .activateWorkspace(merchantId)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.taxConfigBusy.set(false)),
+      )
+      .subscribe({
+        next: (snapshot) => {
+          if (!snapshot) {
+            this.taxConfigError.set(
+              'Chưa chuyển được sang ngữ cảnh Chuỗi Kinh Doanh. Thử lại sau ít phút.',
+            );
+            return;
+          }
+          void this.router.navigateByUrl('/dashboard/tax-profiles');
+        },
+        error: (error: unknown) =>
+          this.taxConfigError.set(
+            mapPosError(
+              error,
+              'Chưa chuyển được sang ngữ cảnh Chuỗi Kinh Doanh. Thử lại sau ít phút.',
+            ),
+          ),
+      });
   }
 
   private applyCart(cart: PosCartView | null): void {

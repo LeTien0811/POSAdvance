@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { signal } from '@angular/core';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,7 +8,7 @@ import { StoreContextService } from '../../../../core/services/merchants/store-c
 import { PosPage } from './pos.page';
 import { PosCatalogApi } from './pos-catalog.api';
 import { PosCatalogItem } from './pos-catalog.types';
-import { mapPosError } from './pos-error-mapper';
+import { mapPosError, taxBlockedCode } from './pos-error-mapper';
 import { PosProductCardComponent } from './components/pos-product-card.component';
 import { PosCartApi } from './pos-cart.api';
 import { PosCartView } from './pos-cart.types';
@@ -53,6 +54,10 @@ describe('Màn bán hàng mới 6B-1b (nối giỏ)', () => {
   const currentStoreId = signal<string | null>('store-1');
   const ready = signal(true);
   const canAtStore = vi.fn(() => true);
+  const permissionCodes = signal<ReadonlySet<string>>(new Set());
+  const merchantId = signal<string | null>('merchant-1');
+  const activateWorkspace = vi.fn(() => of({ merchantId: 'merchant-1' }));
+  const navigateByUrl = vi.fn(() => Promise.resolve(true));
   const api = {
     catalog: vi.fn(() =>
       of({ content: [ITEM], totalElements: 1, page: 0, size: 24 }),
@@ -87,6 +92,10 @@ describe('Màn bán hàng mới 6B-1b (nối giỏ)', () => {
     currentStoreId.set('store-1');
     ready.set(true);
     canAtStore.mockReset().mockReturnValue(true);
+    permissionCodes.set(new Set());
+    merchantId.set('merchant-1');
+    activateWorkspace.mockReset().mockReturnValue(of({ merchantId: 'merchant-1' }));
+    navigateByUrl.mockReset().mockReturnValue(Promise.resolve(true));
     api.catalog.mockClear();
     api.categories.mockClear();
     api.scan.mockClear();
@@ -103,12 +112,19 @@ describe('Màn bán hàng mới 6B-1b (nối giỏ)', () => {
         { provide: PosCartApi, useValue: cartApi },
         {
           provide: StoreContextService,
-          useValue: { contextType, currentStoreId },
+          useValue: { contextType, currentStoreId, merchantId },
         },
         {
           provide: AuthorizationFacade,
-          useValue: { ready, canAtStore },
+          useValue: {
+            ready,
+            canAtStore,
+            permissionCodes,
+            activateWorkspace,
+            merchantId: signal('merchant-1'),
+          },
         },
+        { provide: Router, useValue: { navigateByUrl } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(PosPage);
@@ -299,6 +315,80 @@ describe('Màn bán hàng mới 6B-1b (nối giỏ)', () => {
     await vi.waitFor(() => expect(cartApi.current).toHaveBeenCalled());
     // Lệnh thứ hai xếp sau điểm lỗi bị queueEpoch xả, không gọi add nữa.
     expect(cartApi.add).toHaveBeenCalledTimes(1);
+  });
+
+  it('thêm giỏ bị chặn PROFILE_MISSING: banner + liên hệ quản lý khi không có quyền thuế, xả lệnh xếp sau, không nạp lại giỏ', async () => {
+    await vi.waitFor(() => expect(page.items().length).toBe(1));
+    const currentCallsBefore = cartApi.current.mock.calls.length;
+    cartApi.add.mockReturnValueOnce(
+      throwError(() => ({ status: 409, error: { status: 'PROFILE_MISSING' } })),
+    );
+    page.onUnitSelect({ item: ITEM, unit: ITEM.units[0] });
+    page.onUnitSelect({ item: ITEM, unit: ITEM.units[1] });
+    await vi.waitFor(() => expect(page.taxBlocked()).not.toBeNull());
+    expect(page.taxBlocked()?.code).toBe('PROFILE_MISSING');
+    expect(page.taxBlocked()?.message).toContain('chưa cấu hình thuế');
+    expect(cartApi.add).toHaveBeenCalledTimes(1);
+    expect(cartApi.current.mock.calls.length).toBe(currentCallsBefore);
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Liên hệ quản lý/chủ Chuỗi Kinh Doanh để cấu hình thuế.');
+    expect(text).not.toContain('PROFILE_MISSING');
+    expect(
+      fixture.nativeElement.querySelector('.pos-tax-banner__action'),
+    ).toBeNull();
+  });
+
+  it('có TAX_PROFILE_VIEW + TAX_PROFILE_MANAGEMENT thì nút Cấu hình thuế kích hoạt workspace Chuỗi rồi mới navigate', async () => {
+    permissionCodes.set(
+      new Set(['TAX_PROFILE_VIEW', 'TAX_PROFILE_MANAGEMENT']),
+    );
+    cartApi.add.mockReturnValueOnce(
+      throwError(() => ({
+        status: 409,
+        error: { status: 'DIRECT_METHOD_NOT_YET_ENABLED' },
+      })),
+    );
+    page.onUnitSelect({ item: ITEM, unit: ITEM.units[0] });
+    await vi.waitFor(() => expect(page.taxBlocked()).not.toBeNull());
+    expect(page.taxBlocked()?.message).toContain('chưa mở bán tại POS');
+    fixture.detectChanges();
+    const button = fixture.nativeElement.querySelector(
+      '.pos-tax-banner__action',
+    ) as HTMLButtonElement;
+    expect(button).not.toBeNull();
+    expect(button.textContent).toContain('Cấu hình thuế');
+    button.click();
+    expect(activateWorkspace).toHaveBeenCalledWith('merchant-1');
+    await vi.waitFor(() =>
+      expect(navigateByUrl).toHaveBeenCalledWith('/dashboard/tax-profiles'),
+    );
+  });
+
+  it('thêm giỏ thành công sau khi bị chặn thuế thì banner tự ẩn', async () => {
+    cartApi.add.mockReturnValueOnce(
+      throwError(() => ({ status: 409, error: { status: 'PROFILE_MISSING' } })),
+    );
+    page.onUnitSelect({ item: ITEM, unit: ITEM.units[0] });
+    await vi.waitFor(() => expect(page.taxBlocked()).not.toBeNull());
+    page.onUnitSelect({ item: ITEM, unit: ITEM.units[0] });
+    await vi.waitFor(() => expect(page.taxBlocked()).toBeNull());
+  });
+
+  it('taxBlockedCode chỉ nhận hai mã thuế chặn bán', () => {
+    expect(
+      taxBlockedCode({ status: 409, error: { status: 'PROFILE_MISSING' } }),
+    ).toBe('PROFILE_MISSING');
+    expect(
+      taxBlockedCode({
+        status: 409,
+        error: { status: 'DIRECT_METHOD_NOT_YET_ENABLED' },
+      }),
+    ).toBe('DIRECT_METHOD_NOT_YET_ENABLED');
+    expect(
+      taxBlockedCode({ status: 409, error: { status: 'CART_EMPTY' } }),
+    ).toBeNull();
+    expect(mapPosError({ status: 409, error: { status: 'PROFILE_MISSING' } }, 'fallback')).toContain('chưa cấu hình thuế');
   });
 
   it('error mapper đọc mã từ err.error.status', () => {

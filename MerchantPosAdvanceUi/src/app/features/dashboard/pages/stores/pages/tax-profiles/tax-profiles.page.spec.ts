@@ -1,15 +1,231 @@
-import {TestBed} from '@angular/core/testing';
-import {signal} from '@angular/core';
-import {of,Subject,throwError} from 'rxjs';
-import {TaxProfilesPage} from './tax-profiles.page';
-import {TaxProfileService} from '../../../../../../core/services/merchants/tax-profile.service';
-import {AuthorizationFacade} from '../../../../../../core/authorization/authorization.facade';
-import {TaxProfileVersion} from '../../../../../../shared/interfaces/tax-profile.interface';
-describe('Tax configuration guarded UI',()=>{
-  let api:Record<string,ReturnType<typeof vi.fn>>;const allowed=signal(true);
-  beforeEach(()=>{allowed.set(true);api={history:vi.fn().mockReturnValue(of({content:[],totalElements:0})),timeline:vi.fn().mockReturnValue(of({entries:[],revision:0})),inherited:vi.fn().mockReturnValue(throwError(()=>new Error('422'))),save:vi.fn()};TestBed.configureTestingModule({imports:[TaxProfilesPage],providers:[{provide:TaxProfileService,useValue:api},{provide:AuthorizationFacade,useValue:{ready:signal(true),can:()=>allowed(),context:{currentStoreId:signal('store')}}}]});});
-  it('shows missing evidence and OFF; never presents an activation or NO_TAX action',()=>{const f=TestBed.createComponent(TaxProfilesPage);f.detectChanges();expect(f.nativeElement.textContent).toContain('Live Tax Checkout OFF');expect(f.nativeElement.textContent).toContain('Không dùng thuế 0');expect(f.nativeElement.querySelector('option[value=NO_TAX]')).toBeNull();});
-  it('does not query data without read permission',()=>{allowed.set(false);const f=TestBed.createComponent(TaxProfilesPage);f.detectChanges();expect(api['history']).not.toHaveBeenCalled();expect(api['inherited']).not.toHaveBeenCalled();});
-  it('separates household classification from enterprise pricing and waits for server',()=>{const result=new Subject<TaxProfileVersion>();api['save'].mockReturnValue(result);const f=TestBed.createComponent(TaxProfilesPage);f.detectChanges();const c=f.componentInstance;c.draft={...c.draft,taxpayerId:'payer',taxCode:'code',legalName:'Legal',taxpayerType:'HOUSEHOLD_BUSINESS',effectiveFrom:'2026-11-16T00:00:00Z',changeReason:'Review'};c.classification();expect(c.draft.calculationMethod).toBe('DIRECT_METHOD');expect(c.draft.directTaxBasis).toBe('TURNOVER');c.save();expect(c.notice()).toBeNull();expect(c.busy()).toBe(true);result.next({...c.draft,versionId:'v1',merchantId:'m',approvalStatus:'DRAFT',supersedesVersionId:null,createdAt:'now'});result.complete();expect(c.notice()).toContain('chưa kích hoạt');});
-  it('cannot revise an approved historical profile',()=>{const f=TestBed.createComponent(TaxProfilesPage);f.detectChanges();f.componentInstance.revise({versionId:'approved',approvalStatus:'APPROVED'} as TaxProfileVersion);expect(f.componentInstance.previous).toBeNull();expect(api['save']).not.toHaveBeenCalled();});
+import { TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
+import { Subject, of, throwError } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthorizationFacade } from '../../../../../../core/authorization/authorization.facade';
+import { TaxProfileService } from '../../../../../../core/services/merchants/tax-profile.service';
+import { TaxConfiguration } from '../../../../../../shared/interfaces/tax-profile.interface';
+import { TaxProfilesPage } from './tax-profiles.page';
+
+const SAVED: TaxConfiguration = {
+  calculationMethod: 'CREDIT_METHOD',
+  filingPeriod: 'QUARTERLY',
+  effectiveFrom: '2026-12-20T00:00:00Z',
+  posSellingEnabled: true,
+};
+
+describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
+  let api: Record<string, ReturnType<typeof vi.fn>>;
+  const canView = signal(true);
+  const canManage = signal(true);
+
+  beforeEach(() => {
+    canView.set(true);
+    canManage.set(true);
+    api = {
+      current: vi
+        .fn()
+        .mockReturnValue(of({ configured: false, configuration: null })),
+      history: vi.fn().mockReturnValue(of({ content: [], totalElements: 0 })),
+      saveConfiguration: vi.fn().mockReturnValue(of(SAVED)),
+    };
+    TestBed.configureTestingModule({
+      imports: [TaxProfilesPage],
+      providers: [
+        { provide: TaxProfileService, useValue: api },
+        {
+          provide: AuthorizationFacade,
+          useValue: {
+            ready: signal(true),
+            can: (code: string) =>
+              code === 'TAX_PROFILE_VIEW' ? canView() : canManage(),
+            context: {
+              merchantId: signal('merchant-1'),
+              currentStoreId: signal('store-1'),
+            },
+          },
+        },
+      ],
+    });
+  });
+
+  function create() {
+    const fixture = TestBed.createComponent(TaxProfilesPage);
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  function fillCore(page: TaxProfilesPage) {
+    page.form.calculationMethod = 'CREDIT_METHOD';
+    page.form.filingPeriod = 'QUARTERLY';
+    page.onFormEdit();
+  }
+
+  it('chưa cấu hình: phương pháp + kỳ kê khai đầu form, không ngôn ngữ duyệt/nháp, không thuế 0', () => {
+    const fixture = create();
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Chưa cấu hình thuế');
+    expect(text).toContain('Không dùng thuế 0');
+    expect(text).not.toContain('Live Tax Checkout OFF');
+    expect(text).not.toContain('draft');
+    expect(text).not.toContain('phê duyệt cấu hình');
+    expect(fixture.nativeElement.querySelector('option[value=NO_TAX]')).toBeNull();
+    const methodAt = text.indexOf('Phương pháp tính thuế GTGT');
+    const filingAt = text.indexOf('Kỳ kê khai');
+    const identityAt = text.indexOf('Thông tin người nộp thuế');
+    expect(methodAt).toBeGreaterThanOrEqual(0);
+    expect(filingAt).toBeGreaterThan(methodAt);
+    expect(identityAt).toBeGreaterThan(filingAt);
+  });
+
+  it('không có quyền xem thì không query dữ liệu thuế', () => {
+    canView.set(false);
+    const fixture = create();
+    expect(api['current']).not.toHaveBeenCalled();
+    expect(api['history']).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('chưa có quyền xem');
+  });
+
+  it('chỉ có quyền xem thì không thấy form lưu', () => {
+    canManage.set(false);
+    const fixture = create();
+    expect(fixture.nativeElement.querySelector('form')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('chỉ có quyền xem');
+  });
+
+  it('chọn trực tiếp hiện cảnh báo chưa mở bán POS ngay trên form', () => {
+    const fixture = create();
+    const page = fixture.componentInstance;
+    page.form.calculationMethod = 'DIRECT_METHOD';
+    page.onFormEdit();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain(
+      'Phương pháp trực tiếp chưa mở bán tại POS ở đợt này',
+    );
+  });
+
+  it('hộ kinh doanh bị ép trực tiếp + cơ sở doanh thu', () => {
+    const page = create().componentInstance;
+    page.form.taxpayerType = 'HOUSEHOLD_BUSINESS';
+    page.classification();
+    expect(page.form.calculationMethod).toBe('DIRECT_METHOD');
+    expect(page.form.directTaxBasis).toBe('TURNOVER');
+  });
+
+  it('áp dụng ngay gửi effectiveFrom null, không effectiveTo, bỏ trường định danh trống', () => {
+    const page = create().componentInstance;
+    fillCore(page);
+    page.save();
+    expect(api['saveConfiguration']).toHaveBeenCalledTimes(1);
+    const [body, key] = api['saveConfiguration'].mock.calls[0];
+    expect(body.calculationMethod).toBe('CREDIT_METHOD');
+    expect(body.filingPeriod).toBe('QUARTERLY');
+    expect(body.effectiveFrom).toBeNull();
+    expect(body).not.toHaveProperty('effectiveTo');
+    expect(body).not.toHaveProperty('taxCode');
+    expect(body).not.toHaveProperty('directTaxBasis');
+    expect(typeof key).toBe('string');
+    expect(page.notice()).toContain('Đã lưu cấu hình thuế');
+  });
+
+  it('áp dụng tương lai gửi effectiveFrom ISO; thời điểm quá khứ bị chặn tại form', () => {
+    const page = create().componentInstance;
+    fillCore(page);
+    page.applyMode = 'FUTURE';
+    page.futureAt = '2999-01-01T09:00';
+    page.onFormEdit();
+    page.save();
+    const body = api['saveConfiguration'].mock.calls[0][0];
+    expect(body.effectiveFrom).toBe(new Date('2999-01-01T09:00').toISOString());
+
+    fillCore(page);
+    page.applyMode = 'FUTURE';
+    page.futureAt = '2000-01-01T09:00';
+    page.onFormEdit();
+    page.save();
+    expect(api['saveConfiguration']).toHaveBeenCalledTimes(1);
+    expect(page.error()).toContain('phải ở tương lai');
+  });
+
+  it('exhaustMap bỏ qua bấm Lưu đúp khi request đang bay', () => {
+    const pending = new Subject<TaxConfiguration>();
+    api['saveConfiguration'].mockReturnValue(pending);
+    const page = create().componentInstance;
+    fillCore(page);
+    page.save();
+    page.save();
+    page.save();
+    expect(api['saveConfiguration']).toHaveBeenCalledTimes(1);
+    expect(page.busy()).toBe(true);
+    pending.next(SAVED);
+    pending.complete();
+    expect(page.busy()).toBe(false);
+  });
+
+  it('lỗi mạng/5xx giữ Idempotency-Key khi lưu lại nguyên trạng', () => {
+    api['saveConfiguration']
+      .mockReturnValueOnce(throwError(() => ({ status: 0, error: null })))
+      .mockReturnValueOnce(of(SAVED));
+    const page = create().componentInstance;
+    fillCore(page);
+    page.save();
+    expect(page.error()).toContain('Chưa chắc chắn');
+    page.save();
+    const firstKey = api['saveConfiguration'].mock.calls[0][1];
+    const secondKey = api['saveConfiguration'].mock.calls[1][1];
+    expect(secondKey).toBe(firstKey);
+  });
+
+  it('lỗi 4xx reset key và hiện câu tiếng Việt theo mã', () => {
+    api['saveConfiguration']
+      .mockReturnValueOnce(
+        throwError(() => ({
+          status: 422,
+          error: { status: 'TAX_CONFIGURATION_IDENTITY_REQUIRED' },
+        })),
+      )
+      .mockReturnValueOnce(of(SAVED));
+    const page = create().componentInstance;
+    fillCore(page);
+    page.save();
+    expect(page.error()).toContain('Thiếu mã số thuế');
+    expect(page.error()).not.toContain('TAX_CONFIGURATION_IDENTITY_REQUIRED');
+    page.save();
+    expect(api['saveConfiguration'].mock.calls[1][1]).not.toBe(
+      api['saveConfiguration'].mock.calls[0][1],
+    );
+  });
+
+  it('sửa form sau lỗi mạng reset key; lưu thành công cũng reset key', () => {
+    api['current'].mockReturnValue(
+      of({ configured: true, configuration: SAVED }),
+    );
+    api['saveConfiguration']
+      .mockReturnValueOnce(throwError(() => ({ status: 503, error: {} })))
+      .mockReturnValue(of(SAVED));
+    const page = create().componentInstance;
+    fillCore(page);
+    page.save();
+    const firstKey = api['saveConfiguration'].mock.calls[0][1];
+    page.form.taxCode = '0312345678';
+    page.onFormEdit();
+    page.save();
+    const secondKey = api['saveConfiguration'].mock.calls[1][1];
+    expect(secondKey).not.toBe(firstKey);
+    page.save();
+    expect(api['saveConfiguration'].mock.calls[2][1]).not.toBe(secondKey);
+  });
+
+  it('đã có cấu hình thì điền sẵn phương pháp + kỳ kê khai và hiện trạng thái POS', () => {
+    api['current'].mockReturnValue(
+      of({ configured: true, configuration: SAVED }),
+    );
+    const fixture = create();
+    const page = fixture.componentInstance;
+    expect(page.form.calculationMethod).toBe('CREDIT_METHOD');
+    expect(page.form.filingPeriod).toBe('QUARTERLY');
+    expect(fixture.nativeElement.textContent).toContain(
+      'POS bán được theo cấu hình này',
+    );
+  });
 });

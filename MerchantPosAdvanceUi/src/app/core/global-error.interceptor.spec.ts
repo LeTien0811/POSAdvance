@@ -41,6 +41,26 @@ describe('Chuẩn hóa chữ lỗi hiển thị (toast)', () => {
     }
   });
 
+  it('mã thuế ra câu tiếng Việt rõ ràng, không mã thô (TAX-UNLOCK-1)', () => {
+    const cases: [string, string][] = [
+      ['PROFILE_MISSING', 'chưa cấu hình thuế'],
+      ['DIRECT_METHOD_NOT_YET_ENABLED', 'chưa mở bán tại POS'],
+      ['TAX_FUTURE_SCHEDULE_CONFLICT', 'chờ áp dụng trong tương lai'],
+      ['TAX_EFFECTIVE_FROM_IN_PAST', 'phải ở tương lai'],
+      ['TAX_DIRECT_BASIS_REQUIRED', 'chọn cơ sở tính thuế'],
+      ['TAX_CONFIGURATION_IDENTITY_REQUIRED', 'Thiếu mã số thuế'],
+    ];
+    for (const [code, expected] of cases) {
+      const message = userErrorMessage({
+        status: 409,
+        error: { status: code, message: code },
+      });
+      expect(message.detail).toContain(expected);
+      expect(message.detail).not.toContain(code);
+      expect(message.summary).not.toContain(code);
+    }
+  });
+
   it('interceptor bắn đúng một toast chữ rõ ràng cho lỗi quét', () => {
     const add = vi.fn();
     TestBed.configureTestingModule({

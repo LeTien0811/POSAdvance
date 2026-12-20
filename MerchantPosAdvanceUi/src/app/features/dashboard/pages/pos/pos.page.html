@@ -26,6 +26,27 @@
       </div>
     </header>
 
+    @if (taxBlocked(); as blocked) {
+      <div class="pos-alert pos-alert--warn pos-tax-banner" role="alert">
+        <p>{{ blocked.message }}</p>
+        @if (canConfigureTax()) {
+          <button
+            type="button"
+            class="pos-tax-banner__action"
+            [disabled]="taxConfigBusy()"
+            (click)="openTaxConfiguration()"
+          >
+            {{ taxConfigBusy() ? 'Đang chuyển…' : 'Cấu hình thuế' }}
+          </button>
+        } @else {
+          <p>Liên hệ quản lý/chủ Chuỗi Kinh Doanh để cấu hình thuế.</p>
+        }
+        @if (taxConfigError()) {
+          <p role="alert">{{ taxConfigError() }}</p>
+        }
+      </div>
+    }
+
     @if (scanResult(); as result) {
       @for (key of [spotlightKey()]; track key) {
       <section class="pos-spotlight" aria-label="Kết quả quét mã">

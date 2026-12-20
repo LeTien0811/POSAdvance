@@ -16,8 +16,23 @@ const SELLABLE_REASON_MESSAGES: Readonly<Record<string, string>> = {
   PRODUCT_NOT_SELLABLE: 'Sản phẩm chưa đủ điều kiện bán tại quầy.',
 };
 
+/**
+ * Lỗi thuế chặn thêm giỏ (TAX-UNLOCK-1): POS hiện banner kèm nút
+ * Cấu hình thuế theo quyền, thay vì chỉ toast rồi thôi.
+ */
+export const TAX_BLOCKED_CODES: ReadonlySet<string> = new Set([
+  'PROFILE_MISSING',
+  'DIRECT_METHOD_NOT_YET_ENABLED',
+]);
+
 export function posErrorCode(error: unknown): string | null {
   return errorCodeOf(error);
+}
+
+/** Mã lỗi thuế chặn bán, null nếu lỗi không thuộc nhóm thuế. */
+export function taxBlockedCode(error: unknown): string | null {
+  const code = posErrorCode(error);
+  return code && TAX_BLOCKED_CODES.has(code) ? code : null;
 }
 
 export function mapPosError(error: unknown, fallback: string): string {

@@ -159,7 +159,8 @@ public class TaxProfileDecisionService {
         return List.copyOf(after);
     }
     private static void validate(TaxDecisionRequest r,UUID key) {
-        if (r==null || key==null || r.action()==null || r.profileVersionId()==null || r.profileVersionId().isBlank() ||
+        // TAX-UNLOCK-1: CONFIGURE chỉ do TaxConfigurationService tạo, không qua đường quyết định cũ.
+        if (r==null || key==null || r.action()==null || r.action()==TaxDecisionAction.CONFIGURE || r.profileVersionId()==null || r.profileVersionId().isBlank() ||
                 r.reason()==null || r.reason().isBlank() || r.reason().length()>1000 || r.evidence()==null || r.evidence().isBlank() ||
                 r.evidence().length()>4000 || r.correlationId()==null || r.expectedGuardRevision()==null || r.expectedGuardRevision()<0 ||
                 (r.effectiveFrom()!=null && r.effectiveFrom().getNano()%1000!=0) || (r.effectiveTo()!=null && r.effectiveTo().getNano()%1000!=0) ||
@@ -173,7 +174,7 @@ public class TaxProfileDecisionService {
         return stored.event();
     }
     public static String permission(TaxDecisionAction action) {
-        return switch(action) {case REVOKE->TaxPermissions.TAX_REVOKE;case SUBMIT->TaxPermissions.TAX_PROFILE_CHANGE_REQUEST;default->TaxPermissions.TAX_PROFILE_APPROVAL;};
+        return switch(action) {case REVOKE->TaxPermissions.TAX_REVOKE;case SUBMIT->TaxPermissions.TAX_PROFILE_CHANGE_REQUEST;case CONFIGURE->TaxPermissions.TAX_PROFILE_MANAGEMENT;default->TaxPermissions.TAX_PROFILE_APPROVAL;};
     }
     public static String sqlState(Throwable failure) {
         var seen=Collections.newSetFromMap(new IdentityHashMap<Throwable,Boolean>());

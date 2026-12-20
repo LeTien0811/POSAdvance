@@ -1,0 +1,57 @@
+.tax-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tax-form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  border: 1px solid #dfe5e0;
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.tax-form legend {
+  font-weight: 600;
+  padding: 0 6px;
+}
+
+.tax-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tax-form fieldset label {
+  flex-direction: row;
+  align-items: center;
+}
+
+.tax-card {
+  border: 1px solid #dfe5e0;
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.tax-alert {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+
+.tax-alert--warn {
+  background: #fff4e0;
+  color: #6b4a00;
+}
+
+.tax-alert--error {
+  background: #fdecea;
+  color: #7a1a14;
+}
+
+.tax-alert--ok {
+  background: #e6f4ea;
+  color: #14532d;
+}

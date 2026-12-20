@@ -231,6 +231,76 @@ class CartCalculationServiceTest {
         assertTrue(calculation.sellableQuantity().compareTo(new BigDecimal("5")) < 0);
     }
 
+    @Test
+    void sufficientStockSumsBaseQuantityAcrossUnitsOfSameProduct() {
+        // 6B-1A-FIX2: ton 30 Lon, gio 1 Thung (24) + 7 Lon = 31 vuot
+        // quy base dung chung du tung dong rieng khong vuot; ca hai
+        // dong deu canh bao. Dung 24 + 6 = 30 thi du.
+        when(inventory.availabilityByUnit(eq(MERCHANT), eq(STORE), any()))
+                .thenAnswer(invocation -> ((List<InventoryHoldApi.UnitKey>)
+                        invocation.getArgument(2)).stream()
+                        .map(key -> new InventoryHoldApi.UnitAvailability(
+                                key.productId(), key.unitCode(), "LON",
+                                "THUNG".equals(key.unitCode())
+                                        ? new BigDecimal("24") : BigDecimal.ONE,
+                                new BigDecimal("30"), BigDecimal.ZERO,
+                                new BigDecimal("30"),
+                                "THUNG".equals(key.unitCode())
+                                        ? new BigDecimal("1.25")
+                                        : new BigDecimal("30")))
+                        .toList());
+        when(pricing.resolveEffectivePrices(eq(MERCHANT), eq(STORE), anyCollection(), any()))
+                .thenReturn(Map.of(
+                        key("LON"), price("LON", "10000"),
+                        key("THUNG"), price("THUNG", "220000")));
+        UUID thungLine = UUID.randomUUID();
+        UUID lonLine = UUID.randomUUID();
+
+        var over = service.calculate(MERCHANT, STORE, List.of(
+                new CartCalculationService.Input(thungLine, PRODUCT, "THUNG", BigDecimal.ONE),
+                new CartCalculationService.Input(lonLine, PRODUCT, "LON", new BigDecimal("7"))));
+        assertFalse(over.lines().get(thungLine).sufficientStock());
+        assertFalse(over.lines().get(lonLine).sufficientStock());
+
+        var exact = service.calculate(MERCHANT, STORE, List.of(
+                new CartCalculationService.Input(thungLine, PRODUCT, "THUNG", BigDecimal.ONE),
+                new CartCalculationService.Input(lonLine, PRODUCT, "LON", new BigDecimal("6"))));
+        assertTrue(exact.lines().get(thungLine).sufficientStock());
+        assertTrue(exact.lines().get(lonLine).sufficientStock());
+    }
+
+    @Test
+    void serviceKeepsNullSellableQuantityAndNoFalseStockWarning() {
+        // 6B-1A-FIX2: SERVICE/khong theo doi ton giu sellableQuantity
+        // null va khong canh bao thieu ton gia.
+        UUID line = UUID.randomUUID();
+        when(productUom.findSummariesByIds(eq(MERCHANT), anyCollection()))
+                .thenReturn(Map.of(PRODUCT,
+                        new ProductCatalogQueryApi.ProductSummaryView(
+                                PRODUCT, MERCHANT, "Dich vu", null, null,
+                                "SKU-SVC", null, "LON", "VAT_10", "SERVICE",
+                                "ACTIVE", false, null, "category-1",
+                                new CategorySummaryView("category-1", "DM01",
+                                        "Dich vu", "ACTIVE", false, 1, null),
+                                null, null, 1L)));
+        when(inventory.availabilityByUnit(eq(MERCHANT), eq(STORE), any()))
+                .thenAnswer(invocation -> ((List<InventoryHoldApi.UnitKey>)
+                        invocation.getArgument(2)).stream()
+                        .map(key -> new InventoryHoldApi.UnitAvailability(
+                                key.productId(), key.unitCode(), "LON",
+                                BigDecimal.ONE, null, null, null, null))
+                        .toList());
+        when(pricing.resolveEffectivePrices(eq(MERCHANT), eq(STORE), anyCollection(), any()))
+                .thenReturn(Map.of(key("LON"), price("LON", "50000")));
+
+        var result = service.calculate(MERCHANT, STORE, List.of(
+                new CartCalculationService.Input(line, PRODUCT, "LON",
+                        new BigDecimal("999"))));
+
+        assertNull(result.lines().get(line).sellableQuantity());
+        assertTrue(result.lines().get(line).sufficientStock());
+    }
+
     private static PricingQueryApi.ProductUnitKey key(String unit) {
         return new PricingQueryApi.ProductUnitKey(PRODUCT, unit);
     }

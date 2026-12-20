@@ -256,6 +256,28 @@ class CartCalculationService {
             }
         }
 
+        // Ton cong don theo quy base dung chung cua san pham
+        // (6B-1A-FIX2): 1 Thung + 7 Lon phai so tong 31 Lon voi
+        // availableBase, khong so rieng tung dong. SERVICE/khong
+        // theo doi ton: sellableQuantity/availableBase null, khong
+        // canh bao gia.
+        Map<String, BigDecimal> totalBaseByProduct = new LinkedHashMap<>();
+        Map<String, BigDecimal> availableBaseByProduct = new LinkedHashMap<>();
+        for (Input input : normalized) {
+            ProductUomView unit = units.get(
+                    new ProductUomKey(input.productId(), input.unitCode()));
+            if (unit != null) {
+                totalBaseByProduct.merge(input.productId(),
+                        input.quantity().multiply(unit.conversionFactor()),
+                        BigDecimal::add);
+            }
+            var stock = availability.get(input.lineId());
+            if (stock != null && stock.availableBase() != null) {
+                availableBaseByProduct.putIfAbsent(
+                        input.productId(), stock.availableBase());
+            }
+        }
+
         Map<UUID, LineCalculation> result = new LinkedHashMap<>();
         BigDecimal subtotalTotal = BigDecimal.ZERO;
         BigDecimal discountTotal = BigDecimal.ZERO;
@@ -279,8 +301,11 @@ class CartCalculationService {
                     .trim().toUpperCase(Locale.ROOT));
             var stock = availability.get(input.lineId());
             BigDecimal sellable = stock == null ? null : stock.sellableQuantity();
-            boolean sufficient = sellable == null
-                    || sellable.compareTo(input.quantity()) >= 0;
+            BigDecimal availableBase = availableBaseByProduct.get(input.productId());
+            BigDecimal totalBase = totalBaseByProduct.get(input.productId());
+            boolean sufficient = sellable == null || availableBase == null
+                    || totalBase == null
+                    || totalBase.compareTo(availableBase) <= 0;
             BigDecimal baseQuantity = input.quantity()
                     .multiply(unit.conversionFactor())
                     .setScale(QTY_SCALE, RoundingMode.HALF_UP);

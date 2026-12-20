@@ -24,6 +24,7 @@ import com.posadvance.platform.product.api.enums.PriceSource;
 import com.posadvance.platform.product.internal.uom.UnitOfMeasureStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -350,5 +351,69 @@ class ProductCatalogQueryApiImplTest {
 
         stubQueryForList(sql -> List.of());
         assertFalse(service.countProductDependencies("missing").exists());
+    }
+
+    @Test
+    void scanDuplicateBarcodeSameProductDifferentUnitIsAmbiguous() {
+        // 6B-1A-FIX2: barcode Lon/Thung cung o product_unit_conversions;
+        // hai dong ACTIVE cung ma, cung san pham khac don vi van 409,
+        // khong lay dai dong dau, khong fallback SKU.
+        Map<String, Object> lon = productRow("p1");
+        lon.put("scanned_uom_code", "LON");
+        Map<String, Object> thung = productRow("p1");
+        thung.put("scanned_uom_code", "THUNG");
+        stubQueryForList(sql -> List.of(lon, thung));
+
+        var ex = assertThrows(BusinessException.class,
+                () -> service.findPosSellableByScanCode("m1", "s1", "8930001"));
+        assertEquals("PRODUCT_SCAN_CODE_AMBIGUOUS", ex.getErrorCode());
+        verify(jdbc, times(1)).queryForList(anyString(), any(Object[].class));
+    }
+
+    @Test
+    void activeUnitsByProductIdsIsOneBatchQueryScopedToMerchant() {
+        // 6B-1A-FIX2: mot query quy doi ACTIVE cho ca lo san pham
+        // trong gio, khoa theo productId, dung Chuoi o tham so dau.
+        stubQueryForList(sql -> List.of(
+                unitRow("p1", "LON", "Lon", "1", true),
+                unitRow("p1", "THUNG", "Thung", "24", false),
+                unitRow("p2", "CAI", "Cai", "1", true)));
+
+        var result = service.findActiveUnitsByProductIds(
+                "m1", List.of("p1", "p2", "p1"));
+
+        verify(jdbc, times(1)).queryForList(anyString(), any(Object[].class));
+        assertEquals(2, result.get("p1").size());
+        assertEquals("LON", result.get("p1").get(0).uomCode());
+        assertEquals("Lon", result.get("p1").get(0).displayName());
+        assertEquals(0, result.get("p1").get(1).conversionFactor()
+                .compareTo(new BigDecimal("24")));
+        assertEquals(1, result.get("p2").size());
+
+        var sql = ArgumentCaptor.forClass(String.class);
+        var params = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).queryForList(sql.capture(), params.capture());
+        assertTrue(sql.getValue().contains("c.status = 'ACTIVE'"));
+        assertEquals("m1", params.getValue()[0]);
+    }
+
+    @Test
+    void activeUnitsEmptyInputDoesNotQuery() {
+        assertTrue(service.findActiveUnitsByProductIds("m1", List.of()).isEmpty());
+        verify(jdbc, never()).queryForList(anyString(), any(Object[].class));
+    }
+
+    private Map<String, Object> unitRow(
+            String productId, String unit, String displayName,
+            String factor, boolean base) {
+        Map<String, Object> row = new HashMap<>();
+        row.put("product_id", productId);
+        row.put("selling_unit_code", unit);
+        row.put("display_name", displayName);
+        row.put("conversion_factor", new BigDecimal(factor));
+        row.put("is_base", base);
+        row.put("status", "ACTIVE");
+        row.put("version", 1L);
+        return row;
     }
 }

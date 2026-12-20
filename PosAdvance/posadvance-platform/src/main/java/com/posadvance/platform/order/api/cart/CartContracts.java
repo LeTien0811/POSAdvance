@@ -94,10 +94,16 @@ public final class CartContracts {
         if(frozenExpiresAt==null||now==null) return null;
         return Math.max(0L,java.time.Duration.between(now,frozenExpiresAt).getSeconds());
     }
+    /** Don vi ban ACTIVE cua san pham trong gio (6B-1A-FIX2): FE dung
+     * dropdown doi don vi sau F5 ke ca khi san pham khong nam tren
+     * trang catalog hien tai. */
+    public record AvailableUnit(String unitCode,String displayName,BigDecimal conversionFactor) {}
     public record Line(UUID id,String productId,BigDecimal quantity,String status,long version,long quantityRevision,
                        String snapshotId,String evaluationId,PriceQuoteResponse quote,UUID configurationId,
                        String unitCode,BigDecimal conversionRate,String baseUnitCode,BigDecimal baseQuantity,
-                       LineCalculation calculation) {
+                       LineCalculation calculation,List<AvailableUnit> availableUnits) {
+        public Line { availableUnits=availableUnits==null?List.of():List.copyOf(availableUnits); }
+        public Line(UUID id,String productId,BigDecimal quantity,String status,long version,long quantityRevision,String snapshotId,String evaluationId,PriceQuoteResponse quote,UUID configurationId,String unitCode,BigDecimal conversionRate,String baseUnitCode,BigDecimal baseQuantity,LineCalculation calculation){this(id,productId,quantity,status,version,quantityRevision,snapshotId,evaluationId,quote,configurationId,unitCode,conversionRate,baseUnitCode,baseQuantity,calculation,List.of());}
         public Line(UUID id,String productId,BigDecimal quantity,String status,long version,long quantityRevision,String snapshotId,String evaluationId,PriceQuoteResponse quote){this(id,productId,quantity,status,version,quantityRevision,snapshotId,evaluationId,quote,null,null,null,null,null,null);}
         public Line(UUID id,String productId,BigDecimal quantity,String status,long version,long quantityRevision,String snapshotId,String evaluationId,PriceQuoteResponse quote,UUID configurationId){this(id,productId,quantity,status,version,quantityRevision,snapshotId,evaluationId,quote,configurationId,null,null,null,null,null);}
     }

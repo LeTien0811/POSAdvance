@@ -130,6 +130,27 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
             String merchantId, Collection<String> productIds) {
         return uomQuery.findSummariesByIds(merchantId, productIds);
     }
+    @Override
+    public Map<String, List<ProductUomLine>> findActiveUnitsByProductIds(
+            String merchantId, Collection<String> productIds) {
+        // Mot query quy doi ACTIVE cho ca lo san pham trong gio
+        // (6B-1A-FIX2): FE dung dropdown doi don vi sau F5 ke ca khi
+        // san pham khong nam tren trang catalog, khong N+1.
+        if (productIds == null || productIds.isEmpty()) {
+            return Map.of();
+        }
+        List<String> ids = productIds.stream()
+                .filter(id -> id != null && !id.isBlank())
+                .map(String::trim).distinct().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        String merchant = uomQuery.requireMerchantId(merchantId);
+        Map<String, List<ProductUomLine>> byProduct = new HashMap<>();
+        uomLinesFor(merchant, ids, byProduct);
+        return byProduct;
+    }
+
     public Optional<PosSellableView> findPosSellableByScanCode(
             String merchantId, String storeId, String scanCode) {
         if (scanCode == null || scanCode.isBlank()) {
@@ -193,10 +214,10 @@ public class ProductCatalogQueryApiImpl implements ProductCatalogQueryApi {
         if (rows.isEmpty()) {
             return Optional.empty();
         }
-        if (rows.size() > 1
-                && !uomQuery.str(rows.get(0), "product_id").equals(uomQuery.str(rows.get(1), "product_id"))) {
-            // Du lieu ban trung barcode/SKU (unique bi bo qua o V5_143):
-            // fail-closed, khong doan san pham ban tai POS.
+        if (rows.size() > 1) {
+            // Du lieu ban trung barcode/SKU (unique bi bo qua o V5_143),
+            // ke ca cung san pham khac don vi: fail-closed 409, khong
+            // lay dai dong dau, khong fallback SKU/don vi co so.
             throw new BusinessException("PRODUCT_SCAN_CODE_AMBIGUOUS", HttpStatus.CONFLICT);
         }
         Map<String, Object> row = rows.get(0);

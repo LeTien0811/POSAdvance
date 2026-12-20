@@ -226,6 +226,19 @@ public interface ProductCatalogQueryApi {
             String merchantId, String storeId, String scanCode);
 
     /**
+     * Don vi ban ACTIVE theo lo san pham cua dung Chuoi (6B-1A-FIX2,
+     * cho dropdown doi don vi cua dong gio sau F5): mot query cho ca
+     * danh sach, khoa theo productId, san pham ngoai Chuoi/khong co
+     * don vi ACTIVE thi vang mat khoi Map. Input rong tra Map.of().
+     * Caller da xac minh WorkingContext/tenant.
+     */
+    default Map<String, List<ProductUomLine>> findActiveUnitsByProductIds(
+            String merchantId, Collection<String> productIds) {
+        throw new UnsupportedOperationException(
+                "findActiveUnitsByProductIds chua duoc cai dat");
+    }
+
+    /**
      * Catalog bán được tại Điểm: lọc Merchant/ACTIVE/store setting
      * (selling_enabled + pos_visible) TRƯỚC phân trang trong SQL,
      * batch-fetch quy đổi/Category/UOM/VAT/giá theo trang. Tổng số

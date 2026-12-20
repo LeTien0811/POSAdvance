@@ -68,6 +68,45 @@ class CartService implements CartApi {
         this.vatClassifications = vatClassifications;
     }
 
+    // 6B-1A-FIX2: setter injection de khong vo fixture dung tay cu;
+    // production Spring nap bean ProductCatalogQueryApi that.
+    private com.posadvance.platform.product.api.ProductCatalogQueryApi catalog;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void catalogContracts(
+            com.posadvance.platform.product.api.ProductCatalogQueryApi catalog) {
+        this.catalog = catalog;
+    }
+
+    /**
+     * Don vi ACTIVE theo lo cho toan bo san pham trong gio, mot lenh
+     * goi duy nhat (khong N+1), de FE dung dropdown doi don vi sau
+     * F5 ke ca khi san pham khong nam tren trang catalog. Thieu bean
+     * (fixture cu) hoac loi doc catalog thi tra rong: doc gio khong
+     * khoa duong xoa dong/huy gio.
+     */
+    private Map<String, List<AvailableUnit>> availableUnitsByProduct(
+            String merchantId, List<OrderCartLine> cartLines) {
+        if (catalog == null || cartLines.isEmpty()) {
+            return Map.of();
+        }
+        List<String> productIds = cartLines.stream()
+                .map(OrderCartLine::getProductId).distinct().toList();
+        try {
+            Map<String, List<AvailableUnit>> result = new HashMap<>();
+            catalog.findActiveUnitsByProductIds(merchantId, productIds)
+                    .forEach((productId, units) -> result.put(productId,
+                            units.stream().map(u -> new AvailableUnit(
+                                    u.uomCode(),
+                                    u.displayName() == null || u.displayName().isBlank()
+                                            ? u.uomCode() : u.displayName(),
+                                    u.conversionFactor())).toList()));
+            return result;
+        } catch (BusinessException ex) {
+            return Map.of();
+        }
+    }
+
     private com.posadvance.platform.price.api.PromotionClaimApi claims() {
         var provider = claimsProvider == null ? null : claimsProvider.getIfUnique();
         if (provider == null)
@@ -931,13 +970,16 @@ class CartService implements CartApi {
                 }
             }
         }
+        Map<String, List<AvailableUnit>> availableUnits =
+                availableUnitsByProduct(c.getMerchantId(), all);
         List<Line> result = new ArrayList<>();
         for (var l : all) {
             result.add(new Line(l.getId(), l.getProductId(), l.getQuantity(), l.getStatus(),
                     l.getVersion() == null ? 0 : l.getVersion(), l.getQuantityRevision(),
                     l.getSnapshotId(), l.getEvaluationId(), null, l.getConfigurationId(),
                     l.getUnitCode(), l.getConversionRate(), l.getBaseUnitCode(),
-                    l.getBaseQuantity(), calculations.get(l.getId())));
+                    l.getBaseQuantity(), calculations.get(l.getId()),
+                    availableUnits.getOrDefault(l.getProductId(), List.of())));
         }
         return new View(c.getId(), c.getMerchantId(), c.getStoreId(), c.getMembershipId(),
                 c.getMembershipDomain(), c.getCreatorId(), c.getCustomerId(), c.getStatus(),

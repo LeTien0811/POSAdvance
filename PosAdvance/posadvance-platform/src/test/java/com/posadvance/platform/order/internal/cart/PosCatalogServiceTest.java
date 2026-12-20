@@ -157,6 +157,21 @@ class PosCatalogServiceTest {
     }
 
     @Test
+    void scanAmbiguousCodePropagatesConflictWithoutFallback() {
+        // 6B-1A-FIX2: trung barcode ke ca cung san pham khac don vi
+        // la 409 PRODUCT_SCAN_CODE_AMBIGUOUS tu Product, POS khong
+        // tu chon don vi co so hay nuot loi thanh not-found.
+        when(catalog.findPosSellableByScanCode(MERCHANT, STORE, "8930001"))
+                .thenThrow(new BusinessException(
+                        "PRODUCT_SCAN_CODE_AMBIGUOUS",
+                        org.springframework.http.HttpStatus.CONFLICT));
+
+        var ex = assertThrows(BusinessException.class,
+                () -> service.scan(STORE, "8930001"));
+        assertEquals("PRODUCT_SCAN_CODE_AMBIGUOUS", ex.getErrorCode());
+    }
+
+    @Test
     void catalogShowsOutOfStockInsteadOfFailingWholePage() {
         // 6B-1A-FIX1: availability tra ton 0 cho san pham chua co
         // dong ton; catalog hien OUT_OF_STOCK, trang van tai du.

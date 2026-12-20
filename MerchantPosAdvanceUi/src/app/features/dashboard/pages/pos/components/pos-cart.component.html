@@ -1,0 +1,173 @@
+<h2>Giỏ hàng</h2>
+
+@if (notice()) {
+  <p class="pos-cart__notice" role="alert">{{ notice() }}</p>
+}
+
+@if (loading()) {
+  <p class="pos-cart__empty">Đang tải giỏ hàng…</p>
+} @else if (!cart() || lines().length === 0) {
+  <p class="pos-cart__empty">
+    Giỏ đang trống. Bấm vào đơn vị muốn bán trên thẻ sản phẩm, hoặc quét
+    mã vạch để thêm hàng.
+  </p>
+} @else {
+  @if (frozen()) {
+    <p class="pos-cart__frozen" role="alert">
+      Giỏ đang chốt, còn {{ frozenCountdownLabel() }}. Hủy chốt ở bước
+      thanh toán mới sửa được giỏ.
+    </p>
+  }
+
+  <ul class="pos-cart__lines">
+    @for (line of lines(); track line.id) {
+      <li class="pos-cart__line">
+        <div class="pos-cart__line-head">
+          <strong>{{ lineName(line) }}</strong>
+          @if (line.calculation?.sku) {
+            <span class="pos-cart__sku">{{ line.calculation?.sku }}</span>
+          }
+          <button
+            type="button"
+            class="pos-cart__remove"
+            aria-label="Xóa dòng khỏi giỏ"
+            [disabled]="frozen() || busy()"
+            (click)="removeLine.emit(line)"
+          >
+            ×
+          </button>
+        </div>
+
+        <div class="pos-cart__line-controls">
+          <label>
+            Đơn vị
+            <select
+              [value]="line.unitCode"
+              [disabled]="frozen() || busy() || line.availableUnits.length === 0"
+              (change)="onUnitChange(line, $any($event.target).value)"
+            >
+              @for (option of line.availableUnits; track option.unitCode) {
+                <option
+                  [value]="option.unitCode"
+                  [disabled]="unitUsedByOtherLine(line, option.unitCode)"
+                >
+                  {{ option.displayName || option.unitCode }}
+                  @if (unitUsedByOtherLine(line, option.unitCode)) {
+                    (đã có dòng riêng)
+                  }
+                </option>
+              }
+              @if (line.availableUnits.length === 0) {
+                <option [value]="line.unitCode">{{ lineUnitLabel(line) }}</option>
+              }
+            </select>
+          </label>
+
+          <label>
+            Số lượng
+            <span class="pos-cart__quantity">
+              <button
+                type="button"
+                aria-label="Giảm số lượng"
+                [disabled]="frozen() || busy()"
+                (click)="onStepQuantity(line, -1)"
+              >
+                −
+              </button>
+              <input
+                type="text"
+                inputmode="decimal"
+                autocomplete="off"
+                [value]="line.quantity"
+                [disabled]="frozen() || busy()"
+                (input)="onQuantityInput()"
+                (keydown.enter)="onQuantityCommit(line, $any($event.target))"
+                (blur)="onQuantityCommit(line, $any($event.target))"
+              />
+              <button
+                type="button"
+                aria-label="Tăng số lượng"
+                [disabled]="frozen() || busy()"
+                (click)="onStepQuantity(line, 1)"
+              >
+                +
+              </button>
+            </span>
+          </label>
+        </div>
+
+        @if (quantityErrors()[line.id]) {
+          <p class="pos-cart__error" role="alert">
+            {{ quantityErrors()[line.id] }}
+          </p>
+        }
+
+        @if (line.calculation; as calc) {
+          <div class="pos-cart__line-meta">
+            <span>
+              {{ priceLabel(calc.unitPriceAfterDiscount) }} /
+              {{ lineUnitLabel(line) }}
+            </span>
+            <strong>{{ priceLabel(calc.linePayable) }}</strong>
+          </div>
+          @if (calc.promotionName) {
+            <p class="pos-cart__promo">
+              {{ calc.promotionName }}: giảm
+              {{ priceLabel(calc.lineDiscountTotal) }}
+              @if (calc.cappedByLegalLimit) {
+                (đã chạm trần giảm 50%)
+              }
+            </p>
+          }
+          @if (!calc.sufficientStock) {
+            <p class="pos-cart__warn" role="alert">
+              Tồn không đủ cho tổng số lượng trong giỏ (còn bán được
+              {{ quantityLabel(calc.sellableQuantity) }}
+              {{ lineUnitLabel(line) }}). Chốt giỏ sẽ bị chặn nếu chưa
+              giảm số lượng.
+            </p>
+          }
+        } @else {
+          <p class="pos-cart__warn" role="alert">
+            Dòng này chưa tính được giá. Kiểm tra lại cấu hình giá rồi tải
+            lại giỏ.
+          </p>
+        }
+      </li>
+    }
+  </ul>
+
+  @if (totals(); as totals) {
+    <dl class="pos-cart__totals">
+      <div>
+        <dt>Tạm tính</dt>
+        <dd>{{ priceLabel(totals.subtotal) }}</dd>
+      </div>
+      @if (totals.promotionDiscountTotal > 0) {
+        <div>
+          <dt>Khuyến mãi</dt>
+          <dd>−{{ priceLabel(totals.promotionDiscountTotal) }}</dd>
+        </div>
+      }
+      <div>
+        <dt>VAT</dt>
+        <dd>{{ priceLabel(totals.vatTotal) }}</dd>
+      </div>
+      <div class="pos-cart__payable">
+        <dt>Tổng thanh toán</dt>
+        <dd>{{ priceLabel(totals.payableTotal) }}</dd>
+      </div>
+    </dl>
+  }
+
+  @if (!frozen()) {
+    <button
+      type="button"
+      class="pos-cart__cancel"
+      [disabled]="busy()"
+      (click)="cancelCart.emit()"
+    >
+      Hủy giỏ
+    </button>
+  }
+}

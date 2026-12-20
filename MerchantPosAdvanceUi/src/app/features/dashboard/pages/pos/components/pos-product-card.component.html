@@ -37,21 +37,34 @@
 @if (expanded()) {
   <ul class="pos-card__units">
     @for (option of item().units; track option.unitCode) {
-      <li
-        class="pos-card__unit"
-        [class.pos-card__unit--highlight]="
-          option.unitCode === highlightedUnitCode()
-        "
-      >
-        <span class="pos-card__unit-name">
-          {{ unitLabel(option) }}
-          @if (!option.baseUnit) {
-            <small>×{{ option.conversionFactor }}</small>
-          }
-        </span>
-        <span class="pos-card__unit-price">{{ priceLabel(option) }}</span>
-        <span class="pos-card__unit-stock">{{ stockLabel(option) }}</span>
+      <li>
+        <button
+          type="button"
+          class="pos-card__unit"
+          [class.pos-card__unit--highlight]="
+            option.unitCode === highlightedUnitCode()
+          "
+          [disabled]="unitDisabled(option)"
+          [title]="
+            option.priceConfigured
+              ? 'Bấm để thêm ' + unitLabel(option) + ' vào giỏ'
+              : 'Đơn vị này chưa cấu hình giá'
+          "
+          (click)="onUnitSelect($event, option)"
+        >
+          <span class="pos-card__unit-name">
+            {{ unitLabel(option) }}
+            @if (!option.baseUnit) {
+              <small>×{{ option.conversionFactor }}</small>
+            }
+          </span>
+          <span class="pos-card__unit-price">{{ priceLabel(option) }}</span>
+          <span class="pos-card__unit-stock">{{ stockLabel(option) }}</span>
+        </button>
       </li>
     }
+    <li class="pos-card__hint">
+      Bấm vào đơn vị muốn bán để thêm vào giỏ
+    </li>
   </ul>
 }

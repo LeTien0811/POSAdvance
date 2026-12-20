@@ -109,7 +109,9 @@
               [selected]="selectedProductId() === item.productId"
               [expanded]="expandedProductId() === item.productId"
               [highlightedUnitCode]="highlightedUnitFor(item)"
+              [cartFrozen]="cartFrozen()"
               (select)="onSelectProduct($event)"
+              (unitSelect)="onUnitSelect($event)"
             />
           }
         </div>
@@ -136,10 +138,15 @@
   </div>
 
   <aside class="pos-cart" aria-label="Giỏ hàng">
-    <h2>Giỏ hàng</h2>
-    <p class="pos-cart__empty">
-      Giỏ hàng sẽ nối vào vùng này ở bước tiếp theo. Bước hiện tại chỉ xem,
-      tìm và quét sản phẩm.
-    </p>
+    <app-pos-cart
+      [cart]="cart()"
+      [loading]="cartLoading()"
+      [busy]="cartBusy()"
+      [notice]="cartNotice()"
+      [frozenRemaining]="frozenRemaining()"
+      (quantityChange)="onCartQuantityChange($event)"
+      (removeLine)="onCartRemoveLine($event)"
+      (cancelCart)="onCartCancel()"
+    />
   </aside>
 </section>

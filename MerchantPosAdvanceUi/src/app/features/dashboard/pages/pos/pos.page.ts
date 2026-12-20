@@ -13,13 +13,18 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import {
+  Observable,
   Subject,
   catchError,
+  concatMap,
   debounceTime,
+  defer,
   distinctUntilChanged,
   finalize,
+  map,
   of,
   switchMap,
+  tap,
 } from 'rxjs';
 import { AuthorizationFacade } from '../../../../core/authorization/authorization.facade';
 import { PERMISSIONS } from '../../../../core/authorization/permissions';
@@ -33,6 +38,17 @@ import {
   isServiceItem,
 } from './pos-catalog.types';
 import { mapPosError, sellableReasonMessage } from './pos-error-mapper';
+import { PosCartApi, newRequestKey } from './pos-cart.api';
+import {
+  PosCartLine,
+  PosCartView,
+  isEditableCart,
+  isFrozenCart,
+} from './pos-cart.types';
+import {
+  PosCartComponent,
+  PosCartQuantityChange,
+} from './components/pos-cart.component';
 import {
   PosProductCardComponent,
   formatPosPrice,
@@ -44,16 +60,39 @@ const PAGE_SIZE = 24;
 /** Spotlight tự ẩn sau 6 giây; quét mới tính lại hẹn giờ. */
 const SPOTLIGHT_LIFE_MS = 6000;
 
+type CartCommand =
+  | { kind: 'scan'; storeId: string; code: string; epoch: number }
+  | {
+      kind: 'add';
+      storeId: string;
+      productId: string;
+      unitCode: string;
+      requestKey: string;
+      epoch: number;
+    }
+  | {
+      kind: 'quantity';
+      storeId: string;
+      lineId: string;
+      quantity: number;
+      unitCode: string;
+      epoch: number;
+    }
+  | { kind: 'remove'; storeId: string; lineId: string; epoch: number }
+  | { kind: 'cancel'; storeId: string; epoch: number };
+
 /**
- * Màn bán hàng mới bước đầu (6B-1a, chỉ đọc): lưới sản phẩm trái,
- * khung giỏ phải chờ nối ở 6B-1b. Màn cũ /dashboard/orders/create
- * giữ nguyên. Đọc dùng switchMap: đổi Điểm/tìm/lọc/trang hủy request
- * cũ, không hiện dữ liệu Điểm cũ. Frontend không tự tính giá/tồn.
+ * Màn bán hàng mới (6B-1b nối giỏ server): lưới sản phẩm trái, giỏ
+ * phải. Đọc catalog dùng switchMap; mọi lệnh giỏ kể cả quét mã đi
+ * chung một hàng đợi concatMap để quét nhanh không mất mã, mỗi lệnh
+ * đọc expectedVersion mới nhất ngay trước khi gửi. Lệnh gặp 409 thì
+ * tăng queueEpoch hủy lệnh xếp sau và nạp lại giỏ. Frontend không
+ * tự tính tiền; Backend tính giá/khuyến mãi/VAT/tổng.
  */
 @Component({
   selector: 'app-pos',
   standalone: true,
-  imports: [PosProductCardComponent],
+  imports: [PosProductCardComponent, PosCartComponent],
   templateUrl: './pos.page.html',
   styleUrl: './pos.page.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -61,6 +100,7 @@ const SPOTLIGHT_LIFE_MS = 6000;
 })
 export class PosPage {
   private readonly api = inject(PosCatalogApi);
+  private readonly cartApi = inject(PosCartApi);
   private readonly authorization = inject(AuthorizationFacade);
   private readonly storeContext = inject(StoreContextService);
   private readonly destroyRef = inject(DestroyRef);
@@ -80,6 +120,11 @@ export class PosPage {
   /** Tăng mỗi lần quét trúng để thanh đếm ngược chạy lại từ đầu. */
   readonly spotlightKey = signal(0);
   readonly scanning = signal(false);
+  readonly cart = signal<PosCartView | null>(null);
+  readonly cartLoading = signal(false);
+  readonly cartBusy = signal(false);
+  readonly cartNotice = signal<string | null>(null);
+  readonly frozenRemaining = signal<number | null>(null);
   readonly selectedProductId = signal<string | null>(null);
   readonly expandedProductId = signal<string | null>(null);
   private readonly refresh = signal(0);
@@ -99,6 +144,7 @@ export class PosPage {
       this.authorization.canAtStore(PERMISSIONS.ORDER.POS_OPERATION, storeId)
     );
   });
+  readonly cartFrozen = computed(() => isFrozenCart(this.cart()));
   readonly totalPages = computed(() =>
     Math.max(1, Math.ceil(this.totalElements() / PAGE_SIZE)),
   );
@@ -115,14 +161,20 @@ export class PosPage {
   });
 
   private catalogSeq = 0;
-  private scanSeq = 0;
   private spotlightTimer: ReturnType<typeof setTimeout> | null = null;
+  private frozenTimer: ReturnType<typeof setInterval> | null = null;
+  private queueEpoch = 0;
+  private cancelPending = false;
+  private pendingCommands = 0;
   private readonly searchInput$ = new Subject<string>();
-  private readonly scan$ = new Subject<{ storeId: string; code: string }>();
+  private readonly command$ = new Subject<CartCommand>();
   private previousStoreId: string | null | undefined = undefined;
 
   constructor() {
-    this.destroyRef.onDestroy(() => this.clearSpotlightTimer());
+    this.destroyRef.onDestroy(() => {
+      this.clearSpotlightTimer();
+      this.clearFrozenTimer();
+    });
 
     // Đổi Điểm: reset đồng bộ bộ lọc/kết quả quét trước khi gọi lại API,
     // không giữ danh mục hay sản phẩm của Điểm cũ.
@@ -137,6 +189,11 @@ export class PosPage {
           this.closeScanResult();
           this.selectedProductId.set(null);
           this.expandedProductId.set(null);
+          this.queueEpoch++;
+          this.cancelPending = false;
+          this.cart.set(null);
+          this.cartNotice.set(null);
+          this.setFrozenRemaining(null);
           this.items.set([]);
           this.categories.set([]);
           this.totalElements.set(0);
@@ -239,35 +296,259 @@ export class PosPage {
         }
       });
 
-    this.scan$
+    // Mở màn/F5/đổi Điểm: nạp giỏ hiện hành của đúng Điểm, kể cả
+    // giỏ FROZEN; không tự hủy chốt giỏ của Điểm cũ.
+    const cartRequest = computed(() => ({
+      storeId: this.storeId(),
+      canOperate: this.canOperate(),
+      ready: this.contextReady(),
+    }));
+    toObservable(cartRequest)
       .pipe(
-        switchMap(({ storeId, code }) => {
-          const seq = ++this.scanSeq;
-          this.scanning.set(true);
-          return this.api.scan(storeId, code).pipe(
-            catchError(() => {
-              // Lỗi quét chỉ hiện ở toast chữ rõ ràng (interceptor
-              // chuẩn hóa), không hiện dòng lỗi inline dưới ô quét.
-              this.closeScanResult();
-              return of(null);
-            }),
-            finalize(() => {
-              if (seq === this.scanSeq) {
-                this.scanning.set(false);
-              }
-            }),
+        switchMap(({ storeId, canOperate, ready }) => {
+          if (!ready || !storeId || !canOperate) {
+            this.cart.set(null);
+            this.cartLoading.set(false);
+            return of(null);
+          }
+          this.cartLoading.set(true);
+          return this.cartApi.current(storeId).pipe(
+            map((result) => result.cart),
+            catchError(() => of(null)),
+            finalize(() => this.cartLoading.set(false)),
           );
         }),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((result) => {
-        if (result) {
-          this.scanResult.set(result);
-          this.selectedProductId.set(result.item.productId);
-          this.restartSpotlightTimer();
+      .subscribe((cart) => {
+        // Chỉ nhận giỏ của Điểm đang chọn; không ghi đè giỏ vừa tạo
+        // thêm món trong lúc lời gọi nạp giỏ ban đầu chưa về.
+        const current = this.cart();
+        if (
+          (!cart && !current) ||
+          (cart &&
+            cart.storeId === this.storeId() &&
+            (!current || current.id === cart.id))
+        ) {
+          this.applyCart(cart);
         }
-        this.focusScanInput();
       });
+
+    // Hàng đợi lệnh giỏ: quét -> thêm, bấm đơn vị, sửa/xóa/hủy chạy
+    // tuần tự concatMap, không lệnh nào bị hủy mất như switchMap.
+    this.command$
+      .pipe(
+        concatMap((command) => this.executeCommand(command)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe();
+  }
+
+
+  private enqueue(command: CartCommand): void {
+    this.pendingCommands++;
+    this.cartBusy.set(true);
+    this.command$.next(command);
+  }
+
+  private executeCommand(command: CartCommand): Observable<unknown> {
+    // Lệnh xếp hàng trước điểm lỗi 409/hủy giỏ/đổi Điểm bị xả bỏ.
+    if (command.epoch !== this.queueEpoch || command.storeId !== this.storeId()) {
+      this.pendingCommands = Math.max(0, this.pendingCommands - 1);
+      this.cartBusy.set(this.pendingCommands > 0);
+      return of(null);
+    }
+    if (command.kind === 'scan') {
+      this.scanning.set(true);
+    }
+    return defer(() => this.runCommand(command)).pipe(
+      catchError((error: unknown) => {
+        this.handleCommandError(command, error);
+        return of(null);
+      }),
+      finalize(() => {
+        this.pendingCommands = Math.max(0, this.pendingCommands - 1);
+        this.cartBusy.set(this.pendingCommands > 0);
+        this.scanning.set(false);
+        if (command.kind === 'cancel') {
+          this.cancelPending = false;
+        }
+        if (command.kind === 'scan' || command.kind === 'add') {
+          this.focusScanInput();
+        }
+      }),
+    );
+  }
+
+  private runCommand(command: CartCommand): Observable<unknown> {
+    switch (command.kind) {
+      case 'scan':
+        return this.api.scan(command.storeId, command.code).pipe(
+          switchMap((result) => {
+            this.scanResult.set(result);
+            this.selectedProductId.set(result.item.productId);
+            this.restartSpotlightTimer();
+            const unit = result.item.units.find(
+              (option) => option.unitCode === result.scannedUnitCode,
+            );
+            if (!result.effectiveSellable || !unit?.priceConfigured) {
+              // Chưa bán được/chưa cấu hình giá: chỉ hiện lý do.
+              return of(null);
+            }
+            if (this.cartFrozen()) {
+              this.cartNotice.set(
+                'Giỏ đang chốt nên chưa thêm được hàng. Hủy chốt ở bước thanh toán rồi quét lại.',
+              );
+              return of(null);
+            }
+            this.cartNotice.set(null);
+            return this.addToCart(
+              command.storeId,
+              result.item.productId,
+              result.scannedUnitCode,
+              newRequestKey(),
+            ).pipe(
+              catchError((error: unknown) => {
+                // Quét trúng nhưng thêm giỏ lỗi: giữ Spotlight, toast báo.
+                (error as { fromCartAdd?: boolean }).fromCartAdd = true;
+                throw error;
+              }),
+            );
+          }),
+        );
+      case 'add':
+        return this.addToCart(
+          command.storeId,
+          command.productId,
+          command.unitCode,
+          command.requestKey,
+        );
+      case 'quantity': {
+        const cart = this.requireCart();
+        return this.cartApi
+          .quantity(cart.id, command.lineId, {
+            expectedVersion: cart.version,
+            quantity: command.quantity,
+            unitCode: command.unitCode,
+          })
+          .pipe(tap((view) => this.applyCart(view)));
+      }
+      case 'remove': {
+        const cart = this.requireCart();
+        return this.cartApi
+          .remove(cart.id, command.lineId, cart.version)
+          .pipe(tap((view) => this.applyCart(view)));
+      }
+      case 'cancel': {
+        const cart = this.cart();
+        if (!cart) {
+          return of(null);
+        }
+        return this.cartApi
+          .cancel(cart.id, cart.version)
+          .pipe(tap(() => this.applyCart(null)));
+      }
+    }
+  }
+
+  /**
+   * Thêm một đơn vị vào giỏ. Chưa có giỏ thì tạo trước và lưu ngay
+   * vào state, để thêm món lỗi cũng không đẻ giỏ rác ở lần bấm sau.
+   */
+  private addToCart(
+    storeId: string,
+    productId: string,
+    unitCode: string,
+    requestKey: string,
+  ): Observable<PosCartView> {
+    const existing = this.cart();
+    const cart$ =
+      existing && existing.storeId === storeId && isEditableCart(existing)
+        ? of(existing)
+        : this.cartApi
+            .create(storeId, newRequestKey())
+            .pipe(tap((view) => this.applyCart(view)));
+    return cart$.pipe(
+      switchMap((cart) =>
+        this.cartApi.add(cart.id, {
+          expectedVersion: cart.version,
+          requestKey,
+          productId,
+          quantity: 1,
+          unitCode,
+        }),
+      ),
+      tap((view) => this.applyCart(view)),
+    );
+  }
+
+  private requireCart(): PosCartView {
+    const cart = this.cart();
+    if (!cart) {
+      throw new Error('Chưa có giỏ hàng tại Điểm này.');
+    }
+    return cart;
+  }
+
+  private handleCommandError(command: CartCommand, error: unknown): void {
+    if (
+      command.kind === 'scan' &&
+      !(error as { fromCartAdd?: boolean } | null)?.fromCartAdd
+    ) {
+      // Lỗi quét chỉ hiện ở toast chữ rõ ràng, xóa Spotlight cũ.
+      this.closeScanResult();
+    }
+    const httpStatus = (error as { status?: unknown } | null)?.status;
+    if (httpStatus === 409) {
+      // Lệch phiên bản/trạng thái: xả lệnh xếp sau, nạp giỏ mới nhất.
+      this.queueEpoch++;
+      const storeId = this.storeId();
+      if (storeId && this.canOperate()) {
+        this.cartApi.current(storeId).subscribe({
+          next: (result) => this.applyCart(result.cart),
+          error: () => undefined,
+        });
+      }
+    }
+  }
+
+  private applyCart(cart: PosCartView | null): void {
+    this.cart.set(cart);
+    this.setFrozenRemaining(
+      cart && isFrozenCart(cart) ? cart.remainingSeconds : null,
+    );
+  }
+
+  /** Đếm ngược từ remainingSeconds server trả, không so đồng hồ máy. */
+  private setFrozenRemaining(remaining: number | null): void {
+    this.clearFrozenTimer();
+    this.frozenRemaining.set(remaining);
+    if (remaining === null) {
+      return;
+    }
+    this.frozenTimer = setInterval(() => {
+      const current = this.frozenRemaining();
+      if (current === null || current <= 1) {
+        this.clearFrozenTimer();
+        this.frozenRemaining.set(0);
+        const storeId = this.storeId();
+        if (storeId && this.canOperate()) {
+          this.cartApi.current(storeId).subscribe({
+            next: (result) => this.applyCart(result.cart),
+            error: () => undefined,
+          });
+        }
+        return;
+      }
+      this.frozenRemaining.set(current - 1);
+    }, 1000);
+  }
+
+  private clearFrozenTimer(): void {
+    if (this.frozenTimer !== null) {
+      clearInterval(this.frozenTimer);
+      this.frozenTimer = null;
+    }
   }
 
   /** Đóng Spotlight ngay; không xóa lựa chọn sản phẩm trên lưới. */
@@ -317,12 +598,77 @@ export class PosPage {
     this.refresh.update((value) => value + 1);
   }
 
-  /** Bấm sản phẩm chỉ chọn/mở rộng xem đơn vị, chưa thêm giỏ. */
+  /** Bấm sản phẩm chỉ chọn/mở rộng xem đơn vị. */
   onSelectProduct(item: PosCatalogItem): void {
     this.selectedProductId.set(item.productId);
     this.expandedProductId.update((current) =>
       current === item.productId ? null : item.productId,
     );
+  }
+
+  /** Bấm vào đơn vị: thêm đúng sản phẩm + đơn vị đó vào giỏ. */
+  onUnitSelect(event: { item: PosCatalogItem; unit: PosUnitOption }): void {
+    const storeId = this.storeId();
+    if (
+      !storeId ||
+      !this.canOperate() ||
+      this.cancelPending ||
+      this.cartFrozen() ||
+      !event.unit.priceConfigured
+    ) {
+      return;
+    }
+    this.cartNotice.set(null);
+    this.enqueue({
+      kind: 'add',
+      storeId,
+      productId: event.item.productId,
+      unitCode: event.unit.unitCode,
+      requestKey: newRequestKey(),
+      epoch: this.queueEpoch,
+    });
+  }
+
+  onCartQuantityChange(change: PosCartQuantityChange): void {
+    const storeId = this.storeId();
+    if (!storeId || this.cancelPending || this.cartFrozen()) {
+      return;
+    }
+    this.enqueue({
+      kind: 'quantity',
+      storeId,
+      lineId: change.line.id,
+      quantity: change.quantity,
+      unitCode: change.unitCode,
+      epoch: this.queueEpoch,
+    });
+  }
+
+  onCartRemoveLine(line: PosCartLine): void {
+    const storeId = this.storeId();
+    if (!storeId || this.cancelPending || this.cartFrozen()) {
+      return;
+    }
+    this.enqueue({
+      kind: 'remove',
+      storeId,
+      lineId: line.id,
+      epoch: this.queueEpoch,
+    });
+  }
+
+  /**
+   * Hủy giỏ: tăng queueEpoch xả lệnh đang chờ, khóa bấm đúp bằng
+   * cancelPending tới khi lệnh hủy chạy xong trong hàng đợi.
+   */
+  onCartCancel(): void {
+    const storeId = this.storeId();
+    if (!storeId || this.cancelPending || this.cartFrozen() || !this.cart()) {
+      return;
+    }
+    this.cancelPending = true;
+    this.queueEpoch++;
+    this.enqueue({ kind: 'cancel', storeId, epoch: this.queueEpoch });
   }
 
   highlightedUnitFor(item: PosCatalogItem): string | null {
@@ -343,7 +689,7 @@ export class PosPage {
     if (!code || !storeId || !this.canOperate()) {
       return;
     }
-    this.scan$.next({ storeId, code });
+    this.enqueue({ kind: 'scan', storeId, code, epoch: this.queueEpoch });
   }
 
   @HostListener('document:keydown', ['$event'])

@@ -41,6 +41,37 @@ const ERROR_MESSAGES: Readonly<Record<string, UserErrorMessage>> = {
       'Sản phẩm đang tắt bán hoặc ẩn khỏi quầy tại Điểm Kinh Doanh này.',
     life: 5000,
   },
+  CART_LINE_UNIT_CONFLICT: {
+    summary: 'Đơn vị đã có dòng riêng',
+    detail:
+      'Đơn vị này đã có một dòng riêng trong giỏ. Sửa số lượng ở dòng đó.',
+    life: 5000,
+  },
+  CART_INVALID_QUANTITY: {
+    summary: 'Số lượng chưa đúng',
+    detail: 'Số lượng chưa đúng. Kiểm tra lại rồi thử lại.',
+    life: 5000,
+  },
+  CART_LINE_UNAVAILABLE: {
+    summary: 'Dòng giỏ đã thay đổi',
+    detail: 'Dòng giỏ đã thay đổi. Giỏ đã được tải lại, kiểm tra rồi thử lại.',
+    life: 5000,
+  },
+  CART_FROZEN_EXPIRED: {
+    summary: 'Giỏ chốt đã hết hạn',
+    detail: 'Giỏ chốt đã hết hạn giữ hàng. Kiểm tra lại giỏ rồi chốt lại.',
+    life: 5000,
+  },
+  CART_ALREADY_CONSUMED: {
+    summary: 'Giỏ đã thanh toán',
+    detail: 'Giỏ này đã thanh toán xong. Bắt đầu giỏ mới cho khách tiếp theo.',
+    life: 5000,
+  },
+  CART_EMPTY: {
+    summary: 'Giỏ đang trống',
+    detail: 'Giỏ đang trống, thêm sản phẩm trước khi tiếp tục.',
+    life: 5000,
+  },
   WORKSPACE_CONTEXT_INVALID: {
     summary: 'Ngữ cảnh không hợp lệ',
     detail: 'Ngữ cảnh Điểm Kinh Doanh không hợp lệ. Chọn lại Điểm rồi thử lại.',

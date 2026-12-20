@@ -192,17 +192,6 @@
   min-height: 320px;
 }
 
-.pos-cart h2 {
-  margin: 0 0 10px;
-  font-size: 18px;
-  color: #1d2b23;
-}
-
-.pos-cart__empty {
-  margin: 0;
-  color: #6b7a70;
-}
-
 @media (max-width: 1024px) {
   .pos-layout {
     grid-template-columns: minmax(0, 1fr);

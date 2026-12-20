@@ -15,9 +15,10 @@ import {
 } from '../pos-catalog.types';
 
 /**
- * Thẻ sản phẩm chỉ hiển thị (6B-1a): bấm để chọn/mở rộng xem các đơn
- * vị bán kèm giá và tồn từng đơn vị. Chưa có nút Thêm giỏ; nối giỏ ở
- * 6B-1b. Ảnh render qua thumbnail helper dùng chung, chỉ đọc imageUrl.
+ * Thẻ sản phẩm (6B-1b): bấm thẻ để chọn/mở rộng xem các đơn vị bán;
+ * bấm vào một đơn vị thì thêm đúng sản phẩm + đơn vị đó vào giỏ,
+ * không nút Thêm riêng cho đỡ chật. Ảnh render qua thumbnail helper
+ * dùng chung, chỉ đọc imageUrl.
  */
 @Component({
   selector: 'app-pos-product-card',
@@ -31,7 +32,10 @@ export class PosProductCardComponent {
   readonly selected = input(false);
   readonly expanded = input(false);
   readonly highlightedUnitCode = input<string | null>(null);
+  /** Giỏ đang chốt thì khóa bấm đơn vị, không thêm được nữa. */
+  readonly cartFrozen = input(false);
   readonly select = output<PosCatalogItem>();
+  readonly unitSelect = output<{ item: PosCatalogItem; unit: PosUnitOption }>();
 
   readonly imageFailed = signal(false);
   readonly unit = computed(() => defaultUnit(this.item()));
@@ -43,6 +47,19 @@ export class PosProductCardComponent {
 
   onSelect(): void {
     this.select.emit(this.item());
+  }
+
+  /** Bấm đơn vị thêm giỏ, không đóng/mở thẻ theo cú bấm này. */
+  onUnitSelect(event: Event, unit: PosUnitOption): void {
+    event.stopPropagation();
+    if (this.cartFrozen() || !unit.priceConfigured) {
+      return;
+    }
+    this.unitSelect.emit({ item: this.item(), unit });
+  }
+
+  unitDisabled(unit: PosUnitOption): boolean {
+    return this.cartFrozen() || !unit.priceConfigured;
   }
 
   onImageError(): void {

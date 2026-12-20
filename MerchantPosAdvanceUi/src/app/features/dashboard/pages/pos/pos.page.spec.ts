@@ -9,6 +9,8 @@ import { PosCatalogApi } from './pos-catalog.api';
 import { PosCatalogItem } from './pos-catalog.types';
 import { mapPosError } from './pos-error-mapper';
 import { PosProductCardComponent } from './components/pos-product-card.component';
+import { PosCartApi } from './pos-cart.api';
+import { PosCartView } from './pos-cart.types';
 
 const ITEM: PosCatalogItem = {
   productId: 'p1',
@@ -38,7 +40,15 @@ const ITEM: PosCatalogItem = {
   ],
 };
 
-describe('Màn bán hàng mới 6B-1a (chỉ đọc)', () => {
+function cartView(version: number, status = 'ACTIVE'): PosCartView {
+  return {
+    id: 'cart-1', storeId: 'store-1', customerId: null, status, version,
+    lines: [], totals: null, frozenExpiresAt: null,
+    remainingSeconds: status === 'FROZEN' ? 600 : null,
+  };
+}
+
+describe('Màn bán hàng mới 6B-1b (nối giỏ)', () => {
   const contextType = signal<string>('STORE');
   const currentStoreId = signal<string | null>('store-1');
   const ready = signal(true);
@@ -61,6 +71,14 @@ describe('Màn bán hàng mới 6B-1a (chỉ đọc)', () => {
       }),
     ),
   };
+  const cartApi = {
+    current: vi.fn(() => of({ cart: null as PosCartView | null })),
+    create: vi.fn(() => of(cartView(1))),
+    add: vi.fn(() => of(cartView(2))),
+    quantity: vi.fn(() => of(cartView(3))),
+    remove: vi.fn(() => of(cartView(4))),
+    cancel: vi.fn(() => of(cartView(5, 'CANCELLED'))),
+  };
   let fixture: ComponentFixture<PosPage>;
   let page: PosPage;
 
@@ -72,10 +90,17 @@ describe('Màn bán hàng mới 6B-1a (chỉ đọc)', () => {
     api.catalog.mockClear();
     api.categories.mockClear();
     api.scan.mockClear();
+    cartApi.current.mockReset().mockReturnValue(of({ cart: null }));
+    cartApi.create.mockReset().mockReturnValue(of(cartView(1)));
+    cartApi.add.mockReset().mockReturnValue(of(cartView(2)));
+    cartApi.quantity.mockReset().mockReturnValue(of(cartView(3)));
+    cartApi.remove.mockReset().mockReturnValue(of(cartView(4)));
+    cartApi.cancel.mockReset().mockReturnValue(of(cartView(5, 'CANCELLED')));
     await TestBed.configureTestingModule({
       imports: [PosPage],
       providers: [
         { provide: PosCatalogApi, useValue: api },
+        { provide: PosCartApi, useValue: cartApi },
         {
           provide: StoreContextService,
           useValue: { contextType, currentStoreId },
@@ -167,7 +192,7 @@ describe('Màn bán hàng mới 6B-1a (chỉ đọc)', () => {
     expect(text).not.toContain('Không tìm thấy sản phẩm với mã này.');
   });
 
-  it('spotlight tự ẩn sau 6 giây, đóng tay ẩn ngay, không có nút Thêm', async () => {
+  it('spotlight tự ẩn sau 6 giây, đóng tay ẩn ngay, gợi ý bấm đơn vị thay nút Thêm', async () => {
     vi.useFakeTimers();
     try {
       const input = document.createElement('input');
@@ -209,6 +234,71 @@ describe('Màn bán hàng mới 6B-1a (chỉ đọc)', () => {
     page.onDocumentKeydown(event);
     expect(document.activeElement).not.toBe(input);
     dialog.remove();
+  });
+
+  it('bấm đơn vị Thùng tạo giỏ rồi thêm đúng đơn vị đó', async () => {
+    await vi.waitFor(() => expect(page.items().length).toBe(1));
+    page.onUnitSelect({ item: ITEM, unit: ITEM.units[1] });
+    expect(cartApi.create).toHaveBeenCalledWith('store-1', expect.any(String));
+    expect(cartApi.add).toHaveBeenCalledWith(
+      'cart-1',
+      expect.objectContaining({
+        expectedVersion: 1, productId: 'p1', quantity: 1, unitCode: 'THUNG',
+      }),
+    );
+    expect(page.cart()?.version).toBe(2);
+  });
+
+  it('quét trúng bán được tự thêm đúng đơn vị đã quét', async () => {
+    const input = document.createElement('input');
+    input.value = '222';
+    page.onScanEnter(input);
+    await vi.waitFor(() => expect(cartApi.add).toHaveBeenCalled());
+    expect(cartApi.add).toHaveBeenCalledWith(
+      'cart-1',
+      expect.objectContaining({ productId: 'p1', unitCode: 'THUNG' }),
+    );
+    expect(page.scanResult()).not.toBeNull();
+  });
+
+  it('giỏ FROZEN quét chỉ hiện spotlight + thông báo, không thêm', async () => {
+    page.cart.set(cartView(7, 'FROZEN'));
+    const input = document.createElement('input');
+    input.value = '222';
+    page.onScanEnter(input);
+    await vi.waitFor(() => expect(page.scanResult()).not.toBeNull());
+    expect(cartApi.add).not.toHaveBeenCalled();
+    expect(page.cartNotice()).toContain('Giỏ đang chốt');
+  });
+
+  it('sửa số lượng/xóa dòng/hủy giỏ gửi expectedVersion mới nhất', () => {
+    page.cart.set(cartView(5));
+    const line = {
+      id: 'line-1', productId: 'p1', quantity: 1, status: 'ACTIVE',
+      version: 1, unitCode: 'LON', conversionRate: 1, baseUnitCode: 'LON',
+      baseQuantity: 1, calculation: null, availableUnits: [],
+    };
+    page.onCartQuantityChange({ line, quantity: 3, unitCode: 'THUNG' });
+    expect(cartApi.quantity).toHaveBeenCalledWith('cart-1', 'line-1', {
+      expectedVersion: 5, quantity: 3, unitCode: 'THUNG',
+    });
+    page.onCartRemoveLine(line);
+    expect(cartApi.remove).toHaveBeenCalledWith('cart-1', 'line-1', 3);
+    page.onCartCancel();
+    expect(cartApi.cancel).toHaveBeenCalledWith('cart-1', 4);
+    expect(page.cart()).toBeNull();
+  });
+
+  it('lệnh giỏ gặp 409 thì xả lệnh xếp sau và nạp lại giỏ', async () => {
+    page.cart.set(cartView(5));
+    cartApi.add.mockReturnValueOnce(
+      throwError(() => ({ status: 409, error: { status: 'CART_LINE_UNIT_CONFLICT' } })),
+    );
+    page.onUnitSelect({ item: ITEM, unit: ITEM.units[0] });
+    page.onUnitSelect({ item: ITEM, unit: ITEM.units[1] });
+    await vi.waitFor(() => expect(cartApi.current).toHaveBeenCalled());
+    // Lệnh thứ hai xếp sau điểm lỗi bị queueEpoch xả, không gọi add nữa.
+    expect(cartApi.add).toHaveBeenCalledTimes(1);
   });
 
   it('error mapper đọc mã từ err.error.status', () => {

@@ -1,7 +1,5 @@
 package com.posadvance.platform.order.internal.salesreturn.controller;
 
-import com.posadvance.platform.finance.api.FinancePermissions;
-
 import com.posadvance.platform.common.security.RequirePermission;
 import com.posadvance.platform.order.internal.salesreturn.dto.request.ApproveRefundRequest;
 import com.posadvance.platform.order.internal.salesreturn.dto.request.PreliminaryInspectionRequest;
@@ -76,7 +74,7 @@ public class SalesReturnController {
     }
 
     @PostMapping("/{id}/approve-refund")
-    @RequirePermission(action = FinancePermissions.REFUND_APPROVAL, resourceType = "SALES_RETURN")
+    @RequirePermission(action = "SALES_RETURN_REFUND_APPROVE", resourceType = "SALES_RETURN")
     public ResponseEntity<ReturnCaseResponse> approveRefund(
             @PathVariable UUID id,
             @RequestBody(required = false) ApproveRefundRequest request) {
@@ -86,7 +84,7 @@ public class SalesReturnController {
     }
 
     @PostMapping("/{id}/reject-refund")
-    @RequirePermission(action = FinancePermissions.REFUND_APPROVAL, resourceType = "SALES_RETURN")
+    @RequirePermission(action = "SALES_RETURN_REFUND_APPROVE", resourceType = "SALES_RETURN")
     public ResponseEntity<ReturnCaseResponse> rejectRefund(
             @PathVariable UUID id,
             @Valid @RequestBody RejectRefundRequest request) {
@@ -96,7 +94,7 @@ public class SalesReturnController {
     }
 
     @PostMapping("/{id}/disburse-refund")
-    @RequirePermission(action = FinancePermissions.REFUND_DISBURSEMENT, resourceType = "SALES_REFUND")
+    @RequirePermission(action = "SALES_REFUND_EXECUTE", resourceType = "SALES_REFUND")
     public ResponseEntity<ReturnCaseResponse> disburseCashRefund(
             @PathVariable UUID id,
             @RequestBody(required = false) DisburseRefundRequest request) {

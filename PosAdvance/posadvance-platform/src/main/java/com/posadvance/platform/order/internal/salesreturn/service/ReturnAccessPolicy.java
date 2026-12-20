@@ -1,7 +1,5 @@
 package com.posadvance.platform.order.internal.salesreturn.service;
 
-import com.posadvance.platform.finance.api.FinancePermissions;
-
 import com.posadvance.platform.authorization.api.AuthorizationApi;
 import com.posadvance.platform.authorization.api.dto.authorization.AuthorizationDecisionDto;
 import com.posadvance.platform.common.context.CurrentActorContext;
@@ -17,7 +15,7 @@ import org.springframework.stereotype.Component;
 public class ReturnAccessPolicy {
     private final CurrentActorContextProvider actors;
     private final AuthorizationApi authorization;
-    private static final String[] READ = {"ORDER_READ_STORE", "SALES_RETURN_REQUEST_CREATE", "SALES_RETURN_INSPECT", FinancePermissions.REFUND_APPROVAL, FinancePermissions.REFUND_DISBURSEMENT};
+    private static final String[] READ = {"ORDER_READ_STORE", "SALES_RETURN_REQUEST_CREATE", "SALES_RETURN_INSPECT", "SALES_RETURN_REFUND_APPROVE", "SALES_REFUND_EXECUTE"};
 
     public CurrentActorContext actor() {
         try {
@@ -29,7 +27,7 @@ public class ReturnAccessPolicy {
     }
     public CurrentActorContext require(String merchant, String store, String id, String action) {
         return requireAction(merchant, store, id, action,
-                FinancePermissions.REFUND_DISBURSEMENT.equals(action) ? "SALES_REFUND" : "SALES_RETURN");
+                "SALES_REFUND_EXECUTE".equals(action) ? "SALES_REFUND" : "SALES_RETURN");
     }
     /** Kiem quyen tuong minh theo resourceType (vd ORDER_READ_STORE/ORDERS
      *  cho quan ly xu ly don cua thu ngan khac trong cung Diem). */

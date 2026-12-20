@@ -8,9 +8,10 @@ package com.posadvance.platform.product.api;
  * fail-closed khi không có bean, quyết định rỗng, lệch tenant hoặc thiếu
  * phiên bản chính sách.</p>
  *
- * <p>Chưa có implementation: quy tắc nhập lại theo loại Product/tình trạng
- * hàng và vòng đời phiên bản chính sách chưa được Owner chốt, nên đây là
- * BLOCKED_DECISION thay vì chính sách mặc định cho phép nhập lại.</p>
+ * <p>Chính sách hiện hành chỉ cho nhập lại Product hàng hóa đang hoạt động,
+ * thuộc đúng Chuỗi Kinh Doanh và có theo dõi tồn kho. Caller vẫn phải kiểm
+ * tra tình trạng hàng tốt trước khi gọi; dịch vụ, hàng không theo dõi tồn,
+ * Product ngừng hoạt động hoặc lệch Chuỗi đều bị chặn.</p>
  */
 public interface ProductRestockPolicyApi {
 

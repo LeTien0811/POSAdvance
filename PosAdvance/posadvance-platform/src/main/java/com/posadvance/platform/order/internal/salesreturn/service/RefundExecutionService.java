@@ -1,7 +1,5 @@
 package com.posadvance.platform.order.internal.salesreturn.service;
 
-import com.posadvance.platform.finance.api.FinancePermissions;
-
 import com.posadvance.platform.order.internal.salesreturn.dto.request.*;
 import com.posadvance.platform.order.internal.salesreturn.dto.response.ReturnCaseResponse;
 import com.posadvance.platform.order.internal.salesreturn.entity.ReturnCase;
@@ -50,12 +48,12 @@ public class RefundExecutionService {
         access.actor();
         var scope = cases.findDisbursementScope(id).orElseThrow(ReturnAccessPolicy::denied);
         access.require(scope.getMerchantId(), scope.getStoreId(), id.toString(),
-                FinancePermissions.REFUND_APPROVAL);
+                "SALES_RETURN_REFUND_APPROVE");
         // Khoa Order truoc ReturnCase (cung thu tu voi disburse) de ke hoach
         // phan bo hoan cua cac case cung don khong vuot tran phan thanh toan goc.
         var lockedOrder = orders.findByIdWithLock(scope.getOrderId())
                 .orElseThrow(ReturnAccessPolicy::denied);
-        ReturnCase c = locked(id, FinancePermissions.REFUND_APPROVAL);
+        ReturnCase c = locked(id, "SALES_RETURN_REFUND_APPROVE");
         if (!lockedOrder.getId().equals(c.getOrderId())) throw ReturnAccessPolicy.denied();
         if (!c.isRefundRequested()) throw SalesReturnService.bad("REFUND_NOT_REQUESTED");
         if (c.getRefundStatus() != RefundStatus.PENDING_APPROVAL || ReturnWorkflow.frozen(c)) throw SalesReturnService.conflict("REFUND_DECISION_ALREADY_RECORDED");
@@ -102,7 +100,7 @@ public class RefundExecutionService {
     }
     @Transactional
     public ReturnCaseResponse rejectRefund(UUID id, RejectRefundRequest request) {
-        ReturnCase c = locked(id, FinancePermissions.REFUND_APPROVAL);
+        ReturnCase c = locked(id, "SALES_RETURN_REFUND_APPROVE");
         if (!c.isRefundRequested() || request == null || request.getRejectionReason() == null || request.getRejectionReason().isBlank()) throw SalesReturnService.bad("REFUND_REJECTION_REASON_REQUIRED");
         if (c.getRefundStatus() != RefundStatus.PENDING_APPROVAL || ReturnWorkflow.frozen(c)) throw SalesReturnService.conflict("REFUND_DECISION_ALREADY_RECORDED");
         c.setRejectedBy(access.actor().membershipId()); c.setRejectedAt(LocalDateTime.now()); c.setRejectionReason(request.getRejectionReason());
@@ -116,9 +114,9 @@ public class RefundExecutionService {
         access.actor();
         // Read target only to determine lock order, authorize before acquiring any target lock.
         var target=cases.findDisbursementScope(id).orElseThrow(ReturnAccessPolicy::denied);
-        access.require(target.getMerchantId(),target.getStoreId(),id.toString(),FinancePermissions.REFUND_DISBURSEMENT);
+        access.require(target.getMerchantId(),target.getStoreId(),id.toString(),"SALES_REFUND_EXECUTE");
         var order=orders.findByIdWithLock(target.getOrderId()).orElseThrow(ReturnAccessPolicy::denied);
-        ReturnCase c = locked(id, FinancePermissions.REFUND_DISBURSEMENT);
+        ReturnCase c = locked(id, "SALES_REFUND_EXECUTE");
         if(!order.getId().equals(c.getOrderId()) || !java.util.Objects.equals(order.getMerchantId(),c.getMerchantId()) || !java.util.Objects.equals(order.getStoreId(),c.getStoreId())) throw ReturnAccessPolicy.denied();
         if (!java.util.Set.of(RefundStatus.APPROVED,RefundStatus.PENDING_DISBURSEMENT,RefundStatus.REFUNDED).contains(c.getRefundStatus())) throw SalesReturnService.conflict("REFUND_REQUIRES_APPROVAL");
         // 6A-5b: case co dong phan bo hoan thi quyet toan theo tung phan goc;
@@ -366,7 +364,7 @@ public class RefundExecutionService {
             if (anyCashSettled)
                 throw SalesReturnService.conflict("REFUND_METHOD_SWITCH_AFTER_CASH_SETTLED");
             access.require(c.getMerchantId(), c.getStoreId(), c.getId().toString(),
-                    FinancePermissions.REFUND_APPROVAL);
+                    "SALES_RETURN_REFUND_APPROVE");
             row.setRefundMethod("CASH");
             row.setSwitchReason(ins.getSwitchReason().trim());
             row.setSwitchEvidenceReference(ins.getSwitchEvidenceReference().trim());

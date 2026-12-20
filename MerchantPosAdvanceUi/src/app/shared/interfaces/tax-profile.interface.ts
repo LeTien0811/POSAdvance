@@ -55,6 +55,7 @@ export interface TaxConfiguration {
 /** GET /current: chưa cấu hình là trạng thái bình thường, không phải lỗi. */
 export interface TaxCurrentConfiguration {
   configured: boolean;
+  merchantId?: string;
   configuration: TaxConfiguration | null;
 }
 

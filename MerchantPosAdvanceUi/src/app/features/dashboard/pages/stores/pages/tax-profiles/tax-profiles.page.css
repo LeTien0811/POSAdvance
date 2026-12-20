@@ -99,3 +99,43 @@
 .tax-form small { color: #5f6b62; }
 .tax-advanced { border: 1px solid #dfe5e0; border-radius: 12px; padding: 12px; }
 .tax-advanced summary { cursor: pointer; font-weight: 600; }
+
+.tax-wizard {
+  max-width: 64rem;
+  border: 1px solid var(--p-content-border-color, #dfe5e0);
+  border-radius: 1rem;
+  background: var(--p-content-background, transparent);
+  padding: clamp(1rem, 3vw, 1.75rem);
+}
+
+.tax-wizard header p { margin-top: .4rem; }
+.tax-wizard-questions { display: grid; gap: 1rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tax-wizard fieldset {
+  display: grid;
+  align-content: start;
+  gap: .5rem;
+  min-width: 0;
+  padding: .75rem;
+  border-color: var(--p-content-border-color, #dfe5e0);
+}
+.tax-wizard .tax-choice {
+  align-items: flex-start;
+  padding: .75rem;
+  border-radius: .65rem;
+  border: 1px solid var(--p-content-border-color, #dfe5e0);
+  cursor: pointer;
+}
+.tax-wizard .tax-choice:has(input:checked) {
+  border-color: var(--p-primary-color, #456a56);
+  background: var(--p-highlight-background, transparent);
+}
+.tax-wizard .tax-choice input:focus-visible { outline: 2px solid var(--p-primary-color, #456a56); outline-offset: 3px; }
+.tax-wizard .tax-choice small { color: inherit; opacity: .85; }
+.tax-wizard-actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.tax-wizard-actions button { padding: .6rem 1rem; border-radius: .65rem; font-weight: 600; min-height: 44px; }
+.tax-wizard-actions button:disabled { opacity: .55; cursor: not-allowed; }
+.tax-wizard-primary { background: var(--p-primary-color, #456a56); color: var(--p-primary-contrast-color, white); }
+.tax-wizard-secondary { border: 1px solid var(--p-content-border-color, #dfe5e0); }
+@media (max-width: 760px) {
+  .tax-wizard-questions { grid-template-columns: minmax(0, 1fr); }
+}

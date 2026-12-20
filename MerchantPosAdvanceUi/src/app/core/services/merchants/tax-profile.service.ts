@@ -39,13 +39,22 @@ export class TaxProfileService {
 
   /** Cấu hình đang áp dụng; chưa cấu hình trả configured=false. */
   current() {
+    type CurrentWire = TaxCurrentConfiguration | (TaxConfiguration & { configured: boolean });
     return this.api
-      .get<TaxApiResponse<TaxCurrentConfiguration>>(`${this.base}/current`, {}, undefined, {
+      .get<TaxApiResponse<CurrentWire>>(`${this.base}/current`, {}, undefined, {
         silent: true,
       })
       .pipe(
         timeout(20000),
-        map((r) => this.unwrap(r)),
+        map((r): TaxCurrentConfiguration => {
+          const current = this.unwrap(r);
+          if ('configuration' in current) return current;
+          return {
+            configured: current.configured,
+            merchantId: current.merchantId,
+            configuration: current.configured ? current : null,
+          };
+        }),
       );
   }
 

@@ -12,6 +12,8 @@ const SAVED: TaxConfiguration = {
   filingPeriod: 'QUARTERLY',
   effectiveFrom: '2026-12-20T00:00:00Z',
   posSellingEnabled: true,
+  taxpayerType: 'ENTERPRISE',
+  vatRegistered: true,
 };
 
 describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
@@ -75,21 +77,13 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
     expect(text).not.toContain('draft');
     expect(text).not.toContain('phê duyệt cấu hình');
     expect(fixture.nativeElement.querySelector('option[value=NO_TAX]')).toBeNull();
-    const methodAt = text.indexOf('Phương pháp tính thuế GTGT');
-    const filingAt = text.indexOf('Kỳ kê khai');
-    const identityAt = text.indexOf('Thông tin người nộp thuế');
-    expect(methodAt).toBeGreaterThanOrEqual(0);
-    expect(filingAt).toBeGreaterThan(methodAt);
-    expect(identityAt).toBeGreaterThan(filingAt);
-    expect(text.indexOf('Loại người nộp thuế')).toBeLessThan(methodAt);
-    expect(text).toContain('Trường có dấu');
-    expect(text).not.toContain('Mã số thuế');
-    expect(fixture.nativeElement.querySelector('[data-tax-field="taxCode"]')).toBeNull();
-    expect(text).toContain('Tên pháp lý');
-    expect(text).not.toContain('Định danh người nộp thuế');
-    expect(text).toContain('Lý do thay đổi (Không bắt buộc)');
-    expect(text).toContain('Cài đặt nâng cao');
-    expect(text).toContain('Mặc định: Giá đã gồm thuế · Làm tròn từng dòng');
+    const questions = [...fixture.nativeElement.querySelectorAll('legend')].map((node) =>
+      (node as HTMLElement).textContent.trim(),
+    );
+    expect(questions).toEqual(['1. Phương pháp tính thuế GTGT', '2. Kỳ kê khai']);
+    expect(fixture.nativeElement.querySelectorAll('input[type="radio"]:checked')).toHaveLength(0);
+    expect(text).toContain('Lịch sử cấu hình');
+    expect(fixture.nativeElement.querySelector('[data-tax-field="legalName"]')).toBeNull();
   });
 
   it('không có quyền xem thì không query dữ liệu thuế', () => {
@@ -134,7 +128,10 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
     const [body, key] = api['saveConfiguration'].mock.calls[0];
     expect(body.calculationMethod).toBe('CREDIT_METHOD');
     expect(body.filingPeriod).toBe('QUARTERLY');
-    expect(body.effectiveFrom).toBeNull();
+    expect(body).toEqual({
+      calculationMethod: 'CREDIT_METHOD', filingPeriod: 'QUARTERLY',
+      effectiveFrom: null, vatRegistered: true,
+    });
     expect(body).not.toHaveProperty('effectiveTo');
     expect(body).not.toHaveProperty('taxCode');
     expect(body).not.toHaveProperty('taxpayerId');
@@ -147,6 +144,9 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
   it('áp dụng tương lai gửi effectiveFrom ISO; thời điểm quá khứ bị chặn tại form', () => {
     const page = create().componentInstance;
     fillCore(page);
+    page.openDetails();
+    page.form.taxpayerType = 'ENTERPRISE';
+    page.form.vatRegistered = true;
     page.applyMode = 'FUTURE';
     page.futureAt = '2999-01-01T09:00';
     page.onFormEdit();
@@ -155,6 +155,8 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
     expect(body.effectiveFrom).toBe(new Date('2999-01-01T09:00').toISOString());
 
     fillCore(page);
+    page.form.taxpayerType = 'ENTERPRISE';
+    page.form.vatRegistered = true;
     page.applyMode = 'FUTURE';
     page.futureAt = '2000-01-01T09:00';
     page.onFormEdit();
@@ -204,33 +206,67 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
     const page = create().componentInstance;
     fillCore(page);
     page.save();
+    expect(page.advanced()).toBe(true);
     expect(page.error()).toContain('Thiếu tên pháp lý');
     expect(page.error()).not.toContain('mã số thuế');
     expect(page.error()).not.toContain('TAX_CONFIGURATION_IDENTITY_REQUIRED');
+    page.form.taxpayerType = 'ENTERPRISE';
+    page.form.vatRegistered = true;
+    page.form.legalName = 'Công ty ABC';
+    page.onFormEdit();
     page.save();
     expect(api['saveConfiguration'].mock.calls[1][1]).not.toBe(
       api['saveConfiguration'].mock.calls[0][1],
     );
   });
 
-  it('sửa form sau lỗi mạng reset key; lưu thành công cũng reset key', () => {
-    api['current'].mockReturnValue(
-      of({ configured: true, configuration: SAVED }),
-    );
-    api['saveConfiguration']
-      .mockReturnValueOnce(throwError(() => ({ status: 503, error: {} })))
-      .mockReturnValue(of(SAVED));
+  it('không tạo phiên bản mới nếu hai câu trả lời không thay đổi', () => {
+    api['current'].mockReturnValue(of({ configured: true, configuration: SAVED }));
     const page = create().componentInstance;
-    fillCore(page);
     page.save();
-    const firstKey = api['saveConfiguration'].mock.calls[0][1];
-    page.form.legalName = 'Công ty ABC';
+    expect(api['saveConfiguration']).not.toHaveBeenCalled();
+    expect(page.notice()).toContain('không có thay đổi');
+  });
+
+  it('đổi kỳ theo cấu hình trực tiếp hiện có chỉ gửi hai lựa chọn và thời điểm', () => {
+    api['current'].mockReturnValue(of({ configured: true, configuration: {
+      ...SAVED, calculationMethod: 'DIRECT_METHOD', directTaxBasis: 'VALUE_ADDED',
+    } }));
+    const page = create().componentInstance;
+    page.form.filingPeriod = 'MONTHLY';
     page.onFormEdit();
     page.save();
-    const secondKey = api['saveConfiguration'].mock.calls[1][1];
-    expect(secondKey).not.toBe(firstKey);
+    expect(api['saveConfiguration'].mock.calls[0][0]).toEqual({
+      calculationMethod: 'DIRECT_METHOD', filingPeriod: 'MONTHLY', effectiveFrom: null,
+    });
+  });
+
+  it('không tự bịa cơ sở tính thuế hay loại người nộp thuế cho lần lưu trực tiếp đầu tiên', () => {
+    const page = create().componentInstance;
+    page.form.calculationMethod = 'DIRECT_METHOD';
+    page.form.filingPeriod = 'MONTHLY';
+    page.onFormEdit();
+    expect(page.quickNeedsDetails()).toBe(true);
     page.save();
-    expect(api['saveConfiguration'].mock.calls[2][1]).not.toBe(secondKey);
+    expect(api['saveConfiguration']).not.toHaveBeenCalled();
+    page.openDetails();
+    expect(page.form.taxpayerType).toBe('');
+    expect(page.form.directTaxBasis).toBeNull();
+    expect(page.form.filingPeriod).toBe('MONTHLY');
+  });
+
+  it('kết quả đọc sai Chuỗi hoặc đổi Chuỗi trước khi render không được lưu', () => {
+    const page = create().componentInstance;
+    fillCore(page);
+    merchantId.set('merchant-2');
+    page.save();
+    expect(api['saveConfiguration']).not.toHaveBeenCalled();
+    api['current'].mockReturnValue(of({ configured: true, merchantId: 'merchant-1', configuration: SAVED }));
+    TestBed.tick();
+    fillCore(page);
+    page.save();
+    expect(api['saveConfiguration']).not.toHaveBeenCalled();
+    expect(page.current()).toBeNull();
   });
 
   it('đã có cấu hình thì điền sẵn phương pháp + kỳ kê khai và hiện trạng thái POS', () => {
@@ -270,7 +306,7 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
     const page=create().componentInstance; fillCore(page); page.save();
     expect(page.fieldErrors()).not.toHaveProperty('taxCode');
     expect(page.fieldErrors().legalName).toBeTruthy();
-    page.form.legalName='Công ty ABC'; page.onFormEdit(); page.save();
+    page.form.legalName='Công ty ABC'; page.form.taxpayerType='ENTERPRISE'; page.form.vatRegistered=true; page.onFormEdit(); page.save();
     expect(page.fieldErrors().legalName).toBeUndefined();
     expect(api['saveConfiguration'].mock.calls[1][0].legalName).toBe('Công ty ABC');
     expect(api['saveConfiguration'].mock.calls[1][0]).not.toHaveProperty('taxCode');
@@ -283,6 +319,8 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
     );
     const page = create().componentInstance;
     expect(page.form.legalName).toBe('Công ty XYZ');
+    page.openDetails();
+    page.form.vatRegistered = true;
     page.form.legalName = 'Công ty ABC TNHH';
     page.onFormEdit();
     page.save();
@@ -299,7 +337,7 @@ describe('Cấu hình thuế Chuỗi Kinh Doanh (TAX-UNLOCK-1)', () => {
 
   it('lỗi hẹn tương lai từ Backend gắn dưới ô thời điểm', () => {
     api['saveConfiguration'].mockReturnValue(throwError(()=>({status:409,error:{status:'TAX_FUTURE_SCHEDULE_CONFLICT'}})));
-    const page=create().componentInstance; fillCore(page); page.applyMode='FUTURE'; page.futureAt='2999-01-01T09:00'; page.save();
+    const page=create().componentInstance; fillCore(page); page.openDetails(); page.form.taxpayerType='ENTERPRISE'; page.form.vatRegistered=true; page.applyMode='FUTURE'; page.futureAt='2999-01-01T09:00'; page.save();
     expect(page.fieldErrors().futureAt).toBeTruthy();
   });
 });

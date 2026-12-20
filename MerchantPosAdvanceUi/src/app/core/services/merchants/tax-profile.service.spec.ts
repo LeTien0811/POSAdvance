@@ -15,11 +15,11 @@ describe('Tax configuration API contract (TAX-UNLOCK-1)', () => {
 
   it('current trả configured=false khi chưa cấu hình, gọi silent không toast', () => {
     const get = vi.fn().mockReturnValue(
-      of({ success: true, data: { configured: false, configuration: null } }),
+      of({ success: true, data: { configured: false, calculationMethod: null, merchantId: 'merchant-1' } }),
     );
     let result: unknown;
     service({ get }).current().subscribe((r) => (result = r));
-    expect(result).toEqual({ configured: false, configuration: null });
+    expect(result).toEqual({ configured: false, merchantId: 'merchant-1', configuration: null });
     expect(get).toHaveBeenCalledWith(
       '/api/v1/tax/profiles/current',
       {},
@@ -37,11 +37,11 @@ describe('Tax configuration API contract (TAX-UNLOCK-1)', () => {
     };
     const get = vi
       .fn()
-      .mockReturnValue(of({ success: true, data: { configured: true, configuration } }));
+      .mockReturnValue(of({ success: true, data: { configured: true, merchantId: 'merchant-1', ...configuration } }));
     let result: { configured: boolean; configuration: unknown } | undefined;
     service({ get }).current().subscribe((r) => (result = r));
     expect(result?.configured).toBe(true);
-    expect(result?.configuration).toEqual(configuration);
+    expect(result?.configuration).toMatchObject({ ...configuration, merchantId: 'merchant-1' });
   });
 
   it('saveConfiguration POST /configuration, giữ Idempotency-Key, effectiveFrom null là áp dụng ngay, không effectiveTo', () => {

@@ -1,7 +1,6 @@
 package com.posadvance.platform.finance.internal.debt;
 
 import com.posadvance.platform.finance.api.CustomerDebtApi;
-import com.posadvance.platform.accounting.api.SalesPostingApi;
 import com.posadvance.platform.customer.api.CustomerApi;
 import com.posadvance.platform.finance.api.MoneyMovementApi;
 import com.posadvance.platform.order.api.DebtOrderCloseApi;
@@ -34,8 +33,6 @@ public class CustomerDebtService implements CustomerDebtApi {
     // Optional để không phá fixture dựng tay; có bean thì bắt buộc dùng.
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private DebtOrderCloseApi debtOrderClose;
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private SalesPostingApi salesPosting;
 
     public record Entry(UUID id, UUID customerId, UUID orderId, String entryType, BigDecimal amount,
                         String currency, String note, String createdAt) { }
@@ -181,25 +178,6 @@ public class CustomerDebtService implements CustomerDebtApi {
                             + "VALUES (?,?,?,?,?,?,?)",
                     UUID.randomUUID(), merchantId, customerId, repaymentId,
                     a.chargeEntryId(), a.amount(), "VND");
-        }
-        // Ghi sổ theo TỪNG allocation để truy vết khoản nợ gốc và giữ nguyên
-        // tài khoản phải thu/policy gốc của đơn bán ghi nợ (BCR-02/DEC-ACC-03).
-        // Không ghi lại doanh thu/VAT khi thu nợ.
-        if (salesPosting != null) {
-            String accountType = jdbc.query(
-                    "SELECT account_type FROM finance_schema.money_accounts WHERE id=? AND merchant_id=?",
-                    (rs, i) -> rs.getString(1), moneyAccountId, merchantId.toString())
-                    .stream().findFirst().orElse(null);
-            var recognition = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
-            for (Allocation a : allocations) {
-                salesPosting.postDebtRepaymentForObligation(merchantId.toString(),
-                        customerId.toString(),
-                        charges.get(a.chargeEntryId()).orderId() == null ? null
-                                : charges.get(a.chargeEntryId()).orderId().toString(),
-                        a.chargeEntryId().toString(), a.amount(), "CASH".equals(accountType),
-                        actorMembershipId == null ? null : actorMembershipId.toString(),
-                        recognition, idempotencyKey + ":" + a.chargeEntryId());
-            }
         }
         // Chỉ đóng đơn của khoản nợ được chọn mà phân bổ lần này trả đủ phần
         // còn lại; đơn khác không bị ảnh hưởng (không FIFO).

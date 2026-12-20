@@ -45,13 +45,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.posadvance.platform.accounting.api.SalesPostingApi;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.*;
 
 @Service
@@ -60,7 +57,6 @@ import java.util.*;
 public class SalesReturnService {
 
     private final ObjectProvider<ProductRestockPolicyApi> restockPolicies;
-    private final SalesPostingApi salesPosting;
     private final ReturnAccessPolicy access;
     private final MerchantQueryApi merchants;
     private final ReturnCaseRepository returnCaseRepository;
@@ -314,7 +310,7 @@ public class SalesReturnService {
         ReturnDisposition disposition = request.getSuggestedDisposition();
 
         // BCR-03: so bo chi la de xuat, chua thuc nhan vao kho nen chua
-        // ghi hoan COGS. Ghi nhan COGS o inspect cuoi khi RESTOCK posted.
+        // Chỉ inspect cuối mới xác nhận nhập lại kho và lưu bằng chứng giá vốn.
         ReturnInspection inspection = inspection(item, actor.membershipId(), request.getCondition(),
                 request.getFaultType(), request.getNotes());
         item.setInspection(inspection);
@@ -398,9 +394,6 @@ public class SalesReturnService {
             BigDecimal receivedBaseQty = receivedBaseQty(item);
             var lotPlans = item.getLotAllocations() == null ? List.<ReturnCaseItemLotAllocation>of()
                     : item.getLotAllocations();
-            if (item.getUnitCost() != null && item.getUnitCost().signum() > 0
-                    && salesPosting == null)
-                throw conflict("RETURN_POSTING_UNAVAILABLE");
             var result = inventoryReservationApi.revertSale(PosSaleRevertRequest.builder()
                     .orderId(c.getOrderId().toString()).merchantId(c.getMerchantId()).storeId(c.getStoreId())
                     .idempotencyKey("RETURN_RESTOCK_" + c.getId() + "_" + item.getId())
@@ -424,18 +417,6 @@ public class SalesReturnService {
             if (result == null || !List.of("SUCCESS", "BYPASS_UNTRACKED", "IDEMPOTENT_SKIPPED")
                     .contains(result.getStatus()))
                 throw conflict("STOCK_RETURN_NOT_CONFIRMED");
-            // COGS chi ghi khi hang RESTOCK thuc nhan; thieu chung cu thi
-            // giu NULL + canh bao tren item, khong ghi so 0 gia.
-            if ("SUCCESS".equals(result.getStatus())
-                    && item.getUnitCost() != null && item.getUnitCost().signum() > 0) {
-                salesPosting.postSalesReturnCogsReversal(
-                        c.getMerchantId(), c.getStoreId(), c.getId().toString(),
-                        item.getId().toString(), c.getOrderId().toString(),
-                        receivedBaseQty.multiply(item.getUnitCost())
-                                .setScale(4, RoundingMode.HALF_UP),
-                        actor.membershipId(),
-                        LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")));
-            }
         }
         ReturnInspection inspection = inspection(item, actor.membershipId(), request.getCondition(),
                 request.getFaultType(), request.getNotes());

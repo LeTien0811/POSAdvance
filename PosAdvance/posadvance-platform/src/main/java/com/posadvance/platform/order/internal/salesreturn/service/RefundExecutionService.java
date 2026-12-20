@@ -21,7 +21,6 @@ public class RefundExecutionService {
     private final com.posadvance.platform.finance.api.CashRefundApi cashRefunds;
     private final com.posadvance.platform.order.internal.repository.OrderRepository orders;
     private final com.posadvance.platform.order.internal.repository.OrderItemRepository orderItems;
-    private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.accounting.api.SalesPostingApi> salesPosting;
     private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.finance.api.CustomerDebtApi> customerDebt;
     private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.finance.api.ManualBankRefundApi> manualBankRefunds;
 
@@ -65,12 +64,7 @@ public class RefundExecutionService {
         c.setRefundStatus(RefundStatus.APPROVED);
         ReturnWorkflow.refresh(c);
         ReturnCase saved = cases.save(c);
-        // BCR-03 ghi nhận giảm trừ/VAT/clearing khi duyệt (nghĩa vụ bền vững
-        // cùng transaction; ghi sổ sau commit từ snapshot). Thiếu bean kế toán
-        // thì fail-closed, không duyệt mà mất nghĩa vụ.
         if (amount.signum() > 0) {
-            var posting = salesPosting.getIfAvailable();
-            if (posting == null) throw SalesReturnService.conflict("RETURN_POSTING_UNAVAILABLE");
             var originals = orderItems.findByOrderId(saved.getOrderId());
             var calc = calculateReturnPosting(saved, amount, originals);
             // BCR-03 VAT lũy kế: tổng điều chỉnh mọi case cùng đơn không vượt
@@ -85,11 +79,6 @@ public class RefundExecutionService {
             BigDecimal vat = calc.vatAmount().min(originalVat.subtract(priorVat).max(BigDecimal.ZERO));
             saved.setApprovedVatAmount(vat);
             cases.save(saved);
-            // COGS hoàn theo sự kiện thực nhận RESTOCK (inspect), không ghi tại duyệt.
-            posting.postSalesReturnRecognition(saved.getMerchantId(), saved.getStoreId(),
-                    saved.getId().toString(), saved.getOrderId().toString(), amount,
-                    vat, BigDecimal.ZERO, access.actor().membershipId(),
-                    java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
             // 6A-5b: lap ke hoach phan bo theo tung phan thanh toan goc va
             // dieu chinh no truoc phan tien (BCR-03), ke ca don ket hop
             // tien mat/chuyen khoan + no.
@@ -182,12 +171,6 @@ public class RefundExecutionService {
             c.setDisbursementBlockReason(null); c.setRefundStatus(RefundStatus.REFUNDED);
             ReturnWorkflow.refresh(c);
             ReturnCase savedManual = cases.save(c);
-            // Quyết toán clearing vào tài khoản ngân hàng (cashPayment=false).
-            var postingManual = salesPosting.getIfAvailable();
-            if (postingManual == null) throw SalesReturnService.conflict("RETURN_POSTING_UNAVAILABLE");
-            postingManual.postSalesReturnSettlement(savedManual.getMerchantId(), savedManual.getStoreId(),
-                    savedManual.getId().toString(), amount, false, access.actor().membershipId(),
-                    java.time.LocalDate.ofInstant(settled.confirmedAt(), java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
             return returns.mapToResponse(savedManual);
         }
         var result=cashRefunds.disburse(new com.posadvance.platform.finance.api.CashRefundApi.Command(id,c.getOrderId().toString(),c.getMerchantId(),c.getStoreId(),amount));
@@ -211,12 +194,6 @@ public class RefundExecutionService {
         c.setDisbursementBlockReason(null); c.setRefundStatus(RefundStatus.REFUNDED);
         ReturnWorkflow.refresh(c);
         ReturnCase saved = cases.save(c);
-        // BCR-03 quyết toán clearing chỉ khi chi thật đã có bằng chứng DISBURSED.
-        var posting = salesPosting.getIfAvailable();
-        if (posting == null) throw SalesReturnService.conflict("RETURN_POSTING_UNAVAILABLE");
-        posting.postSalesReturnSettlement(saved.getMerchantId(), saved.getStoreId(),
-                saved.getId().toString(), amount, true, result.performedByMembershipId(),
-                java.time.LocalDate.ofInstant(result.confirmedAt(), java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
         return returns.mapToResponse(saved);
     }
 
@@ -314,11 +291,6 @@ public class RefundExecutionService {
         if (debtAdjusted.signum() > 0) {
             saved.setDebtAdjustedAmount(debtAdjusted);
             cases.save(saved);
-            var posting = salesPosting.getIfAvailable();
-            if (posting == null) throw SalesReturnService.conflict("RETURN_POSTING_UNAVAILABLE");
-            posting.postSalesReturnDebtSettlement(saved.getMerchantId(), saved.getStoreId(),
-                    saved.getId().toString(), debtAdjusted, access.actor().membershipId(),
-                    java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
         }
     }
 
@@ -500,13 +472,6 @@ public class RefundExecutionService {
         c.setRefundStatus(RefundStatus.REFUNDED);
         ReturnWorkflow.refresh(c);
         ReturnCase saved = cases.save(c);
-        if (cashTotal.signum() > 0 || transferTotal.signum() > 0) {
-            var posting = salesPosting.getIfAvailable();
-            if (posting == null) throw SalesReturnService.conflict("RETURN_POSTING_UNAVAILABLE");
-            posting.postSalesReturnSettlementSplit(saved.getMerchantId(), saved.getStoreId(),
-                    saved.getId().toString(), cashTotal, transferTotal,
-                    saved.getDisbursedBy(), java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
-        }
         return returns.mapToResponse(saved);
     }
 

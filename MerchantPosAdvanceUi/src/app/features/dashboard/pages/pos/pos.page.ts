@@ -431,13 +431,13 @@ export class PosPage {
             quantity: command.quantity,
             unitCode: command.unitCode,
           })
-          .pipe(tap((view) => this.applyCart(view)));
+          .pipe(tap((view: PosCartView) => this.applyCart(view)));
       }
       case 'remove': {
         const cart = this.requireCart();
         return this.cartApi
           .remove(cart.id, command.lineId, cart.version)
-          .pipe(tap((view) => this.applyCart(view)));
+          .pipe(tap((view: PosCartView) => this.applyCart(view)));
       }
       case 'cancel': {
         const cart = this.cart();

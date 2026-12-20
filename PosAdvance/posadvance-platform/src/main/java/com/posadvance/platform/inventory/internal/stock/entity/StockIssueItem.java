@@ -50,4 +50,5 @@ public class StockIssueItem {
     @Column(name = "base_unit_code", length = 32) private String baseUnitCode;
     @Column(name = "base_quantity", precision = 19, scale = 4) private BigDecimal baseQuantity;
     @Column(name = "lot_id", length = 255) private String lotId;
+    @Column(name = "lot_code", length = 64) private String lotCode;
 }

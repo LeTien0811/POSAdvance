@@ -32,6 +32,13 @@ public class StockTakeController {
                 .body(ApiResponse.created(response, "Tạo phiếu kiểm kê thành công"));
     }
 
+    @PostMapping("/{id}/approve")
+    @RequirePermission(action = CatalogPermissions.STOCKTAKE_MANAGEMENT, resourceType = "INVENTORY")
+    public ResponseEntity<ApiResponse<StockTakeResponse>> approveStockTake(@PathVariable String id) {
+        StockTakeResponse response = stockTakeService.approveStockTake(id);
+        return ResponseEntity.ok(ApiResponse.ok(response, "Duyệt phiếu kiểm kê thành công"));
+    }
+
     @PostMapping("/{id}/post")
     @RequirePermission(action = CatalogPermissions.STOCKTAKE_MANAGEMENT, resourceType = "INVENTORY")
     public ResponseEntity<ApiResponse<StockTakeResponse>> postStockTake(@PathVariable String id) {

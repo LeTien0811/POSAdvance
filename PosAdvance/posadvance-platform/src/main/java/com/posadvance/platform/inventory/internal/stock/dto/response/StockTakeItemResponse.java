@@ -21,5 +21,9 @@ public class StockTakeItemResponse {
     private BigDecimal actualQuantity;
     private BigDecimal differenceQuantity;
     private String reason;
+    private BigDecimal conversionRate;
+    private String baseUnitCode;
+    private String lotId;
+    private String lotCode;
     private LocalDateTime createdAt;
 }

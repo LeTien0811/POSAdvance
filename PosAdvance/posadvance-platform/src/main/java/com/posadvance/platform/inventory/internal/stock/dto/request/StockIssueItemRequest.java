@@ -22,4 +22,8 @@ public class StockIssueItemRequest {
     private BigDecimal quantityIssued;
 
     private String reason;
+
+    // 6A-6c: don vi giao dich (trong = co so) + lo chi dinh tuy chon.
+    private String unitCode;
+    private String lotCode;
 }

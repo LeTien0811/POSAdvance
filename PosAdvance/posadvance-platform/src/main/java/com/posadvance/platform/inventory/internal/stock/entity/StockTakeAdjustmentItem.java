@@ -55,4 +55,5 @@ public class StockTakeAdjustmentItem {
     @Column(name = "conversion_rate", precision = 19, scale = 6) private BigDecimal conversionRate;
     @Column(name = "base_unit_code", length = 32) private String baseUnitCode;
     @Column(name = "lot_id", length = 255) private String lotId;
+    @Column(name = "lot_code", length = 64) private String lotCode;
 }

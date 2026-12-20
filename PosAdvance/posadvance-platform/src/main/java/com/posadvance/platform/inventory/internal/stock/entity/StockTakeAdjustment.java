@@ -50,6 +50,12 @@ public class StockTakeAdjustment {
     @Column(name = "created_by_membership_id", nullable = false)
     private String createdByMembershipId;
 
+    @Column(name = "approved_by_membership_id")
+    private String approvedByMembershipId;
+
+    @Column(name = "approved_at")
+    private LocalDateTime approvedAt;
+
     @Column(name = "posted_by_membership_id")
     private String postedByMembershipId;
 

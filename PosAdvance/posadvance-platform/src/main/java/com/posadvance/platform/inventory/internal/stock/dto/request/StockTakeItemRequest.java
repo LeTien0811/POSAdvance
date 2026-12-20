@@ -22,4 +22,9 @@ public class StockTakeItemRequest {
     private BigDecimal actualQuantity;
 
     private String reason;
+
+    // 6A-6c: actualQuantity theo don vi giao dich (trong = co so);
+    // lotCode chi dinh lo kiem (bat buoc khi dieu chinh tang hang theo lo).
+    private String unitCode;
+    private String lotCode;
 }

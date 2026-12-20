@@ -20,6 +20,8 @@ public class StockTakeResponse {
     private StockDocumentStatus status;
     private String notes;
     private String createdByMembershipId;
+    private String approvedByMembershipId;
+    private LocalDateTime approvedAt;
     private String postedByMembershipId;
     private LocalDateTime postedAt;
     private LocalDateTime createdAt;

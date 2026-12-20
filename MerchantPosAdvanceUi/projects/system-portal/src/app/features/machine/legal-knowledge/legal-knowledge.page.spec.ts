@@ -172,6 +172,20 @@ describe('LegalKnowledgePage: modal nạp văn bản', () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
+  it('hiện lỗi cấu hình đọc PDF cụ thể thay vì thông báo 503 chung', () => {
+    upload.mockReturnValue(throwError(() => new HttpErrorResponse({
+      status: 503, error: { code: 'PDF_EXTRACTION_UNAVAILABLE', detail: 'raw diagnostic' },
+    })));
+    page.open();
+    page.form.controls.title.setValue('QA');
+    select(new File(['QA'], 'source.pdf', { type: 'application/pdf' }));
+    page.submit();
+    expect(page.error()).toContain('chưa bật trích xuất PDF');
+    expect(page.error()).not.toContain('raw diagnostic');
+    expect(page.opened()).toBe(true);
+    expect(list).toHaveBeenCalledOnce();
+  });
+
   it('giữ modal và dữ liệu khi Backend từ chối, không báo thành công', () => {
     upload.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 403 })));
     page.open();

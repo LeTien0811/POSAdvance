@@ -27,6 +27,18 @@ class ExtractionError(Exception):
     """Không trích xuất được văn bản từ file đầu vào."""
 
 
+class PdfExtractorUnavailable(ExtractionError):
+    """Máy chủ không có thư viện tùy chọn để trích chữ từ PDF."""
+
+
+class UnsupportedSourceFormat(ExtractionError):
+    """Định dạng đầu vào chưa được hỗ trợ."""
+
+
+def is_pdf_source(content_type: str, filename: str = "") -> bool:
+    return (content_type or "").split(";", 1)[0].strip().lower() == "application/pdf" or filename.lower().endswith(".pdf")
+
+
 def normalize_text(text: str) -> str:
     """Chuẩn hóa Unicode NFC và khoảng trắng, giữ nguyên nội dung nguyên văn."""
     normalized = unicodedata.normalize("NFC", text or "")
@@ -59,14 +71,17 @@ def extract_text(raw: bytes, content_type: str, filename: str = "") -> str:
     """Trích văn bản txt/md trực tiếp; PDF qua pypdf tùy chọn nếu được duyệt."""
     kind = (content_type or "").lower()
     name = (filename or "").lower()
+    if is_pdf_source(content_type, filename):
+        try:
+            from pypdf import PdfReader
+            from pypdf.errors import PyPdfError
+        except ImportError as exc:
+            raise PdfExtractorUnavailable("Máy chủ chưa có bộ trích xuất PDF.") from exc
+        try:
+            reader = PdfReader(io.BytesIO(raw))
+            return "\n\n".join((page.extract_text() or "") for page in reader.pages)
+        except PyPdfError as exc:
+            raise ExtractionError("Không đọc được nội dung PDF.") from exc
     if kind.startswith("text/") or name.endswith((".txt", ".md", ".markdown")):
         return raw.decode("utf-8", errors="strict")
-    if kind == "application/pdf" or name.endswith(".pdf"):
-        try:
-            from pypdf import PdfReader  # Dependency tùy chọn, chưa cài.
-        except ImportError as exc:
-            raise ExtractionError(
-                "Trích xuất PDF cần gói pypdf tùy chọn (chưa cài)") from exc
-        reader = PdfReader(io.BytesIO(raw))
-        return "\n\n".join((page.extract_text() or "") for page in reader.pages)
-    raise ExtractionError(f"Định dạng không hỗ trợ trích xuất: {content_type}")
+    raise UnsupportedSourceFormat("Định dạng không hỗ trợ trích xuất.")

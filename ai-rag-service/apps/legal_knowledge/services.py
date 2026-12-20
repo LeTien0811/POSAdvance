@@ -13,7 +13,8 @@ from django.db import models, transaction
 from django.utils import timezone
 
 from apps.common.errors import MachineServiceError, conflict, not_found
-from apps.common.text import extract_text
+from apps.common.text import (ExtractionError, PdfExtractorUnavailable,
+                              UnsupportedSourceFormat, extract_text, is_pdf_source)
 from apps.data_governance.services import record_audit
 
 from .models import (KnowledgeUnit, LegalChunk, LegalDocument,
@@ -25,6 +26,40 @@ from .parser import chunk_section_verbatim, parse_legal_structure
 
 def _sha256(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
+
+
+def _extract_legal_source(raw: bytes, content_type: str, filename: str) -> str:
+    """Chuyển lỗi trích xuất dự kiến thành Problem Details, không trả lỗi thư viện thô."""
+    try:
+        text = extract_text(raw, content_type, filename)
+    except PdfExtractorUnavailable as exc:
+        raise MachineServiceError(
+            "PDF_EXTRACTION_UNAVAILABLE",
+            "Máy chủ chưa bật trích xuất PDF. Hãy dùng TXT/Markdown UTF-8 hoặc báo quản trị viên.",
+            http_status=503,
+        ) from exc
+    except UnsupportedSourceFormat as exc:
+        raise MachineServiceError(
+            "UNSUPPORTED_SOURCE_FORMAT",
+            "Định dạng chưa được hỗ trợ. Hãy dùng TXT, Markdown hoặc PDF có lớp chữ.",
+            http_status=415,
+        ) from exc
+    except UnicodeDecodeError as exc:
+        raise MachineServiceError(
+            "SOURCE_TEXT_NOT_UTF8", "Không đọc được tệp văn bản. Hãy lưu lại với mã hóa UTF-8.",
+            http_status=422,
+        ) from exc
+    except ExtractionError as exc:
+        raise MachineServiceError(
+            "SOURCE_UNREADABLE", "Không đọc được tệp PDF. Kiểm tra tệp có bị hỏng hoặc đặt mật khẩu không.",
+            http_status=422,
+        ) from exc
+    if not text.strip():
+        detail = ("PDF không có lớp chữ đọc được. Hãy dùng bản có lớp chữ hoặc OCR và kiểm tra lại với bản gốc."
+                  if is_pdf_source(content_type, filename)
+                  else "Tệp văn bản không có nội dung đọc được.")
+        raise MachineServiceError("SOURCE_UNVERIFIED", detail, http_status=422)
+    return text
 
 
 @transaction.atomic
@@ -49,10 +84,7 @@ def create_legal_document(actor_subject: str, title: str, document_type: str,
     if duplicate:
         raise conflict("LEGAL_DOCUMENT_EXISTS",
                        "Văn bản cùng số hiệu và checksum đã tồn tại.")
-    text = extract_text(raw, content_type, filename)
-    if not text.strip():
-        raise MachineServiceError("SOURCE_UNVERIFIED",
-                                  "Không trích xuất được nội dung văn bản.")
+    text = _extract_legal_source(raw, content_type, filename)
     if knowledge_kind not in ("LEGAL", "BUSINESS_RULE", "SYSTEM", "DOCUMENT"):
         raise MachineServiceError("VALIDATION_ERROR",
                                   "knowledgeKind không thuộc enum canonical.",
@@ -122,7 +154,7 @@ def create_legal_revision(actor_subject: str, document_id, raw: bytes,
     if effective_from and effective_to and effective_to <= effective_from:
         raise MachineServiceError("EFFECTIVE_DATE_INVALID",
                                   "Ngày hết hiệu lực phải sau ngày hiệu lực.")
-    text = extract_text(raw, content_type, filename)
+    text = _extract_legal_source(raw, content_type, filename)
     next_no = (document.revisions.order_by("-revision_no")
                .values_list("revision_no", flat=True).first() or 0) + 1
     revision = LegalDocumentRevision.objects.create(

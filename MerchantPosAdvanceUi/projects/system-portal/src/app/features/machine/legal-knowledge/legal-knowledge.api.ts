@@ -78,6 +78,9 @@ export function describeLegalUploadError(error: unknown): string {
   if (error.status === 403) return 'Không được phép nạp văn bản. Kiểm tra quyền nạp tri thức và phiên System.';
   if (error.status === 413) return 'Tệp vượt quá giới hạn nạp của máy chủ.';
   if (error.status === 404 || error.status === 405) return 'Gateway chưa định tuyến thao tác nạp văn bản.';
+  if (error.status === 503 && error.error?.code === 'PDF_EXTRACTION_UNAVAILABLE') {
+    return 'Máy chủ chưa bật trích xuất PDF. Hãy dùng TXT/Markdown UTF-8 hoặc báo quản trị viên.';
+  }
   if (error.status === 0 || error.status >= 500 || (error.status >= 200 && error.status < 300)) {
     return 'Chưa xác nhận được kết quả nạp. Tải lại danh sách trước khi gửi lại để tránh trùng.';
   }

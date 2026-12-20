@@ -19,7 +19,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -175,8 +177,9 @@ class PosCatalogServiceTest {
     void catalogShowsOutOfStockInsteadOfFailingWholePage() {
         // 6B-1A-FIX1: availability tra ton 0 cho san pham chua co
         // dong ton; catalog hien OUT_OF_STOCK, trang van tai du.
-        when(inventory.availabilityByUnit(anyString(), anyString(), any()))
-                .thenAnswer(invocation -> ((List<InventoryHoldApi.UnitKey>)
+        // doAnswer de khong goi mock khi dang khai bao lai stub:
+        // when(...) se kich hoat answer cu voi danh sach null.
+        doAnswer(invocation -> ((List<InventoryHoldApi.UnitKey>)
                         invocation.getArgument(2)).stream()
                         .map(key -> new InventoryHoldApi.UnitAvailability(
                                 key.productId(), key.unitCode(), "LON",
@@ -184,7 +187,9 @@ class PosCatalogServiceTest {
                                         ? new BigDecimal("24") : BigDecimal.ONE,
                                 BigDecimal.ZERO, BigDecimal.ZERO,
                                 BigDecimal.ZERO, BigDecimal.ZERO))
-                        .toList());
+                        .toList())
+                .when(inventory).availabilityByUnit(
+                        anyString(), anyString(), anyList());
         when(catalog.searchStoreSellableCatalog(any())).thenReturn(
                 new ProductCatalogQueryApi.PageResult<>(
                         List.of(item("ACTIVE")), 1L, 0, 50));

@@ -120,8 +120,10 @@ class CartServiceTest {
         // Fixture cu chua nap catalog: doc gio khong khoa duong
         // xoa dong/huy gio, availableUnits rong.
         service.catalogContracts(null);
-        when(lines.lockedLines(cartId))
-                .thenReturn(List.of(line("product-1", "LON")));
+        // Dung dong gio truoc khi khai bao stub de tranh
+        // UnfinishedStubbing khi line() cung stub mock ben trong.
+        var onlyLine = line("product-1", "LON");
+        when(lines.lockedLines(cartId)).thenReturn(List.of(onlyLine));
 
         var view = service.get(cartId);
 

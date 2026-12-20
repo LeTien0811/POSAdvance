@@ -1,5 +1,5 @@
 import { AuthorizationPolicy } from '../../../core/authorization/authorization.model';
-import { PERMISSIONS as P, POS_ACCESS_POLICY } from '../../../core/authorization/permissions';
+import { PERMISSIONS as P, POS_ACCESS_POLICY, POS_NEW_ACCESS_POLICY } from '../../../core/authorization/permissions';
 import { ScopeMode } from '../../../shared/interfaces/scope-mode.interface';
 
 export interface NavItem {
@@ -136,6 +136,16 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
       contexts: CONTEXTS.ALL,
       anyOf: [P.ORDER.DIRECTORY, P.ORDER.READ_OWN, P.ORDER.READ_STORE],
     },
+  },
+  {
+    // 6B-1a: màn bán hàng mới ẩn khỏi menu chính, vào thẳng /dashboard/pos
+    // để kiểm tra; chỉ tráo menu sau khi 6B-1c thanh toán xanh.
+    id: 'pos-new',
+    label: 'Bán hàng mới',
+    icon: 'heroShoppingBagMini',
+    route: '/dashboard/pos',
+    hidden: true,
+    access: POS_NEW_ACCESS_POLICY,
   },
   {
     id: 'payos-config',

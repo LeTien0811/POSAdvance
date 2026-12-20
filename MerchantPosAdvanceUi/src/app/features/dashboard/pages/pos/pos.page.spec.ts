@@ -1,0 +1,231 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
+import { of, throwError } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthorizationFacade } from '../../../../core/authorization/authorization.facade';
+import { StoreContextService } from '../../../../core/services/merchants/store-context.service';
+import { PosPage } from './pos.page';
+import { PosCatalogApi } from './pos-catalog.api';
+import { PosCatalogItem } from './pos-catalog.types';
+import { mapPosError } from './pos-error-mapper';
+import { PosProductCardComponent } from './components/pos-product-card.component';
+
+const ITEM: PosCatalogItem = {
+  productId: 'p1',
+  name: 'Nước ngọt lon',
+  sku: 'NN01',
+  imageUrl: null,
+  categoryId: 'c1',
+  categoryName: 'Đồ uống',
+  productKind: 'GOODS',
+  trackInventory: true,
+  defaultUnitCode: 'LON',
+  units: [
+    {
+      unitCode: 'LON', displayName: 'Lon', symbol: 'lon', barcode: '111',
+      baseUnit: true, defaultSelling: true, conversionFactor: 1,
+      priceConfigured: true, priceStatus: null, effectivePrice: 10000,
+      currencyCode: 'VND', priceTier: 'MERCHANT_BASE',
+      availableBaseQuantity: 48, sellableQuantity: 48, stockStatus: 'IN_STOCK',
+    },
+    {
+      unitCode: 'THUNG', displayName: 'Thùng', symbol: 'thùng', barcode: '222',
+      baseUnit: false, defaultSelling: false, conversionFactor: 24,
+      priceConfigured: true, priceStatus: null, effectivePrice: 230000,
+      currencyCode: 'VND', priceTier: 'MERCHANT_BASE',
+      availableBaseQuantity: 48, sellableQuantity: 2, stockStatus: 'IN_STOCK',
+    },
+  ],
+};
+
+describe('Màn bán hàng mới 6B-1a (chỉ đọc)', () => {
+  const contextType = signal<string>('STORE');
+  const currentStoreId = signal<string | null>('store-1');
+  const ready = signal(true);
+  const canAtStore = vi.fn(() => true);
+  const api = {
+    catalog: vi.fn(() =>
+      of({ content: [ITEM], totalElements: 1, page: 0, size: 24 }),
+    ),
+    categories: vi.fn(() =>
+      of([{ categoryId: 'c1', code: 'DU', name: 'Đồ uống', sortOrder: 1, productCount: 1 }]),
+    ),
+    scan: vi.fn(() =>
+      of({
+        item: ITEM,
+        scannedUnitCode: 'THUNG',
+        sellingEnabled: true,
+        posVisible: true,
+        effectiveSellable: true,
+        sellableReason: null,
+      }),
+    ),
+  };
+  let fixture: ComponentFixture<PosPage>;
+  let page: PosPage;
+
+  beforeEach(async () => {
+    contextType.set('STORE');
+    currentStoreId.set('store-1');
+    ready.set(true);
+    canAtStore.mockReset().mockReturnValue(true);
+    api.catalog.mockClear();
+    api.categories.mockClear();
+    api.scan.mockClear();
+    await TestBed.configureTestingModule({
+      imports: [PosPage],
+      providers: [
+        { provide: PosCatalogApi, useValue: api },
+        {
+          provide: StoreContextService,
+          useValue: { contextType, currentStoreId },
+        },
+        {
+          provide: AuthorizationFacade,
+          useValue: { ready, canAtStore },
+        },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(PosPage);
+    page = fixture.componentInstance;
+    fixture.detectChanges();
+  });
+
+  it('tải danh mục và lưới đúng Điểm khi có POS_OPERATION', async () => {
+    await vi.waitFor(() => expect(page.items().length).toBe(1));
+    expect(api.categories).toHaveBeenCalledWith('store-1');
+    expect(api.catalog).toHaveBeenCalledWith(
+      expect.objectContaining({ storeId: 'store-1', page: 0 }),
+    );
+    expect(page.categories().length).toBe(1);
+  });
+
+  it('chưa chọn Điểm thì không gọi API catalog', async () => {
+    contextType.set('MERCHANT');
+    fixture.detectChanges();
+    await Promise.resolve();
+    expect(page.storeId()).toBeNull();
+    expect(api.catalog).not.toHaveBeenCalledWith(
+      expect.objectContaining({ storeId: null }),
+    );
+  });
+
+  it('Điểm mới thiếu POS_OPERATION thì không gọi API và báo thiếu quyền', async () => {
+    canAtStore.mockReturnValue(false);
+    currentStoreId.set('store-2');
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(page.canOperate()).toBe(false));
+    expect(api.catalog).not.toHaveBeenCalledWith(
+      expect.objectContaining({ storeId: 'store-2' }),
+    );
+    expect(api.categories).not.toHaveBeenCalledWith('store-2');
+  });
+
+  it('đổi Điểm reset lọc/từ khóa/trang/kết quả quét', async () => {
+    await vi.waitFor(() => expect(page.items().length).toBe(1));
+    page.categoryId.set('c1');
+    page.keyword.set('nuoc');
+    page.page.set(2);
+    page.scanResult.set({
+      item: ITEM, scannedUnitCode: 'LON', sellingEnabled: true,
+      posVisible: true, effectiveSellable: true, sellableReason: null,
+    });
+    currentStoreId.set('store-2');
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(page.categoryId()).toBeNull());
+    expect(page.keyword()).toBe('');
+    expect(page.page()).toBe(0);
+    expect(page.scanResult()).toBeNull();
+  });
+
+  it('quét mã xóa trắng ô ngay và spotlight đúng đơn vị Thùng', async () => {
+    await vi.waitFor(() => expect(page.items().length).toBe(1));
+    const input = document.createElement('input');
+    input.value = '222';
+    page.onScanEnter(input);
+    expect(input.value).toBe('');
+    await vi.waitFor(() => expect(page.scanResult()).not.toBeNull());
+    expect(page.scanUnitLabel()).toBe('Thùng');
+    expect(page.scanStockLabel()).toContain('2');
+  });
+
+  it('quét không thấy hiện thông báo từ err.error.status', async () => {
+    api.scan.mockReturnValueOnce(
+      throwError(() => ({ status: 404, error: { status: 'POS_SCAN_NOT_FOUND' } })),
+    );
+    const input = document.createElement('input');
+    input.value = '999';
+    page.onScanEnter(input);
+    await vi.waitFor(() =>
+      expect(page.scanError()).toBe('Không tìm thấy sản phẩm với mã này.'),
+    );
+  });
+
+  it('F2 đưa con trỏ về ô quét, không cướp focus khi có dialog', () => {
+    const input = fixture.nativeElement.querySelector(
+      '#pos-scan-input',
+    ) as HTMLInputElement;
+    const event = { key: 'F2', preventDefault: vi.fn() } as unknown as KeyboardEvent;
+    page.onDocumentKeydown(event);
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
+
+    input.blur();
+    const dialog = document.createElement('div');
+    dialog.className = 'p-dialog';
+    document.body.appendChild(dialog);
+    page.onDocumentKeydown(event);
+    expect(document.activeElement).not.toBe(input);
+    dialog.remove();
+  });
+
+  it('error mapper đọc mã từ err.error.status', () => {
+    expect(
+      mapPosError(
+        { status: 409, error: { status: 'PRODUCT_SCAN_CODE_AMBIGUOUS' } },
+        'fallback',
+      ),
+    ).toContain('trùng nhiều sản phẩm');
+    expect(mapPosError({ status: 403, error: {} }, 'fallback')).toContain(
+      'chưa có quyền bán hàng',
+    );
+  });
+});
+
+describe('Thẻ sản phẩm POS', () => {
+  async function card(item: PosCatalogItem) {
+    await TestBed.configureTestingModule({
+      imports: [PosProductCardComponent],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(PosProductCardComponent);
+    fixture.componentRef.setInput('item', item);
+    fixture.detectChanges();
+    return fixture.componentInstance;
+  }
+
+  it('giá 0 hiện 0, chưa cấu hình giá hiện đúng chữ', async () => {
+    const zero = structuredClone(ITEM);
+    zero.units[0].effectivePrice = 0;
+    const zeroCard = await card(zero);
+    expect(zeroCard.priceLabel(zeroCard.unit())).toBe('0 ₫');
+
+    TestBed.resetTestingModule();
+    const missing = structuredClone(ITEM);
+    missing.units[0].priceConfigured = false;
+    missing.units[0].effectivePrice = null;
+    missing.units[0].priceStatus = 'PRICE_NOT_CONFIGURED';
+    const missingCard = await card(missing);
+    expect(missingCard.priceLabel(missingCard.unit())).toBe('Chưa cấu hình giá');
+  });
+
+  it('hàng dịch vụ không hiện tồn 0 giả', async () => {
+    const service = structuredClone(ITEM);
+    service.productKind = 'SERVICE';
+    service.trackInventory = false;
+    service.units[0].sellableQuantity = null;
+    service.units[0].availableBaseQuantity = null;
+    service.units[0].stockStatus = 'UNTRACKED';
+    const serviceCard = await card(service);
+    expect(serviceCard.stockLabel(serviceCard.unit())).toBe('Dịch vụ');
+  });
+});

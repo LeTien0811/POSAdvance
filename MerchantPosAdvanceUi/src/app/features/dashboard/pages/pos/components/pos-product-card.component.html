@@ -1,0 +1,57 @@
+<button
+  type="button"
+  class="pos-card"
+  [class.pos-card--selected]="selected()"
+  (click)="onSelect()"
+  [attr.aria-expanded]="expanded()"
+>
+  <span class="pos-card__media">
+    @if (thumbnailUrl() && !imageFailed()) {
+      <img [src]="thumbnailUrl()" [alt]="item().name" (error)="onImageError()" />
+    } @else {
+      <span class="pos-card__placeholder" aria-hidden="true">POS</span>
+    }
+  </span>
+  <span class="pos-card__body">
+    <span class="pos-card__name">{{ item().name }}</span>
+    <span class="pos-card__meta">
+      @if (item().sku) {
+        <span>{{ item().sku }}</span>
+      }
+      @if (item().categoryName) {
+        <span>{{ item().categoryName }}</span>
+      }
+    </span>
+    <span class="pos-card__price">{{ priceLabel(unit()) }}</span>
+    <span
+      class="pos-card__stock"
+      [class.pos-card__stock--out]="
+        !service() && unit()?.stockStatus === 'OUT_OF_STOCK'
+      "
+    >
+      {{ stockLabel(unit()) }}
+    </span>
+  </span>
+</button>
+
+@if (expanded()) {
+  <ul class="pos-card__units">
+    @for (option of item().units; track option.unitCode) {
+      <li
+        class="pos-card__unit"
+        [class.pos-card__unit--highlight]="
+          option.unitCode === highlightedUnitCode()
+        "
+      >
+        <span class="pos-card__unit-name">
+          {{ unitLabel(option) }}
+          @if (!option.baseUnit) {
+            <small>×{{ option.conversionFactor }}</small>
+          }
+        </span>
+        <span class="pos-card__unit-price">{{ priceLabel(option) }}</span>
+        <span class="pos-card__unit-stock">{{ stockLabel(option) }}</span>
+      </li>
+    }
+  </ul>
+}

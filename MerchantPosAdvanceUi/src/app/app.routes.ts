@@ -275,6 +275,13 @@ export const routes: Routes = [
       },
 
       {
+        // 6B-1a: màn bán hàng mới song song, tải lười; màn cũ
+        // orders/create giữ nguyên tới khi tráo menu sau 6B-1c.
+        path: 'pos',
+        loadComponent: () =>
+          import('./features/dashboard/pages/pos/pos.page').then((m) => m.PosPage),
+      },
+      {
         path: 'orders',
         children: [
           {

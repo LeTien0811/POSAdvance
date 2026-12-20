@@ -1,0 +1,138 @@
+<section class="pos-layout">
+  <div class="pos-main">
+    <header class="pos-toolbar">
+      <div class="pos-scan">
+        <label for="pos-scan-input">Quét mã vạch (F2)</label>
+        <input
+          #scanInput
+          id="pos-scan-input"
+          type="text"
+          autocomplete="off"
+          placeholder="Quét hoặc nhập mã rồi Enter"
+          (keydown.enter)="onScanEnter(scanInput)"
+        />
+      </div>
+      <div class="pos-search">
+        <label for="pos-search-input">Tìm sản phẩm</label>
+        <input
+          id="pos-search-input"
+          type="search"
+          autocomplete="off"
+          placeholder="Tên, SKU hoặc mã vạch"
+          [value]="searchInput()"
+          (input)="onSearchInput($any($event.target).value)"
+          (keydown.enter)="onSearchEnter()"
+        />
+      </div>
+    </header>
+
+    @if (scanError()) {
+      <p class="pos-alert pos-alert--error" role="alert">{{ scanError() }}</p>
+    }
+
+    @if (scanResult(); as result) {
+      <section class="pos-spotlight" aria-label="Kết quả quét mã">
+        <div class="pos-spotlight__head">
+          <strong>{{ result.item.name }}</strong>
+          <span class="pos-spotlight__unit">{{ scanUnitLabel() }}</span>
+        </div>
+        <div class="pos-spotlight__meta">
+          <span>{{ scanPriceLabel() }}</span>
+          <span>{{ scanStockLabel() }}</span>
+          @if (result.item.sku) {
+            <span>SKU {{ result.item.sku }}</span>
+          }
+        </div>
+        @if (!result.effectiveSellable) {
+          <p class="pos-alert pos-alert--warn" role="alert">
+            {{ sellableReasonLabel() }}
+          </p>
+        }
+      </section>
+    }
+
+    @if (!storeId()) {
+      <p class="pos-empty">
+        Chọn một Điểm Kinh Doanh để mở quầy bán hàng. Màn này chỉ hoạt động
+        ở ngữ cảnh Điểm Kinh Doanh.
+      </p>
+    } @else if (!contextReady()) {
+      <p class="pos-empty">Đang tải ngữ cảnh Điểm Kinh Doanh…</p>
+    } @else if (!canOperate()) {
+      <p class="pos-empty" role="alert">
+        Tài khoản chưa có quyền bán hàng tại Điểm Kinh Doanh này. Liên hệ
+        quản lý để được cấp quyền, hoặc chọn Điểm khác.
+      </p>
+    } @else {
+      <nav class="pos-categories" aria-label="Danh mục sản phẩm">
+        <button
+          type="button"
+          [class.pos-chip--active]="categoryId() === null"
+          (click)="onCategoryChange(null)"
+        >
+          Tất cả
+        </button>
+        @for (category of categories(); track category.categoryId) {
+          <button
+            type="button"
+            [class.pos-chip--active]="categoryId() === category.categoryId"
+            (click)="onCategoryChange(category.categoryId)"
+          >
+            {{ category.name }} ({{ category.productCount }})
+          </button>
+        }
+      </nav>
+
+      @if (errorMessage()) {
+        <p class="pos-alert pos-alert--error" role="alert">
+          {{ errorMessage() }}
+          <button type="button" (click)="retry()">Thử lại</button>
+        </p>
+      }
+
+      @if (loading()) {
+        <p class="pos-empty">Đang tải sản phẩm…</p>
+      } @else if (items().length === 0) {
+        <p class="pos-empty">Không có sản phẩm phù hợp tại Điểm này.</p>
+      } @else {
+        <div class="pos-grid">
+          @for (item of items(); track item.productId) {
+            <app-pos-product-card
+              [item]="item"
+              [selected]="selectedProductId() === item.productId"
+              [expanded]="expandedProductId() === item.productId"
+              [highlightedUnitCode]="highlightedUnitFor(item)"
+              (select)="onSelectProduct($event)"
+            />
+          }
+        </div>
+      }
+
+      <footer class="pos-pager">
+        <button
+          type="button"
+          [disabled]="page() === 0"
+          (click)="onPageChange(page() - 1)"
+        >
+          Trang trước
+        </button>
+        <span>Trang {{ page() + 1 }} / {{ totalPages() }} · {{ totalElements() }} sản phẩm</span>
+        <button
+          type="button"
+          [disabled]="page() + 1 >= totalPages()"
+          (click)="onPageChange(page() + 1)"
+        >
+          Trang sau
+        </button>
+      </footer>
+    }
+  </div>
+
+  <aside class="pos-cart" aria-label="Giỏ hàng">
+    <h2>Giỏ hàng</h2>
+    <p class="pos-cart__empty">
+      Giỏ hàng sẽ nối vào vùng này ở bước tiếp theo. Bước hiện tại chỉ xem,
+      tìm và quét sản phẩm.
+    </p>
+  </aside>
+</section>

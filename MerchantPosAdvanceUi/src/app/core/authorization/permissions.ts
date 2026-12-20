@@ -252,6 +252,15 @@ export const POS_ACCESS_POLICY = {
   availableScope: true,
 } as const satisfies AuthorizationPolicy;
 
+// 6B-1a: màn bán hàng mới song song /dashboard/pos dùng POS_OPERATION tại
+// đúng Điểm Kinh Doanh (Backend cưỡng chế qua CartAccess). Chính sách màn cũ
+// ở trên giữ nguyên cho tới khi tráo menu sau 6B-1c.
+export const POS_NEW_ACCESS_POLICY = {
+  contexts: ['STORE'],
+  allOf: [PERMISSIONS.ORDER.POS_OPERATION],
+  availableScope: true,
+} as const satisfies AuthorizationPolicy;
+
 export const STAFF_INVITE_POLICY = {
   // Facade mời theo WorkingContext mở cả cấp GROUP (mời xuống nhánh con).
   contexts: ['GROUP', 'MERCHANT', 'STORE'],

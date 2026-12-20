@@ -41,6 +41,8 @@ import {
 } from './components/pos-product-card.component';
 
 const PAGE_SIZE = 24;
+/** Spotlight tự ẩn sau 6 giây; quét mới tính lại hẹn giờ. */
+const SPOTLIGHT_LIFE_MS = 6000;
 
 /**
  * Màn bán hàng mới bước đầu (6B-1a, chỉ đọc): lưới sản phẩm trái,
@@ -75,7 +77,8 @@ export class PosPage {
   readonly categoryId = signal<string | null>(null);
   readonly page = signal(0);
   readonly scanResult = signal<PosScanResult | null>(null);
-  readonly scanError = signal<string | null>(null);
+  /** Tăng mỗi lần quét trúng để thanh đếm ngược chạy lại từ đầu. */
+  readonly spotlightKey = signal(0);
   readonly scanning = signal(false);
   readonly selectedProductId = signal<string | null>(null);
   readonly expandedProductId = signal<string | null>(null);
@@ -113,11 +116,14 @@ export class PosPage {
 
   private catalogSeq = 0;
   private scanSeq = 0;
+  private spotlightTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly searchInput$ = new Subject<string>();
   private readonly scan$ = new Subject<{ storeId: string; code: string }>();
   private previousStoreId: string | null | undefined = undefined;
 
   constructor() {
+    this.destroyRef.onDestroy(() => this.clearSpotlightTimer());
+
     // Đổi Điểm: reset đồng bộ bộ lọc/kết quả quét trước khi gọi lại API,
     // không giữ danh mục hay sản phẩm của Điểm cũ.
     effect(() => {
@@ -128,8 +134,7 @@ export class PosPage {
           this.keyword.set('');
           this.searchInput.set('');
           this.page.set(0);
-          this.scanResult.set(null);
-          this.scanError.set(null);
+          this.closeScanResult();
           this.selectedProductId.set(null);
           this.expandedProductId.set(null);
           this.items.set([]);
@@ -240,11 +245,10 @@ export class PosPage {
           const seq = ++this.scanSeq;
           this.scanning.set(true);
           return this.api.scan(storeId, code).pipe(
-            catchError((error: unknown) => {
-              this.scanResult.set(null);
-              this.scanError.set(
-                mapPosError(error, 'Không quét được mã này. Vui lòng thử lại.'),
-              );
+            catchError(() => {
+              // Lỗi quét chỉ hiện ở toast chữ rõ ràng (interceptor
+              // chuẩn hóa), không hiện dòng lỗi inline dưới ô quét.
+              this.closeScanResult();
               return of(null);
             }),
             finalize(() => {
@@ -258,12 +262,34 @@ export class PosPage {
       )
       .subscribe((result) => {
         if (result) {
-          this.scanError.set(null);
           this.scanResult.set(result);
           this.selectedProductId.set(result.item.productId);
+          this.restartSpotlightTimer();
         }
         this.focusScanInput();
       });
+  }
+
+  /** Đóng Spotlight ngay; không xóa lựa chọn sản phẩm trên lưới. */
+  closeScanResult(): void {
+    this.clearSpotlightTimer();
+    this.scanResult.set(null);
+  }
+
+  private restartSpotlightTimer(): void {
+    this.clearSpotlightTimer();
+    this.spotlightKey.update((value) => value + 1);
+    this.spotlightTimer = setTimeout(
+      () => this.closeScanResult(),
+      SPOTLIGHT_LIFE_MS,
+    );
+  }
+
+  private clearSpotlightTimer(): void {
+    if (this.spotlightTimer !== null) {
+      clearTimeout(this.spotlightTimer);
+      this.spotlightTimer = null;
+    }
   }
 
   onSearchInput(value: string): void {
@@ -317,7 +343,6 @@ export class PosPage {
     if (!code || !storeId || !this.canOperate()) {
       return;
     }
-    this.scanError.set(null);
     this.scan$.next({ storeId, code });
   }
 

@@ -26,15 +26,20 @@
       </div>
     </header>
 
-    @if (scanError()) {
-      <p class="pos-alert pos-alert--error" role="alert">{{ scanError() }}</p>
-    }
-
     @if (scanResult(); as result) {
+      @for (key of [spotlightKey()]; track key) {
       <section class="pos-spotlight" aria-label="Kết quả quét mã">
         <div class="pos-spotlight__head">
           <strong>{{ result.item.name }}</strong>
           <span class="pos-spotlight__unit">{{ scanUnitLabel() }}</span>
+          <button
+            type="button"
+            class="pos-spotlight__close"
+            aria-label="Đóng kết quả quét"
+            (click)="closeScanResult()"
+          >
+            ×
+          </button>
         </div>
         <div class="pos-spotlight__meta">
           <span>{{ scanPriceLabel() }}</span>
@@ -48,7 +53,9 @@
             {{ sellableReasonLabel() }}
           </p>
         }
+        <div class="pos-spotlight__countdown" aria-hidden="true"></div>
       </section>
+      }
     }
 
     @if (!storeId()) {

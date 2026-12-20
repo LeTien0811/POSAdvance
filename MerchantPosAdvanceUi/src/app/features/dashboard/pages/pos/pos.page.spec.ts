@@ -149,16 +149,48 @@ describe('Màn bán hàng mới 6B-1a (chỉ đọc)', () => {
     expect(page.scanStockLabel()).toContain('2');
   });
 
-  it('quét không thấy hiện thông báo từ err.error.status', async () => {
+  it('quét không thấy không hiện lỗi inline, chỉ xóa spotlight (toast báo)', async () => {
+    page.scanResult.set({
+      item: ITEM, scannedUnitCode: 'LON', sellingEnabled: true,
+      posVisible: true, effectiveSellable: true, sellableReason: null,
+    });
     api.scan.mockReturnValueOnce(
       throwError(() => ({ status: 404, error: { status: 'POS_SCAN_NOT_FOUND' } })),
     );
     const input = document.createElement('input');
     input.value = '999';
     page.onScanEnter(input);
-    await vi.waitFor(() =>
-      expect(page.scanError()).toBe('Không tìm thấy sản phẩm với mã này.'),
-    );
+    await vi.waitFor(() => expect(page.scanResult()).toBeNull());
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).not.toContain('POS_SCAN_NOT_FOUND');
+    expect(text).not.toContain('Không tìm thấy sản phẩm với mã này.');
+  });
+
+  it('spotlight tự ẩn sau 6 giây, đóng tay ẩn ngay, không có nút Thêm', async () => {
+    vi.useFakeTimers();
+    try {
+      const input = document.createElement('input');
+      input.value = '222';
+      page.onScanEnter(input);
+      expect(page.scanResult()).not.toBeNull();
+      fixture.detectChanges();
+      expect(
+        fixture.nativeElement.querySelector('.pos-spotlight__close'),
+      ).not.toBeNull();
+      expect(fixture.nativeElement.textContent).not.toContain('Thêm vào giỏ');
+      vi.advanceTimersByTime(5999);
+      expect(page.scanResult()).not.toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(page.scanResult()).toBeNull();
+
+      page.onScanEnter(Object.assign(document.createElement('input'), { value: '222' }));
+      expect(page.scanResult()).not.toBeNull();
+      page.closeScanResult();
+      expect(page.scanResult()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('F2 đưa con trỏ về ô quét, không cướp focus khi có dialog', () => {

@@ -3,6 +3,7 @@ import { inject } from '@angular/core';
 import { MessageService } from 'primeng/api';
 import { catchError, throwError } from 'rxjs';
 import { SILENT_AUTH_CHECK } from './auth-http-context';
+import { userErrorMessage } from './error-message-mapper';
 
 export const globalErrorInterceptor: HttpInterceptorFn = (req, next) => {
   const messageService = inject(MessageService);
@@ -15,23 +16,15 @@ export const globalErrorInterceptor: HttpInterceptorFn = (req, next) => {
         && (error.error?.status === 'WORKSPACE_CONTEXT_INVALID'
           || error.error?.status === 'WORKSPACE_CONTEXT_REVOKED');
       if (error.status !== 401 && !isSilentCheck && !isWorkspaceContextError) {
-        let errorMsg = 'Có lỗi xảy ra trong quá trình xử lý.';
-
-        // Bóc tách message từ Backend
-        if (error.error && typeof error.error === 'object') {
-          errorMsg = error.error.message || error.error.error || errorMsg;
-        } else if (typeof error.error === 'string') {
-          errorMsg = error.error;
-        } else if (error.message) {
-          errorMsg = error.message;
-        }
-
-        // Bắn Toast thông báo
+        // Chuẩn hóa chữ hiển thị: không hiện mã lỗi thô hay "Lỗi 404"
+        // cho người dùng. Mọi lỗi (kể cả lỗi lạ/500/mất mạng) vẫn có
+        // toast để nhận biết, chỉ khác là câu chữ đã rõ ràng.
+        const message = userErrorMessage(error);
         messageService.add({
           severity: error.status >= 500 ? 'error' : 'warn',
-          summary: `Lỗi ${error.status ? error.status : 'Hệ Thống'}`,
-          detail: errorMsg,
-          life: 5000,
+          summary: message.summary,
+          detail: message.detail,
+          life: message.life,
         });
       }
 

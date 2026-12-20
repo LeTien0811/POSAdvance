@@ -90,6 +90,34 @@
   font-weight: 600;
 }
 
+.pos-spotlight__close {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  color: #33463a;
+  padding: 2px 6px;
+}
+
+.pos-spotlight__countdown {
+  height: 3px;
+  border-radius: 999px;
+  background: #456a56;
+  transform-origin: left;
+  animation: pos-spotlight-countdown 6s linear forwards;
+}
+
+@keyframes pos-spotlight-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 .pos-spotlight__meta {
   display: flex;
   flex-wrap: wrap;

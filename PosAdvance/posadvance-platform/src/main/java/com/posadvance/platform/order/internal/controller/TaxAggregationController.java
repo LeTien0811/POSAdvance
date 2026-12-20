@@ -15,15 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.nio.charset.StandardCharsets;
 
-/**
- * WP-09 — API tổng hợp dữ liệu hỗ trợ khai thuế theo kỳ tháng (YYYY-MM)
- * hoặc kỳ quý (YYYY-Qn, n=1..4).
- * Merchant xác định từ WorkingContext, không nhận merchantId từ client.
- * Kết quả luôn ở trạng thái DRAFT: kỳ lọc theo thời điểm tạo đơn, chưa phải
- * căn cứ ghi nhận thuế chính thức; thuế đầu vào chưa có chứng cứ
- * (inputTaxEvidence=MISSING). Export là dữ liệu hỗ trợ, không phải tờ khai
- * chính thức/nộp cơ quan thuế.
- */
+/** Merchant working-context tax schedule and compatible CSV export. */
 @RestController
 @RequestMapping("/api/v1/tax/aggregation")
 @RequiredArgsConstructor
@@ -36,6 +28,21 @@ public class TaxAggregationController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(service.aggregate(period));
+    }
+
+    @GetMapping("/config")
+    public ResponseEntity<com.posadvance.platform.accounting.api.tax.TaxReportConfigurationApi.Configuration> config() {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.reportConfiguration());
+    }
+
+    @GetMapping(value="/export.xlsx", produces="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    public ResponseEntity<byte[]> exportXlsx(@RequestParam String period) {
+        var export=service.exportXlsx(period);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename("bang-ke-ban-ra-"+export.period()+".xlsx").build().toString())
+                .body(export.bytes());
     }
 
     /** Đối soát VAT tổng hợp với TK 33311; chỉ đọc, merchant từ WorkingContext. */
@@ -53,7 +60,7 @@ public class TaxAggregationController {
                 .cacheControl(CacheControl.noStore())
                 .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
-                        .filename("tax-supporting-data-" + period + ".csv")
+                        .filename("tax-supporting-data-" + period.trim() + ".csv")
                         .build().toString())
                 .body(body);
     }

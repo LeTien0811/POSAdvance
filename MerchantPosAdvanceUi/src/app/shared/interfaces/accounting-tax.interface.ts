@@ -35,9 +35,23 @@ export interface TaxClassification {
   outsideScopeAmount: number; lineCount: number; orderCount: number;
   sourceOrderIds: string[];
 }
+export type TaxFilingPeriod = 'MONTHLY' | 'QUARTERLY';
+export type TaxCalculationMethod = 'CREDIT_METHOD' | 'DIRECT_METHOD';
+export interface TaxAggregationConfig {
+  filingPeriod: TaxFilingPeriod | null;
+  calculationMethod: TaxCalculationMethod | null;
+}
 export interface TaxAggregation {
   merchantId: string; period: string; periodFrom: string; periodToExclusive: string;
   status: string; classifications: TaxClassification[];
+  filingPeriod?: TaxFilingPeriod | null;
+  calculationMethod?: TaxCalculationMethod | null;
+  periodStatus?: 'ENDED' | 'IN_PROGRESS';
+  periodAsOf?: string;
+  periodZone?: string;
+  periodWindowLabel?: string;
+  merchantName?: string;
+  exceptionCount?: number;
   totals: { taxableRevenue: number; vatAmount: number; nonTaxableAmount: number;
     outsideScopeAmount: number; customerPayable: number; orderCount: number;
     // Cấn trừ trả hàng theo kỳ ghi nhận (approved_at, BCR-03); optional cho tương thích bản cũ.

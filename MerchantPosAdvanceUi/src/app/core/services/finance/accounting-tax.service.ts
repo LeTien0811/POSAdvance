@@ -3,7 +3,7 @@ import { timeout } from 'rxjs';
 import { ApiService } from '../systems/api.service';
 import {
   ChartOfAccounts, JournalDetail, JournalPage, PostingObligationDetail,
-  PostingObligationPage, PostingObligationRetryResult, TaxAggregation, TaxReconciliation,
+  PostingObligationPage, PostingObligationRetryResult, TaxAggregation, TaxAggregationConfig, TaxReconciliation,
 } from '../../../shared/interfaces/accounting-tax.interface';
 
 /** WP-08/10: client đọc sổ kế toán và tổng hợp thuế; không gửi merchantId từ client. */
@@ -41,6 +41,9 @@ export class AccountingTaxService {
   chartOfAccounts() {
     return this.api.get<ChartOfAccounts>('/api/v1/accounting/chart-of-accounts').pipe(timeout(20000));
   }
+  taxAggregationConfig() {
+    return this.api.get<TaxAggregationConfig>('/api/v1/tax/aggregation/config').pipe(timeout(20000));
+  }
   taxAggregation(period: string) {
     return this.api.get<TaxAggregation>('/api/v1/tax/aggregation', { period }).pipe(timeout(30000));
   }
@@ -51,5 +54,10 @@ export class AccountingTaxService {
   /** CSV dữ liệu hỗ trợ khai thuế (không phải tờ khai chính thức). */
   exportTaxCsv(period: string) {
     return this.api.getBlob(`/api/v1/tax/aggregation/export?period=${encodeURIComponent(period)}`);
+  }
+  /** Bảng kê bán ra để tham chiếu; không tạo hồ sơ nộp thuế. */
+  exportTaxExcel(period: string) {
+    return this.api.getBlob(`/api/v1/tax/aggregation/export.xlsx?period=${encodeURIComponent(period)}`)
+      .pipe(timeout(60000));
   }
 }

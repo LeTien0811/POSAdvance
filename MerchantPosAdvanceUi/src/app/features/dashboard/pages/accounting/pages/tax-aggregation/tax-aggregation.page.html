@@ -1,26 +1,103 @@
-<section class="p-4 md:p-6 space-y-4">
-  <h1 class="title-h2">Tổng hợp dữ liệu hỗ trợ khai thuế</h1>
-  <p>Số liệu tổng hợp từ snapshot thuế đã ghi trên đơn hàng tại thời điểm giao dịch, theo Merchant và kỳ báo cáo.
-     Đây là dữ liệu hỗ trợ đối soát/khai thuế — <strong>không phải tờ khai chính thức</strong>, không khẳng định số thuế phải nộp cuối cùng và không nộp cơ quan thuế.</p>
-  @if (!allowed()) {
+<section class="p-4 md:p-6 space-y-4" aria-labelledby="sales-tax-title">
+  <header class="space-y-2">
+    <h1 id="sales-tax-title" class="title-h2">Bảng kê bán ra</h1>
+    <p>Dữ liệu từ chứng từ bán hàng và giảm trừ của Chuỗi. Đây là dữ liệu hỗ trợ,
+      <strong>không phải tờ khai chính thức</strong> và không gửi đến cơ quan thuế.</p>
+  </header>
+  @if (!auth.ready()) {
+    <p role="status">Đang xác minh quyền báo cáo thuế…</p>
+  } @else if (!allowed()) {
     <p role="alert">Bạn chưa có quyền xem báo cáo thuế trong ngữ cảnh hiện tại.</p>
   } @else {
-    <form (ngSubmit)="load()" class="flex flex-wrap gap-3">
-      <label>Kỳ báo cáo <input name="period" type="month" [ngModel]="period" (ngModelChange)="onPeriodChange($event)" required /></label>
-      <button [disabled]="loading()">{{ loading() ? 'Đang tổng hợp…' : 'Tổng hợp' }}</button>
-      <button type="button" [disabled]="exporting() || !data()" (click)="exportCsv()">
-        {{ exporting() ? 'Đang xuất…' : 'Xuất CSV hỗ trợ khai thuế' }}</button>
+    <form (ngSubmit)="load()" class="report-panel report-controls">
+      <div class="report-field">
+        <label for="tax-report-mode">Loại kỳ</label>
+        <select id="tax-report-mode" name="mode" [ngModel]="mode()" (ngModelChange)="onModeChange($event)"
+          [disabled]="configLoading()" aria-describedby="tax-config-state">
+          <option value="MONTHLY">Theo tháng</option>
+          <option value="QUARTERLY">Theo quý</option>
+        </select>
+      </div>
+      @if (mode() === 'MONTHLY') {
+        <div class="report-field">
+          <label for="tax-report-month">Tháng báo cáo</label>
+          <input id="tax-report-month" name="month" type="month" [ngModel]="selectedMonth()"
+            (ngModelChange)="onMonthChange($event)" [disabled]="configLoading()" required />
+        </div>
+      } @else {
+        <div class="report-field">
+          <label for="tax-report-year">Năm báo cáo</label>
+          <input id="tax-report-year" name="year" type="text" inputmode="numeric" maxlength="4" pattern="[0-9]{4}"
+            [ngModel]="selectedYear()" (ngModelChange)="onYearChange($event)"
+            [disabled]="configLoading()" required />
+        </div>
+        <div class="report-field">
+          <label for="tax-report-quarter">Quý</label>
+          <select id="tax-report-quarter" name="quarter" [ngModel]="selectedQuarter()"
+            (ngModelChange)="onQuarterChange($event)" [disabled]="configLoading()">
+            <option value="1">Quý 1</option><option value="2">Quý 2</option>
+            <option value="3">Quý 3</option><option value="4">Quý 4</option>
+          </select>
+        </div>
+      }
+      <div class="report-actions">
+        <button type="submit" class="btn-md btn-primary" [disabled]="configLoading() || loading() || !validPeriod()">
+          {{ loading() ? 'Đang tải…' : 'Xem bảng kê' }}
+        </button>
+        <button type="button" class="btn-md btn-secondary" [disabled]="!!exporting() || loading() || !data()"
+          (click)="exportCsv()">{{ exporting() === 'csv' ? 'Đang xuất CSV…' : 'Xuất CSV' }}</button>
+        <button type="button" class="btn-md btn-secondary" aria-describedby="tax-excel-help"
+          [disabled]="!!exporting() || loading() || !data() || !!excelBlock()" (click)="exportExcel()">
+          {{ exporting() === 'xlsx' ? 'Đang xuất Excel…' : 'Xuất Excel' }}
+        </button>
+      </div>
+      <div class="report-hints">
+        <p id="tax-config-state">
+          @if (configLoading()) {
+            Đang tải cấu hình kỳ của Chuỗi…
+          } @else if (configError()) {
+            Chưa đọc được cấu hình của Chuỗi. Bạn vẫn có thể chọn kỳ thủ công.
+            <button type="button" class="btn-sm btn-tertiary" (click)="loadConfig()">Tải lại cấu hình</button>
+          } @else if (config()?.filingPeriod === 'MONTHLY') {
+            Kỳ mặc định của Chuỗi: tháng.
+          } @else if (config()?.filingPeriod === 'QUARTERLY') {
+            Kỳ mặc định của Chuỗi: quý.
+          } @else {
+            Chuỗi chưa cấu hình kỳ; hãy chọn thủ công.
+          }
+        </p>
+        <p id="tax-excel-help">{{ excelBlock() || 'Excel tải theo đúng kỳ bảng kê đang xem.' }}</p>
+      </div>
     </form>
-    @if (error()) { <p role="alert">{{ error() }} <button (click)="load()">Thử lại</button></p> }
-    @if (notice()) { <p role="status">{{ notice() }}</p> }
+    @if (error(); as message) { <p role="alert">{{ message }}</p> }
+    @if (exportError(); as message) { <p role="alert">{{ message }}</p> }
+    @if (notice(); as message) { <p role="status">{{ message }}</p> }
 
     @if (data(); as d) {
-      <p>Kỳ {{ d.period }} ({{ d.periodFrom }} đến trước {{ d.periodToExclusive }}) · Trạng thái: {{ d.status }} ·
-         {{ d.totals.orderCount }} đơn đủ điều kiện tổng hợp.</p>
+      <section class="report-panel space-y-2" aria-labelledby="tax-period-title">
+        <h2 id="tax-period-title" class="title-h3">Kỳ {{ d.period }}
+          @if (d.merchantName) { · {{ d.merchantName }} }
+        </h2>
+        @if (d.periodWindowLabel) { <p>{{ d.periodWindowLabel }}</p> }
+        @else { <p>Từ {{ d.periodFrom }} đến trước {{ d.periodToExclusive }}.</p> }
+        @if (d.periodStatus === 'IN_PROGRESS') {
+          <p><strong>Đang diễn ra (số liệu tạm tính)</strong></p>
+        } @else if (d.periodStatus === 'ENDED') {
+          <p><strong>Đã kết thúc</strong> · Không đồng nghĩa đã khóa dữ liệu hoặc đã nộp hồ sơ.</p>
+        }
+        @if (d.periodAsOf) {
+          <p>Thời điểm máy chủ xác định: {{ d.periodAsOf | date:'dd/MM/yyyy HH:mm:ss':'+0700':'vi' }} (Asia/Ho_Chi_Minh).</p>
+        }
+        <p>{{ d.totals.orderCount }} đơn đủ điều kiện tổng hợp
+          @if (d.exceptionCount !== undefined) { · {{ d.exceptionCount }} chứng từ cần đối chiếu }
+          @if (d.calculationMethod === 'CREDIT_METHOD') { · Phương pháp Khấu trừ }
+          @else if (d.calculationMethod === 'DIRECT_METHOD') { · Phương pháp Trực tiếp }
+        </p>
+      </section>
 
-      @if (d.completeness.warnings.length || d.completeness.unclassifiedOrderCount || d.completeness.missingTaxPointCount || d.completeness.returnsVatEvidenceMissingCount || d.completeness.debtAwaitingPaymentOrderCount) {
-        <section role="alert" class="space-y-2">
-          <h2 class="title-h3">Cảnh báo đầy đủ dữ liệu</h2>
+      @if (d.completeness.warnings.length || d.completeness.unclassifiedOrderCount || d.completeness.missingTaxPointCount || d.completeness.returnedOrAdjustedOrderCount || d.completeness.returnsVatEvidenceMissingCount || d.completeness.debtAwaitingPaymentOrderCount) {
+        <section class="report-panel space-y-2" aria-labelledby="tax-completeness-title">
+          <h2 id="tax-completeness-title" class="title-h3">Chứng từ cần đối chiếu</h2>
           <ul>
             @for (w of d.completeness.warnings; track w) { <li>{{ w }}</li> }
             @if (d.completeness.unclassifiedOrderCount) {
@@ -41,7 +118,7 @@
             @if (d.completeness.debtAwaitingPaymentOrderCount) {
               <li>{{ d.completeness.debtAwaitingPaymentOrderCount }} đơn bán ghi nợ chưa thu trong kỳ, VAT snapshot
                 {{ (d.completeness.debtAwaitingPaymentVatAmount ?? 0) | currency:'VND':'symbol':'1.0-0':'vi' }}
-                đã ghi nhận ở sổ phải thu nhưng chưa cộng vào tổng thuế kỳ này — đối soát chưa thể kết luận khớp.</li>
+                được theo dõi riêng; số còn phải thu không phải số thuế cuối cùng.</li>
             }
           </ul>
         </section>
@@ -49,7 +126,7 @@
 
       <p-table [value]="d.classifications" [loading]="loading()" [scrollable]="true">
         <ng-template pTemplate="header"><tr>
-          <th>Phân loại thuế</th><th>Thuế suất</th><th>Doanh thu chịu thuế</th><th>Thuế GTGT đầu ra</th>
+          <th>Phân loại thuế</th><th>Thuế suất</th><th>Doanh thu chịu thuế</th><th>Thuế GTGT đầu ra (TK 3331)</th>
           <th>Không chịu thuế</th><th>Ngoài phạm vi</th><th>Đơn nguồn</th>
         </tr></ng-template>
         <ng-template pTemplate="body" let-c><tr>
@@ -87,8 +164,11 @@
           </tr>
         }</ng-template>
       </p-table>
-      <section class="space-y-2">
-        <h2 class="title-h3">Đối soát với sổ kế toán (TK VAT đầu ra theo mapping)</h2>
+      <section class="report-panel space-y-2" aria-labelledby="tax-reconciliation-title">
+        <h2 id="tax-reconciliation-title" class="title-h3">Đối soát với sổ kế toán</h2>
+        <p>Đây là bước riêng, không cần thực hiện để xem hoặc tải bảng kê bán ra.</p>
+        <button type="button" class="btn-md btn-secondary" [disabled]="reconciliationLoading()"
+          (click)="loadReconciliation()">{{ reconciliationLoading() ? 'Đang đối soát…' : 'Chạy đối soát sổ kế toán' }}</button>
         @if (reconciliation(); as r) {
           <p>VAT tổng hợp: {{ r.aggregationVatAmount | currency:'VND':'symbol':'1.0-0':'vi' }} ·
              Phát sinh Có ròng TK {{ r.vatAccountCodes?.join(', ') || 'VAT đầu ra' }} ({{ r.journalEntryCount }} bút toán đã ghi sổ):
@@ -98,10 +178,10 @@
           <ul>@for (w of r.warnings; track w) { <li>{{ w }}</li> }</ul>
         } @else if (reconciliationError()) {
           <p role="alert">{{ reconciliationError() }}</p>
-        } @else { <p>Đang đối soát…</p> }
+        }
       </section>
     } @else if (!loading()) {
-      <p>Chọn kỳ báo cáo rồi bấm “Tổng hợp” để xem doanh thu, thuế GTGT theo phân loại và chứng từ nguồn.</p>
+      <p>Chọn kỳ báo cáo rồi bấm “Xem bảng kê” để xem doanh thu, thuế GTGT theo phân loại và chứng từ nguồn.</p>
     }
   }
 </section>

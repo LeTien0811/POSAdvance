@@ -24,9 +24,7 @@ public record TaxAggregationResponse(
          */
         String status,
         /**
-         * Căn cứ xác định kỳ hiện tại kèm cảnh báo: lọc theo thời điểm tạo đơn
-         * (created_at), KHÔNG phải thời điểm ghi nhận thuế chính thức
-         * (tax point) — quy tắc tax point/kỳ khai chưa được phê duyệt/xác minh.
+         * Mốc thuế đã lưu của đơn và ngày duyệt của ca trả là căn cứ của bảng kê hỗ trợ.
          */
         String recognitionBasis,
         /**
@@ -36,7 +34,15 @@ public record TaxAggregationResponse(
         String inputTaxEvidence,
         List<Classification> classifications,
         Totals totals,
-        Completeness completeness) {
+        Completeness completeness,
+        String merchantName,
+        String filingPeriod,
+        String calculationMethod,
+        String periodZone,
+        String periodStatus,
+        String periodAsOf,
+        String periodWindowLabel,
+        long exceptionCount) {
 
     /** Tổng hợp theo phân loại thuế của dòng hàng (tax_category + mã thuế suất snapshot). */
     public record Classification(

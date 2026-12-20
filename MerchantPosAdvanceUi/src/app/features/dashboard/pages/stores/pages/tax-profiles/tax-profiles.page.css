@@ -19,13 +19,52 @@
 }
 
 .tax-form label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: block;
+  font-weight: 600;
 }
 
+.tax-form label > input:not([type='checkbox']):not([type='radio']),
+.tax-form label > select,
+.tax-form label > textarea {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid #b9c4bb;
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+  box-sizing: border-box;
+}
+
+.tax-form label > textarea { min-height: 88px; resize: vertical; }
+
+.tax-form label > input:not([type='checkbox']):not([type='radio']):focus,
+.tax-form label > select:focus,
+.tax-form label > textarea:focus {
+  outline: none;
+  border-color: #456a56;
+  box-shadow: 0 0 0 3px rgba(69, 106, 86, .18);
+}
+
+.tax-form input[type='checkbox'],
+.tax-form input[type='radio'] {
+  width: 18px;
+  height: 18px;
+  accent-color: #456a56;
+  flex: none;
+}
+
+.tax-form label > small,
+.tax-form label > .field-error { display: block; margin-top: 4px; font-weight: 400; }
+
 .tax-form fieldset label {
+  display: flex;
   flex-direction: row;
+  gap: 8px;
   align-items: center;
 }
 

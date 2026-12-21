@@ -1,0 +1,15 @@
+.chain-page { display: grid; gap: 1rem; padding: clamp(.75rem, 2vw, 1.5rem); }
+.chain-header { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: .7rem; }
+.chain-header h1 { margin: .25rem 0; }
+.chain-header p, .chain-card p { color: var(--text-secondary); }
+.eyebrow { font-weight: 650; margin: 0; }
+.chain-card { border: 1px solid var(--border-subtle); border-radius: .75rem; padding: 1rem; background: var(--bg-surface); }
+.filter { display: grid; gap: .3rem; max-width: 18rem; margin-bottom: .75rem; }
+.filter select, textarea { color: var(--text-primary); background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: .5rem; padding: .55rem; }
+.chain-table { overflow: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: .75rem .55rem; border-bottom: 1px solid var(--border-subtle); text-align: start; vertical-align: middle; }
+.state { display: inline-block; border: 1px solid var(--border-subtle); border-radius: 1rem; padding: .25rem .55rem; white-space: nowrap; }
+.state[data-status='ACTIVE'] { color: var(--text-link); background: var(--color-brand-primary-subtle); }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+form { display: grid; gap: .6rem; max-width: 44rem; }

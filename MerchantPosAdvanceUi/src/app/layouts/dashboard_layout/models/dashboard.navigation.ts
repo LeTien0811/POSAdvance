@@ -751,6 +751,17 @@ export const POS_ADVANCE_NAVIGATION: NavItem[] = [
   // STORE MANAGEMENT
   // ==========================================
   {
+    id: 'chain-management',
+    label: 'Quản lý Chuỗi Kinh Doanh',
+    icon: 'matStorefront',
+    route: '/dashboard/chain-management',
+    access: {
+      contexts: CONTEXTS.BUSINESS,
+      allOf: [P.MERCHANT.DIRECTORY],
+    },
+    keywords: 'chuoi kinh doanh quan ly merchant doanh nghiep tam ngung khoi phuc',
+  },
+  {
     id: 'stores',
     label: 'Quản lý Cửa Hàng',
     icon: 'matStorefront',

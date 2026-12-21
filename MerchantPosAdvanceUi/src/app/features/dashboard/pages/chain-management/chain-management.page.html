@@ -1,0 +1,72 @@
+<section class="chain-page" aria-labelledby="chain-title">
+  <header class="chain-header">
+    <div>
+      <p class="eyebrow">Không gian Tập đoàn</p>
+      <h1 id="chain-title">Quản lý Chuỗi Kinh Doanh</h1>
+      <p>Xem trạng thái các Chuỗi thuộc Tập đoàn hiện tại và mở danh sách Điểm kinh doanh của từng Chuỗi.</p>
+    </div>
+    @if (allowed()) {
+      <button type="button" class="btn-md btn-secondary" [disabled]="loading() || saving() || !!switching()" (click)="refresh()">Tải lại</button>
+    }
+  </header>
+  @if (!allowed()) {
+    <p role="status">Chức năng này cần không gian Tập đoàn và quyền xem danh sách Chuỗi.</p>
+  } @else {
+    @if (operationError()) { <p role="alert">{{ operationError() }}</p> }
+    @if (notice()) { <p role="status">{{ notice() }}</p> }
+    <section class="chain-card" aria-label="Danh sách Chuỗi kinh doanh">
+      <label class="filter">Trạng thái
+        <select [ngModel]="filter()" (ngModelChange)="filter.set($event)">
+          <option value="ALL">Tất cả</option>
+          <option value="ACTIVE">Đang hoạt động</option>
+          <option value="SUSPENDED">Tạm ngưng</option>
+        </select>
+      </label>
+      @if (loading()) { <p role="status">Đang tải danh sách…</p> }
+      @else if (loadError()) { <p role="alert">Không tải được danh sách Chuỗi. Vui lòng thử lại.</p> }
+      @else if (!filteredRows().length) { <p>Không có Chuỗi phù hợp với bộ lọc này.</p> }
+      @else {
+        <div class="chain-table">
+          <table>
+            <thead><tr><th scope="col">Tên Chuỗi</th><th scope="col">Mã số thuế</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead>
+            <tbody>
+              @for (row of filteredRows(); track row.merchantId) {
+                <tr><th scope="row">{{ row.displayName }}</th><td>{{ row.taxCode || 'Chưa cập nhật' }}</td>
+                  <td><span class="state" [attr.data-status]="row.status">{{ label(row.status) }}</span></td>
+                  <td><div class="actions">
+                    @if (row.status === 'ACTIVE') {
+                      <button type="button" class="btn-md btn-secondary" [disabled]="!!switching() || !!target()" (click)="openStores(row)">
+                        {{ switching() === row.merchantId ? 'Đang mở…' : 'Quản lý Điểm Kinh Doanh' }}
+                      </button>
+                    }
+                    @if (editable(row)) {
+                      <button type="button" class="btn-md btn-secondary" [disabled]="!!switching() || !!target()" (click)="change(row)">
+                        {{ row.status === 'ACTIVE' ? 'Tạm ngưng' : 'Khôi phục' }}
+                      </button>
+                    }
+                  </div></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+    @if (target(); as row) {
+      <section class="chain-card" aria-labelledby="chain-change-title">
+        <h2 id="chain-change-title">{{ row.status === 'ACTIVE' ? 'Tạm ngưng' : 'Khôi phục' }}: {{ row.displayName }}</h2>
+        @if (row.status === 'ACTIVE') { <p>Sau khi tạm ngưng, Chuỗi này không thể mở để vận hành.</p> }
+        <form (ngSubmit)="save()">
+          <label for="chain-change-reason">Lý do thay đổi</label>
+          <textarea id="chain-change-reason" name="reason" maxlength="1000" rows="3" required [disabled]="saving()"
+            [ngModel]="reason()" (ngModelChange)="reason.set($event)"></textarea>
+          @if (statusError()) { <p role="alert">{{ statusError() }}</p> }
+          <div class="actions">
+            <button type="button" class="btn-md btn-secondary" [disabled]="saving()" (click)="close()">Hủy</button>
+            <button type="submit" class="btn-md btn-primary" [disabled]="saving() || !reason().trim()">Xác nhận {{ row.status === 'ACTIVE' ? 'tạm ngưng' : 'khôi phục' }}</button>
+          </div>
+        </form>
+      </section>
+    }
+  }
+</section>

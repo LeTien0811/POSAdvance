@@ -444,6 +444,11 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'chain-management',
+        loadComponent: () =>
+          import('./features/dashboard/pages/chain-management/chain-management.page').then(m => m.ChainManagementPage),
+      },
+      {
         path: 'stores',
         children: [
           {

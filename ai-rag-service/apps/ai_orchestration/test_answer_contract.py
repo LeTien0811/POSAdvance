@@ -41,12 +41,16 @@ class AiAnswerContractTests(SimpleTestCase):
 
     def test_rag_before_readiness_is_rejected_without_enqueuing(self):
         request = APIRequestFactory().post("/api/v1/ai/requests",
-                                          {"requestType": "TAX_RAG", "prompt": "Câu hỏi QA"}, format="json")
+                                          {"requestType": "TAX_RAG", "prompt": "Câu hỏi QA", "conversationId": str(uuid4())},
+                                          format="json", HTTP_IDEMPOTENCY_KEY="qa-rag")
         force_authenticate(request, user=KeycloakPrincipal(
             subject="qa", claims={}, bearer_token="fixture"))
         with patch.object(views, "require_permission", return_value=VerifiedContext(
                 subject="qa", merchant_id="qa-merchant")) as permission, \
+             patch.object(views.AiRequest.objects, "filter") as requests, \
+             patch("apps.ai_orchestration.capabilities.assistant_capabilities", return_value={"taxRag": False}), \
              patch.object(views, "accept_ai_request") as accept:
+            requests.return_value.exists.return_value = False
             response = views.AiRequestListView.as_view()(request)
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.data["code"], "RAG_NOT_AVAILABLE")

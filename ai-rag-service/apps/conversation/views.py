@@ -39,6 +39,7 @@ def _message_payload(message, ai_request=None, validation=None) -> dict:
         } for citation in message.citations.all()],
     }
     if ai_request is not None and message.role == "ASSISTANT":
+        payload["requestId"] = str(ai_request.id)
         from apps.ai_orchestration.answer_contract import answer_contract
 
         result = answer_contract(ai_request, payload["content"], payload["citations"], validation)

@@ -23,9 +23,10 @@
     <div class="availability" role="status">
       <span class="availability-chip" [attr.data-state]="ai.availability()?.status">
         <span class="status-dot" aria-hidden="true"></span>
-        {{ ai.availability()?.label || 'Đang kiểm tra AI' }}
+        Hỏi đáp thường: {{ ai.availability()?.label || 'Đang kiểm tra AI' }}
       </span>
       @if (hint()) { <span>{{ hint() }}</span> }
+      @if (ai.ragAvailable()) { <span>Tra cứu có nguồn đang khả dụng.</span> }
     </div>
     @if (ai.errorMessage(); as error) {
       <div class="notice error" role="alert">
@@ -120,7 +121,11 @@
           </div>
           <p class="help" id="mode-help">
             @if (mode() === 'TAX_RAG') {
-              {{ selected() ? 'Tra cứu tài liệu đã kiểm duyệt. Câu trả lời chỉ kèm nguồn khi có đủ căn cứ.' : 'Tạo hoặc chọn hội thoại để tra cứu có nguồn.' }}
+              @if (!ai.ragAvailable()) {
+                Tra cứu có nguồn hiện chưa khả dụng. Bạn có thể chọn Hỏi đáp thường để hỏi một câu không cần căn cứ pháp lý.
+              } @else {
+                {{ selected() ? 'Tra cứu tài liệu đã công bố. Câu trả lời chỉ kèm nguồn khi hệ thống xác minh đủ căn cứ.' : 'Tạo hoặc chọn hội thoại để tra cứu có nguồn.' }}
+              }
             } @else {
               AI trả lời tổng quát, không tra cứu văn bản pháp lý hoặc dữ liệu cửa hàng.
             }

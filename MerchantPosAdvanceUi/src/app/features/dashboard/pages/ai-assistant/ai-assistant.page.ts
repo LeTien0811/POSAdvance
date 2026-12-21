@@ -7,7 +7,7 @@ import { aiAcceptsRequest, aiAvailabilityHint, describeMachineProblem } from '@p
 import {
   AiAssistantService, AiConversation, AiRequestMode, AiRequestState, AiResult,
 } from '../../../../core/services/ai/ai-assistant.service';
-import { presentAnswer , assistantTextBlocks } from './ai-answer-presentation';
+import { presentAnswer, assistantTextBlocks } from './ai-answer-presentation';
 
 /**
  * Trang AI Assistant của Merchant Portal.
@@ -49,10 +49,16 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     if (!answer || !context) return answer;
     if (context.conversationId !== this.pending()?.conversationId) return null;
     // Result can arrive before history is refreshed; render it once, not twice.
+    const requestId = this.pending()?.requestId;
+    const storedAnswer = this.displayMessages().find(message =>
+      message.requestId === requestId && !!message.answer,
+    );
+    if (storedAnswer) return null;
+    if (this.pending()?.requestType === 'TAX_RAG') return answer;
+    // Read older CHAT history whose server does not provide the linkage.
     const lastAssistant = [...this.displayMessages()].reverse().find(message => message.answer);
-    if (!lastAssistant?.answer || lastAssistant.answer.kind !== answer.kind) return answer;
-    if (answer.kind === 'insufficient') return null;
-    return 'text' in lastAssistant.answer && lastAssistant.answer.text === answer.text ? null : answer;
+    return answer.kind === 'chat' && lastAssistant?.answer?.kind === 'chat' &&
+      lastAssistant.answer.text === answer.text ? null : answer;
   });
   readonly pending = signal<AiRequestState | null>(null);
   readonly result = signal<AiResult | null>(null);
@@ -143,11 +149,17 @@ export class AiAssistantPage implements OnInit, OnDestroy {
   }
 
   canSubmit(): boolean {
+    const selected = this.selected();
+    if (this.busy() || this.resultLoading() || this.activeRequest() ||
+        this.ai.accessDenied() || this.ai.unauthenticated() ||
+        (selected && selected.status !== 'ACTIVE')) return false;
+
+    // TAX_RAG is the server's scoped published-index capability, not the CHAT
+    // inference worker. The server rechecks readiness and permission on POST.
+    if (this.mode() === 'TAX_RAG') return !!selected && this.ai.ragAvailable();
+
     const availability = this.ai.availability();
-    return !this.busy() && !this.resultLoading() && !this.activeRequest() && !this.ai.accessDenied() &&
-      !this.ai.unauthenticated() && (!this.selected() || this.selected()?.status === 'ACTIVE') &&
-      (this.mode() === 'CHAT' || (this.ai.ragAvailable() && !!this.selected())) &&
-      !!availability && aiAcceptsRequest(availability.status);
+    return !!availability && aiAcceptsRequest(availability.status);
   }
 
   open(conversation: AiConversation): void {

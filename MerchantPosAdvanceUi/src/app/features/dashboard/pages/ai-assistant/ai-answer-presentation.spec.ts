@@ -1,9 +1,9 @@
 import { assistantTextBlocks, presentAnswer } from './ai-answer-presentation';
 
 const citations = [
-  { index: 1, legalRevisionId: 'revision-1', citationLabel: 'Văn bản số 1', sourceUrl: 'https://example.gov.vn/1' },
-  { index: 2, legalRevisionId: 'revision-2', citationLabel: 'Văn bản số 2', sourceUrl: 'javascript:alert(1)' },
-  { index: 3, legalRevisionId: 'revision-3', citationLabel: 'Văn bản số 3', sourceUrl: 'https://example.gov.vn/3' },
+  { index: 1, legalRevisionId: 'revision-1', legalSectionId: 'section-1', citationLabel: 'Văn bản số 1', sourceUrl: 'https://example.gov.vn/1' },
+  { index: 2, legalRevisionId: 'revision-2', legalSectionId: 'section-2', citationLabel: 'Văn bản số 2', sourceUrl: 'javascript:alert(1)' },
+  { index: 3, legalRevisionId: 'revision-3', legalSectionId: 'section-3', citationLabel: 'Văn bản số 3', sourceUrl: 'https://example.gov.vn/3' },
 ];
 
 describe('AI answer presentation', () => {
@@ -15,7 +15,7 @@ describe('AI answer presentation', () => {
 
   it('lists only verified cited items, once, with only safe web links', () => {
     expect(presentAnswer({
-      requestType: 'TAX_RAG', responseKind: 'GROUNDED', validationStatus: 'PASS',
+      requestType: 'TAX_RAG', responseKind: 'GROUNDED', validationStatus: 'PASS', indexReleaseId: 'release-1',
       text: 'Căn cứ [2], [1] và [1]', citations,
     })).toEqual({
       kind: 'grounded', text: 'Căn cứ [2], [1] và [1]',
@@ -24,6 +24,19 @@ describe('AI answer presentation', () => {
         { index: 2, label: 'Văn bản số 2', href: null },
       ],
     });
+  });
+
+  it('fails closed for malformed, unstamped, or ambiguously referenced RAG results', () => {
+    const stamped = {
+      requestType: 'TAX_RAG', responseKind: 'GROUNDED', validationStatus: 'PASS',
+      indexReleaseId: 'published-release', text: 'Trích đoạn [1]', citations: [citations[0]],
+    };
+    expect(presentAnswer({ ...stamped, text: null })).toEqual({ kind: 'insufficient' });
+    expect(presentAnswer({ ...stamped, responseKind: undefined })).toEqual({ kind: 'insufficient' });
+    expect(presentAnswer({ ...stamped, indexReleaseId: null })).toEqual({ kind: 'insufficient' });
+    expect(presentAnswer({ ...stamped, citations: [{ ...citations[0], legalSectionId: null }] })).toEqual({ kind: 'insufficient' });
+    expect(presentAnswer({ ...stamped, citations: [citations[0], { ...citations[0], sourceUrl: 'https://elsewhere.test/1' }] }))
+      .toEqual({ kind: 'insufficient' });
   });
 
   it('suppresses candidate text for missing or inconsistent evidence', () => {

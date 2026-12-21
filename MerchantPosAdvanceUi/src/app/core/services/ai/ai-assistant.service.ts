@@ -36,9 +36,11 @@ export interface AiCitation {
 export interface AiMessage {
   messageId: string; conversationId: string; role: string; content: string;
   status: string; sequenceNo: number; createdAt: string;
+  requestId?: string | null;
   requestType?: string;
-  validationStatus?: string;
+  validationStatus?: string | null;
   responseKind?: string;
+  indexReleaseId?: string | null;
   citations?: readonly AiCitation[];
 }
 
@@ -50,10 +52,11 @@ export interface AiRequestState {
 }
 
 export interface AiResult {
-  requestId: string; status: string; answer: string;
+  requestId: string; status: string; answer: string | null;
   requestType?: string;
-  validationStatus?: string;
+  validationStatus?: string | null;
   responseKind?: string;
+  indexReleaseId?: string | null;
   citations: readonly AiCitation[];
 }
 
@@ -81,10 +84,8 @@ export class AiAssistantService {
   private readonly rawMachineUrl = inject(AI_MACHINE_SERVICE_URL).trim();
   readonly configured = !!this.rawMachineUrl;
   // Hỗ trợ relative URL '/api/v1/...' theo Same-origin BFF contract khi cấu hình 'same-origin' hoặc '/'.
-  private readonly baseUrl =
-    this.rawMachineUrl === 'same-origin' || this.rawMachineUrl === '/'
-      ? ''
-      : this.rawMachineUrl.replace(/\/+$/, '');
+  private readonly sameOrigin = this.rawMachineUrl === 'same-origin' || this.rawMachineUrl === '/';
+  private readonly baseUrl = this.sameOrigin ? '' : this.rawMachineUrl.replace(/\/+$/, '');
   private conversationGeneration = 0;
   private messageGeneration = 0;
   private availabilityGeneration = 0;
@@ -134,7 +135,7 @@ export class AiAssistantService {
           this.availability.set(availability);
           // Một index/worker hiện hữu không tự xác nhận tuyến xử lý TAX_RAG.
           const data = unwrap<{ capabilities?: { taxRag?: unknown } } | null>(payload);
-          this.ragCapability.set(this.baseUrl === '' && data?.capabilities?.taxRag === true);
+          this.ragCapability.set(this.sameOrigin && data?.capabilities?.taxRag === true);
         }
         return availability;
       }), catchError((error: unknown) => {

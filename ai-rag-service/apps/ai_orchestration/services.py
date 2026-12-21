@@ -95,7 +95,8 @@ def accept_ai_request(context: VerifiedContext, conversation_id, request_type: s
                                   http_status=413)
     if request_type == AiRequest.RequestType.CHAT and (not request_id or not context.chat_delegation):
         raise MachineServiceError("CHAT_DELEGATION_UNAVAILABLE", "Thiếu bằng chứng ủy quyền.", http_status=503)
-    if request_type == AiRequest.RequestType.CHAT:
+    chat_modes = (AiRequest.RequestType.CHAT, AiRequest.RequestType.TAX_RAG)
+    if request_type in chat_modes:
         # Serialize admission per merchant/group in PostgreSQL, then check the actual count.
         if connection.vendor == "postgresql":
             scope_key = ("merchant:" + context.merchant_id if context.merchant_id
@@ -122,10 +123,10 @@ def accept_ai_request(context: VerifiedContext, conversation_id, request_type: s
             id=conversation_id, **actor_scope(context), status=Conversation.Status.ACTIVE).first()
         if conversation is None:
             raise not_found("Không tìm thấy cuộc trò chuyện.")
-        if request_type == AiRequest.RequestType.CHAT and conversation.purpose != Conversation.Purpose.CHAT:
+        if request_type in chat_modes and conversation.purpose != Conversation.Purpose.CHAT:
             raise conflict("INVALID_CONVERSATION_PURPOSE", "CHAT cần hội thoại có purpose CHAT.")
 
-    if request_type == AiRequest.RequestType.CHAT and conversation_id:
+    if request_type in chat_modes and conversation_id:
         from apps.conversation.services import save_user_message
         # One persisted USER message per newly accepted CHAT; retries return the old request.
         save_user_message(context, conversation_id, prompt, "ai-request:" + str(request.id),
@@ -155,7 +156,7 @@ def accept_ai_request(context: VerifiedContext, conversation_id, request_type: s
     # Plain CHAT has no CPU retrieval prerequisite. Route transactionally so
     # the durable request is claimable even when Kafka delivery is delayed.
     # Accepted and GPU_READY outbox events remain available for normal relay.
-    if request.request_type == AiRequest.RequestType.CHAT:
+    if request.request_type in chat_modes:
         request = route_request(request.id)
     return request
 
@@ -480,7 +481,7 @@ def cancel_request(context: VerifiedContext, request_id, expected_version: int,
     hủy khi đang chạy chỉ đặt CANCEL_REQUESTED để worker dừng an toàn."""
     request = AiRequest.objects.select_for_update().filter(
         id=request_id, **owned_scope_filters(context)).first()
-    if request is None or (request.request_type == AiRequest.RequestType.CHAT
+    if request is None or (request.request_type in (AiRequest.RequestType.CHAT, AiRequest.RequestType.TAX_RAG)
                            and not _request_scope_matches(request, context)):
         raise not_found("Không tìm thấy AI request.")
     if request.version != expected_version:
@@ -510,7 +511,7 @@ def owned_request(context: VerifiedContext, request_id) -> AiRequest:
     """Lấy request của chính actor trong đúng phạm vi; khác tenant trả 404."""
     request = AiRequest.objects.filter(
         id=request_id, **owned_scope_filters(context)).first()
-    if request is None or (request.request_type == AiRequest.RequestType.CHAT
+    if request is None or (request.request_type in (AiRequest.RequestType.CHAT, AiRequest.RequestType.TAX_RAG)
                            and not _request_scope_matches(request, context)):
         raise not_found("Không tìm thấy AI request.")
     return request

@@ -142,7 +142,7 @@ class AvailabilityView(APIView):
     """
 
     def get(self, request):
-        require_permission(request, "machine.availability.read")
+        context = require_permission(request, "machine.availability.read")
         from apps.ai_orchestration.capabilities import assistant_capabilities
         from .services import current_availability
 
@@ -151,7 +151,7 @@ class AvailabilityView(APIView):
             "status": result["status"], "label": result["label"],
             "lastHeartbeatAt": result["lastHeartbeatAt"],
             "asOf": result["asOf"],
-            "capabilities": assistant_capabilities()})
+            "capabilities": assistant_capabilities(context)})
 
 
 class WorkerListView(APIView):

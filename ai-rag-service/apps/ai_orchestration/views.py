@@ -53,7 +53,7 @@ class AiRequestListView(APIView):
         from django.db.models import Q
         from apps.common.idempotency import actor_scope
         requests = AiRequest.objects.filter(**owned_scope_filters(context)).filter(
-            ~Q(request_type=AiRequest.RequestType.CHAT) | Q(**actor_scope(context))
+            ~Q(request_type__in=[AiRequest.RequestType.CHAT, AiRequest.RequestType.TAX_RAG]) | Q(**actor_scope(context))
         ).order_by("-created_at")
         status_filter = request.query_params.get("status", "")
         if status_filter:
@@ -78,9 +78,20 @@ class AiRequestListView(APIView):
             request, "machine.ai.request.create",
             "ai_request" if request_id else "", str(request_id) if request_id else "",
             requested_merchant_id=requested_merchant)
-        if data["requestType"] == AiRequest.RequestType.TAX_RAG:
+        rag_mode = data["requestType"] == AiRequest.RequestType.TAX_RAG
+        if rag_mode:
+            from .tax_rag import validate_tax_scope
             from .capabilities import assistant_capabilities
-            if not assistant_capabilities()["taxRag"]:
+            validate_tax_scope(context)
+            if len(data["prompt"]) > 1000:
+                raise MachineServiceError("INVALID_REQUEST", "Câu hỏi tra cứu tối đa 1.000 ký tự.", http_status=400)
+            if not data["conversationId"] or not request.headers.get("Idempotency-Key", "").strip():
+                raise MachineServiceError("INVALID_REQUEST",
+                    "Tra cứu có nguồn cần hội thoại và khóa yêu cầu.", http_status=400)
+            from apps.common.idempotency import actor_scope
+            same_key = AiRequest.objects.filter(**actor_scope(context),
+                idempotency_key=request.headers["Idempotency-Key"]).exists()
+            if not same_key and not assistant_capabilities(context)["taxRag"]:
                 raise MachineServiceError(
                     "RAG_NOT_AVAILABLE", "Tra cứu có nguồn chưa sẵn sàng.", http_status=503)
         if request_id and (context.is_system_actor or not (context.group_id or context.merchant_id)):
@@ -94,7 +105,7 @@ class AiRequestListView(APIView):
             from apps.common.idempotency import actor_scope
             if actor_scope(conversation_context) != actor_scope(context):
                 raise MachineServiceError("FORBIDDEN", "Ngữ cảnh hội thoại không khớp.", http_status=403)
-            if request_id:
+            if request_id or rag_mode:
                 message_context = require_permission(request, "machine.conversation.message.create",
                     "conversation", str(data["conversationId"]), requested_merchant_id=requested_merchant)
                 if actor_scope(message_context) != actor_scope(context):
@@ -103,6 +114,19 @@ class AiRequestListView(APIView):
             context, data["conversationId"], data["requestType"], data["prompt"],
             data["effectiveAt"], data["context"],
             request.headers.get("Idempotency-Key", ""), request_id=request_id)
+        if rag_mode:
+            from .tax_rag import run_tax_rag
+            def reauthorize():
+                fresh = require_permission(request, "machine.ai.request.create",
+                                           requested_merchant_id=requested_merchant)
+                validate_tax_scope(fresh)
+                for permission in ("machine.conversation.use", "machine.conversation.message.create"):
+                    scoped = require_permission(request, permission, "conversation",
+                        str(data["conversationId"]), requested_merchant_id=requested_merchant)
+                    if actor_scope(scoped) != actor_scope(fresh):
+                        raise MachineServiceError("FORBIDDEN", "Ngữ cảnh hội thoại không khớp.", http_status=403)
+                return fresh
+            ai_request = run_tax_rag(ai_request.id, reauthorize)
         return data_response(_request_payload(ai_request),
                              status.HTTP_202_ACCEPTED)
 
@@ -113,7 +137,11 @@ class AiRequestDetailView(APIView):
     def get(self, request, request_id):
         context = require_permission(request, "machine.ai.request.read",
                                      "ai_request", str(request_id))
-        return data_response(_request_payload(owned_request(context, request_id)))
+        owned = owned_request(context, request_id)
+        if owned.request_type == AiRequest.RequestType.TAX_RAG:
+            from .tax_rag import expire_tax_rag
+            owned = expire_tax_rag(owned.id)
+        return data_response(_request_payload(owned))
 
 
 class AiRequestResultView(APIView):

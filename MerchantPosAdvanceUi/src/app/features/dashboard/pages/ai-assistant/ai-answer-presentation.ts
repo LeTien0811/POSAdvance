@@ -12,10 +12,11 @@ export type DisplayAnswer =
   | { readonly kind: 'grounded'; readonly text: string; readonly sources: readonly DisplayCitation[] };
 
 interface AnswerEvidence {
-  readonly text: string;
+  readonly text: string | null;
   readonly requestType?: string;
-  readonly validationStatus?: string;
+  readonly validationStatus?: string | null;
   readonly responseKind?: string;
+  readonly indexReleaseId?: string | null;
   readonly citations?: readonly AiCitation[];
 }
 
@@ -39,16 +40,19 @@ export function presentAnswer(input: AnswerEvidence, fallback?: AiRequestMode): 
   }
   if (type !== 'TAX_RAG' && input.responseKind !== 'GROUNDED') {
     if (!type && !input.responseKind && input.citations?.length) return { kind: 'insufficient' };
-    return { kind: 'chat', text: input.text };
+    return typeof input.text === 'string' ? { kind: 'chat', text: input.text } : { kind: 'insufficient' };
   }
-  if (type !== 'TAX_RAG' || (input.responseKind && input.responseKind !== 'GROUNDED')
-    || input.validationStatus !== 'PASS' || !input.text.trim()) return { kind: 'insufficient' };
+  if (type !== 'TAX_RAG' || input.responseKind !== 'GROUNDED' || input.validationStatus !== 'PASS'
+    || typeof input.indexReleaseId !== 'string' || !input.indexReleaseId.trim()
+    || typeof input.text !== 'string' || !input.text.trim()) return { kind: 'insufficient' };
 
   const used = new Set(Array.from(input.text.matchAll(/\[(\d+)\]/g), match => Number(match[1])));
   const sources = new Map<number, DisplayCitation>();
   for (const citation of Array.isArray(input.citations) ? input.citations : []) {
     if (!citation || !Number.isSafeInteger(citation.index) || citation.index < 1 || !used.has(citation.index)
-      || typeof citation.legalRevisionId !== 'string' || !citation.legalRevisionId.trim()) continue;
+      || typeof citation.legalRevisionId !== 'string' || !citation.legalRevisionId.trim()
+      || typeof citation.legalSectionId !== 'string' || !citation.legalSectionId.trim()) continue;
+    if (sources.has(citation.index)) return { kind: 'insufficient' };
     sources.set(citation.index, {
       index: citation.index,
       label: typeof citation.citationLabel === 'string' && citation.citationLabel.trim()

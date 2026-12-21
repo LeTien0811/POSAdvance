@@ -13,5 +13,8 @@ public interface StoreWriteApi {
 
     StoreSummaryDto updateProfile(String storeId, StoreUpdateRequest request, String merchantId, String memberId);
 
+    /** Exact Merchant workspace only; permits reopening its bound inactive Store, not general Store access. */
+    StoreSummaryDto reactivateStore(String storeId, String contextType, String contextId);
+
     StoreSummaryDto updateStatus(String storeId, StoreStatus status, String merchant, String memberId);
 }

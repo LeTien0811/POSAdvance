@@ -77,7 +77,7 @@ class StoreInitialAutoCodeTest {
         when(bindings.createInitialAssignment(anyString(), anyString(), anyString()))
                 .thenReturn(new MerchantStoreAssignmentApi.Binding("b-1", "m-1", "s-1", 1L));
 
-        var service = new StoreWriteApiImpl(merchants, bindings, access, stores, configs, audit, em, bootstrapProvider);
+        var service = new StoreWriteApiImpl(merchants, bindings, access, stores, configs, audit, em, bootstrapProvider, null, null, null);
         var req = StoreCreateRequest.builder()
                 .storeName("Tạp Hóa Minh Anh")
                 .storeCode(null)
@@ -144,7 +144,7 @@ class StoreInitialAutoCodeTest {
                 .thenAnswer(inv -> new MerchantStoreAssignmentApi.Binding(
                         "b-" + inv.getArgument(1), inv.getArgument(0), inv.getArgument(1), 1L));
 
-        var service = new StoreWriteApiImpl(merchants, bindings, access, stores, configs, audit, em, bootstrapProvider);
+        var service = new StoreWriteApiImpl(merchants, bindings, access, stores, configs, audit, em, bootstrapProvider, null, null, null);
         var pool = Executors.newFixedThreadPool(threads);
         var ready = new CountDownLatch(threads);
         var start = new CountDownLatch(1);
@@ -228,7 +228,7 @@ class StoreInitialAutoCodeTest {
         when(bindings.createInitialAssignment(anyString(), anyString(), anyString()))
                 .thenReturn(new MerchantStoreAssignmentApi.Binding("b-fb", "m-fb", "s-fb", 1L));
 
-        var service = new StoreWriteApiImpl(merchants, bindings, access, stores, configs, audit, em, bootstrapProvider);
+        var service = new StoreWriteApiImpl(merchants, bindings, access, stores, configs, audit, em, bootstrapProvider, null, null, null);
         var pool = Executors.newFixedThreadPool(threads);
         var start = new CountDownLatch(1);
         try {

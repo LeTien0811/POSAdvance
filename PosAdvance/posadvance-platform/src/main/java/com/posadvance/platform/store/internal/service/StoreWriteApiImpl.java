@@ -1,10 +1,15 @@
 package com.posadvance.platform.store.internal.service;
 
+import com.posadvance.platform.authorization.api.AuthorizationApi;
 import com.posadvance.platform.authorization.api.workspace.WorkspaceAccessApi;
+import com.posadvance.platform.authorization.api.workspace.WorkspaceContextHeaders;
 import com.posadvance.platform.common.context.CurrentActorContext;
+import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.context.MembershipDomain;
 import com.posadvance.platform.common.exception.BusinessException;
+import com.posadvance.platform.common.security.SecurityUtils;
 import com.posadvance.platform.merchant.api.merchant.MerchantQueryApi;
+import com.posadvance.platform.merchant.api.merchant.OrganizationBranchApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantStoreAssignmentApi;
 import com.posadvance.platform.merchant.api.merchant.MerchantStoreAssignmentApi.Binding;
 import com.posadvance.platform.store.api.StoreWriteApi;
@@ -40,6 +45,10 @@ public class StoreWriteApiImpl implements StoreWriteApi {
     private final StoreAuditApi audit;
     private final EntityManager entityManager;
     private final org.springframework.beans.factory.ObjectProvider<com.posadvance.platform.membership.api.working.MemberWorkingBootstrapApi> bootstrap;
+
+    private final CurrentActorContextProvider actors;
+    private final AuthorizationApi authorization;
+    private final OrganizationBranchApi branches;
 
     private BusinessException denied() {
         return new BusinessException("STORE_ACCESS_DENIED", HttpStatus.FORBIDDEN);
@@ -263,6 +272,42 @@ public class StoreWriteApiImpl implements StoreWriteApi {
         CurrentActorContext actor = access.lockWrite("STORE_LIFECYCLE_MANAGEMENT", merchantId, memberId, storeId);
         if (status == null)
             throw new BusinessException("STORE_STATUS_REQUIRED", HttpStatus.BAD_REQUEST);
+        return applyStatus(storeId, status, merchantId, actor);
+    }
+
+    @Override
+    @Transactional
+    public StoreSummaryDto reactivateStore(String storeId, String contextType, String contextId) {
+        CurrentActorContext actor = actors.current();
+        if (actor == null || actor.membershipDomain() == null || actor.membershipId() == null
+                || actor.storeId() != null || actor.merchantId() == null || actor.subject() == null
+                || !("GROUP".equals(actor.membershipScope()) || "MERCHANT".equals(actor.membershipScope())
+                || "BUSINESS".equals(actor.membershipScope()))
+                || !actor.subject().equals(SecurityUtils.requireAuthenticatedJwt().getSubject())) {
+            throw denied();
+        }
+        var context = WorkspaceContextHeaders.resolve(actor, contextType, contextId, branches);
+        if (!context.headerPresent() || !"MERCHANT".equals(context.contextType())
+                || !actor.merchantId().equals(context.merchantId()) || context.storeId() != null) {
+            throw denied();
+        }
+        // Deliberately avoid the operational Store fence (the target is inactive).
+        // The standard locked permission still requires the live actor/role/link and
+        // locks the active Merchant and its Group. applyStatus locks the exact active
+        // assignment and Store in the same transaction; no other operation bypasses it.
+        var decision = authorization.lockAndAuthorize("STORE_LIFECYCLE_MANAGEMENT", null, actor.subject());
+        if (decision == null || !decision.isAllowed() || !actor.merchantId().equals(decision.merchantId())
+                || !actor.membershipId().equals(decision.membershipId())) {
+            throw denied();
+        }
+        if (bindings.findActiveAssignmentByStoreId(storeId)
+                .filter(binding -> actor.merchantId().equals(binding.merchantId())).isEmpty()) {
+            throw denied();
+        }
+        return applyStatus(storeId, StoreStatus.ACTIVE, actor.merchantId(), actor);
+    }
+
+    private StoreSummaryDto applyStatus(String storeId, StoreStatus status, String merchantId, CurrentActorContext actor) {
         merchants.lockActiveMerchant(merchantId);
         Binding binding = bindings.lockActiveBinding(merchantId, storeId);
         Store store = lockStore(storeId);
@@ -274,7 +319,7 @@ public class StoreWriteApiImpl implements StoreWriteApi {
         store.setStatus(status.name());
         store.setStoreVersion(Math.incrementExact(store.getStoreVersion()));
         stores.flush();
-        appendAudit(store, binding, memberId, actor.membershipDomain(), "UPDATE_STORE_STATUS", before);
+        appendAudit(store, binding, actor.membershipId(), actor.membershipDomain(), "UPDATE_STORE_STATUS", before);
         return summary(store, config);
     }
 }

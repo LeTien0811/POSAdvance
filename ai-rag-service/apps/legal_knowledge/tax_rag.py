@@ -20,6 +20,7 @@ from .qa_question import (
 from .services import active_release, published_chunks_as_of
 from .tax_rag_retrieval import (
     MAX_PARTS, MAX_RAG_CANDIDATES, article_numbers, has_anchors, question_parts, rank_chunks, required_anchors,
+    linked_goods_receipt_timing, requires_full_condition,
 )
 
 
@@ -130,12 +131,34 @@ def _source(chunk):
 
 
 def _ranked_sources(release, as_of, vector, parts):
-    return [source for row in rank_chunks(_shared_chunks(release, as_of), vector, parts, MAX_COSINE_DISTANCE)
+    chunks = _shared_chunks(release, as_of)
+    ranked = rank_chunks(chunks, vector, parts, MAX_COSINE_DISTANCE)
+    if len(parts) == 1 and requires_full_condition(parts[0]):
+        # Reserve narrow exact phrase hits even if generic export/expense passages
+        # crowd the fusion list. Match whitespace across original PDF line wraps.
+        condition_hits = chunks.filter(verbatim_text__iregex=(
+            r"có[[:space:]]+chứng[[:space:]]+từ[[:space:]]+thanh[[:space:]]+toán[[:space:]]+"
+            r"không[[:space:]]+dùng[[:space:]]+tiền[[:space:]]+mặt"
+        )).order_by("id")[:12]
+        ranked = [*filter(lambda row: has_anchors(row.verbatim_text, parts[0]), condition_hits), *ranked]
+    return [source for row in list({row.id: row for row in ranked}.values())[:MAX_RAG_CANDIDATES]
             if (source := _source(row)) is not None]
 
 
 def _pick_evidence(base, question, parts, candidates):
     """The model proposes only numbered source slices, never wording or citation metadata."""
+    # A single short legal clause may directly answer both linked subquestions.
+    # Accept only an unambiguous candidate satisfying BOTH parts in its entirety.
+    if linked_goods_receipt_timing(parts) or (len(parts) == 1 and requires_full_condition(parts[0])):
+        eligible = []
+        for i, source in enumerate(candidates, 1):
+            for clause in re.split(r"(?<=;)\s+|\n\s*\n", source.text):
+                text = clause.strip()
+                if all(has_anchors(text, part) for part in parts) and _exact_excerpt(text, source.text):
+                    eligible.append((i, text))
+        if len(eligible) == 1:
+            index, text = eligible[0]
+            return [{"part": part, "candidate": index, "quote": text} for part in range(1, len(parts) + 1)]
     if len(parts) == 1:
         # Reuse the previously verified simple extractive prompt. Keep a dedicated
         # multi-selection pass only when more than one independent answer is needed.
@@ -229,6 +252,8 @@ def _validated_excerpts(items, parts, candidates):
                 or not 1 <= candidate <= len(candidates)):
             return []
         source = candidates[candidate - 1]
+        if requires_full_condition(parts[part - 1]) and not has_anchors(source.text, parts[part - 1]):
+            return []
         quote = _exact_excerpt(item.get("quote"), source.text[:MAX_EXCERPT])
         if quote is None:
             return []

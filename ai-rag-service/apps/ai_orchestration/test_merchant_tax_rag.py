@@ -230,3 +230,18 @@ class MerchantTaxRagTests(TestCase):
         result=self.call(f"/api/v1/ai/requests/{row.pk}/result").data["data"]
         self.assertNotIn("5%",result["answer"])
         self.assertEqual(result["responseKind"],"GENERAL")
+
+
+    def test_pos_worker_preserves_operational_answer_that_mentions_printing_invoice(self):
+        from .services import claim_ai_request, commit_ai_result
+        actor=VerifiedContext(subject="owner",group_id="g",merchant_id="m1",store_id="s1",chat_delegation="fixture")
+        response=self.call("/api/v1/ai/requests","post",
+            {"requestType":"AUTO","prompt":"Tạo đơn hàng POS cần làm gì?",
+             "conversationId":str(self.conv.pk)}, actor=actor)
+        row=claim_ai_request("worker",lambda req: None,request_types=["CHAT"])
+        self.assertEqual(str(row.pk),response.data["data"]["requestId"])
+        answer="Mở POS, thêm sản phẩm, xác nhận thanh toán rồi in hóa đơn nếu cần."
+        commit_ai_result(row.pk,"worker",row.fencing_token,answer,revalidator=lambda req: None)
+        result=self.call(f"/api/v1/ai/requests/{row.pk}/result").data["data"]
+        self.assertEqual(result["answer"],answer)
+        self.assertEqual(result["responseKind"],"GENERAL")

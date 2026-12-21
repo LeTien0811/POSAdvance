@@ -1,6 +1,6 @@
 from django.test import SimpleTestCase
 
-from .intent import is_social_greeting, resolve_request_type
+from .intent import contains_tax_claim, is_social_greeting, resolve_request_type
 
 
 class IntentPolicyTests(SimpleTestCase):
@@ -18,3 +18,15 @@ class IntentPolicyTests(SimpleTestCase):
         self.assertFalse(is_social_greeting("Xin chào, VAT hiện hành?"))
         self.assertFalse(is_social_greeting("Xin chào, viết giúp mô tả sản phẩm"))
         self.assertEqual(resolve_request_type("AUTO", "Viết lời mời dự tiệc"), "CHAT")
+
+
+    def test_output_allows_operational_invoice_and_revenue_navigation(self):
+        self.assertFalse(contains_tax_claim("Tạo đơn tại POS, xác nhận thanh toán rồi in hóa đơn. Xem doanh thu ở Báo cáo."))
+        self.assertFalse(contains_tax_claim("Bạn có thể xem cột VAT trên hóa đơn."))
+
+    def test_output_blocks_tax_amounts_rates_and_unsupported_legal_guidance(self):
+        for value in ("Mức thuế VAT luôn là 8%.", "Hàng này không chịu thuế GTGT.",
+                      "Thuế phải nộp 3 triệu đồng.", "Theo Điều 2 Nghị định 123, làm như sau:",
+                      "VAT: 8%", "Hạn kê khai là ngày 20 hàng tháng."):
+            with self.subTest(value=value):
+                self.assertTrue(contains_tax_claim(value))

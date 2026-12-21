@@ -154,27 +154,86 @@ def rank_chunks(queryset, vector, parts, max_cosine_distance):
     return list(selected.values())[:MAX_RAG_CANDIDATES]
 
 
+def _phrase_text(value):
+    return " ".join(normalize("NFKC", value).casefold().split())
+
+
+def _general_input_payment(part):
+    return all(phrase in part for phrase in ("chứng từ", "thanh toán", "khấu trừ", "đầu vào")) and not any(
+        phrase in part for phrase in ("xuất khẩu", "nhập khẩu", "nước ngoài")
+    )
+
+
+def linked_goods_receipt_timing(parts):
+    if len(parts) != 2:
+        return False
+    normalized = [_phrase_text(part) for part in parts]
+    return (any("ghi nợ" in part and "chưa thu tiền" in part for part in normalized)
+            and any("thời điểm" in part and "hàng hóa" in part for part in normalized))
+
+
+def requires_full_condition(part):
+    return _general_input_payment(_phrase_text(part))
+
+
+_AMOUNT_REQUEST = re.compile(
+    r"bao nhiêu tiền|số tiền cụ thể|(?:mức|ngưỡng) doanh thu.{0,90}(?:bao nhiêu|cụ thể)"
+)
+_VND_AMOUNT = re.compile(
+    r"\b\d+(?:[., ]\d+)*(?:\s*(?:nghìn|ngàn|triệu|tỷ))?\s*(?:đồng|vnd|vnđ)\b"
+)
+
+
 # Menu/corpus terminology used for relevance, not containing tax answers or rates.
 # For these conditional questions, a generic passage on the same tax is insufficient.
 def required_anchors(part):
-    part = " ".join(normalize("NFKC", part).casefold().split())
+    part = _phrase_text(part)
     required = []
     if "khuyến mại" in part:
         required.append(("khuyến mại",))
     if "phần mềm" in part:
         required.append(("phần mềm",))
-    if ("thu được tiền" in part or "chưa thu tiền" in part) and ("phân biệt" in part or "thời điểm" in part):
+        if re.search(r"chịu thuế|miễn thuế|thuế suất", part):
+            required.append(("chịu thuế", "miễn thuế", "thuế suất"))
+    if ("thu được tiền" in part or "chưa thu tiền" in part) and ("phân biệt" in part or "thời điểm" in part or "ghi nợ" in part):
         required.append(("không phân biệt",))
         required.append(("thu được tiền", "thu tiền"))
     if "thuế suất" in part and "khác nhau" in part and "không xác định" in part:
         required.append(("thuế suất",))
         required.append(("không xác định",))
+    if _AMOUNT_REQUEST.search(part) and "doanh thu" in part:
+        required.append(("doanh thu",))
     if "chứng từ" in part and "thanh toán" in part:
         required.append(("chứng từ",))
         required.append(("thanh toán",))
+    if _general_input_payment(part):
+        required.extend((("không dùng tiền mặt",), ("mua vào",), ("trừ",)))
+    if "thời điểm" in part and "hàng hóa" in part:
+        required.extend((("thời điểm",), ("hàng hóa",)))
     return tuple(required)
 
 
 def has_anchors(evidence, part):
-    text = " ".join(normalize("NFKC", evidence).casefold().split())
+    text = _phrase_text(evidence)
+    normalized_part = _phrase_text(part)
+    if _AMOUNT_REQUEST.search(normalized_part):
+        if "không chịu thuế" in normalized_part and ("không chịu thuế" not in text
+                or re.search(r"trừ\s+hộ", text)):
+            return False
+        if not _VND_AMOUNT.search(text):
+            return False
+        if "doanh thu" in normalized_part and not re.search(
+            r"doanh thu[^.;!?]{0,110}" + _VND_AMOUNT.pattern, text
+        ):
+            return False
+        if "hộ" in normalized_part and "cá nhân" in normalized_part and not ("hộ" in text and "cá nhân" in text):
+            return False
+    if _general_input_payment(normalized_part):
+        if any(phrase in text for phrase in ("xuất khẩu", "nhập khẩu", "nước ngoài")):
+            return False
+        if not re.search(
+            r"(?:^|[;:]\s*|^[a-zđ]\)\s*)có chứng từ thanh toán không dùng tiền mặt"
+            r"[^.;!?]{0,120}mua vào\s*,\s*trừ\s", text
+        ):
+            return False
     return all(any(variant in text for variant in group) for group in required_anchors(part))

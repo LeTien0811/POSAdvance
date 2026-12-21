@@ -27,6 +27,37 @@ def is_tax_question(value: str) -> bool:
     return bool(_TAX.search(prompt_words(value)))
 
 
+# Output guard is narrower than input routing: navigation ('in hóa đơn', 'xem doanh thu')
+# is safe. Tax amounts, applicability, obligations, deadlines and legal authorities are not.
+_OUTPUT_TAX_SUBJECT = re.compile(
+    r"\b(?:thue|vat|gtgt|tndn|tncn|kkknt|kct|withholding|tax|taxes|"
+    r"ke khai|to khai|khau tru|hoan thue|nghia vu thue|nguong doanh thu)\b")
+_OUTPUT_TAX_ASSERTION = re.compile(
+    r"\b(?:ap dung|ap thue|chiu thue|khong chiu thue|mien|bat buoc|phai|duoc|"
+    r"khong can|khong phai|tinh bang|cong thuc|tinh theo|tu ngay|han cuoi|"
+    r"thue suat|ty le|muc thue|nguong|hang thang|hang quy|nam)\b")
+_OUTPUT_FISCAL_AMOUNT = re.compile(
+    r"(?:\d[\d., ]*%|\b\d+(?:[.,]\d+)?\s*(?:phan tram|trieu|ty dong|vnd|d)\b)")
+_OUTPUT_LEGAL_AUTHORITY = re.compile(
+    r"\b(?:theo|can cu|quy dinh tai) (?:dieu|khoan|luat|nghi dinh|thong tu)"
+    r"(?: [a-z0-9]+){0,3} [0-9]+\b")
+
+
+def contains_tax_claim(value: str) -> bool:
+    """Defense for generated prose only; the broader input routing never uses this."""
+    original = unicodedata.normalize("NFKC", value or "")
+    for paragraph in re.split(r"[!?;\n]+|(?<!\d)\.(?=\s|$)", original):
+        words = prompt_words(paragraph)
+        if _OUTPUT_LEGAL_AUTHORITY.search(words):
+            return True
+        if _OUTPUT_TAX_SUBJECT.search(words) and (
+                _OUTPUT_TAX_ASSERTION.search(words)
+                or _OUTPUT_FISCAL_AMOUNT.search(paragraph.casefold())
+                or _OUTPUT_FISCAL_AMOUNT.search(words)):
+            return True
+    return False
+
+
 def resolve_request_type(request_type: str, prompt: str) -> str:
     if request_type in ("AUTO", "CHAT"):
         return "TAX_RAG" if is_tax_question(prompt) else "CHAT"

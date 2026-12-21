@@ -183,3 +183,36 @@ class TaxRagPilotTests(TestCase):
                             "a" * 64, stub, 0)
         self.assertEqual(tax_rag._validated_excerpts([{"part": 1, "candidate": 1, "quote": stub}],
                                                     ["Công thức tại Điều 7 là gì?"], [s]), [])
+
+    def test_general_payment_rejects_export_and_negative_expense_clause(self):
+        q = "Điều kiện về chứng từ thanh toán để được khấu trừ thuế GTGT đầu vào theo Luật này là gì?"
+        general = ("b) Có chứng từ thanh toán không dùng tiền mặt đối với hàng hóa, dịch vụ mua vào, "
+                   "trừ một số trường hợp đặc thù theo quy định của Chính phủ;")
+        export = "c) Đối với hàng hóa xuất khẩu, phải có chứng từ thanh toán không dùng tiền mặt và tờ khai."
+        expense = ("e) Trừ số thuế của hàng hóa mua vào không có chứng từ thanh toán không dùng tiền mặt "
+                   "theo quy định của Chính phủ;")
+        self.assertTrue(tax_rag.has_anchors(general, q))
+        self.assertFalse(tax_rag.has_anchors(export, q))
+        self.assertFalse(tax_rag.has_anchors(expense, q))
+
+    def test_goods_timing_single_exact_clause_covers_both_questions(self):
+        q = ("Bán hàng ghi nợ chưa thu tiền có phải tính thuế GTGT không? "
+             "Thời điểm xác định thuế GTGT đối với hàng hóa là khi nào?")
+        quote = ("a) Đối với hàng hóa là thời điểm chuyển giao, "
+                 "không phân biệt đã thu được tiền hay chưa thu được tiền;")
+        src = tax_rag._Source("ch", "rev", "sec", "Văn bản", "Điều 8 điểm a", "https://example.test",
+                              "a" * 64, quote + "\n\nFooter", 30)
+        parts = tax_rag.question_parts(q)
+        with patch.object(tax_rag, "_post") as post:
+            selected = tax_rag._pick_evidence("unused", q, parts, [src])
+        post.assert_not_called()
+        self.assertEqual(tax_rag._validated_excerpts(selected, parts, [src]), [(src, quote)])
+
+    def test_exact_out_of_corpus_amount_rejects_delegation_and_unrelated_amount(self):
+        q = ("Trong Luật Thuế GTGT này, mức doanh thu năm cụ thể bằng bao nhiêu tiền thì hộ, "
+             "cá nhân kinh doanh thuộc đối tượng không chịu thuế GTGT?")
+        self.assertFalse(tax_rag.has_anchors(
+            "Chính phủ quy định doanh thu năm của hộ, cá nhân thuộc đối tượng không chịu thuế.", q))
+        self.assertFalse(tax_rag.has_anchors(
+            "Cơ sở kinh doanh có doanh thu hằng năm 01 tỷ đồng trở lên, trừ hộ, cá nhân kinh doanh.", q))
+        self.assertFalse(tax_rag.has_anchors("Sản phẩm phần mềm.", "Phần mềm có chịu thuế GTGT không?"))

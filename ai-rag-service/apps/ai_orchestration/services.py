@@ -455,8 +455,8 @@ def complete_request(request_id, draft_answer: str) -> AiRequest:
                 request.deadline_at and request.deadline_at <= now):
             raise conflict("LEASE_EXPIRED", "Lease đã hết hạn, không lưu kết quả.")
     if request.request_type == AiRequest.RequestType.CHAT:
-        from .intent import GENERAL_TAX_DEFLECTION, is_tax_question
-        if is_tax_question(request.prompt) or is_tax_question(draft_answer):
+        from .intent import GENERAL_TAX_DEFLECTION, contains_tax_claim, is_tax_question
+        if is_tax_question(request.prompt) or contains_tax_claim(draft_answer):
             draft_answer = GENERAL_TAX_DEFLECTION
     snapshot = request.evidence_snapshots.order_by("-created_at").first()
     facts_snapshot = request.business_fact_snapshots.order_by(

@@ -36,18 +36,47 @@ final class TaxSalesReportWorkbook {
         var details = details(report, sales, returns, storeNames);
         var review = review(report.period(), exceptions);
         return TaxSalesWorkbook.write(summary, details, review, List.of(
-                new TaxSalesWorkbook.Layout(0, 20, 0, List.of(27, 26, 17, 21, 21, 19, 26, 12, 12),
-                        List.of("A1:I1","A2:I2","A4:I4","B5:E5","G5:I5","B6:E6","G6:I6","B7:E7","G7:I7",
-                                "A9:I9","A10:D10","E10:F10","G10:I10",
-                                "A11:D11","E11:F11","G11:I11","A12:D12","E12:F12","G12:I12",
-                                "A13:D13","E13:F13","G13:I13","A14:D14","E14:F14","G14:I14",
-                                "A15:D15","E15:F15","G15:I15","A16:D16","E16:F16","G16:I16",
-                                "A17:D17","E17:F17","G17:I17","A19:I19","A" + summary.size() + ":I" + summary.size())),
-                new TaxSalesWorkbook.Layout(4, 4, details.size() - 1, List.of(13, 24, 35, 28, 30, 22, 16, 21, 21, 22, 20),
-                        List.of("A1:K1","A2:K2","A" + details.size() + ":G" + details.size())),
-                new TaxSalesWorkbook.Layout(4, 4, exceptions.isEmpty() ? 0 : review.size(),
-                        List.of(34, 79, 26), exceptions.isEmpty()
-                                ? List.of("A1:C1","A2:C2","A5:C5") : List.of("A1:C1","A2:C2"))));
+                summaryLayout(summary.size(), true, 0),
+                detailLayout(11, details.size() - 1, details.size()),
+                exceptionsLayout(exceptions.isEmpty())));
+    }
+
+    private static TaxSalesWorkbook.Layout summaryLayout(int creditEnd, boolean credit, int directSection) {
+        var merges = new ArrayList<>(List.of("A1:I1", "A2:I2", "A4:I4", "B5:E5", "G5:I5", "B6:E6",
+                "G6:I6", "B7:E7", "G7:I7"));
+        if (credit) {
+            merges.add("A9:I9");
+            for (int row = 10; row <= 17; row++) mergeMetric(merges, row);
+            merges.add("A19:I19");
+            merges.add("A" + creditEnd + ":I" + creditEnd);
+        }
+        if (directSection > 0) {
+            merges.add("A" + directSection + ":I" + directSection);
+            for (int row = directSection + 1; row <= directSection + 6; row++) mergeMetric(merges, row);
+        }
+        return new TaxSalesWorkbook.Layout(0, credit ? 20 : 0, 0,
+                List.of(28, 28, 16, 18, 18, 19, 24, 12, 12), merges);
+    }
+
+    private static void mergeMetric(List<String> merges, int row) {
+        // Each of these three spans starts at an occupied cell and covers empty neighbors only.
+        merges.add("A" + row + ":D" + row);
+        merges.add("E" + row + ":F" + row);
+        merges.add("G" + row + ":I" + row);
+    }
+
+    private static TaxSalesWorkbook.Layout detailLayout(int columns, int lastDataRow, int totalRow) {
+        var last = columns == 13 ? "M" : "K";
+        var merges = new ArrayList<>(List.of("A1:" + last + "1", "A2:" + last + "2"));
+        if (totalRow > 0) merges.add("A" + totalRow + ":G" + totalRow);
+        var widths = List.of(14, 23, 30, 24, 28, 24, 16, 18, 18, 18, 24, 18, 26);
+        return new TaxSalesWorkbook.Layout(4, 4, lastDataRow, widths.subList(0, columns), merges);
+    }
+
+    private static TaxSalesWorkbook.Layout exceptionsLayout(boolean empty) {
+        var merges = new ArrayList<>(List.of("A1:C1", "A2:C2"));
+        if (empty) merges.add("A5:C5");
+        return new TaxSalesWorkbook.Layout(0, 4, 0, List.of(30, 74, 18), merges);
     }
 
     private static List<List<?>> summary(TaxAggregationResponse r) {
@@ -130,8 +159,10 @@ final class TaxSalesReportWorkbook {
             Map<String,String> stores,List<SalesTaxReportQueries.DirectDetail> directSales,
             List<SalesTaxReportQueries.DirectDetail> directReturns) {
         var s=summary(r);
+        int creditEnd = s.size();
         if (!r.creditEvidence()) s=new ArrayList<>(s.subList(0,8));
         s.add(List.of());
+        int directSection = s.size() + 1;
         s.add(List.of(cell("TRỰC TIẾP TRÊN DOANH THU (VND)",TaxSalesWorkbook.BAND)));
         var d=r.directTurnover();
         s.add(metric("Doanh thu bán ra",d.grossTurnoverAmount(),"Giá khách trả sau giảm giá; không cộng thuế của người bán",false));
@@ -152,7 +183,10 @@ final class TaxSalesReportWorkbook {
                     shown(line.returnNo()),store,shown(line.activity()),null,null,null,money(line.turnover()),
                     "Trực tiếp trên doanh thu",money(line.sellerVat()),shown(line.rule())));
         }
-        return TaxSalesWorkbook.write(s,rows,review(r.period(),exceptions));
+        return TaxSalesWorkbook.write(s, rows, review(r.period(), exceptions), List.of(
+                summaryLayout(creditEnd, r.creditEvidence(), directSection),
+                detailLayout(13, rows.size(), 0),
+                exceptionsLayout(exceptions.isEmpty())));
     }
 
     private static List<List<?>> review(String period, List<SalesTaxReportQueries.ExceptionRow> exceptions) {

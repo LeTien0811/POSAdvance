@@ -143,7 +143,7 @@ public final class TaxSalesWorkbook {
         }
         writer.write("</sheetView></sheetViews><sheetFormatPr defaultRowHeight=\"15\"/>");
         int headerRow = layout == null ? 1 : layout.headerRow();
-        int headerColumns = headerRow <= rows.size() ? rows.get(headerRow - 1).size() : 0;
+        int headerColumns = headerRow >= 1 && headerRow <= rows.size() ? rows.get(headerRow - 1).size() : 0;
         if (headerColumns > MAX_COLUMNS) throw new IllegalArgumentException("Too many worksheet columns");
         if (layout != null) {
             writer.write("<cols>");
@@ -156,6 +156,15 @@ public final class TaxSalesWorkbook {
         } else if (headerColumns > 0) {
             writer.write("<cols><col min=\"1\" max=\"" + headerColumns + "\" width=\"23\" customWidth=\"1\"/></cols>");
         }
+        var mergedBands = new java.util.HashMap<Integer, Integer>();
+        if (layout != null) {
+            for (String merge : layout.merges()) {
+                // Every full-width strip in these fixed workbook layouts starts at column A.
+                String last = columnName(layout.widths().size());
+                var match = java.util.regex.Pattern.compile("A([0-9]+):" + last + "\\1").matcher(merge);
+                if (match.matches()) mergedBands.put(Integer.parseInt(match.group(1)), layout.widths().size());
+            }
+        }
         writer.write("<sheetData>");
         int number = 0;
         for (var row : rows) {
@@ -166,14 +175,20 @@ public final class TaxSalesWorkbook {
                 xml.append(" ht=\"28\" customHeight=\"1\"");
             }
             xml.append('>');
-            for (int col = 0; col < row.size(); col++) {
-                Object value = row.get(col);
+            int bandWidth = mergedBands.getOrDefault(number, 0);
+            int bandStyle = !row.isEmpty() && row.getFirst() instanceof StyledCell band ? band.style() : 0;
+            for (int col = 0; col < Math.max(row.size(), bandWidth); col++) {
+                Object value = col < row.size() ? row.get(col) : null;
                 int style = number == headerRow ? 1 : 0;
                 if (value instanceof StyledCell styled) {
                     style = styled.style();
                     value = styled.value();
                 }
-                if (value == null) continue;
+                if (value == null) {
+                    if (bandStyle > 0 && col < bandWidth) xml.append("<c r=\"").append(columnName(col + 1))
+                            .append(number).append("\" s=\"").append(bandStyle).append("\"/>");
+                    continue;
+                }
                 xml.append("<c r=\"").append(columnName(col + 1)).append(number).append('"');
                 if (style > 0) xml.append(" s=\"").append(style).append('"');
                 if (value instanceof String str) {
@@ -192,7 +207,7 @@ public final class TaxSalesWorkbook {
         }
         writer.write("</sheetData>");
         int filterEnd = layout == null ? number : layout.filterEndRow();
-        if (filterEnd > headerRow && headerColumns > 0) {
+        if (headerColumns > 0 && (layout == null ? filterEnd > headerRow : filterEnd >= headerRow)) {
             writer.write("<autoFilter ref=\"A" + headerRow + ":" + columnName(headerColumns) + filterEnd + "\"/>");
         }
         if (layout != null && !layout.merges().isEmpty()) {

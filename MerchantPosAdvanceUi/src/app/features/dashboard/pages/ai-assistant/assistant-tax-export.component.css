@@ -1,0 +1,11 @@
+:host { display: block; padding: .75rem 1rem; border-top: 1px solid var(--border-subtle); }
+.report-tool section:not([hidden]) { margin-top: .7rem; display: grid; gap: .6rem; }
+.report-tool p { margin: 0; color: var(--text-secondary); }
+.report-tool form { display: grid; gap: .55rem; }
+.report-fields, .report-actions { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; }
+.report-fields label { display: grid; gap: .3rem; flex: 1 1 11rem; }
+.report-fields input, .report-fields select {
+  min-height: 2.3rem; width: 100%; padding: .45rem;
+  color: var(--text-primary); background: var(--bg-surface); border: 1px solid var(--border-subtle);
+  border-radius: .45rem;
+}

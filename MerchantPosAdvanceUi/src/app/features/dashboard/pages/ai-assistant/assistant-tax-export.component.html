@@ -1,0 +1,43 @@
+<div class="report-tool">
+  <button type="button" class="btn-md btn-secondary" aria-controls="assistant-tax-export"
+    [attr.aria-expanded]="open()" (click)="toggle()">Xuất bảng kê bán ra</button>
+  <section id="assistant-tax-export" [hidden]="!open()" aria-label="Xuất bảng kê bán ra">
+    <p>Bảng kê bán ra hỗ trợ khai thuế. Đây không phải tờ khai chính thức; số liệu lấy từ hệ thống báo cáo, không do AI tạo.</p>
+    @if (!allowed()) {
+      <p role="status">{{ storeScope()
+        ? 'Bạn đang ở không gian Cửa hàng. Hãy chuyển sang Doanh nghiệp có quyền báo cáo thuế để xuất bảng kê.'
+        : 'Chọn không gian Doanh nghiệp có quyền báo cáo thuế để xuất bảng kê.' }}</p>
+    } @else {
+      @if (storeScope()) { <p>Bảng kê lấy số liệu của toàn Doanh nghiệp đang làm việc, không chỉ riêng cửa hàng này.</p> }
+      <form (ngSubmit)="create()">
+        <div class="report-fields">
+          <label>Kỳ báo cáo
+            <input type="text" name="exportPeriod" placeholder="2026-01 hoặc 2026-Q1" aria-describedby="assistant-export-period-help"
+              maxlength="7" required [disabled]="!!busy()" [ngModel]="period()" (ngModelChange)="period.set($event)">
+          </label>
+          <label>Định dạng
+            <select name="exportFormat" required [disabled]="!!busy()" [ngModel]="format()" (ngModelChange)="format.set($event)">
+              <option value="">Chọn định dạng</option>
+              <option value="DOCX">Word (.docx)</option>
+              <option value="XLSX">Excel (.xlsx)</option>
+            </select>
+          </label>
+        </div>
+        <small id="assistant-export-period-help">Nhập năm-tháng (YYYY-MM) hoặc năm-quý (YYYY-Q1 đến YYYY-Q4).</small>
+        <div class="report-actions">
+          <button type="submit" class="btn-md btn-primary" [disabled]="!valid() || !!busy()">
+            {{ busy() === 'create' ? 'Đang tạo tệp…' : 'Xác nhận tạo tệp' }}
+          </button>
+          @if (ticket(); as file) {
+            <button type="button" class="btn-md btn-secondary" [disabled]="!!busy()" (click)="download()">
+              {{ busy() === 'download' ? 'Đang tải…' : 'Tải ' + file.format + ' · ' + file.period }}
+            </button>
+            <small>Hết hạn lúc {{ file.expiresAt | date:'HH:mm dd/MM/yyyy':'+0700' }} (giờ Việt Nam)</small>
+          }
+        </div>
+      </form>
+      @if (error()) { <p role="alert">{{ error() }}</p> }
+      @if (notice()) { <p role="status">{{ notice() }}</p> }
+    }
+  </section>
+</div>

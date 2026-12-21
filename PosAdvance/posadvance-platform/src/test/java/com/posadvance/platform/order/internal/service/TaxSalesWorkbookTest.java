@@ -125,8 +125,94 @@ class TaxSalesWorkbookTest {
         assertThat(cell(detail,"A5").getTextContent()).contains("0 dòng: 0 bán ra, 0 giảm trừ");
         assertThat(cell(detail,"J5").getTextContent()).isEqualTo("0");
         assertThat(cell(detail,"J5").getAttribute("t")).isEqualTo("n");
-        assertThat(detail.getElementsByTagNameNS("*","autoFilter").getLength()).isZero();
+        assertThat(element(detail,"autoFilter",0).getAttribute("ref")).isEqualTo("A4:K4");
         assertThat(cell(issues,"A5").getTextContent()).contains("Không có chứng từ ngoại lệ", "2025-03");
+    }
+
+    @Test
+    void formatsMixedWorkbookAcrossAllSheetsWithoutChangingAmountsOrMethods() throws Exception {
+        var data = entries(renderMix(true,true));
+        var summary = data.get("xl/worksheets/sheet1.xml");
+        var detail = data.get("xl/worksheets/sheet2.xml");
+        var review = data.get("xl/worksheets/sheet3.xml");
+        var styles = data.get("xl/styles.xml");
+        assertThat(width(detail, 3)).isEqualTo("30");
+        assertThat(width(detail, 4)).isEqualTo("24");
+        assertThat(width(detail, 11)).isEqualTo("24");
+        assertThat(width(detail, 13)).isEqualTo("26");
+        for (int c : List.of(8,9,10,12)) assertThat(width(detail,c)).isEqualTo("18");
+        assertThat(width(summary,9)).isNotEmpty();
+        assertThat(width(review,3)).isEqualTo("18");
+        assertThat(element(detail,"autoFilter",0).getAttribute("ref")).isEqualTo("A4:M7");
+        assertThat(element(detail,"pane",0).getAttribute("topLeftCell")).isEqualTo("A5");
+        for (var sheet : List.of(summary,review)) {
+            assertThat(element(sheet,"autoFilter",0)).isNull();
+            assertThat(element(sheet,"pane",0)).isNull();
+        }
+        assertThat(cell(summary,"A20").getAttribute("s")).isEqualTo("1");
+        assertThat(cell(detail,"M4").getAttribute("s")).isEqualTo("1");
+        assertThat(cell(review,"C4").getAttribute("s")).isEqualTo("1");
+        assertThat(element(styles,"font",1).getElementsByTagNameNS("*","b").getLength()).isEqualTo(1);
+        assertThat(((Element)element(styles,"font",1).getElementsByTagNameNS("*","color").item(0))
+                .getAttribute("rgb")).isEqualTo("FFFFFFFF");
+        assertThat(element(styles,"fgColor",0).getAttribute("rgb")).isEqualTo("FF28554A");
+        for (String range : List.of("A1:I1","A2:I2","A4:I4","A9:I9","A19:I19","A23:I23")) {
+            assertThat(mergeRefs(summary)).contains(range);
+        }
+        assertThat(mergeRefs(detail)).contains("A1:M1","A2:M2");
+        assertThat(mergeRefs(review)).contains("A1:C1","A2:C2");
+        assertThat(cell(summary,"I23").getAttribute("s")).isEqualTo(cell(summary,"A23").getAttribute("s"));
+        assertThat(cell(detail,"M2").getAttribute("s")).isEqualTo(cell(detail,"A2").getAttribute("s"));
+        assertThat(cell(detail,"I5").getTextContent()).isEqualTo("-5.0123");
+        assertThat(cell(detail,"B5").getTextContent()).isEqualTo("15/03/2025 09:01:02");
+        assertThat(cell(detail,"M6").getTextContent()).isEqualTo("RULE-FIXTURE-v1");
+        assertThat(cell(review,"C5")).isNull();
+        assertThat(element(styles,"numFmt",0).getAttribute("formatCode")).contains("[Red]");
+        for (var sheet : List.of(summary,detail,review)) assertThat(element(sheet,"f",0)).isNull();
+    }
+
+    @Test
+    void formatsDirectOnlySectionAndHeaderOnlyFilterWhenNoDetail() throws Exception {
+        var data = entries(renderMix(false,false));
+        var summary = data.get("xl/worksheets/sheet1.xml");
+        var detail = data.get("xl/worksheets/sheet2.xml");
+        assertThat(cell(summary,"A10").getTextContent()).isEqualTo("TRỰC TIẾP TRÊN DOANH THU (VND)");
+        assertThat(mergeRefs(summary)).contains("A10:I10").doesNotContain("A23:I23");
+        assertThat(element(detail,"autoFilter",0).getAttribute("ref")).isEqualTo("A4:M4");
+    }
+
+    static byte[] renderMix(boolean credit, boolean detailRows) {
+        BigDecimal z=BigDecimal.ZERO;
+        var totals=credit ? new TaxAggregationResponse.Totals(z,z,z,z,z,0,1,
+                bd("55.1357"),bd("5.0123"),bd("50.1234"),bd("-5.0123"),bd("-55.1357"))
+                : new TaxAggregationResponse.Totals(z,z,z,z,z,0,0,z,z,z,z,z);
+        var direct=new TaxAggregationResponse.DirectTurnover(bd("100.1234"),bd("3.0037"),
+                bd("10.1234"),bd("0.3037"),bd("90.0000"),bd("2.7000"),1,1);
+        var r=new TaxAggregationResponse("synthetic","2025-03","MONTH","2025-03-01","2025-04-01","DRAFT",
+                "SNAPSHOT","MISSING",List.of(),totals,null,"Chuỗi thử nghiệm","MONTHLY","DIRECT_METHOD",
+                "Asia/Ho_Chi_Minh","IN_PROGRESS","2025-03-15T09:00:00Z",
+                "Từ 01/03/2025 đến trước 01/04/2025",detailRows?1:0,credit,direct);
+        var creditReturn=new SalesTaxReportQueries.Detail("RETURN","2025-03-15T09:01:02+07:00","ORD-TEST-CREDIT","RET-TEST-C",
+                "store-test",null,null,bd("-50.1234"),bd("-5.0123"),bd("-55.1357"));
+        var directSale=new SalesTaxReportQueries.DirectDetail("Bán","2025-03-15T08:00:00+07:00","ORD-TEST-DIRECT",null,
+                "store-test","Bán hàng","RULE-FIXTURE-v1",bd("100.1234"),bd("3.0037"));
+        var directReturn=new SalesTaxReportQueries.DirectDetail("Giảm trừ","2025-03-15T10:00:00+07:00",
+                "ORD-TEST-DIRECT","RET-TEST-D","store-test","Bán hàng","RULE-FIXTURE-v1",bd("-10.1234"),bd("-0.3037"));
+        return TaxSalesReportWorkbook.write(r,List.of(),credit && detailRows ? List.of(creditReturn) : List.of(),
+                detailRows ? List.of(new SalesTaxReportQueries.ExceptionRow("synthetic","ORD-TEST-EXCEPTION","MISSING_TAX_POINT",null)) : List.of(),
+                Map.of("store-test","Cửa hàng giả lập"),detailRows ? List.of(directSale) : List.of(),
+                detailRows ? List.of(directReturn) : List.of());
+    }
+
+    private static String width(Document doc, int column) {
+        return element(doc,"col",column-1).getAttribute("width");
+    }
+
+    private static List<String> mergeRefs(Document doc) {
+        var out=new java.util.ArrayList<String>();
+        var nodes=doc.getElementsByTagNameNS("*","mergeCell");
+        for (int i=0;i<nodes.getLength();i++) out.add(((Element)nodes.item(i)).getAttribute("ref"));
+        return out;
     }
 
     private static TaxAggregationResponse report(int issueCount) {

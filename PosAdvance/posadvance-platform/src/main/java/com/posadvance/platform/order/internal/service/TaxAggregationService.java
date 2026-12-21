@@ -67,6 +67,19 @@ public class TaxAggregationService {
         return report(merchant,range,now,config,exceptions(merchant,range));
     }
 
+    /** Same report evidence/eligibility as XLSX, without requesting detail rows for a Word summary. */
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public TaxAggregationResponse aggregateForAssistantExport(String period) {
+        String merchant=requireTaxReportActor();
+        var range=SalesTaxReportPeriod.parse(period);
+        var now=clock.instant();
+        var config=configuration.effectiveConfiguration(merchant,now);
+        var exceptions=exceptions(merchant,range);
+        var report=report(merchant,range,now,config,exceptions);
+        requireExportableReport(report,config,exceptions);
+        return report;
+    }
+
     private List<SalesTaxReportQueries.ExceptionRow> exceptions(String merchant,SalesTaxReportPeriod range) {
         var combined=new ArrayList<>(queries.exceptions(merchant,range));
         combined.addAll(queries.directExceptions(merchant,range));
@@ -118,14 +131,7 @@ public class TaxAggregationService {
         var config=configuration.effectiveConfiguration(merchant,now);
         var exceptions=exceptions(merchant,range);
         var report=report(merchant,range,now,config,exceptions);
-        if (report.directTurnover()==null && !report.creditEvidence() && exceptions.isEmpty()) {
-            if ("DIRECT_METHOD".equals(config.calculationMethod()))
-                throw new BusinessException("Kỳ chưa có chứng từ Trực tiếp có bằng chứng VAT theo doanh thu để xuất.",
-                        HttpStatus.UNPROCESSABLE_ENTITY,"TAX_EXPORT_DIRECT_METHOD_UNSUPPORTED");
-            if (!"CREDIT_METHOD".equals(config.calculationMethod()))
-                throw new BusinessException("Chưa có cấu hình hay chứng từ đủ điều kiện xuất Excel.",
-                        HttpStatus.UNPROCESSABLE_ENTITY,"TAX_EXPORT_CONFIGURATION_REQUIRED");
-        }
+        requireExportableReport(report,config,exceptions);
         var sales=queries.salesDetails(merchant,range,maxDetails+1);
         if (sales.size()>maxDetails) throw exportLimit();
         int available=maxDetails-sales.size();
@@ -141,6 +147,18 @@ public class TaxAggregationService {
         for (var store:merchants.findStoresByMerchantId(merchant))
             if (merchant.equals(store.merchantId()) && store.storeName()!=null) names.put(store.storeId(),store.storeName());
         return new WorkbookExport(range.label(), TaxSalesReportWorkbook.write(report, sales, returns, exceptions, names,directSales,directReturns));
+    }
+
+    private static void requireExportableReport(TaxAggregationResponse report,
+            TaxReportConfigurationApi.Configuration config,List<SalesTaxReportQueries.ExceptionRow> exceptions) {
+        if (report.directTurnover()==null && !report.creditEvidence() && exceptions.isEmpty()) {
+            if ("DIRECT_METHOD".equals(config.calculationMethod()))
+                throw new BusinessException("Kỳ chưa có chứng từ Trực tiếp có bằng chứng VAT theo doanh thu để xuất.",
+                        HttpStatus.UNPROCESSABLE_ENTITY,"TAX_EXPORT_DIRECT_METHOD_UNSUPPORTED");
+            if (!"CREDIT_METHOD".equals(config.calculationMethod()))
+                throw new BusinessException("Chưa có cấu hình hay chứng từ đủ điều kiện xuất Excel.",
+                        HttpStatus.UNPROCESSABLE_ENTITY,"TAX_EXPORT_CONFIGURATION_REQUIRED");
+        }
     }
 
     private BusinessException exportLimit() {
@@ -284,6 +302,10 @@ public class TaxAggregationService {
 
     /** Merchant lấy từ WorkingContext/actor, không nhận merchantId từ client; kiểm tra quyền TAX_REPORT như DraftTaxDataService. */
     private String requireTaxReportActor() {
+        return requireTaxReportContext().merchantId();
+    }
+
+    com.posadvance.platform.common.context.CurrentActorContext requireTaxReportContext() {
         var actor = actors.current();
         if (actor == null || actor.merchantId() == null || actor.membershipId() == null
                 || actor.keycloakUserId() == null) {
@@ -296,7 +318,7 @@ public class TaxAggregationService {
                 || !actor.membershipId().equals(decision.membershipId())) {
             throw denied();
         }
-        return actor.merchantId();
+        return actor;
     }
 
     private static String decimal(BigDecimal value) {

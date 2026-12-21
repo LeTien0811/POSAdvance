@@ -1,3 +1,5 @@
+import { Component } from '@angular/core';
+import { AssistantTaxExportComponent } from './assistant-tax-export.component';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject, of, throwError } from 'rxjs';
@@ -5,6 +7,9 @@ import { vi } from 'vitest';
 import { AiAssistantService, type AiConversation, type AiMessage, type AiRequestState } from '../../../../core/services/ai/ai-assistant.service';
 import { WorkspaceRequestContext } from '../../../../core/services/merchants/workspace-request-context.service';
 import { AiAssistantPage } from './ai-assistant.page';
+
+@Component({selector: 'app-assistant-tax-export', standalone: true, template: ''})
+class ExportCardStub {}
 
 describe('Merchant AI Assistant view', () => {
   const ready = { status: 'READY', label: 'AI đang sẵn sàng' };
@@ -29,6 +34,7 @@ describe('Merchant AI Assistant view', () => {
     availability = signal(ready);
     ragAvailable = signal(false);
     changed = new Subject<void>();
+    TestBed.overrideComponent(AiAssistantPage, {remove: {imports: [AssistantTaxExportComponent]}, add: {imports: [ExportCardStub]}});
     TestBed.configureTestingModule({
       imports: [AiAssistantPage],
       providers: [

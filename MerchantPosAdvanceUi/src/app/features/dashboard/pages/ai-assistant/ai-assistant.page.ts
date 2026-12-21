@@ -8,6 +8,7 @@ import {
   AiAssistantService, AiConversation, AiRequestState, AiResult,
 } from '../../../../core/services/ai/ai-assistant.service';
 import { presentAnswer, assistantTextBlocks } from './ai-answer-presentation';
+import { AssistantTaxExportComponent } from './assistant-tax-export.component';
 
 /**
  * Trang AI Assistant của Merchant Portal.
@@ -18,7 +19,7 @@ import { presentAnswer, assistantTextBlocks } from './ai-answer-presentation';
 @Component({
   selector: 'app-ai-assistant-page',
   standalone: true,
-  imports: [FormsModule, NgTemplateOutlet],
+  imports: [FormsModule, NgTemplateOutlet, AssistantTaxExportComponent],
   templateUrl: './ai-assistant.page.html',
   styleUrl: './ai-assistant.page.css',
 })

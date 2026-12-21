@@ -67,7 +67,7 @@ describe('AiAssistantService (Same-origin BFF relative URL contract)', () => {
       service.submitRequest('Hello', 'c1', draft.key).subscribe();
       const req = httpMock.expectOne('/api/v1/ai/requests');
       expect(req.request.headers.get('Idempotency-Key')).toBe(draft.key);
-      expect(req.request.body.requestType).toBe('CHAT');
+      expect(req.request.body.requestType).toBe('AUTO');
       expect(req.request.body.conversationId).toBe('c1');
       req.flush({data: {requestId: 'r1', status: 'GPU_READY'}});
     }

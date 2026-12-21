@@ -106,9 +106,10 @@ class ConversationMessageView(APIView):
         request_ids = {m.request_id for m in messages if m.role == "ASSISTANT" and m.request_id}
         by_id = {row.id: row for row in AiRequest.objects.filter(
             id__in=request_ids, conversation_id=conversation_id)}
-        rag_ids = [row.id for row in by_id.values() if row.request_type == AiRequest.RequestType.TAX_RAG]
+        result_ids = [row.id for row in by_id.values() if row.request_type in (
+            AiRequest.RequestType.CHAT, AiRequest.RequestType.TAX_RAG)]
         validations = {}
-        for row in AiAnswerValidation.objects.filter(request_id__in=rag_ids).select_related(
+        for row in AiAnswerValidation.objects.filter(request_id__in=result_ids).select_related(
                 "evidence_snapshot").order_by("-validated_at", "-id"):
             validations.setdefault(row.request_id, row)
         return list_response([_message_payload(m, by_id.get(m.request_id), validations.get(m.request_id))

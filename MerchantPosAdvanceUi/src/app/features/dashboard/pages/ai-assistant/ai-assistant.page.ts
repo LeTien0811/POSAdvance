@@ -1,11 +1,11 @@
 import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Subscription, finalize } from 'rxjs';
+import { Subscription, finalize, of, switchMap } from 'rxjs';
 import { WorkspaceRequestContext } from '../../../../core/services/merchants/workspace-request-context.service';
-import { aiAcceptsRequest, aiAvailabilityHint, describeMachineProblem } from '@pos-advance/shared';
+import { aiAvailabilityHint, describeMachineProblem } from '@pos-advance/shared';
 import {
-  AiAssistantService, AiConversation, AiRequestMode, AiRequestState, AiResult,
+  AiAssistantService, AiConversation, AiRequestState, AiResult,
 } from '../../../../core/services/ai/ai-assistant.service';
 import { presentAnswer, assistantTextBlocks } from './ai-answer-presentation';
 
@@ -27,10 +27,6 @@ export class AiAssistantPage implements OnInit, OnDestroy {
   readonly ai = inject(AiAssistantService);
   private readonly workspace = inject(WorkspaceRequestContext);
   prompt = '';
-  readonly mode = signal<AiRequestMode>('CHAT');
-  readonly draftPlaceholder = computed(() => this.mode() === 'CHAT'
-    ? 'Ví dụ: Gợi ý cách lên kế hoạch cho một ngày bán hàng.'
-    : 'Nhập câu hỏi cần tra cứu căn cứ trong kho tri thức.');
   readonly displayResult = computed(() => {
     const result = this.result();
     const type = this.pending()?.requestType;
@@ -72,7 +68,7 @@ export class AiAssistantPage implements OnInit, OnDestroy {
   private polling = false;
   readonly resultLoading = signal(false);
   private destroyed = false;
-  private retryDraft?: { prompt: string; conversationId?: string; mode: AiRequestMode; key: string };
+  private retryDraft?: { prompt: string; conversationId?: string; key: string };
   private conversationKey?: string;
   private readonly onOnline = (): void => this.reconnect();
 
@@ -115,23 +111,19 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     this.resultLoading.set(false);
     this.pending.set(null); this.result.set(null); this.selected.set(null);
     this.retryDraft = undefined; this.conversationKey = undefined;
-    this.prompt = ''; this.mode.set('CHAT'); this.busy.set(false);
+    this.prompt = ''; this.busy.set(false);
     this.ai.clear();
   }
 
   hint(): string {
     const availability = this.ai.availability();
+    if (availability?.status === 'OFFLINE') return 'Trò chuyện đang ngoại tuyến; lịch sử vẫn xem được.';
     return availability ? aiAvailabilityHint(availability.status) : '';
   }
 
   activeRequest(): boolean {
     const request = this.pending();
     return !!request && !['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT', 'NEEDS_REVIEW'].includes(request.status);
-  }
-
-  chooseMode(mode: AiRequestMode): void {
-    if (this.busy() || this.activeRequest() || (mode === 'TAX_RAG' && !this.ai.ragAvailable())) return;
-    this.mode.set(mode);
   }
 
   requestLabel(status: string): string {
@@ -154,12 +146,8 @@ export class AiAssistantPage implements OnInit, OnDestroy {
         this.ai.accessDenied() || this.ai.unauthenticated() ||
         (selected && selected.status !== 'ACTIVE')) return false;
 
-    // TAX_RAG is the server's scoped published-index capability, not the CHAT
-    // inference worker. The server rechecks readiness and permission on POST.
-    if (this.mode() === 'TAX_RAG') return !!selected && this.ai.ragAvailable();
-
-    const availability = this.ai.availability();
-    return !!availability && aiAcceptsRequest(availability.status);
+    // One composer: the server selects and authorizes the route on POST.
+    return this.ai.configured;
   }
 
   open(conversation: AiConversation): void {
@@ -174,15 +162,8 @@ export class AiAssistantPage implements OnInit, OnDestroy {
     this.scope.add(this.ai.loadMessages(id).subscribe({ error: (e) => this.handleError(e) }));
   }
 
-  standalone(): void {
-    if (this.busy() || this.activeRequest()) return;
-    this.selected.set(null); this.result.set(null); this.pending.set(null); this.mode.set('CHAT');
-    this.retryDraft = undefined;
-    this.ai.clearMessages();
-  }
-
   newConversation(): void {
-    if (this.busy() || this.activeRequest()) return;
+    if (this.busy() || this.resultLoading() || this.activeRequest()) return;
     this.busy.set(true);
     this.conversationKey ??= crypto.randomUUID();
     this.scope.add(this.ai.createConversation('Hội thoại AI', this.conversationKey).pipe(
@@ -201,21 +182,36 @@ export class AiAssistantPage implements OnInit, OnDestroy {
   submit(): void {
     const prompt = this.prompt.trim();
     if (!this.canSubmit() || !prompt) return;
-    const conversationId = this.selected()?.conversationId;
-    const mode = this.mode();
-    if (this.retryDraft?.prompt !== prompt || this.retryDraft?.conversationId !== conversationId
-      || this.retryDraft?.mode !== mode) {
-      this.retryDraft = { prompt, conversationId, mode, key: crypto.randomUUID() };
+    const selected = this.selected();
+    const conversationId = selected?.conversationId;
+    if (this.retryDraft?.prompt !== prompt || this.retryDraft?.conversationId !== conversationId) {
+      this.retryDraft = { prompt, conversationId, key: crypto.randomUUID() };
     }
     const draft = this.retryDraft!;
     this.busy.set(true);
-    this.scope.add(this.ai.submitRequest(prompt, conversationId, draft.key, mode).pipe(
+    if (!selected) this.conversationKey ??= crypto.randomUUID();
+    const conversation$ = selected
+      ? of(selected)
+      : this.ai.createConversation('Hội thoại AI', this.conversationKey);
+    this.scope.add(conversation$.pipe(
+      switchMap(conversation => {
+        if (!selected) {
+          this.conversationKey = undefined;
+          this.selected.set(conversation);
+          this.pending.set(null);
+          this.result.set(null);
+          this.ai.clearMessages();
+          draft.conversationId = conversation.conversationId;
+        }
+        return this.ai.submitRequest(prompt, conversation.conversationId, draft.key, 'AUTO');
+      }),
       finalize(() => this.busy.set(false))
     ).subscribe({
       next: (request) => {
         this.retryDraft = undefined; this.prompt = ''; this.result.set(null);
         this.ai.errorMessage.set(null); this.ai.errorTraceId.set(null); this.pending.set(request);
-        if (conversationId) this.loadMessages(conversationId);
+        if (request.conversationId) this.loadMessages(request.conversationId);
+        if (!selected) this.scope.add(this.ai.loadConversations().subscribe({error: (e) => this.handleError(e)}));
         this.applyState(request);
       },
       error: (e) => this.handleError(e),

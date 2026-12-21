@@ -39,6 +39,13 @@ describe('AI answer presentation', () => {
       .toEqual({ kind: 'insufficient' });
   });
 
+  it('never displays partial claims or their sources without a complete validation PASS', () => {
+    expect(presentAnswer({
+      requestType: 'TAX_RAG', responseKind: 'GROUNDED', validationStatus: 'PARTIAL',
+      indexReleaseId: 'published-release', text: 'Một phần [1] và [2]', citations,
+    })).toEqual({ kind: 'insufficient' });
+  });
+
   it('suppresses candidate text for missing or inconsistent evidence', () => {
     const unproven = { text: 'Dự đoán [4]', citations };
     expect(presentAnswer({ ...unproven, responseKind: 'INSUFFICIENT_EVIDENCE' })).toEqual({ kind: 'insufficient' });

@@ -29,9 +29,9 @@ class MerchantTaxRagTests(TestCase):
         chunk = LegalChunk.objects.filter(revision=revision).first()
         LegalIndexReleaseChunk.objects.create(release=self.release, chunk=chunk)
         excerpt = chunk.verbatim_text[:25]
-        self.answer = {"outcome":"ANSWERED", "answer":excerpt, "indexReleaseId":str(self.release.pk),
+        self.answer = {"outcome":"ANSWERED", "answer":excerpt + " [1]", "indexReleaseId":str(self.release.pk),
                        "corpusHash":self.release.corpus_hash, "citations":[
-                           {"chunkId":str(chunk.pk), "documentRevisionId":str(revision.pk),
+                           {"index":1, "chunkId":str(chunk.pk), "documentRevisionId":str(revision.pk),
                             "sectionId":str(chunk.section_id), "sourceUrl":revision.source_url,
                             "excerpt":excerpt,"charStart":chunk.char_start,"charEnd":chunk.char_start+len(excerpt)}]}
 
@@ -130,3 +130,103 @@ class MerchantTaxRagTests(TestCase):
         self.assertEqual(result["responseKind"],"INSUFFICIENT_EVIDENCE")
         self.assertEqual(result["citations"],[])
         self.assertEqual(result["answer"],"")
+
+    def test_auto_and_explicit_chat_route_mixed_tax_to_rag_without_worker_fallback(self):
+        for mode in ("AUTO", "CHAT"):
+            with self.subTest(mode=mode), patch("apps.legal_knowledge.tax_rag.answer_tax_rag") as model:
+                response=self.call("/api/v1/ai/requests","post",
+                    {"requestType":mode,"prompt":"Xin chào, VAT được quy định thế nào?",
+                     "conversationId":str(self.conv.pk)}, available=False)
+                self.assertEqual(response.status_code,503)
+                self.assertEqual(response.data["code"],"RAG_NOT_AVAILABLE")
+                self.assertFalse(AiRequest.objects.exists())
+                model.assert_not_called()
+
+    def test_intro_is_named_system_greeting_and_survives_reload(self):
+        with patch("apps.inference_runtime.services.current_availability", return_value={"status":"OFFLINE"}), \
+             patch("apps.legal_knowledge.tax_rag.answer_tax_rag") as engine:
+            response=self.call("/api/v1/ai/requests","post",
+                {"requestType":"AUTO","prompt":"Bạn hỗ trợ được gì?",
+                 "conversationId":str(self.conv.pk)})
+        self.assertEqual(response.status_code,202)
+        self.assertEqual(response.data["data"]["requestType"],"CHAT")
+        self.assertEqual(response.data["data"]["status"],"COMPLETED")
+        pk=response.data["data"]["requestId"]
+        replay=self.call(f"/api/v1/ai/requests/{pk}/result").data["data"]
+        self.assertEqual(replay["answerOrigin"],"SYSTEM_GREETING")
+        self.assertIn("tự động",replay["answer"])
+        msgs=self.call(f"/api/v1/conversations/{self.conv.pk}/messages").data["data"]["items"]
+        self.assertEqual(next(m for m in msgs if m["role"]=="ASSISTANT")["answerOrigin"],"SYSTEM_GREETING")
+        self.assertFalse(AiRequest.objects.get(pk=pk).chat_delegation)
+        engine.assert_not_called()
+
+    def test_general_auto_with_worker_uses_existing_chat_pipeline(self):
+        actor=VerifiedContext(subject="owner", group_id="g", merchant_id="m1", store_id="s1", chat_delegation="fixture")
+        with patch("apps.inference_runtime.services.current_availability", return_value={"status":"READY"}), \
+             patch("apps.legal_knowledge.tax_rag.answer_tax_rag") as engine:
+            response=self.call("/api/v1/ai/requests","post",
+                {"requestType":"AUTO","prompt":"Viết lời mời khai trương ngắn.",
+                 "conversationId":str(self.conv.pk)}, actor=actor)
+        self.assertEqual(response.status_code,202)
+        self.assertEqual(response.data["data"]["requestType"],"CHAT")
+        self.assertEqual(response.data["data"]["status"],"GPU_READY")
+        engine.assert_not_called()
+
+    def _second_citation(self):
+        first=self.answer["citations"][0]
+        revision = create_legal_document("reviewer", "QA second", "LAW", "", "QA2",
+                              "https://example.test/other",
+                              b"Article 2. Another documented rule.", "text/plain", "qa.txt",
+                              date(2020,1,1), None)
+        revision.review_status="PUBLISHED"
+        revision.save(update_fields=["review_status"])
+        chunk=LegalChunk.objects.filter(revision=revision).first()
+        LegalIndexReleaseChunk.objects.create(release=self.release, chunk=chunk)
+        excerpt=chunk.verbatim_text[:25]
+        second={"index":2,"chunkId":str(chunk.pk),"documentRevisionId":str(revision.pk),
+             "sectionId":str(chunk.section_id),"sourceUrl":revision.source_url,"excerpt":excerpt,
+             "charStart":chunk.char_start,"charEnd":chunk.char_start+len(excerpt)}
+        self.answer.update(citations=[first,second],answer=f"{first['excerpt']} [1]\n{excerpt} [2]")
+
+    def test_persists_and_reloads_two_independently_verbatim_references(self):
+        self._second_citation()
+        with patch("apps.legal_knowledge.tax_rag.answer_tax_rag",return_value=self.answer):
+            response=self.submit()
+        self.assertEqual(response.data["data"]["status"],"COMPLETED",response.data)
+        pk=response.data["data"]["requestId"]
+        result=self.call(f"/api/v1/ai/requests/{pk}/result").data["data"]
+        self.assertEqual(result["answer"],self.answer["answer"])
+        self.assertEqual([ref["index"] for ref in result["citations"]],[1,2])
+        self.assertEqual(result["responseKind"],"GROUNDED")
+
+    def test_one_bad_reference_rejects_entire_multi_reference_result(self):
+        self._second_citation()
+        self.answer["citations"][1]["charEnd"]-=1
+        with patch("apps.legal_knowledge.tax_rag.answer_tax_rag",return_value=self.answer):
+            response=self.submit()
+        self.assertEqual(response.data["data"]["status"],"FAILED")
+        self.assertEqual(response.data["data"]["errorCode"],"INVALID_CITATION")
+        self.assertFalse(AiRequest.objects.get().evidence_snapshots.exists())
+
+
+    def test_legacy_queued_tax_is_not_handed_to_the_general_worker(self):
+        from .services import claim_ai_request
+        row=AiRequest.objects.create(owner_subject="owner", group_id="g", merchant_id="m1", store_id="s1",
+            request_type="CHAT", status="GPU_READY", prompt="Hướng dẫn kê khai VAT?")
+        self.assertIsNone(claim_ai_request("worker",lambda req: None,request_types=["CHAT"]))
+        row.refresh_from_db()
+        self.assertEqual(row.error_code,"RAG_REQUIRES_RETRY")
+
+    def test_general_worker_cannot_publish_tax_guidance_as_general(self):
+        from .services import claim_ai_request, commit_ai_result
+        actor=VerifiedContext(subject="owner",group_id="g",merchant_id="m1",store_id="s1",chat_delegation="fixture")
+        response=self.call("/api/v1/ai/requests","post",
+            {"requestType":"AUTO","prompt":"Viết lời mời khai trương ngắn.",
+             "conversationId":str(self.conv.pk)}, actor=actor)
+        row=claim_ai_request("worker",lambda req: None,request_types=["CHAT"])
+        self.assertEqual(str(row.pk),response.data["data"]["requestId"])
+        commit_ai_result(row.pk,"worker",row.fencing_token,
+                         "Mức thuế VAT cho trường hợp này luôn là 5%.",revalidator=lambda req: None)
+        result=self.call(f"/api/v1/ai/requests/{row.pk}/result").data["data"]
+        self.assertNotIn("5%",result["answer"])
+        self.assertEqual(result["responseKind"],"GENERAL")

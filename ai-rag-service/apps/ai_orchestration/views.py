@@ -6,6 +6,7 @@ reconnect hoặc khi request đã chờ GPU lâu (MCS-44/46).
 """
 from uuid import uuid4
 
+from django.conf import settings
 from rest_framework import serializers, status
 from rest_framework.views import APIView
 
@@ -70,10 +71,18 @@ class AiRequestListView(APIView):
         serializer = CreateAiRequestDTO(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        if len(data["prompt"]) > settings.AI_MAX_PROMPT_CHARS:
+            raise MachineServiceError("PAYLOAD_TOO_LARGE", "prompt vượt giới hạn.", http_status=413)
+        from .intent import is_social_greeting, resolve_request_type
+        data["requestType"] = resolve_request_type(data["requestType"], data["prompt"])
+        # A bounded exact social alias is a transparent, deterministic intro, not a model output.
+        system_greeting = (data["requestType"] == AiRequest.RequestType.CHAT
+                           and is_social_greeting(data["prompt"]))
         # merchantId trong context chỉ là yêu cầu chọn phạm vi để Authorization
         # xác minh; không bao giờ dùng làm phạm vi đã cấp.
         requested_merchant = (data["context"] or {}).get("merchantId")
-        request_id = uuid4() if data["requestType"] == AiRequest.RequestType.CHAT else None
+        chat_mode = data["requestType"] == AiRequest.RequestType.CHAT
+        request_id = uuid4() if chat_mode and not system_greeting else None
         context = require_permission(
             request, "machine.ai.request.create",
             "ai_request" if request_id else "", str(request_id) if request_id else "",
@@ -94,7 +103,7 @@ class AiRequestListView(APIView):
             if not same_key and not assistant_capabilities(context)["taxRag"]:
                 raise MachineServiceError(
                     "RAG_NOT_AVAILABLE", "Tra cứu có nguồn chưa sẵn sàng.", http_status=503)
-        if request_id and (context.is_system_actor or not (context.group_id or context.merchant_id)):
+        if chat_mode and (context.is_system_actor or not (context.group_id or context.merchant_id)):
             raise MachineServiceError("FORBIDDEN", "CHAT chỉ hỗ trợ business WorkingContext.", http_status=403)
         if request_id and not context.chat_delegation:
             raise MachineServiceError("CHAT_DELEGATION_UNAVAILABLE",
@@ -105,7 +114,7 @@ class AiRequestListView(APIView):
             from apps.common.idempotency import actor_scope
             if actor_scope(conversation_context) != actor_scope(context):
                 raise MachineServiceError("FORBIDDEN", "Ngữ cảnh hội thoại không khớp.", http_status=403)
-            if request_id or rag_mode:
+            if chat_mode or rag_mode:
                 message_context = require_permission(request, "machine.conversation.message.create",
                     "conversation", str(data["conversationId"]), requested_merchant_id=requested_merchant)
                 if actor_scope(message_context) != actor_scope(context):
@@ -113,7 +122,8 @@ class AiRequestListView(APIView):
         ai_request = accept_ai_request(
             context, data["conversationId"], data["requestType"], data["prompt"],
             data["effectiveAt"], data["context"],
-            request.headers.get("Idempotency-Key", ""), request_id=request_id)
+            request.headers.get("Idempotency-Key", ""), request_id=request_id,
+            system_greeting=system_greeting)
         if rag_mode:
             from .tax_rag import run_tax_rag
             def reauthorize():
@@ -178,7 +188,7 @@ class AiRequestResultView(APIView):
         from .answer_contract import answer_contract
 
         validation = None
-        if ai_request.request_type == AiRequest.RequestType.TAX_RAG:
+        if ai_request.request_type in (AiRequest.RequestType.CHAT, AiRequest.RequestType.TAX_RAG):
             validation = ai_request.validations.select_related("evidence_snapshot").order_by(
                 "-validated_at", "-id").first()
         return data_response({"requestId": str(ai_request.id), "status": ai_request.status,

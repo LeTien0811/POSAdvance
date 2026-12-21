@@ -1,7 +1,8 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Subject, of } from 'rxjs';
-import { AiAssistantService, type AiConversation, type AiMessage } from '../../../../core/services/ai/ai-assistant.service';
+import { Subject, of, throwError } from 'rxjs';
+import { vi } from 'vitest';
+import { AiAssistantService, type AiConversation, type AiMessage, type AiRequestState } from '../../../../core/services/ai/ai-assistant.service';
 import { WorkspaceRequestContext } from '../../../../core/services/merchants/workspace-request-context.service';
 import { AiAssistantPage } from './ai-assistant.page';
 
@@ -10,9 +11,20 @@ describe('Merchant AI Assistant view', () => {
   let messages: ReturnType<typeof signal<readonly AiMessage[]>>;
   let ragAvailable: ReturnType<typeof signal<boolean>>;
   let changed: Subject<void>;
+  const conversation: AiConversation = {
+    conversationId: 'current-conversation', title: 'Hội thoại AI', purpose: 'CHAT',
+    locale: 'vi-VN', status: 'ACTIVE', createdAt: '', updatedAt: '',
+  };
+  const askResult: AiRequestState = {
+    requestId: 'r', conversationId: conversation.conversationId, requestType: 'TAX_RAG',
+    status: 'FAILED', version: 2, statusUrl: '', createdAt: '', errorCode: 'RAG_NOT_AVAILABLE',
+  };
+  const create = vi.fn((_title: string, _key: string) => of(conversation));
+  const submit = vi.fn((_text: string, _id: string, _key: string, _input: string) => of(askResult));
   let availability: ReturnType<typeof signal<typeof ready>>;
 
   beforeEach(() => {
+    vi.clearAllMocks();
     messages = signal<readonly AiMessage[]>([]);
     availability = signal(ready);
     ragAvailable = signal(false);
@@ -36,6 +48,11 @@ describe('Merchant AI Assistant view', () => {
             refreshAvailability: () => of(ready),
             loadConversations: () => of([]),
             listRequests: () => of([]),
+            loadMessages: () => of([]),
+            createConversation: create,
+            submitRequest: submit,
+            clearMessages: () => messages.set([]),
+            noteError: () => {},
             clear: () => messages.set([]),
           },
         },
@@ -43,43 +60,40 @@ describe('Merchant AI Assistant view', () => {
     });
   });
 
-  it('shows disabled legal search until runtime advertises the capability', () => {
-    const fixture = TestBed.createComponent(AiAssistantPage);
-    fixture.detectChanges();
-    const root: HTMLElement = fixture.nativeElement;
-    const buttons = root.querySelectorAll<HTMLButtonElement>('.mode-options button');
-    expect(buttons[0].getAttribute('aria-pressed')).toBe('true');
-    expect(buttons[1].disabled).toBe(true);
-    expect(buttons[1].textContent).toContain('Chưa khả dụng');
-
-    ragAvailable.set(true);
-    fixture.detectChanges();
-    buttons[1].click();
-    fixture.detectChanges();
-    expect(buttons[1].getAttribute('aria-pressed')).toBe('true');
-    expect(root.querySelector('#mode-help')?.textContent).toContain('Tạo hoặc chọn hội thoại');
-    expect(root.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled).toBe(true);
-  });
-
-  it('allows checked legal search with an active conversation when the separate CHAT worker is asleep/offline', () => {
+  it('submits only AUTO from one composer, saves first turn, and leaves worker/RAG readiness to the server', () => {
     const fixture = TestBed.createComponent(AiAssistantPage);
     fixture.detectChanges();
     const page = fixture.componentInstance;
-    const conversation: AiConversation = {
-      conversationId: 'current-conversation', title: 'Tra cứu', purpose: 'CHAT',
-      locale: 'vi-VN', status: 'ACTIVE', createdAt: '', updatedAt: '',
-    };
-    ragAvailable.set(true);
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelectorAll('textarea')).toHaveLength(1);
+    expect(root.querySelector('[aria-pressed]')).toBeNull();
+    expect(root.textContent).not.toContain('Hỏi nhanh');
+
     availability.set({ status: 'OFFLINE', label: 'AI đang ngoại tuyến' });
-    page.selected.set(conversation);
-    expect(page.canSubmit()).toBe(false); // CHAT cannot submit offline.
-    page.chooseMode('TAX_RAG');
-    expect(page.canSubmit()).toBe(true); // published index is independent.
+    ragAvailable.set(false);
+    page.prompt = 'Xin chào';
+    expect(page.canSubmit()).toBe(true);
+    page.submit();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledExactlyOnceWith('Xin chào', conversation.conversationId, expect.any(String), 'AUTO');
+    expect(page.pending()?.requestType).toBe('TAX_RAG'); // accepts the server's decision, not inferred client text.
+    expect(page.selected()).toEqual(conversation);
     page.selected.set({ ...conversation, status: 'ARCHIVED' });
     expect(page.canSubmit()).toBe(false);
-    page.selected.set(conversation);
-    ragAvailable.set(false);
-    expect(page.canSubmit()).toBe(false); // runtime revoked readiness.
+  });
+
+  it('reuses the saved conversation and exact submission key after ambiguous failure', () => {
+    const fixture = TestBed.createComponent(AiAssistantPage);
+    fixture.detectChanges();
+    const page = fixture.componentInstance;
+    page.prompt = 'Câu hỏi đầu';
+    submit.mockReturnValueOnce(throwError(() => ({ status: 0 })));
+    page.submit();
+    expect(page.prompt).toBe('Câu hỏi đầu');
+    page.submit();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0]);
   });
 
   it('does not hide a new insufficient-evidence result merely because an earlier answer had that state', () => {
@@ -117,12 +131,15 @@ describe('Merchant AI Assistant view', () => {
     messages.set([
       {
         ...message, messageId: 'm1', sequenceNo: 1, content: 'Câu trả lời cho bạn',
-        requestType: 'CHAT', responseKind: 'GENERAL',
+        requestType: 'CHAT', responseKind: 'GENERAL', answerOrigin: 'SYSTEM_GREETING',
       },
       {
-        ...message, messageId: 'm2', sequenceNo: 2, content: 'Theo Nghị định [1]',
+        ...message, messageId: 'm2', sequenceNo: 2, content: 'Theo Nghị định [1] và Thông tư [2]',
         requestType: 'TAX_RAG', responseKind: 'GROUNDED', validationStatus: 'PASS', indexReleaseId: 'current-published-release',
-        citations: [{ index: 1, legalRevisionId: 'test-revision', legalSectionId: 'test-section', citationLabel: 'Nghị định', sourceUrl: 'https://example.gov.vn/' }],
+        citations: [
+          { index: 1, legalRevisionId: 'test-revision', legalSectionId: 'test-section', citationLabel: 'Nghị định', sourceUrl: 'https://example.gov.vn/' },
+          { index: 2, legalRevisionId: 'another-revision', legalSectionId: 'another-section', citationLabel: 'Thông tư', sourceUrl: 'https://example.gov.vn/2' },
+        ],
       },
       {
         ...message, messageId: 'm3', sequenceNo: 3, content: 'Không được hiển thị',
@@ -131,10 +148,12 @@ describe('Merchant AI Assistant view', () => {
     ]);
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
-    expect(root.textContent).toContain('Hỏi đáp thường');
+    expect(root.textContent).toContain('Trợ lý AI · Trò chuyện');
+    expect(root.textContent).toContain('Lời chào hệ thống');
+    expect(root.textContent).toContain('Có nguồn kiểm chứng');
     expect(root.textContent).toContain('Chưa đủ căn cứ');
     expect(root.textContent).not.toContain('Không được hiển thị');
-    expect(root.querySelectorAll('a')).toHaveLength(1);
+    expect(root.querySelectorAll('a')).toHaveLength(2);
     expect(root.querySelector('a')?.getAttribute('href')).toBe('https://example.gov.vn/');
     expect(root.querySelector('a')?.getAttribute('rel')).toBe('noopener noreferrer');
 

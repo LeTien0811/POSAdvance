@@ -7,7 +7,7 @@ export interface DisplayCitation {
 }
 
 export type DisplayAnswer =
-  | { readonly kind: 'chat'; readonly text: string }
+  | { readonly kind: 'chat'; readonly text: string; readonly systemGreeting?: true }
   | { readonly kind: 'insufficient' }
   | { readonly kind: 'grounded'; readonly text: string; readonly sources: readonly DisplayCitation[] };
 
@@ -16,6 +16,7 @@ interface AnswerEvidence {
   readonly requestType?: string;
   readonly validationStatus?: string | null;
   readonly responseKind?: string;
+  readonly answerOrigin?: string;
   readonly indexReleaseId?: string | null;
   readonly citations?: readonly AiCitation[];
 }
@@ -40,7 +41,11 @@ export function presentAnswer(input: AnswerEvidence, fallback?: AiRequestMode): 
   }
   if (type !== 'TAX_RAG' && input.responseKind !== 'GROUNDED') {
     if (!type && !input.responseKind && input.citations?.length) return { kind: 'insufficient' };
-    return typeof input.text === 'string' ? { kind: 'chat', text: input.text } : { kind: 'insufficient' };
+    return typeof input.text === 'string' ? {
+      kind: 'chat', text: input.text,
+      ...(type === 'CHAT' && input.responseKind === 'GENERAL' && input.answerOrigin === 'SYSTEM_GREETING'
+        ? { systemGreeting: true as const } : {}),
+    } : { kind: 'insufficient' };
   }
   if (type !== 'TAX_RAG' || input.responseKind !== 'GROUNDED' || input.validationStatus !== 'PASS'
     || typeof input.indexReleaseId !== 'string' || !input.indexReleaseId.trim()

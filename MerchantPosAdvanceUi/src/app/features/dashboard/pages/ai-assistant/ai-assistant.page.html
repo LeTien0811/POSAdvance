@@ -3,7 +3,7 @@
     <div>
       <p class="eyebrow">Không gian làm việc</p>
       <h1 id="assistant-title">Trợ lý AI</h1>
-      <p class="intro">Hỏi nhanh về công việc hằng ngày hoặc tra cứu căn cứ từ kho tri thức đã kiểm duyệt.</p>
+      <p class="intro">Hỏi về công việc hằng ngày hoặc tra cứu căn cứ từ kho tri thức đã kiểm duyệt.</p>
     </div>
     @if (ai.configured) {
       <button type="button" class="btn-md btn-secondary" (click)="reconnect()">Kiểm tra kết nối</button>
@@ -23,7 +23,7 @@
     <div class="availability" role="status">
       <span class="availability-chip" [attr.data-state]="ai.availability()?.status">
         <span class="status-dot" aria-hidden="true"></span>
-        Hỏi đáp thường: {{ ai.availability()?.label || 'Đang kiểm tra AI' }}
+        Trò chuyện: {{ ai.availability()?.label || 'Đang kiểm tra AI' }}
       </span>
       @if (hint()) { <span>{{ hint() }}</span> }
       @if (ai.ragAvailable()) { <span>Tra cứu có nguồn đang khả dụng.</span> }
@@ -42,8 +42,6 @@
           <div class="actions">
             <button type="button" class="btn-md btn-secondary" [disabled]="busy() || activeRequest()"
               (click)="newConversation()">Hội thoại mới</button>
-            <button type="button" class="btn-md btn-ghost" [disabled]="busy() || activeRequest()"
-              (click)="standalone()">Hỏi nhanh</button>
           </div>
         </header>
         @if (ai.loading()) {
@@ -59,14 +57,14 @@
             }
           </ul>
         } @else {
-          <p class="history-empty">Các hội thoại bạn tạo sẽ xuất hiện ở đây. Hỏi nhanh không tạo hội thoại.</p>
+          <p class="history-empty">Các hội thoại sẽ xuất hiện ở đây sau khi bạn bắt đầu.</p>
         }
       </aside>
 
       <section class="panel conversation" aria-labelledby="conversation-title">
         <header class="panel-header thread-header">
-          <p class="eyebrow">{{ selected() ? 'Hội thoại' : (pending()?.conversationId ? 'Yêu cầu gần đây' : 'Không lưu vào hội thoại') }}</p>
-          <h2 id="conversation-title">{{ selected()?.title || (pending()?.conversationId ? 'Yêu cầu gần đây' : 'Hỏi nhanh') }}</h2>
+          <p class="eyebrow">{{ selected() ? 'Hội thoại' : (pending()?.conversationId ? 'Yêu cầu gần đây' : 'Trợ lý AI') }}</p>
+          <h2 id="conversation-title">{{ selected()?.title || (pending()?.conversationId ? 'Yêu cầu gần đây' : 'Hội thoại mới') }}</h2>
         </header>
 
         <div class="thread" aria-live="polite" aria-relevant="additions text">
@@ -111,28 +109,12 @@
         </div>
 
         <form class="composer" (ngSubmit)="submit()">
-          <div class="mode-options" aria-label="Cách trả lời" role="group">
-            <button type="button" [attr.aria-pressed]="mode() === 'CHAT'" (click)="chooseMode('CHAT')"
-              [disabled]="busy() || activeRequest()">Hỏi đáp thường</button>
-            <button type="button" [attr.aria-pressed]="mode() === 'TAX_RAG'" (click)="chooseMode('TAX_RAG')"
-              [disabled]="!ai.ragAvailable() || busy() || activeRequest()">
-              Tra cứu có nguồn @if (!ai.ragAvailable()) { <span class="disabled-label">Chưa khả dụng</span> }
-            </button>
-          </div>
-          <p class="help" id="mode-help">
-            @if (mode() === 'TAX_RAG') {
-              @if (!ai.ragAvailable()) {
-                Tra cứu có nguồn hiện chưa khả dụng. Bạn có thể chọn Hỏi đáp thường để hỏi một câu không cần căn cứ pháp lý.
-              } @else {
-                {{ selected() ? 'Tra cứu tài liệu đã công bố. Câu trả lời chỉ kèm nguồn khi hệ thống xác minh đủ căn cứ.' : 'Tạo hoặc chọn hội thoại để tra cứu có nguồn.' }}
-              }
-            } @else {
-              AI trả lời tổng quát, không tra cứu văn bản pháp lý hoặc dữ liệu cửa hàng.
-            }
+          <p class="help" id="assistant-help">
+            Hỏi về công việc bán hàng hoặc đặt câu hỏi cần tra cứu. Trợ lý sẽ tự chọn cách trả lời.
           </p>
           <label for="ai-prompt">Câu hỏi của bạn</label>
-          <textarea id="ai-prompt" name="prompt" rows="3" maxlength="20000" aria-describedby="mode-help"
-            [(ngModel)]="prompt" [placeholder]="draftPlaceholder()"></textarea>
+          <textarea id="ai-prompt" name="prompt" rows="3" maxlength="20000" aria-describedby="assistant-help"
+            [(ngModel)]="prompt" [disabled]="busy()" placeholder="Ví dụ: Làm thế nào để kiểm tra hàng sắp hết?"></textarea>
           <div class="composer-actions">
             @if (selected() && selected()?.status !== 'ACTIVE') { <small>Hội thoại này chỉ đọc.</small> }
             <button type="submit" class="btn-md btn-primary" [disabled]="!canSubmit() || !prompt.trim()">Gửi câu hỏi</button>
@@ -172,7 +154,9 @@
       <p class="message-text">Chưa có đủ căn cứ đã kiểm chứng để trả lời câu hỏi này. Bạn có thể bổ sung bối cảnh hoặc nêu rõ văn bản cần tra cứu.</p>
     }
     @default {
-      <p class="answer-label">Trợ lý AI · Hỏi đáp thường</p>
+      <p class="answer-label">Trợ lý AI · Trò chuyện
+        @if (answer.systemGreeting) { <span> · Lời chào hệ thống</span> }
+      </p>
       @for (block of textBlocks(answer.text); track $index) {
         @if (block.kind === 'code') {
           <pre class="message-code"><code>{{ block.content }}</code></pre>

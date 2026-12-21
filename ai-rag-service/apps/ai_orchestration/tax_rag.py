@@ -1,5 +1,8 @@
 """Local Merchant TAX_RAG pilot. No access to tenant overlays or business facts."""
+import hashlib
 import logging
+from urllib.parse import urlsplit
+from uuid import UUID
 
 from django.db import connection, transaction
 from django.utils import timezone
@@ -98,36 +101,65 @@ def _publish(request_id, outcome=None, problem=None):
         return _stop(row, AiRequest.Status.FAILED, "RAG_NOT_AVAILABLE")
     answer, evidence = "", []
     if outcome.get("outcome") == "ANSWERED":
-        refs = outcome.get("citations") or []
-        if len(refs) != 1:
+        refs = outcome.get("citations")
+        if not isinstance(refs, list) or not 1 <= len(refs) <= 5:
             return _stop(row, AiRequest.Status.FAILED, "INVALID_CITATION")
-        ref = refs[0]
-        # Re-read the source at commit; explicit release membership only and no merchant overlays.
-        related_revision = LegalDocumentRevision.objects.select_for_update().filter(
-            pk=ref["documentRevisionId"]).first()
-        if related_revision is None:
+        records = []
+        seen = set()
+        for i, ref in enumerate(refs, 1):
+            try:
+                if not isinstance(ref, dict) or type(ref.get("index")) is not int or ref["index"] != i:
+                    raise ValueError
+                revision_id = UUID(ref["documentRevisionId"])
+                chunk_id = UUID(ref["chunkId"])
+                start, end = ref.get("charStart"), ref.get("charEnd")
+                if type(start) is not int or type(end) is not int or start >= end:
+                    raise ValueError
+                identity = (revision_id, start, end)
+                if identity in seen:
+                    raise ValueError
+                seen.add(identity)
+                records.append((i, revision_id, chunk_id, start, end, ref))
+            except (ValueError, KeyError, TypeError, AttributeError):
+                return _stop(row, AiRequest.Status.FAILED, "INVALID_CITATION")
+
+        revision_ids = {record[1] for record in records}
+        locked_revisions = set(LegalDocumentRevision.objects.select_for_update()
+                .filter(pk__in=revision_ids).order_by("pk").values_list("pk", flat=True))
+        if locked_revisions != revision_ids:
             return _stop(row, AiRequest.Status.FAILED, "INVALID_CITATION")
-        chunk = published_chunks_as_of(row.effective_at, None).filter(
-            pk=ref["chunkId"], index_memberships__release_id=release.id,
+        chunks = {item.pk: item for item in published_chunks_as_of(row.effective_at, None).filter(
+            pk__in={record[2] for record in records}, index_memberships__release_id=release.id,
             revision__document__merchant_id="", revision__document__knowledge_kind="LEGAL",
-        ).first()
-        excerpt = ref.get("excerpt") or ""
-        start, end = ref.get("charStart"), ref.get("charEnd")
-        if (chunk is None or not excerpt or not chunk.section_id
-                or type(start) is not int or type(end) is not int
-                or not chunk.char_start <= start < end <= chunk.char_end
-                or str(chunk.revision_id) != ref.get("documentRevisionId")
-                or str(chunk.section_id) != ref.get("sectionId")
-                or chunk.revision.source_url != ref.get("sourceUrl")
-                or chunk.verbatim_text[start - chunk.char_start:end - chunk.char_start] != excerpt):
+        )}
+        numbered = []
+        for i, revision_id, chunk_id, start, end, ref in records:
+            chunk = chunks.get(chunk_id)
+            excerpt = ref.get("excerpt") or ""
+            try:
+                source = urlsplit(ref.get("sourceUrl") or "")
+                source_ok = (source.scheme in ("https", "http") and bool(source.hostname)
+                             and not source.username and not source.password)
+            except (TypeError, ValueError):
+                source_ok = False
+            if (not source_ok or chunk is None or not isinstance(excerpt, str) or not 12 <= len(excerpt) <= 600
+                    or not chunk.section_id or not chunk.char_start <= start < end <= chunk.char_end
+                    or chunk.revision_id != revision_id
+                    or str(chunk.section_id) != ref.get("sectionId")
+                    or chunk.revision.source_url != ref.get("sourceUrl")
+                    or hashlib.sha256(chunk.verbatim_text.encode()).hexdigest() != chunk.text_hash
+                    or chunk.verbatim_text[start - chunk.char_start:end - chunk.char_start] != excerpt):
+                return _stop(row, AiRequest.Status.FAILED, "INVALID_CITATION")
+            numbered.append(f"{excerpt} [{i}]")
+            evidence.append({
+                "legalChunkId": str(chunk.pk), "legalRevisionId": str(chunk.revision_id),
+                "legalSectionId": str(chunk.section_id), "citationLabel": chunk.section.citation_label,
+                "sourceUrl": chunk.revision.source_url, "textHash": chunk.text_hash,
+                "charStart": start, "charEnd": end, "text": excerpt,
+            })
+        answer = "\n".join(numbered)
+        if answer != outcome.get("answer"):
             return _stop(row, AiRequest.Status.FAILED, "INVALID_CITATION")
-        answer = excerpt + " [1]"
-        evidence.append({
-            "legalChunkId": str(chunk.pk), "legalRevisionId": str(chunk.revision_id),
-            "legalSectionId": str(chunk.section_id), "citationLabel": chunk.section.citation_label,
-            "sourceUrl": chunk.revision.source_url, "textHash": chunk.text_hash,
-            "text": excerpt,
-        })
     elif outcome.get("outcome") != "INSUFFICIENT_EVIDENCE":
         return _stop(row, AiRequest.Status.FAILED, "RAG_NOT_AVAILABLE")
 

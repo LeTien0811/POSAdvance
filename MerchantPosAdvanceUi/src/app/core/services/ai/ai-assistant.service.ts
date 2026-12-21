@@ -23,6 +23,7 @@ export interface AiConversation {
 }
 
 export type AiRequestMode = 'CHAT' | 'TAX_RAG';
+export type AiRequestInput = AiRequestMode | 'AUTO';
 
 export interface AiCitation {
   readonly index: number;
@@ -40,6 +41,7 @@ export interface AiMessage {
   requestType?: string;
   validationStatus?: string | null;
   responseKind?: string;
+  answerOrigin?: string;
   indexReleaseId?: string | null;
   citations?: readonly AiCitation[];
 }
@@ -56,6 +58,7 @@ export interface AiResult {
   requestType?: string;
   validationStatus?: string | null;
   responseKind?: string;
+  answerOrigin?: string;
   indexReleaseId?: string | null;
   citations: readonly AiCitation[];
 }
@@ -82,7 +85,7 @@ function unwrap<T>(payload: unknown): T {
 export class AiAssistantService {
   private readonly http = inject(HttpClient);
   private readonly rawMachineUrl = inject(AI_MACHINE_SERVICE_URL).trim();
-  readonly configured = !!this.rawMachineUrl;
+  readonly configured = this.rawMachineUrl === 'same-origin' || this.rawMachineUrl === '/';
   // Hỗ trợ relative URL '/api/v1/...' theo Same-origin BFF contract khi cấu hình 'same-origin' hoặc '/'.
   private readonly sameOrigin = this.rawMachineUrl === 'same-origin' || this.rawMachineUrl === '/';
   private readonly baseUrl = this.sameOrigin ? '' : this.rawMachineUrl.replace(/\/+$/, '');
@@ -192,7 +195,7 @@ export class AiAssistantService {
 
   /** Gửi yêu cầu AI bất đồng bộ; BUSY/STARTING được xếp hàng phía Machine Service. */
   submitRequest(
-    prompt: string, conversationId?: string, key: string = crypto.randomUUID(), requestType: AiRequestMode = 'CHAT',
+    prompt: string, conversationId?: string, key: string = crypto.randomUUID(), requestType: AiRequestInput = 'AUTO',
   ): Observable<AiRequestState> {
     if (requestType === 'TAX_RAG' && (!this.ragAvailable() || !conversationId)) {
       return throwError(() => new Error('Tra cứu có nguồn chỉ khả dụng khi hệ thống sẵn sàng và đã mở hội thoại.'));

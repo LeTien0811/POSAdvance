@@ -14,7 +14,7 @@
 .panel { background: var(--surface-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-card, .75rem); min-width: 0; overflow: hidden; }
 .panel-header { display: grid; gap: .55rem; padding: .95rem 1rem; border-bottom: 1px solid var(--border-subtle); }
 .panel-header h2, .thread h3 { margin: 0; font-size: 1rem; }
-.actions, .mode-options, .composer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.actions, .composer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .history ul, .sources { margin: 0; list-style: none; padding: .5rem; }
 .history ul { max-height: 30rem; overflow: auto; }
 .history-item { display: block; text-align: start; padding: .65rem .7rem; width: 100%; border: 1px solid transparent; border-radius: .45rem; color: inherit; overflow-wrap: anywhere; }
@@ -35,10 +35,6 @@
 .sources { padding: .25rem 0 0; display: grid; gap: .3rem; font-size: .86rem; }
 .sources a { text-decoration: underline; text-underline-offset: .15em; }
 .composer { display: grid; gap: .55rem; padding: 1rem; border-top: 1px solid var(--border-subtle); }
-.mode-options button { padding: .42rem .58rem; border: 1px solid var(--border-subtle); border-radius: .5rem; color: var(--text-secondary); font-size: .85rem; }
-.mode-options button[aria-pressed="true"] { color: var(--text-link); background: var(--color-brand-primary-subtle); font-weight: 650; }
-.mode-options button:disabled { cursor: not-allowed; }
-.disabled-label { margin-inline-start: .2rem; font-size: .72rem; }
 .help { font-size: .83rem; }
 .composer label { font-weight: 650; font-size: .9rem; }
 .composer textarea { resize: vertical; width: 100%; min-height: 5.5rem; border: 1px solid var(--border-default); border-radius: .55rem; background: var(--surface-card); color: inherit; padding: .7rem; font: inherit; }

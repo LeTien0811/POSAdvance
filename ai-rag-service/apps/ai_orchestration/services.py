@@ -77,7 +77,7 @@ def _enqueue_event(event_type: str, topic: str, request: AiRequest) -> EventOutb
 @transaction.atomic
 def accept_ai_request(context: VerifiedContext, conversation_id, request_type: str,
                       prompt: str, effective_at, request_context: dict,
-                      idempotency_key: str, *, request_id=None) -> AiRequest:
+                      idempotency_key: str, *, request_id=None, system_greeting=False) -> AiRequest:
     """Tiếp nhận AI request (MCS-38/24): một transaction ghi request + outbox.
 
     Quyền đã kiểm ở view qua Authorization; merchant lấy từ ngữ cảnh đã xác
@@ -93,7 +93,11 @@ def accept_ai_request(context: VerifiedContext, conversation_id, request_type: s
     if len(prompt) > settings.AI_MAX_PROMPT_CHARS:
         raise MachineServiceError("PAYLOAD_TOO_LARGE", "prompt vượt giới hạn.",
                                   http_status=413)
-    if request_type == AiRequest.RequestType.CHAT and (not request_id or not context.chat_delegation):
+    if system_greeting:
+        from .intent import is_social_greeting
+        if request_type != AiRequest.RequestType.CHAT or not is_social_greeting(prompt):
+            raise MachineServiceError("INVALID_REQUEST", "Không phải lời chào đơn giản.", http_status=400)
+    if request_type == AiRequest.RequestType.CHAT and not system_greeting and (not request_id or not context.chat_delegation):
         raise MachineServiceError("CHAT_DELEGATION_UNAVAILABLE", "Thiếu bằng chứng ủy quyền.", http_status=503)
     chat_modes = (AiRequest.RequestType.CHAT, AiRequest.RequestType.TAX_RAG)
     if request_type in chat_modes:
@@ -132,6 +136,9 @@ def accept_ai_request(context: VerifiedContext, conversation_id, request_type: s
         save_user_message(context, conversation_id, prompt, "ai-request:" + str(request.id),
                           ai_request_id=request.id)
 
+    if system_greeting:
+        return _complete_system_greeting(request)
+
     from apps.inference_runtime.services import check_quota
 
     from django.db.models import Q
@@ -159,6 +166,30 @@ def accept_ai_request(context: VerifiedContext, conversation_id, request_type: s
     if request.request_type in chat_modes:
         request = route_request(request.id)
     return request
+
+
+def _complete_system_greeting(row: AiRequest) -> AiRequest:
+    """Only called inside fresh authenticated admission; no worker status is implied."""
+    from apps.conversation.services import save_assistant_message
+    from .intent import SYSTEM_GREETING
+
+    marker = ["DETERMINISTIC_SYSTEM_GREETING"]
+    AiAnswerValidation.objects.create(request=row, validation_status=AiAnswerValidation.ValidationStatus.PASS,
+                                      citation_count=0, quality_flags=marker)
+    if row.conversation_id:
+        message = save_assistant_message(row.conversation_id, row.id, SYSTEM_GREETING, [], marker)
+        row.result_message_id = message.id
+    else:
+        row.standalone_answer = SYSTEM_GREETING
+    row.status = AiRequest.Status.COMPLETED
+    row.version += 1
+    row.published_at = timezone.now()
+    row.save(update_fields=["result_message_id", "standalone_answer", "status", "version", "published_at", "updated_at"])
+    _record_delivery(row)
+    record_audit("ai_request.completed", actor_subject=row.owner_subject,
+                 merchant_id=row.merchant_id, resource_type="ai_request", resource_id=row.id,
+                 detail={"status": row.status, "answerOrigin": "SYSTEM_GREETING"})
+    return row
 
 
 def route_stages(request_type: str) -> list[str]:
@@ -423,6 +454,10 @@ def complete_request(request_id, draft_answer: str) -> AiRequest:
         if not request.lease_expires_at or request.lease_expires_at <= now or (
                 request.deadline_at and request.deadline_at <= now):
             raise conflict("LEASE_EXPIRED", "Lease đã hết hạn, không lưu kết quả.")
+    if request.request_type == AiRequest.RequestType.CHAT:
+        from .intent import GENERAL_TAX_DEFLECTION, is_tax_question
+        if is_tax_question(request.prompt) or is_tax_question(draft_answer):
+            draft_answer = GENERAL_TAX_DEFLECTION
     snapshot = request.evidence_snapshots.order_by("-created_at").first()
     facts_snapshot = request.business_fact_snapshots.order_by(
         "-created_at").first()
@@ -600,7 +635,12 @@ def claim_ai_request(worker_subject: str, revalidator=None, *, worker_client_id=
     if request_types:
         queued = queued.filter(request_type__in=request_types)
     candidates = list(queued.select_for_update(skip_locked=True).order_by("created_at", "id")[:20])
+    from .intent import is_tax_question
     for request in candidates:
+        if request.request_type == AiRequest.RequestType.CHAT and is_tax_question(request.prompt):
+            # A request saved before AUTO routing must be submitted again through the grounded path.
+            _settle_chat_failure(request, "RAG_REQUIRES_RETRY", now)
+            continue
         if request.request_type == AiRequest.RequestType.CHAT and request.fencing_token >= settings.JOB_MAX_ATTEMPTS:
             _settle_chat_failure(request, "WORKER_RETRY_EXHAUSTED", now)
             continue

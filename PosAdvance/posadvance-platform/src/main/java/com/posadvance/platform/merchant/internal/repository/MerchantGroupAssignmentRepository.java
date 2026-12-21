@@ -22,4 +22,17 @@ public interface MerchantGroupAssignmentRepository extends JpaRepository<Merchan
             order by merchant.merchantId
             """)
     List<String> findActiveMerchantIds(@Param("groupId") String groupId);
+
+    /** Administrative lifecycle only: do not use to discover operational workspaces. */
+    @Query("""
+            select distinct merchant.merchantId from Merchant merchant, MerchantGroupAssignment link
+            where link.groupId = :groupId and link.merchantId = merchant.merchantId and link.status = 'ACTIVE'
+              and merchant.status in ('ACTIVE', 'SUSPENDED')
+              and merchant.merchantId = coalesce(:merchantId, merchant.merchantId)
+              and not exists (select 1 from MerchantGroupAssignment other
+                  where other.merchantId = merchant.merchantId and other.groupId <> :groupId
+                    and (other.status = 'ACTIVE' or other.status is null))
+            order by merchant.merchantId
+            """)
+    List<String> findLifecycleMerchantIds(@Param("groupId") String groupId, @Param("merchantId") String merchantId);
 }

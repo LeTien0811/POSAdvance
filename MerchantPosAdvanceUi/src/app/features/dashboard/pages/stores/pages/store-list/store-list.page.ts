@@ -71,6 +71,7 @@ export class StoreListPage implements OnInit {
   readonly pageSize = signal<number>(10);
   readonly isLoading = signal<boolean>(false);
   readonly errorMessage = signal<string | null>(null);
+  readonly statusError = signal<string | null>(null);
 
   // Filters
   readonly searchQuery = signal<string>('');
@@ -300,7 +301,8 @@ export class StoreListPage implements OnInit {
   }
 
   toggleStatus(store: StoreItem): void {
-    if (!this.authorization.canAccess(this.actions.STORE_UPDATE)) return;
+    if (!this.authorization.canAccess(this.actions.STORE_CHANGE_STATUS)) return;
+    this.statusError.set(null);
     const storeId = store.storeId || store.id || '';
     const nextStatus: StoreStatus = store.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     this.storeService
@@ -312,6 +314,12 @@ export class StoreListPage implements OnInit {
         },
         error: (err: unknown) => {
           this.logger.error('Lỗi khi đổi trạng thái cửa hàng:', err);
+          const status = (err as {status?: number} | null)?.status;
+          this.statusError.set(status === 403
+            ? 'Bạn không có quyền đổi trạng thái Điểm kinh doanh này.'
+            : status === 409
+              ? 'Chưa thể đổi trạng thái. Hãy tải lại danh sách và kiểm tra điều kiện của Điểm kinh doanh.'
+              : 'Không đổi được trạng thái Điểm kinh doanh. Vui lòng thử lại.');
         },
       });
   }

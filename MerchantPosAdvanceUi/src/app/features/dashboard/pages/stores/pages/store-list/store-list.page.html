@@ -23,6 +23,10 @@
     </div>
   </header>
 
+  @if (statusError(); as statusMessage) {
+    <p role="alert" class="rounded-lg border border-greyScale-200 p-3 text-sm">{{ statusMessage }}</p>
+  }
+
   <!-- 2. Data-First Container: Hàng tóm tắt số liệu gọn + Bảng dữ liệu chính -->
   <div class="rounded-xl bg-white border border-greyScale-100 overflow-hidden flex flex-col shadow-xs flex-1 min-h-0">
     <!-- Toolbar: Tìm kiếm, Bộ lọc trạng thái & Tóm tắt số lượng -->
@@ -192,7 +196,7 @@
                 >
                   Chỉnh sửa
                 </button>
-                <button *hasPermission="actions.STORE_UPDATE"
+                <button *hasPermission="actions.STORE_CHANGE_STATUS"
                   type="button"
                   (click)="toggleStatus(store)"
                   class="px-2.5 py-1 rounded text-xs font-medium transition cursor-pointer"

@@ -225,6 +225,7 @@ export const LEGACY_PERMISSION_CONSTRAINTS = {
 export const ACTION_POLICIES = {
   STORE_CREATE: { contexts: ['MERCHANT'], ownerOnly: true, allOf: [PERMISSIONS.STORE.MANAGEMENT] },
   STORE_UPDATE: { contexts: ['MERCHANT'], ownerOnly: true, allOf: [PERMISSIONS.STORE.MANAGEMENT] },
+  STORE_CHANGE_STATUS: { contexts: ['MERCHANT'], ownerOnly: true, allOf: [PERMISSIONS.STORE.LIFECYCLE_MANAGEMENT] },
   STORE_CONFIGURE: { contexts: ['MERCHANT', 'STORE'], allOf: [PERMISSIONS.STORE.CONFIGURATION] },
   ROLE_STEWARDSHIP: {
     contexts: ['MERCHANT'],

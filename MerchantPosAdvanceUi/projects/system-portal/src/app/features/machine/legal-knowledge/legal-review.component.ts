@@ -165,6 +165,9 @@ export class LegalReviewComponent {
 
   canSubmitDecision(decision: LegalDecision): boolean {
     if (this.chunksLoading()) return false;
+    const revision = this.detail();
+    if (revision?.isCurrentActorCreator === true && revision.ownerSelfReviewAllowed === true
+      && (decision === 'APPROVE' || decision === 'PUBLISH') && (!this.note.trim() || this.note.trim().length > 1000)) return false;
     if (decision === 'APPROVE') return this.allChunksViewed() && this.acknowledged()
       && /^[0-9a-f]{64}$/.test(this.reviewedDigest);
     if (decision === 'PUBLISH') return this.chunks()?.embeddingStatus === 'READY';
@@ -240,7 +243,8 @@ export class LegalReviewComponent {
   }
 
   ask(decision: LegalDecision): void {
-    if (this.saving()) return;
+    const revision = this.detail();
+    if (this.saving() || !revision || !this.decisions(revision).includes(decision)) return;
     this.note = '';
     this.acknowledged.set(false);
     this.error.set('');

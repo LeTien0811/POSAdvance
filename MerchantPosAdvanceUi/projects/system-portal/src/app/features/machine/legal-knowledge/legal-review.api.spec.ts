@@ -68,10 +68,16 @@ describe('LegalReviewApi', () => {
     req.flush({ data: { ...revision, reviewStatus: 'APPROVED' } });
   });
 
-  it('distinguishes approval and publishing and withholds both from the uploader', () => {
+  it('requires explicit backend eligibility to allow separate own approval and publication', () => {
     expect(availableLegalDecisions(revision)).toEqual(['APPROVE', 'REJECT']);
     expect(availableLegalDecisions({ ...revision, reviewStatus: 'APPROVED' })).toEqual(['PUBLISH']);
     expect(availableLegalDecisions({ ...revision, isCurrentActorCreator: true })).toEqual([]);
+    expect(availableLegalDecisions({ ...revision, isCurrentActorCreator: true, ownerSelfReviewAllowed: true }))
+      .toEqual(['APPROVE']);
+    expect(availableLegalDecisions({ ...revision, reviewStatus: 'APPROVED', isCurrentActorCreator: true,
+      ownerSelfReviewAllowed: true })).toEqual(['PUBLISH']);
+    expect(availableLegalDecisions({ ...revision, isCurrentActorCreator: undefined,
+      ownerSelfReviewAllowed: true })).toEqual([]);
     expect(availableLegalDecisions({ ...revision, reviewStatus: 'PUBLISHED' })).toEqual([]);
   });
 

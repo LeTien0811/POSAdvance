@@ -100,6 +100,39 @@ describe('Legal chunk review evidence', () => {
     expect(api.decide).toHaveBeenCalledExactlyOnceWith('doc-1', 'rev-1', 'PUBLISH', '', undefined);
   });
 
+  it('requires both a note and digest acknowledgment for own approval and does not auto-publish', () => {
+    const own = { ...revision, isCurrentActorCreator: true, ownerSelfReviewAllowed: true };
+    api.revision.mockReturnValueOnce(of(own));
+    component.loadDetail(doc, own);
+    component.loadChunks(1);
+    component.ask('APPROVE');
+    component.acknowledged.set(true);
+    component.confirm();
+    expect(api.decide).not.toHaveBeenCalled();
+    component.note = 'Đã đối chiếu bản gốc';
+    component.confirm();
+    expect(api.decide).toHaveBeenCalledExactlyOnceWith('doc-1', 'rev-1', 'APPROVE', 'Đã đối chiếu bản gốc', digest);
+  });
+
+  it('requires note and READY for own publish, submitted separately', () => {
+    const own = { ...revision, reviewStatus: 'APPROVED', isCurrentActorCreator: true, ownerSelfReviewAllowed: true };
+    api.revision.mockReturnValueOnce(of(own));
+    api.chunks.mockReturnValueOnce(of(chunkPage(1, digest, 'PENDING')));
+    component.loadDetail(doc, own);
+    component.ask('PUBLISH');
+    component.note = 'Đã kiểm tra kết quả hỏi thử';
+    component.confirm();
+    expect(api.decide).not.toHaveBeenCalled();
+    api.chunks.mockReturnValueOnce(of(chunkPage(1, digest, 'READY')));
+    component.reloadChunks();
+    component.ask('PUBLISH');
+    component.confirm();
+    expect(api.decide).not.toHaveBeenCalled();
+    component.note = 'Đã kiểm tra kết quả hỏi thử';
+    component.confirm();
+    expect(api.decide).toHaveBeenCalledExactlyOnceWith('doc-1', 'rev-1', 'PUBLISH', 'Đã kiểm tra kết quả hỏi thử', undefined);
+  });
+
   it('clears acknowledgment after a server conflict and does not transparently retry the decision', () => {
     component.loadChunks(1);
     component.ask('APPROVE');

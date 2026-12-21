@@ -1,6 +1,8 @@
 package com.posadvance.platform.authorization.internal.controller;
 
 import com.posadvance.platform.authorization.api.AuthorizationApi;
+import com.posadvance.platform.admin.api.AdminPorts.AuthorizationPort;
+import java.util.UUID;
 import com.posadvance.platform.common.context.CurrentActorContext;
 import com.posadvance.platform.common.context.CurrentActorContextProvider;
 import com.posadvance.platform.common.exception.BusinessException;
@@ -22,12 +24,14 @@ public class MachineAuthorizationController {
     private final AuthorizationApi authorization;
     private final CurrentActorContextProvider actors;
     private final MachineChatDelegationService chatDelegations;
+    private final AuthorizationPort systemAuthorization;
 
     public MachineAuthorizationController(AuthorizationApi authorization, CurrentActorContextProvider actors,
-                                          MachineChatDelegationService chatDelegations) {
+                                          MachineChatDelegationService chatDelegations, AuthorizationPort systemAuthorization) {
         this.authorization = authorization;
         this.actors = actors;
         this.chatDelegations = chatDelegations;
+        this.systemAuthorization = systemAuthorization;
     }
 
     public record VerifyRequest(String requiredPermission, String resourceType, String resourceId,
@@ -39,7 +43,8 @@ public class MachineAuthorizationController {
     }
 
     public record VerifiedScope(String subject, String groupId, String merchantId, String storeId,
-                                List<String> permissions, boolean isSystemActor, String chatDelegation) {}
+                                List<String> permissions, boolean isSystemActor, String chatDelegation,
+                                boolean ownerSelfReviewAllowed) {}
 
     @PostMapping("/authorization")
     public VerifiedScope verify(@RequestBody VerifyRequest request, JwtAuthenticationToken authentication) {
@@ -82,8 +87,13 @@ public class MachineAuthorizationController {
                     || "SYSTEM".equals(actor.membershipScope())) throw denied();
             delegation = chatDelegations.issue(actor, request.resourceId());
         }
+        boolean selfReview = "SYSTEM".equals(actor.membershipScope())
+                && "machine.legal.approve".equals(request.requiredPermission())
+                && "legal_document".equals(request.resourceType())
+                && request.resourceId() != null && !request.resourceId().isBlank()
+                && systemAuthorization.isSoleActiveSystemAdmin(actor.subject(), UUID.fromString(actor.membershipId()));
         return new VerifiedScope(actor.subject(), actor.groupId(), actor.merchantId(), actor.storeId(),
-                List.of(request.requiredPermission()), "SYSTEM".equals(actor.membershipScope()), delegation);
+                List.of(request.requiredPermission()), "SYSTEM".equals(actor.membershipScope()), delegation, selfReview);
     }
 
     public record ChatContinuation(String requestId, String actorSubject, String groupId,
@@ -95,7 +105,7 @@ public class MachineAuthorizationController {
         var decision = authorization.authorizeMachineChatContinuation(saved);
         if (decision == null || !decision.allowed()) throw denied();
         return new VerifiedScope(saved.subject(), saved.groupId(), saved.merchantId(), saved.storeId(),
-                List.of(request.permission()), false, null);
+                List.of(request.permission()), false, null, false);
     }
 
     private static BusinessException denied() {

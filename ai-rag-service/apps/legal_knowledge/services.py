@@ -172,7 +172,8 @@ def create_legal_revision(actor_subject: str, document_id, raw: bytes,
 
 @transaction.atomic
 def review_legal_revision(actor_subject: str, document_id, revision_id,
-                          decision: str, note: str, *, expected_chunk_digest=None) -> LegalReview:
+                          decision: str, note: str, *, expected_chunk_digest=None,
+                          owner_self_review_allowed: bool = False) -> LegalReview:
     """Duyệt publish/reject/retract revision (MCS-08, KR-02 kiểm duyệt người).
 
     PUBLISH chỉ công bố nội dung; index ACTIVE là bước MCS-32 riêng, nên
@@ -182,11 +183,17 @@ def review_legal_revision(actor_subject: str, document_id, revision_id,
         id=revision_id, document_id=document_id).first()
     if revision is None:
         raise not_found("Không tìm thấy revision văn bản.")
-    # 4 mắt bắt buộc cho legal (DEC-17/KR-02), không phụ thuộc cấu hình.
-    if revision.created_by_subject == actor_subject:
+    own_revision = revision.created_by_subject == actor_subject
+    sole_admin_exception = (own_revision and owner_self_review_allowed is True
+                            and decision in ("APPROVE", "PUBLISH"))
+    if own_revision and not sole_admin_exception:
         raise MachineServiceError(
             "FOUR_EYES_VIOLATION", "Người nạp không tự duyệt văn bản của mình.",
             http_status=403)
+    if sole_admin_exception and not (note or "").strip():
+        raise MachineServiceError("LEGAL_SELF_REVIEW_REASON_REQUIRED",
+                                  "Ghi lý do khi quản trị viên duy nhất tự duyệt hoặc công bố.",
+                                  http_status=422)
     # APPROVE != PUBLISH (DEC-18/24): duyệt nội dung rồi mới công bố riêng.
     expected = {
         "APPROVE": LegalDocumentRevision.ReviewStatus.PENDING_REVIEW,
@@ -225,7 +232,8 @@ def review_legal_revision(actor_subject: str, document_id, revision_id,
     record_audit("legal_document.reviewed", actor_subject=actor_subject,
                  resource_type="legal_document", resource_id=document_id,
                  detail={"decision": decision, "revisionId": str(revision.id),
-                         **({"chunkDigest": digest} if digest else {})})
+                         **({"chunkDigest": digest} if digest else {}),
+                         **({"reviewMode": "SOLE_SYSTEM_ADMIN"} if sole_admin_exception else {})})
     return review
 
 
@@ -333,7 +341,8 @@ def activate_index_release(actor_subject: str, release_id,
     current = (LegalIndexRelease.objects.select_for_update()
                .filter(status=LegalIndexRelease.Status.ACTIVE).first())
     current_id = str(current.id) if current else None
-    if expected_current_release_id and str(expected_current_release_id) != current_id:
+    expected_id = str(expected_current_release_id) if expected_current_release_id is not None else None
+    if expected_id != current_id:
         raise MachineServiceError("RELEASE_VERSION_CONFLICT",
                                   "Index đang hoạt động đã thay đổi.",
                                   http_status=412)

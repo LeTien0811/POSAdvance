@@ -35,6 +35,11 @@ public final class AdminPorts {
             throw new UnsupportedOperationException("Bootstrap system role assignment is not configured");
         }
 
+        /** Narrow legal review fallback; authority is active System roles and memberships, never caller hints. */
+        default boolean isSoleActiveSystemAdmin(String actorUserId, UUID membershipId) {
+            return false;
+        }
+
         /**
          * Kiểm tra vai trò hệ thống chuẩn (roleScope=SYSTEM, ownerScope=SYSTEM, ACTIVE)
          * đã sẵn sàng.

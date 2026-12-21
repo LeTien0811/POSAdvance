@@ -52,6 +52,8 @@ class VerifiedContext:
     context_version: str = ""
     chat_delegation: str = field(default="", repr=False, compare=False)
 
+    owner_self_review_allowed: bool = False
+
     def has(self, permission: str) -> bool:
         return permission in self.permissions
 
@@ -81,6 +83,8 @@ def _parse_context(body: dict, expected_subject: str = "") -> VerifiedContext:
             raise AuthorizationUnavailable("Phản hồi Authorization sai kiểu dữ liệu")
     if not isinstance(body.get("isSystemActor", False), bool):
         raise AuthorizationUnavailable("Phản hồi Authorization sai actor type")
+    if not isinstance(body.get("ownerSelfReviewAllowed", False), bool):
+        raise AuthorizationUnavailable("Phản hồi Authorization sai cờ tự duyệt")
     permissions = frozenset(p for p in raw_permissions if p.startswith("machine."))
     return VerifiedContext(
         subject=subject,
@@ -90,7 +94,10 @@ def _parse_context(body: dict, expected_subject: str = "") -> VerifiedContext:
         permissions=permissions,
         is_system_actor=bool(body.get("isSystemActor")),
         context_version=str(body.get("contextVersion") or ""),
-        chat_delegation=str(body.get("chatDelegation") or ""))
+        chat_delegation=str(body.get("chatDelegation") or ""),
+        owner_self_review_allowed=(body.get("isSystemActor") is True
+                                   and body.get("ownerSelfReviewAllowed") is True
+                                   and "machine.legal.approve" in permissions))
 
 
 class CoreAuthorizationClient(Protocol):

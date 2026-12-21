@@ -246,7 +246,7 @@ class OperationalShiftGateCoverageTest {
         when(authorization.author("machine.pos.sync", "STORE", STORE_ID, STORE_ID, SUBJECT))
                 .thenReturn(AuthorizationDecisionDto.deny("OPERATIONAL_SHIFT_REQUIRED"));
         MachineAuthorizationController machineController = new MachineAuthorizationController(authorization, () -> staff,
-                mock(MachineChatDelegationService.class));
+                mock(MachineChatDelegationService.class), org.mockito.Mockito.mock(com.posadvance.platform.admin.api.AdminPorts.AuthorizationPort.class));
         assertEquals("OPERATIONAL_SHIFT_REQUIRED",
                 assertThrows(BusinessException.class, () -> machineController.verify(
                         new MachineAuthorizationController.VerifyRequest("machine.pos.sync", "STORE", STORE_ID, MERCHANT_ID, null),

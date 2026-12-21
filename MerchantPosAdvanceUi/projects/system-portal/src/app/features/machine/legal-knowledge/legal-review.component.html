@@ -59,7 +59,12 @@
             }</ol>
           </details>
           @if (revision.isCurrentActorCreator) {
-            <p class="hint">Người nạp không thể tự duyệt hoặc công bố bản của mình.</p>
+            @if (revision.ownerSelfReviewAllowed === true && canReview()) {
+              <p class="hint">Bạn là quản trị viên hệ thống duy nhất đủ điều kiện tự xử lý bản này.
+                Duyệt và công bố vẫn là hai thao tác riêng; cần ghi lý do để lưu vết.</p>
+            } @else {
+              <p class="hint">Bản này cần người có quyền khác duyệt hoặc công bố.</p>
+            }
           }
           @if (canReadChunks(revision)) {
             <section class="review-chunks" aria-label="Các đoạn văn cần đối chiếu" [attr.aria-busy]="chunksLoading()">
@@ -185,8 +190,9 @@
                   Tôi đã đọc và đối chiếu toàn bộ các đoạn của phiên bản này.
                 </label>
               }
-              <label>Ghi chú
-                <textarea name="review-note" [(ngModel)]="note" [disabled]="saving()" rows="2"></textarea>
+              <label>{{ revision.isCurrentActorCreator && revision.ownerSelfReviewAllowed === true ? 'Lý do (bắt buộc)' : 'Ghi chú' }}
+                <textarea name="review-note" [(ngModel)]="note" [disabled]="saving()" rows="2"
+                  [attr.maxlength]="revision.isCurrentActorCreator && revision.ownerSelfReviewAllowed === true ? 1000 : null"></textarea>
               </label>
               <div class="review-actions">
                 <button class="btn-sm btn-secondary" type="button" (click)="pending.set(null)" [disabled]="saving()">Quay lại</button>

@@ -169,6 +169,26 @@ public class SystemAuthorizationAdapter implements AdminPorts.AuthorizationPort 
 
     @Override
     @Transactional(readOnly = true)
+    public boolean isSoleActiveSystemAdmin(String actorUserId, UUID membershipId) {
+        requireCanonicalSystemActor(actorUserId, membershipId);
+        var membership = systemMemberships.activeByMembershipId(membershipId).orElseThrow(
+                SystemAuthorizationAdapter::denied);
+        if (!"SYSTEM_ADMIN".equals(membership.membershipType())) {
+            return false;
+        }
+        return roles.findByCodeAndRoleScope("SYSTEM_ADMIN", "SYSTEM")
+                .filter(role -> "SYSTEM".equals(role.getOwnerScope()) && "ACTIVE".equals(role.getStatus()))
+                .map(role -> assignments.listActiveAssignmentMemberIds(role.getRoleId()).stream()
+                        .map(UUID::fromString)
+                        .distinct()
+                        .filter(id -> systemMemberships.activeByMembershipId(id).isPresent())
+                        .toList())
+                .filter(active -> active.size() == 1 && active.contains(membershipId))
+                .isPresent();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public boolean hasActiveSystemRole(String roleCode) {
         if (roleCode == null || roleCode.isBlank()) {
             return false;

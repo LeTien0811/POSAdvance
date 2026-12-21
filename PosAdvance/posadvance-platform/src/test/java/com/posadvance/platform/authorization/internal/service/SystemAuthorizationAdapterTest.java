@@ -200,4 +200,26 @@ class SystemAuthorizationAdapterTest {
         adapter.assignInitialBootstrapSystemRole(membershipId, "SYSTEM_ADMIN", "operator");
         verify(assignments).assign(membershipId.toString(), "grad09-role-system-admin", "operator");
     }
+
+    @Test
+    void soleLegalAdminRequiresCurrentRoleAssignmentAndNoOtherActiveHolder() {
+        authenticate(List.of("System"));
+        var canonical = mock(BusinessRoles.class);
+        when(canonical.getOwnerScope()).thenReturn("SYSTEM");
+        when(canonical.getStatus()).thenReturn("ACTIVE");
+        when(canonical.getRoleId()).thenReturn("canonical-admin-role");
+        when(roles.findByCodeAndRoleScope("SYSTEM_ADMIN", "SYSTEM")).thenReturn(Optional.of(canonical));
+        when(memberships.activeByMembershipId(membershipId)).thenReturn(Optional.of(activeMembership()));
+        UUID other = UUID.randomUUID();
+        when(assignments.listActiveAssignmentMemberIds("canonical-admin-role"))
+                .thenReturn(List.of(membershipId.toString(), other.toString()));
+        when(memberships.activeByMembershipId(other)).thenReturn(Optional.empty());
+        assertTrue(adapter.isSoleActiveSystemAdmin("system-user-1", membershipId));
+
+        when(memberships.activeByMembershipId(other)).thenReturn(Optional.of(new AdminContracts.SystemMembershipView(
+                other, "second-subject", "SYSTEM_OPERATOR", "ACTIVE", 1L, Instant.now())));
+        assertFalse(adapter.isSoleActiveSystemAdmin("system-user-1", membershipId));
+        when(assignments.listActiveAssignmentMemberIds("canonical-admin-role")).thenReturn(List.of());
+        assertFalse(adapter.isSoleActiveSystemAdmin("system-user-1", membershipId));
+    }
 }

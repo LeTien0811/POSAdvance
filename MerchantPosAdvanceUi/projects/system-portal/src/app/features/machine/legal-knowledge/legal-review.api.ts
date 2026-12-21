@@ -28,6 +28,7 @@ export interface LegalRevisionDetail extends LegalRevision {
   readonly preview?: string;
   readonly previewMayBePartial?: boolean;
   readonly isCurrentActorCreator?: boolean;
+  readonly ownerSelfReviewAllowed?: boolean;
   readonly sections: readonly {
     readonly sectionId: string;
     readonly citationLabel: string;
@@ -65,6 +66,10 @@ interface Envelope<T> { readonly data: T; }
 
 /** Four-eyes remains a backend decision, not a frontend grant. */
 export function availableLegalDecisions(revision: LegalRevisionDetail): readonly LegalDecision[] {
+  if (revision.isCurrentActorCreator === true && revision.ownerSelfReviewAllowed === true) {
+    if (revision.reviewStatus === 'PENDING_REVIEW') return ['APPROVE'];
+    return revision.reviewStatus === 'APPROVED' ? ['PUBLISH'] : [];
+  }
   if (revision.isCurrentActorCreator !== false) return [];
   if (revision.reviewStatus === 'PENDING_REVIEW') return ['APPROVE', 'REJECT'];
   return revision.reviewStatus === 'APPROVED' ? ['PUBLISH'] : [];

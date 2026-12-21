@@ -25,7 +25,7 @@ class RevisionReviewPreviewTests(SimpleTestCase):
         revision.sections.all.return_value = [section]
         with (
             patch.object(views, "require_permission", return_value=SimpleNamespace(
-                is_system_actor=system_actor, subject=subject)),
+                is_system_actor=system_actor, subject=subject, owner_self_review_allowed=False)),
             patch.object(views, "_get_visible_document"),
             patch.object(views.LegalDocumentRevision.objects, "filter") as revisions,
         ):

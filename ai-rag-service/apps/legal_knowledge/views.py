@@ -72,7 +72,7 @@ class ReviewRelationRequestDTO(serializers.Serializer):
 
 class IndexReleaseCommandDTO(serializers.Serializer):
     expectedCurrentReleaseId = serializers.UUIDField(
-        required=False, allow_null=True, default=None)
+        required=True, allow_null=True)
     reason = serializers.CharField(required=False, allow_blank=True, default="")
 
 
@@ -360,6 +360,8 @@ class LegalRevisionDetailView(APIView):
                                           "legal_document", str(document_id))
             if not reviewer.is_system_actor or reviewer.subject != context.subject:
                 raise MachineServiceError("FORBIDDEN", "Không có quyền xem nội dung để duyệt.", http_status=403)
+            payload["ownerSelfReviewAllowed"] = (payload["isCurrentActorCreator"]
+                                                and reviewer.owner_self_review_allowed)
             payload["sourceUrl"] = revision.source_url
             # Bound preview size and do not expose unpublished text to merchant readers.
             if sections:
@@ -444,7 +446,8 @@ class LegalRevisionReviewView(APIView):
             context.subject, document_id, revision_id,
             serializer.validated_data["decision"],
             serializer.validated_data["note"],
-            expected_chunk_digest=serializer.validated_data.get("expectedChunkDigest"))
+            expected_chunk_digest=serializer.validated_data.get("expectedChunkDigest"),
+            owner_self_review_allowed=context.owner_self_review_allowed)
         payload = _revision_payload(review.revision)
         payload["reviewId"] = str(review.id)
         payload["status"] = review.revision.review_status
@@ -651,6 +654,8 @@ class IndexReleaseListView(APIView):
 
     def post(self, request):
         context = require_permission(request, "machine.legal.index.release")
+        if not context.is_system_actor:
+            raise MachineServiceError("FORBIDDEN", "Chỉ System được quản lý chỉ mục pháp lý.", http_status=403)
         serializer = BuildIndexReleaseRequestDTO(data=request.data)
         serializer.is_valid(raise_exception=True)
         release = build_index_release(
@@ -680,6 +685,8 @@ class IndexReleaseActivateView(APIView):
 
     def post(self, request, release_id):
         context = require_permission(request, "machine.legal.index.release")
+        if not context.is_system_actor:
+            raise MachineServiceError("FORBIDDEN", "Chỉ System được quản lý chỉ mục pháp lý.", http_status=403)
         serializer = IndexReleaseCommandDTO(data=request.data)
         serializer.is_valid(raise_exception=True)
         release = activate_index_release(
@@ -693,5 +700,7 @@ class IndexReleaseRollbackView(APIView):
 
     def post(self, request, release_id):
         context = require_permission(request, "machine.legal.index.release")
+        if not context.is_system_actor:
+            raise MachineServiceError("FORBIDDEN", "Chỉ System được quản lý chỉ mục pháp lý.", http_status=403)
         release = rollback_index_release(context.subject, release_id)
         return data_response(_release_payload(release))

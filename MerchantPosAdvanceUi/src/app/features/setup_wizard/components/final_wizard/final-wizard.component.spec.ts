@@ -1,10 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideRouter } from '@angular/router';
+import { of } from 'rxjs';
+import { AuthorizationFacade } from '../../../../core/authorization/authorization.facade';
+import { Router, provideRouter } from '@angular/router';
 import { MessageService } from 'primeng/api';
 import { FinalWizardComponent } from './final-wizard.component';
+import { AuthService } from '../../../../core/services/merchants/auth.service';
 import { SetupWizardStateService } from '../../../../core/services/merchants/setup-wizard-state.service';
 import { CookiesService } from '../../../../core/services/systems/cookies.service';
 
@@ -46,7 +49,6 @@ describe('FinalWizardComponent (Group-first Review, Idempotency & Error States)'
   function createComponent(): FinalWizardComponent {
     const fixture = TestBed.createComponent(FinalWizardComponent);
     fixture.componentRef.setInput('activateCallback', () => {});
-    fixture.componentRef.setInput('setActiveView', () => {});
     fixture.detectChanges();
     return fixture.componentInstance;
   }
@@ -66,6 +68,7 @@ describe('FinalWizardComponent (Group-first Review, Idempotency & Error States)'
 
     httpMock = TestBed.inject(HttpTestingController);
     state = TestBed.inject(SetupWizardStateService);
+    TestBed.inject(AuthService).sessionStatus.set('SETUP_AVAILABLE');
     seedValidDraft();
   });
 
@@ -78,6 +81,55 @@ describe('FinalWizardComponent (Group-first Review, Idempotency & Error States)'
     expect(comp.draftReady()).toBe(true);
     expect(comp.isSubmitting()).toBe(false);
     httpMock.expectNone('/api/v1/merchants/setup-wizard/group');
+  });
+
+  it('refuses starting a setup for an account with an invitation or existing workspace', () => {
+    const comp = createComponent();
+    const auth = TestBed.inject(AuthService);
+    for (const status of ['INVITATION_PENDING', 'WORKSPACE_READY', 'GROUP_WORKSPACE_READY'] as const) {
+      auth.sessionStatus.set(status);
+      comp.submitGroupSetup();
+    }
+    httpMock.expectNone('/api/v1/merchants/setup-wizard/group');
+  });
+
+  it('sends only setup fields and hands off the confirmed Store and tax Merchant separately', () => {
+    const comp = createComponent();
+    state.taxSupportRequested.set(true);
+    comp.submitGroupSetup();
+    const req = httpMock.expectOne('/api/v1/merchants/setup-wizard/group');
+    expect(req.request.body.taxSupportRequested).toBeUndefined();
+    req.flush({groupId: 'g', merchantId: 'm', storeId: 's', workingId: 'w'});
+    httpMock.expectOne('/api/v1/me').flush({sessionStatus: 'GROUP_WORKSPACE_READY', groupId: 'g', groupName: 'QA', hasMerchant: false, workspaces: []});
+    httpMock.expectOne('/api/v1/authorization/views').flush({views: []});
+    const facade = TestBed.inject(AuthorizationFacade);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(false);
+    vi.spyOn(facade, 'canAccess').mockReturnValue(true);
+    vi.spyOn(facade, 'landingRoute').mockReturnValue('/dashboard/workspace');
+    const activate = vi.spyOn(facade, 'activateWorkspace');
+    activate.mockReturnValueOnce(of({workingContext: {contextType: 'STORE', merchantId: 'm', storeId: 's'}} as never));
+    comp.enterCreatedStore();
+    expect(activate).toHaveBeenNthCalledWith(1, 'm', 's');
+    expect(navigate).toHaveBeenCalledWith('/dashboard/workspace');
+    activate.mockReturnValueOnce(of({workingContext: {contextType: 'MERCHANT', merchantId: 'm'}} as never));
+    comp.enterTaxSetup();
+    expect(activate).toHaveBeenNthCalledWith(2, 'm', undefined);
+    expect(navigate).toHaveBeenCalledWith('/dashboard/tax-profiles');
+  });
+
+  it('reports a workspace sync failure; retry checks the session but does not create again', () => {
+    const comp = createComponent();
+    comp.submitGroupSetup();
+    httpMock.expectOne('/api/v1/merchants/setup-wizard/group').flush({groupId: 'g', merchantId: 'm', storeId: 's'});
+    httpMock.expectOne('/api/v1/me').flush({sessionStatus: 'SETUP_AVAILABLE', hasMerchant: false, workspaces: []});
+    expect(comp.workspaceReadyToEnter()).toBe(false);
+    expect(comp.workspaceError()).toContain('Đã khởi tạo thành công');
+    comp.submitGroupSetup();
+    comp.refreshWorkspaceContext();
+    httpMock.expectNone('/api/v1/merchants/setup-wizard/group');
+    httpMock.expectOne('/api/v1/me').flush({sessionStatus: 'GROUP_WORKSPACE_READY', groupId: 'g', groupName: 'QA', hasMerchant: false, workspaces: []});
+    httpMock.expectOne('/api/v1/authorization/views').flush({views: []});
+    expect(comp.workspaceReadyToEnter()).toBe(true);
   });
 
   it('prevents double-submit while an in-flight request is pending', () => {
@@ -139,13 +191,16 @@ describe('FinalWizardComponent (Group-first Review, Idempotency & Error States)'
 
     const req1 = httpMock.expectOne('/api/v1/merchants/setup-wizard/group');
     const firstKey = req1.request.headers.get('Idempotency-Key');
+    const firstBody = structuredClone(req1.request.body);
     req1.flush({ message: 'Server error' }, { status: 500, statusText: 'Internal Server Error' });
 
     expect(comp.errorKind()).toBe('NETWORK_UNKNOWN');
 
+    state.groupName.set('Changed after ambiguous outcome');
     comp.retrySameKey();
     const req2 = httpMock.expectOne('/api/v1/merchants/setup-wizard/group');
     expect(req2.request.headers.get('Idempotency-Key')).toBe(firstKey);
+    expect(req2.request.body).toEqual(firstBody);
     req2.flush({ message: 'FORBIDDEN' }, { status: 403, statusText: 'Forbidden' });
     expect(comp.errorKind()).toBe('FORBIDDEN');
   });

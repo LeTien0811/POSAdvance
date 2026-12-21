@@ -45,34 +45,20 @@
     <section class="pos-surface p-6 sm:p-8">
       @switch (activeIndex()) {
         @case (0) {
-          <app-welcome-component [activateCallback]="activateCallback" [setActiveView]="setActiveView" />
+          <app-welcome-component />
         }
         @case (1) {
-          <app-setup-merchant-profile-wizard [activateCallback]="activateCallback" [setActiveView]="setActiveView" />
-        }
-        @case (2) {
-          <app-final-wizard-component [activateCallback]="activateCallback" [setActiveView]="setActiveView" />
+          <app-final-wizard-component [activateCallback]="activateCallback" [profileValid]="profileIsValid()">
+            <app-setup-merchant-profile-wizard [activateCallback]="activateCallback" [setActiveView]="setActiveView" />
+          </app-final-wizard-component>
         }
       }
 
-      @if (activeIndex() < 2) {
-        <div class="mt-6 pt-5 border-t border-greyScale-100 flex flex-wrap justify-between items-center gap-3">
-          <p class="text-xs text-greyScale-500 m-0">
-            Hệ thống sẽ tự động tạo cửa hàng đầu tiên theo thông tin đơn vị kinh doanh.
-          </p>
-          <div class="flex flex-wrap justify-end gap-3">
-            @if (activeIndex() > 0) {
-              <button type="button" class="btn-md btn-secondary" (click)="prev()">Quay lại</button>
-            }
-            <button
-              type="button"
-              class="btn-md btn-primary"
-              [disabled]="!canContinue()"
-              (click)="next(true)"
-            >
-              {{ activeIndex() === 1 ? 'Xem lại trước khi khởi tạo' : 'Tiếp tục' }}
-            </button>
-          </div>
+      @if (activeIndex() === 0) {
+        <div class="mt-6 pt-5 border-t border-greyScale-100 flex justify-end">
+          <button type="button" class="btn-md btn-primary" [disabled]="!canContinue()" (click)="activateCallback(1)">
+            Tiếp tục
+          </button>
         </div>
       }
     </section>

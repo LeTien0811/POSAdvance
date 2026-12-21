@@ -19,6 +19,7 @@ import {
 import { SetupMerchantProfileWizardComponent } from '../setup_merchant_profile_wizard/setup-merchant-profile-wizard.component';
 import { SetupWizardStateService } from '../../../../core/services/merchants/setup-wizard-state.service';
 import { AuthService } from '../../../../core/services/merchants/auth.service';
+import { policyForRoute } from '../../../../layouts/dashboard_layout/models/dashboard.navigation';
 import { AuthorizationFacade } from '../../../../core/authorization/authorization.facade';
 
 export type WizardErrorKind =
@@ -48,10 +49,12 @@ export class FinalWizardComponent implements OnInit {
   private readonly authorizationFacade = inject(AuthorizationFacade);
 
   activateCallback = input.required<Function>();
-  setActiveView = input.required<Function>();
+  profileValid = input(true);
+  private requestAttempt?: { body: GroupSetupWizardRequest; key: string };
+  readonly retryRequired = signal(false);
 
-  readonly merchantDraft = signal<MerchantWizard | null>(null);
-  readonly storeDraft = signal<StoreWizard | null>(null);
+  readonly merchantDraft = this.wizardState.merchantDraft.asReadonly();
+  readonly storeDraft = this.wizardState.storeDraft.asReadonly();
   readonly customizeStore = signal(false);
   readonly customStoreName = signal('');
   readonly customStorePhone = signal('');
@@ -64,6 +67,10 @@ export class FinalWizardComponent implements OnInit {
   readonly errorKind = signal<WizardErrorKind | null>(null);
   readonly setupResult = signal<GroupSetupWizardResponse | null>(null);
   readonly workspaceReadyToEnter = signal(false);
+  readonly workspaceError = signal('');
+  readonly taxSupportSelected = this.wizardState.taxSupportRequested.asReadonly();
+  readonly lockedDraft = computed(() => this.isSubmitting() || this.retryRequired());
+  readonly timeZones = ['Asia/Ho_Chi_Minh', 'UTC'];
 
   readonly selectedCapabilities = computed<GroupCapability[]>(() =>
     Array.from(this.wizardState.selectedCapabilities()),
@@ -111,12 +118,15 @@ export class FinalWizardComponent implements OnInit {
   readonly draftReady = computed(() => {
     const merchant = this.merchantDraft();
     return Boolean(
-      this.resolvedGroupName() &&
+      this.profileValid() && this.resolvedGroupName() &&
         this.selectedCapabilities().length > 0 &&
         merchant?.displayName?.trim() &&
         merchant?.legalName?.trim() &&
         merchant?.representativeName?.trim() &&
-        this.merchantActivityCount() > 0,
+        this.merchantActivityCount() > 0 &&
+        !!this.wizardState.merchantPrimaryActivityId() &&
+        this.wizardState.merchantActivityIds().has(this.wizardState.merchantPrimaryActivityId()!) &&
+        (!this.customizeStore() || !this.customStorePhone().trim() || /^\d{10}$/.test(this.customStorePhone().trim())),
     );
   });
 
@@ -155,8 +165,6 @@ export class FinalWizardComponent implements OnInit {
       }
     }
 
-    this.merchantDraft.set(merchant);
-    this.storeDraft.set(store);
   }
 
   /** Chặn double-submit và chỉ gọi duy nhất endpoint canonical POST /api/v1/merchants/setup-wizard/group. */
@@ -164,6 +172,18 @@ export class FinalWizardComponent implements OnInit {
     if (this.isSubmitting() || this.isSyncingWorkspace() || this.setupResult()) {
       return;
     }
+
+    if (this.retryRequired() && this.requestAttempt) {
+      this.sendSetup(this.requestAttempt);
+      return;
+    }
+    // Existing/invited Workspaces enter from their own guards, never via onboarding.
+    if (this.authService.sessionStatus() !== 'SETUP_AVAILABLE') {
+      this.submissionError.set('Tài khoản này không còn ở bước khởi tạo. Hãy mở không gian làm việc để tiếp tục.');
+      this.errorKind.set('FORBIDDEN');
+      return;
+    }
+    if (!this.draftReady()) return;
 
     this.hydrateDrafts();
     this.submissionError.set(null);
@@ -240,13 +260,24 @@ export class FinalWizardComponent implements OnInit {
       },
     };
 
-    const idempotencyKey = this.wizardState.resolveIdempotencyKey(groupRequest);
-    this.isSubmitting.set(true);
+    this.requestAttempt = { body: groupRequest, key: this.wizardState.resolveIdempotencyKey(groupRequest) };
+    this.sendSetup(this.requestAttempt);
+  }
 
-    this.merchantSetupWizardService.registerGroup(groupRequest, idempotencyKey).subscribe({
+  private sendSetup(attempt: {body: GroupSetupWizardRequest; key: string}): void {
+    this.submissionError.set(null);
+    this.isSubmitting.set(true);
+    this.merchantSetupWizardService.registerGroup(attempt.body, attempt.key).subscribe({
       next: (response) => {
         this.isSubmitting.set(false);
+        if (!response?.groupId || !response?.merchantId || !response?.storeId) {
+          this.handleSetupError(new HttpErrorResponse({ status: 502 }));
+          return;
+        }
         this.setupResult.set(response);
+        this.retryRequired.set(false);
+        this.requestAttempt = undefined;
+        this.errorKind.set(null);
         this.wizardState.resetDraftKey();
         this.cookieService.deleteCookie(
           SetupMerchantProfileWizardComponent.merchant_profile_cookie,
@@ -272,67 +303,72 @@ export class FinalWizardComponent implements OnInit {
    * Sau 201 Created: hủy request cũ, xóa cache quyền, tải lại GET /api/v1/me
    * và GET /api/v1/authorization/views để cập nhật WorkingContext và navigation theo Backend.
    */
-  private refreshWorkspaceContext(): void {
+  refreshWorkspaceContext(): void {
+    const created = this.setupResult();
+    if (!created || this.isSyncingWorkspace()) return;
     this.isSyncingWorkspace.set(true);
+    this.workspaceError.set('');
+    this.workspaceReadyToEnter.set(false);
     this.authService.workspace.invalidateRequests();
     this.authorizationFacade.invalidate();
     this.authorizationFacade.context.reset();
 
-    this.authService
-      .verifySession()
-      .pipe(
-        switchMap(() =>
-          this.apiService.get('/api/v1/authorization/views').pipe(catchError(() => of(null))),
-        ),
-        switchMap(() =>
-          this.authService.activeMerchantId()
-            ? this.authorizationFacade.refresh().pipe(catchError(() => of(null)))
-            : of(null),
-        ),
-        catchError(() => of(null)),
-      )
-      .subscribe(() => {
-        this.isSyncingWorkspace.set(false);
-        this.workspaceReadyToEnter.set(true);
-      });
+    this.authService.verifySession().pipe(
+      switchMap(() => {
+        const group = this.authService.groupInfo()?.id;
+        if (group !== created.groupId || !['GROUP_WORKSPACE_READY', 'WORKSPACE_READY'].includes(this.authService.sessionStatus() ?? '')) return of(false);
+        return this.apiService.get('/api/v1/authorization/views').pipe(switchMap(() => of(true)));
+      }),
+      catchError(() => of(false)),
+      finalize(() => this.isSyncingWorkspace.set(false)),
+    ).subscribe(ready => {
+      this.workspaceReadyToEnter.set(ready);
+      if (!ready) this.workspaceError.set('Đã khởi tạo thành công nhưng chưa xác minh được không gian làm việc. Hãy thử lại kết nối, không khởi tạo lần nữa.');
+    });
   }
 
-  enterWorkspace(): void {
-    this.wizardState.currentStep.set(0);
-    const status = this.authService.sessionStatus();
-    if (status === 'GROUP_WORKSPACE_READY' && !this.authService.activeMerchantId()) {
-      this.router.navigate(['/workspace-start']);
-    } else if (this.authService.activeMerchantId()) {
-      this.router.navigate(['/dashboard']);
-    } else {
-      this.router.navigate(['/workspace-start']);
-    }
+  enterCreatedStore(): void { this.activateCreated('STORE'); }
+  enterTaxSetup(): void {
+    if (this.taxSupportSelected()) this.activateCreated('TAX');
   }
+  enterChainManagement(): void { this.activateCreated('GROUP'); }
 
-  enterCreatedMerchant(): void {
+  private activateCreated(kind: 'STORE' | 'GROUP' | 'TAX'): void {
     const created = this.setupResult();
-    if (!created?.merchantId || this.openingDashboard()) {
-      this.enterWorkspace();
-      return;
-    }
+    if (!created || !this.workspaceReadyToEnter() || this.openingDashboard()) return;
     this.openingDashboard.set(true);
-    this.authorizationFacade
-      .activateWorkspace(created.merchantId)
-      .pipe(finalize(() => this.openingDashboard.set(false)))
-      .subscribe({
-        next: (snapshot) => {
-          this.wizardState.currentStep.set(0);
-          if (snapshot) {
-            const target = this.authorizationFacade.landingRoute();
-            void this.router.navigateByUrl(
-              target && target !== '/forbidden' ? target : '/dashboard/overview',
-            );
-          } else {
-            this.enterWorkspace();
+    this.workspaceError.set('');
+    const denied = () => this.workspaceError.set('Chưa xác minh được quyền vào không gian đã chọn. Bạn có thể thử lại hoặc chọn nơi khác.');
+    const activation = kind === 'GROUP'
+      ? this.authorizationFacade.activateGroupWorkspace()
+      : this.authorizationFacade.activateWorkspace(created.merchantId, kind === 'STORE' ? created.storeId : undefined);
+    activation.pipe(finalize(() => this.openingDashboard.set(false))).subscribe({
+      next: snapshot => {
+        const wc = snapshot?.workingContext;
+        let route: string;
+        if (kind === 'STORE') {
+          if (wc?.contextType !== 'STORE' || wc.merchantId !== created.merchantId || wc.storeId !== created.storeId) {
+            denied();
+            return;
           }
-        },
-        error: () => this.enterWorkspace(),
-      });
+          route = this.authorizationFacade.landingRoute();
+        } else {
+          const context = kind === 'GROUP' ? 'GROUP' : 'MERCHANT';
+          if (wc?.contextType !== context || (kind === 'GROUP' ? wc.groupId !== created.groupId : wc.merchantId !== created.merchantId)) {
+            denied();
+            return;
+          }
+          route = kind === 'GROUP' ? '/dashboard/chain-management' : '/dashboard/tax-profiles';
+          if (!this.authorizationFacade.canAccess(policyForRoute(route, context))) { denied(); return; }
+        }
+        if (!route || route === '/forbidden') { denied(); return; }
+        void this.router.navigateByUrl(route).then(entered => {
+          if (entered) this.wizardState.clearAllDrafts();
+          else denied();
+        });
+      },
+      error: denied,
+    });
   }
 
   private handleSetupError(error: HttpErrorResponse): void {
@@ -379,7 +415,7 @@ export class FinalWizardComponent implements OnInit {
 
       if (isIdempotencyConflict) {
         this.submissionError.set(
-          'Xung đột khóa Idempotency (409 GROUP_SETUP_IDEMPOTENCY_CONFLICT): khóa gửi trước đó đã gắn với nội dung khác. Hãy tạo khóa bản nháp mới hoặc kiểm tra lại thông tin.',
+          'Xung đột khóa Idempotency (409 GROUP_SETUP_IDEMPOTENCY_CONFLICT): khóa gửi trước đó đã gắn với nội dung khác. Hãy kiểm tra lại không gian làm việc trước khi tiếp tục.',
         );
         this.errorKind.set('CONFLICT');
       } else if (isReadinessDenial) {
@@ -389,7 +425,7 @@ export class FinalWizardComponent implements OnInit {
         this.errorKind.set('READINESS');
       } else {
         this.submissionError.set(
-          'Yêu cầu khởi tạo gặp xung đột trạng thái (409). Vui lòng kiểm tra lại cấu hình Group hoặc tạo khóa bản nháp mới.',
+          'Yêu cầu khởi tạo gặp xung đột trạng thái (409). Vui lòng kiểm tra lại cấu hình hệ thống.',
         );
         this.errorKind.set('CONFLICT');
       }
@@ -401,19 +437,19 @@ export class FinalWizardComponent implements OnInit {
       if (errRes?.details && typeof errRes.details === 'object') {
         this.wizardState.setErrors(errRes.details);
         const stepFieldPrefix: Record<string, number> = {
-          groupName: 0,
-          groupTimeZoneId: 0,
+          groupName: 1,
+          groupTimeZoneId: 1,
           selected: 0,
           'organization.merchantProfile': 1,
           merchantProfile: 1,
-          'organization.businessActivities': 1,
-          businessActivities: 1,
-          'organization.store': 2,
-          store: 2,
+          'organization.businessActivities': 0,
+          businessActivities: 0,
+          'organization.store': 1,
+          store: 1,
           'organization.storeBusinessActivities': 1,
           storeBusinessActivities: 1,
         };
-        let minStep = 2;
+        let minStep = 1;
         Object.keys(errRes.details).forEach((key) => {
           for (const prefix in stepFieldPrefix) {
             if (key.startsWith(prefix) && stepFieldPrefix[prefix] < minStep) {
@@ -424,7 +460,7 @@ export class FinalWizardComponent implements OnInit {
         if (Object.keys(errRes.details).some((k) => k.includes('store.'))) {
           this.customizeStore.set(true);
         }
-        if (minStep < 2) {
+        if (minStep === 0) {
           this.wizardState.currentStep.set(minStep);
         }
       }
@@ -441,6 +477,7 @@ export class FinalWizardComponent implements OnInit {
         'Không nhận được phản hồi chắc chắn từ máy chủ (mất kết nối hoặc lỗi 5xx). Yêu cầu trước có thể đã được ghi nhận — bấm "Thử lại an toàn" sẽ giữ nguyên Idempotency-Key để không tạo trùng Group/Doanh nghiệp/Cửa hàng.',
       );
       this.errorKind.set('NETWORK_UNKNOWN');
+      this.retryRequired.set(true);
       return;
     }
 
@@ -455,12 +492,6 @@ export class FinalWizardComponent implements OnInit {
     this.submitGroupSetup();
   }
 
-  /** Tạo khóa nháp mới khi người dùng xác nhận sau xung đột 409 Idempotency Conflict. */
-  retryWithNewDraftKey(): void {
-    this.wizardState.regenerateDraftKey();
-    this.submitGroupSetup();
-  }
-
   goToLogin(): void {
     if (typeof window !== 'undefined') {
       window.location.assign('/oauth2/authorization/keycloak');
@@ -472,7 +503,7 @@ export class FinalWizardComponent implements OnInit {
   }
 
   editStep(step: number): void {
-    if (!this.isSubmitting() && !this.isSyncingWorkspace()) {
+    if (!this.lockedDraft() && !this.isSyncingWorkspace() && !this.setupResult()) {
       this.activateCallback()(step);
     }
   }

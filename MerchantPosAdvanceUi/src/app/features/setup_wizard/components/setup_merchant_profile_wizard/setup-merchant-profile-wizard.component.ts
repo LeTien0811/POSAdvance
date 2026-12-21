@@ -16,7 +16,6 @@ import { VietNamAddressSelectComponent } from '../../../../shared/ui/field/viet-
 import { MerchantWizard } from '../../../../shared/interfaces/merchant_wizard.interface';
 import { CookiesService } from '../../../../core/services/systems/cookies.service';
 import { SetupWizardStateService } from '../../../../core/services/merchants/setup-wizard-state.service';
-import { MerchantActivitiesSelectorComponent } from '../merchant_activities_selector/merchant-activities-selector.component';
 import { CommonModule } from '@angular/common';
 import { NgIcon } from '@ng-icons/core';
 
@@ -38,7 +37,6 @@ import { NgIcon } from '@ng-icons/core';
     InputMaskModule,
     PosLoadingComponent,
     VietNamAddressSelectComponent,
-    MerchantActivitiesSelectorComponent,
     CommonModule,
     NgIcon
   ],

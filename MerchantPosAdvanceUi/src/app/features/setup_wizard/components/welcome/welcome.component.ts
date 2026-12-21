@@ -1,6 +1,7 @@
-import { Component, inject, input } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { SetupWizardStateService } from '../../../../core/services/merchants/setup-wizard-state.service';
+import { MerchantActivitiesSelectorComponent } from '../merchant_activities_selector/merchant-activities-selector.component';
 import { GroupCapability } from '../../../../shared/interfaces/setup_wizard_request.interface';
 
 interface CapabilityOption {
@@ -13,16 +14,11 @@ interface CapabilityOption {
 @Component({
   selector: 'app-welcome-component',
   templateUrl: 'welcome.component.html',
-  imports: [FormsModule],
+  imports: [FormsModule, MerchantActivitiesSelectorComponent],
   standalone: true,
 })
 export class WelcomeComponent {
   readonly wizardState = inject(SetupWizardStateService);
-
-  activateCallback = input.required<Function>();
-  setActiveView = input.required<Function>();
-
-  protected readonly timeZones = ['Asia/Ho_Chi_Minh', 'UTC'];
 
   protected readonly capabilities: readonly CapabilityOption[] = [
     {

@@ -1,50 +1,10 @@
 <div class="flex-1 w-full flex flex-col gap-6 mx-auto pb-2">
   <div class="shrink-0">
-    <h2 class="title-h2 leading-tight">
-      Khởi tạo hệ thống kinh doanh trên <span class="text-primary-300">POS Advance</span>
-    </h2>
-    <p class="body-small mt-2 max-w-2xl leading-relaxed">
-      Thiết lập nhanh hệ thống, đơn vị kinh doanh và cửa hàng đầu tiên trong một bước thống nhất.
-    </p>
+    <h2 class="title-h2">Chọn hoạt động</h2>
+    <p class="body-small mt-2">Chọn ngành nghề và đánh dấu một ngành nghề chính. Sau đó chọn công việc bạn muốn quản lý.</p>
   </div>
-
-  <!-- Cấu hình hệ thống cơ bản -->
-  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-    <div class="flex flex-col gap-1.5">
-      <label for="group-name-input" class="text-xs font-medium text-greyScale-700">
-        Tên hệ thống kinh doanh
-      </label>
-      <input
-        id="group-name-input"
-        type="text"
-        maxlength="255"
-        class="w-full rounded-lg border border-greyScale-200 bg-greyScale-0 px-3 py-2 text-sm text-greyScale-900 focus:border-primary-300 focus:outline-none"
-        placeholder="Để trống sẽ tự dùng tên đơn vị kinh doanh ở bước sau"
-        [ngModel]="wizardState.groupName()"
-        (ngModelChange)="wizardState.groupName.set($event); wizardState.clearError('groupName')"
-      />
-      @if (wizardState.getError('groupName'); as err) {
-        <p class="text-xs text-red-600 m-0">{{ err }}</p>
-      }
-    </div>
-
-    <div class="flex flex-col gap-1.5">
-      <label for="group-tz-select" class="text-xs font-medium text-greyScale-700">
-        Múi giờ vận hành
-      </label>
-      <select
-        id="group-tz-select"
-        class="w-full rounded-lg border border-greyScale-200 bg-greyScale-0 px-3 py-2 text-sm text-greyScale-900 focus:border-primary-300 focus:outline-none"
-        [ngModel]="wizardState.groupTimeZoneId()"
-        (ngModelChange)="wizardState.groupTimeZoneId.set($event); wizardState.clearError('groupTimeZoneId')"
-      >
-        @for (tz of timeZones; track tz) {
-          <option [value]="tz">{{ tz }}</option>
-        }
-      </select>
-    </div>
-  </div>
-
+  @if (wizardState.getError('businessActivities'); as error) { <p role="alert">{{ error }}</p> }
+  <app-merchant-activities-selector />
   <!-- Lựa chọn chức năng (Capabilities) -->
   <div class="space-y-2.5">
     <div class="flex items-center justify-between gap-2">
@@ -85,20 +45,9 @@
     </div>
   </div>
 
-  <!-- Quy trình thiết lập -->
-  <div class="p-4 rounded-lg bg-greyScale-25 border border-greyScale-100">
-    <p class="text-xs font-semibold text-greyScale-700 mb-3">
-      Các bước tiếp theo:
-    </p>
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-greyScale-700">
-      <div class="flex items-center gap-2">
-        <span class="w-5 h-5 rounded-md bg-primary-0 border border-primary-50 text-primary-400 font-semibold flex items-center justify-center shrink-0 tabular-nums">2</span>
-        <span>Nhập hồ sơ đơn vị kinh doanh &amp; ngành nghề</span>
-      </div>
-      <div class="flex items-center gap-2">
-        <span class="w-5 h-5 rounded-md bg-primary-0 border border-primary-50 text-primary-400 font-semibold flex items-center justify-center shrink-0 tabular-nums">3</span>
-        <span>Kiểm tra &amp; kích hoạt (tự động tạo cửa hàng đầu tiên)</span>
-      </div>
-    </div>
-  </div>
+  <label class="flex items-start gap-3 p-4 rounded-lg border border-greyScale-200">
+    <input type="checkbox" class="mt-1" [ngModel]="wizardState.taxSupportRequested()"
+      (ngModelChange)="wizardState.taxSupportRequested.set($event)" />
+    <span><strong>Hỗ trợ thiết lập thuế</strong><br />Sau khi khởi tạo, bạn có thể mở trang Thiết lập thuế hoặc chọn để sau. Chưa áp dụng phương pháp hay kỳ kê khai nào ở bước này.</span>
+  </label>
 </div>

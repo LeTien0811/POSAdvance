@@ -30,6 +30,7 @@ export class SetupWizardStateService {
 
   public validationErrors = signal<Record<string, string>>({});
   public currentStep = signal<number>(0);
+  public taxSupportRequested = signal(false);
 
   private draftIdempotencyKey: string | null = null;
   private draftPayloadFingerprint: string | null = null;
@@ -93,6 +94,8 @@ export class SetupWizardStateService {
     this.storePrimaryActivityId.set(null);
     this.validationErrors.set({});
     this.groupName.set('');
+    this.taxSupportRequested.set(false);
+    this.currentStep.set(0);
     this.groupTimeZoneId.set('Asia/Ho_Chi_Minh');
     this.selectedCapabilities.set(new Set<GroupCapability>(['SALES']));
   }

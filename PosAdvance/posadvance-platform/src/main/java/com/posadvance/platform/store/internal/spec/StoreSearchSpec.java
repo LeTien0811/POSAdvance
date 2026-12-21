@@ -61,6 +61,10 @@ public class StoreSearchSpec {
                         cb.exists(subquery)));
             }
 
+            if (request != null && request.manageableLifecycleOnly()) {
+                fS.add(root.get("status").in("ACTIVE", "INACTIVE"));
+            }
+
             if (request != null && request.status() != null) {
                 fS.add(cb.equal(
                         root.get("status"),

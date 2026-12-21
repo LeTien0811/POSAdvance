@@ -123,8 +123,9 @@ export class StoreManagementService {
   /**
    * Lấy danh sách cửa hàng có phân trang, tìm kiếm và lọc từ backend
    */
-  getStoresPaged(query: PageQuery): Observable<PageResult<StoreResponse>> {
-    const params = PrimeTableAdapter.toHttpParams(query);
+  getStoresPaged(query: PageQuery, includeInactive = false): Observable<PageResult<StoreResponse>> {
+    const paging = PrimeTableAdapter.toHttpParams(query);
+    const params = includeInactive ? { ...paging, includeInactive: 'true' } : paging;
     return this.apiService
       .get<ApiResponse<SpringPageResponse<StoreResponse> | StoreResponse[]> | SpringPageResponse<StoreResponse> | StoreResponse[]>(
         this.baseUrl,

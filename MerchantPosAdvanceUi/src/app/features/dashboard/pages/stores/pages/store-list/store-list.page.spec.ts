@@ -11,14 +11,16 @@ describe('Store status authorization', () => {
   const row = {storeId: 's-1', status: 'INACTIVE'} as StoreItem;
   const canAccess = vi.fn();
   const toggleStoreStatus = vi.fn();
+  const getStoresPaged = vi.fn();
 
   beforeEach(() => {
     vi.resetAllMocks();
+    getStoresPaged.mockReturnValue(of({items: [], totalElements: 0}));
     TestBed.configureTestingModule({
       imports: [StoreListPage],
       providers: [
         {provide: AuthorizationFacade, useValue: {canAccess}},
-        {provide: StoreManagementService, useValue: {toggleStoreStatus}},
+        {provide: StoreManagementService, useValue: {toggleStoreStatus, getStoresPaged}},
         {provide: NGXLogger, useValue: {error: vi.fn()}},
       ],
     });
@@ -33,6 +35,27 @@ describe('Store status authorization', () => {
     const page = TestBed.createComponent(StoreListPage).componentInstance;
     page.toggleStatus(row);
     expect(toggleStoreStatus).not.toHaveBeenCalled();
+  });
+
+  it('requests inactive inventory of Stores only with lifecycle authority, preserving the explicit status filter', () => {
+    const page = TestBed.createComponent(StoreListPage).componentInstance;
+    canAccess.mockReturnValue(false);
+    page.loadData();
+    expect(getStoresPaged.mock.lastCall?.[1]).toBe(false);
+    page.selectedFilter.set('INACTIVE');
+    page.loadData();
+    expect(page.selectedFilter()).toBe('ALL');
+    expect(getStoresPaged.mock.lastCall?.[0].filters).toBeUndefined();
+    canAccess.mockImplementation(policy => policy === ACTION_POLICIES.STORE_CHANGE_STATUS);
+    page.loadData();
+    expect(getStoresPaged.mock.lastCall?.[1]).toBe(true);
+    page.selectedFilter.set('INACTIVE');
+    page.loadData();
+    expect(getStoresPaged.mock.lastCall?.[0].filters.status).toBe('INACTIVE');
+    expect(getStoresPaged.mock.lastCall?.[1]).toBe(true);
+    page.selectedFilter.set('ACTIVE');
+    page.loadData();
+    expect(getStoresPaged.mock.lastCall?.[1]).toBe(false);
   });
 
   it('reports denial and updates local status only after an authorized successful response', () => {

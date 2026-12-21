@@ -127,6 +127,8 @@ export class StoreListPage implements OnInit {
     const lazyEvent = event || this.lastLazyEvent || { first: 0, rows: this.pageSize() };
     this.lastLazyEvent = lazyEvent;
 
+    const canManageLifecycle = this.authorization.canAccess(this.actions.STORE_CHANGE_STATUS);
+    if (this.selectedFilter() === 'INACTIVE' && !canManageLifecycle) this.selectedFilter.set('ALL');
     const customFilters =
       this.selectedFilter() !== 'ALL' ? { status: this.selectedFilter() } : undefined;
 
@@ -140,7 +142,7 @@ export class StoreListPage implements OnInit {
     this.errorMessage.set(null);
 
     this.storeService
-      .getStoresPaged(query)
+      .getStoresPaged(query, this.selectedFilter() !== 'ACTIVE' && canManageLifecycle)
       .pipe(
         finalize(() => this.isLoading.set(false)),
         takeUntilDestroyed(this.destroyRef),

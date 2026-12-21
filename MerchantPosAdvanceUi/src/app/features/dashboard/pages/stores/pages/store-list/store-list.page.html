@@ -49,7 +49,7 @@
             class="px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer"
             [ngClass]="selectedFilter() === 'ALL' ? 'bg-white text-greyScale-900 shadow-2xs font-semibold' : 'text-greyScale-600 hover:text-greyScale-900'"
           >
-            Tất cả
+            {{ authorization.canAccess(actions.STORE_CHANGE_STATUS) ? 'Tất cả' : 'Tất cả được phép xem' }}
           </button>
           <button
             type="button"
@@ -59,6 +59,7 @@
           >
             Hoạt động
           </button>
+          @if (authorization.canAccess(actions.STORE_CHANGE_STATUS)) {
           <button
             type="button"
             (click)="onFilterChange('INACTIVE')"
@@ -67,6 +68,7 @@
           >
             Tạm ngưng
           </button>
+          }
         </div>
 
         <!-- Inline Metrics Summary: Tiết chế, không dùng card cồng kềnh -->

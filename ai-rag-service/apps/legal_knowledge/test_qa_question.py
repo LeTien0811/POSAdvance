@@ -95,6 +95,20 @@ class QuestionServiceTests(SimpleTestCase):
         order.return_value.__getitem__.assert_called_once_with(slice(None, qa.MAX_CANDIDATES, None))
         self.assertEqual(data, [EVIDENCE])
 
+    def test_model_quote_matches_pdf_wrapping_but_returns_verbatim_slice(self):
+        verbatim = "Đăng ký trước ngày 30 \n tháng 6."
+        source = dict(EVIDENCE, text="Điều 2.\n" + verbatim)
+        choices = (
+            ('{"candidate":1,"quote":"Đăng ký trước ngày 30 tháng 6."}', (verbatim, source)),
+            ('{"candidate":1,"quote":"Đăng ký trước ngày 29 tháng 6."}', None),
+            ('{"candidate":null,"quote":""}', None),
+        )
+        for content, expected in choices:
+            with self.subTest(content=content), patch.object(
+                qa, "_post", return_value={"message": {"content": content}},
+            ):
+                self.assertEqual(qa._pick_evidence("http://127.0.0.1:11434", "?", [source]), expected)
+
     def test_model_can_only_return_exact_quote_in_known_candidate(self):
         for content, expected in [
             ('{"candidate":1,"quote":"Đăng ký trước ngày 30 tháng 6."}', (QUOTE, EVIDENCE)),

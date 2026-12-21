@@ -1,6 +1,7 @@
 """Read-only, pre-publication grounding check for a single approved revision."""
 import json
 import math
+import re
 from urllib.parse import urlsplit
 from urllib.request import (HTTPRedirectHandler, ProxyHandler, Request, build_opener)
 
@@ -133,7 +134,13 @@ def _pick_evidence(base, question, candidates):
         return None
     chosen = candidates[candidate - 1]
     quote = quote.strip()
-    return (quote, chosen) if quote in chosen["text"] else None
+    if quote in chosen["text"]:
+        return quote, chosen
+    # PDF extraction can wrap a sentence between words. Ignore only whitespace
+    # differences, then return the verbatim slice of that same candidate.
+    pattern = r"\s+".join(re.escape(word) for word in quote.split())
+    match = re.search(pattern, chosen["text"])
+    return (match.group(), chosen) if match else None
 
 
 def _ready_for_test(revision, expected_digest):

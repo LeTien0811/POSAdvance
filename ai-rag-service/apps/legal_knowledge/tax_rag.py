@@ -20,7 +20,7 @@ from .qa_question import (
 from .services import active_release, published_chunks_as_of
 from .tax_rag_retrieval import (
     MAX_PARTS, MAX_RAG_CANDIDATES, article_numbers, has_anchors, question_parts, rank_chunks, required_anchors,
-    linked_goods_receipt_timing, requires_full_condition,
+    linked_goods_receipt_timing, requires_full_condition, deduction_eligibility_kind, deduction_eligibility_excerpt,
 )
 
 
@@ -104,6 +104,7 @@ class _Source:
     revision_hash: str
     text: str
     start: int
+    deduction_scope: bool = False
 
     def citation(self, exact_excerpt):
         offset = self.text.index(exact_excerpt)
@@ -126,8 +127,15 @@ def _source(chunk):
     offset = chunk.char_start - section.char_start
     if offset < 0 or chunk.char_end > section.char_end or section.verbatim_text[offset:offset + len(text)] != text:
         return None
+    parent = section.parent if section.parent_id else None
+    parent_offset = chunk.char_start - parent.char_start if parent else -1
+    deduction_scope = bool(parent and parent.revision_id == revision.id
+                           and parent_offset >= 0 and chunk.char_end <= parent.char_end
+                           and parent.verbatim_text[parent_offset:parent_offset + len(text)] == text
+                           and re.match(r"^\s*\d+\.\s*phương\s+pháp\s+khấu\s+trừ\s+thuế\s+áp\s+dụng\b",
+                                        parent.verbatim_text, re.IGNORECASE))
     return _Source(str(chunk.id), str(revision.id), str(section.id), revision.document.title,
-                   section.citation_label, revision.source_url, revision.source_sha256, text, chunk.char_start)
+                   section.citation_label, revision.source_url, revision.source_sha256, text, chunk.char_start, deduction_scope)
 
 
 def _ranked_sources(release, as_of, vector, parts):
@@ -141,12 +149,32 @@ def _ranked_sources(release, as_of, vector, parts):
             r"không[[:space:]]+dùng[[:space:]]+tiền[[:space:]]+mặt"
         )).order_by("id")[:12]
         ranked = [*filter(lambda row: has_anchors(row.verbatim_text, parts[0]), condition_hits), *ranked]
+    if any(deduction_eligibility_kind(part) for part in parts):
+        hits = chunks.filter(section__parent__verbatim_text__iregex=(
+            r"^[[:space:]]*[0-9]+[.][[:space:]]*phương[[:space:]]+pháp[[:space:]]+khấu[[:space:]]+"
+            r"trừ[[:space:]]+thuế[[:space:]]+áp[[:space:]]+dụng"
+        )).order_by("id")[:12]
+        kinds = {deduction_eligibility_kind(part) for part in parts} - {None}
+        ranked = [*[row for row in hits if any(deduction_eligibility_excerpt(row.verbatim_text, k) for k in kinds)],
+                  *ranked]
     return [source for row in list({row.id: row for row in ranked}.values())[:MAX_RAG_CANDIDATES]
             if (source := _source(row)) is not None]
 
 
 def _pick_evidence(base, question, parts, candidates):
     """The model proposes only numbered source slices, never wording or citation metadata."""
+    kinds = [deduction_eligibility_kind(part) for part in parts]
+    if all(kinds):
+        items = []
+        for part, kind in enumerate(kinds, 1):
+            eligible = [(i, clause.strip()) for i, src in enumerate(candidates, 1) if src.deduction_scope
+                        for clause in re.split(r"(?<=;)\s+|\n\s*\n", src.text)
+                        if deduction_eligibility_excerpt(clause, kind) and _exact_excerpt(clause.strip(), src.text)]
+            if len(eligible) != 1:
+                return []
+            index, quote = eligible[0]
+            items.append({"part": part, "candidate": index, "quote": quote})
+        return items
     # A single short legal clause may directly answer both linked subquestions.
     # Accept only an unambiguous candidate satisfying BOTH parts in its entirety.
     if linked_goods_receipt_timing(parts) or (len(parts) == 1 and requires_full_condition(parts[0])):
@@ -256,6 +284,9 @@ def _validated_excerpts(items, parts, candidates):
             return []
         quote = _exact_excerpt(item.get("quote"), source.text[:MAX_EXCERPT])
         if quote is None:
+            return []
+        kind = deduction_eligibility_kind(parts[part - 1])
+        if kind and (not source.deduction_scope or not deduction_eligibility_excerpt(quote, kind)):
             return []
         if required_anchors(parts[part - 1]) and not has_anchors(quote, parts[part - 1]):
             quote = _retain_qualifiers(quote, source.text[:MAX_EXCERPT], parts[part - 1])

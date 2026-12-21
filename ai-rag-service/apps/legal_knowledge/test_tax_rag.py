@@ -216,3 +216,27 @@ class TaxRagPilotTests(TestCase):
         self.assertFalse(tax_rag.has_anchors(
             "Cơ sở kinh doanh có doanh thu hằng năm 01 tỷ đồng trở lên, trừ hộ, cá nhân kinh doanh.", q))
         self.assertFalse(tax_rag.has_anchors("Sản phẩm phần mềm.", "Phần mềm có chịu thuế GTGT không?"))
+
+    def test_deduction_eligibility_requires_positive_amount_and_verified_scope(self):
+        from dataclasses import replace
+        q = ("Doanh nghiệp có doanh thu hằng năm bao nhiêu thì áp dụng phương pháp khấu trừ thuế? "
+             "Hộ kinh doanh có được tự nguyện đăng ký phương pháp khấu trừ không?")
+        parts = tax_rag.question_parts(q)
+        amount = ("a) Cơ sở kinh doanh có doanh thu hằng năm từ bán hàng hóa từ 17 triệu đồng trở lên, "
+                  "trừ hộ, cá nhân kinh doanh;")
+        below = amount.replace("từ 17 triệu đồng trở lên", "dưới 17 triệu đồng")
+        voluntary = "b) Cơ sở kinh doanh tự nguyện áp dụng phương pháp khấu trừ thuế, trừ hộ, cá nhân kinh doanh;"
+        src = tax_rag._Source("ch", "rev", "sec", "Văn bản", "Điều 11 điểm a", "https://example.test",
+                              "a" * 64, amount, 30, True)
+        wrong = replace(src, chunk_id="wrong", label="Điều 12 điểm a", deduction_scope=False, text=below)
+        option = replace(src, chunk_id="option", label="Điều 11 điểm b", text=voluntary)
+        with patch.object(tax_rag, "_post") as post:
+            selected = tax_rag._pick_evidence("unused", q, parts, [wrong, src, option])
+        post.assert_not_called()
+        self.assertEqual(tax_rag._validated_excerpts(selected, parts, [wrong, src, option]),
+                         [(src, amount), (option, voluntary)])
+        self.assertEqual(tax_rag._validated_excerpts([
+            {"part": 1, "candidate": 1, "quote": below},
+            {"part": 2, "candidate": 3, "quote": voluntary},
+        ], parts, [wrong, src, option]), [])
+        self.assertEqual(tax_rag._pick_evidence("unused", q, parts, [src, replace(src, chunk_id="dup"), option]), [])

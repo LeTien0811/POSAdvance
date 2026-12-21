@@ -213,6 +213,27 @@ def required_anchors(part):
     return tuple(required)
 
 
+def deduction_eligibility_kind(part):
+    part = _phrase_text(part)
+    if "phương pháp khấu trừ" not in part:
+        return None
+    if "doanh thu" in part and "bao nhiêu" in part:
+        return "threshold"
+    if "tự nguyện" in part and ("hộ kinh doanh" in part or "hộ, cá nhân" in part):
+        return "voluntary"
+    return None
+
+
+def deduction_eligibility_excerpt(text, kind):
+    text = _phrase_text(text)
+    household_exception = re.search(r"\btrừ\s+hộ\s*,?\s*cá nhân\b", text)
+    if kind == "voluntary":
+        return bool(household_exception and "tự nguyện áp dụng phương pháp khấu trừ thuế" in text)
+    return bool(household_exception and re.search(
+        r"doanh thu (?:hằng|hàng) năm[^.;!?]{0,120}\btừ\s+" + _VND_AMOUNT.pattern + r"\s+trở lên", text
+    ))
+
+
 def has_anchors(evidence, part):
     text = _phrase_text(evidence)
     normalized_part = _phrase_text(part)
